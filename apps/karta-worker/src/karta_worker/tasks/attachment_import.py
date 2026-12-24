@@ -12,9 +12,10 @@ what is done. For each file that is ``matched``, by feature and then by path:
    ends anywhere, however it ends, is taken up by the next with the first file that is
    still ``matched``, and nothing is added twice.
 
-A file that can't be added is ``refused`` with the reason, and the others go on. Storage or
-a database that is gone fails the job, and the import with it. New data for the layer ends
-the import: its photos were for the old features.
+A file that can't be added is ``refused`` with the reason, and the others go on. When the
+storage or the database is away, the run ends and Hatchet's next one goes on; the last one
+fails the job, and the import with it. New data for the layer ends the import: its photos
+were for the old features. So do many pictures that take very long to read.
 
 The files of a run that was killed between storing them and the transaction are named by no
 row, and go with the cleanup.
@@ -73,8 +74,8 @@ TASK_NAME = "attachment_import"
 EXECUTION_TIMEOUT = timedelta(hours=8)
 # The run ends itself this long before that. One file takes a few minutes at the very most.
 SPARE = timedelta(minutes=15)
-# After running out of time, or while the database is away.
-RETRIES = 3
+# After running out of time, or while the database or the storage is away: about 11 minutes.
+RETRIES = 5
 # Only one runs at a time, over all workers.
 WAIT_LIMIT = timedelta(hours=24)
 
@@ -82,6 +83,14 @@ READ_AHEAD = 1024**2
 # So many faults of ours in a row are not about the files: the disk is full, say.
 MAX_FAULTS = 20
 
+# Pictures made to be slow would hold the only place for a day. Honest ones take a second.
+SLOW_SECONDS = 20.0
+MAX_SLOW = 30
+
+TOO_SLOW = (
+    f"{MAX_SLOW} pictures took very long to read, so the import was ended. "
+    "Save them again as smaller JPEGs. What was added is skipped when you send the zip again."
+)
 CHANGED = "The file is not the one that was in the zip before. Send the zip again."
 FEATURE_GONE = "The feature was deleted."
 FEATURE_FULL = "The feature has as many photos and files as it can have."
@@ -100,7 +109,8 @@ FROM karta.attachment_import_files WHERE import_id = %s
 """
 MARK_SQL = """
 UPDATE karta.attachment_import_files
-SET status = %s::karta.attachment_import_file_status, problem = %s
+SET status = %s::karta.attachment_import_file_status, problem = %s,
+  reason = %s::karta.attachment_import_file_reason
 WHERE import_id = %s AND n = %s AND status = 'matched'
 """
 # As `keyParam` in the server's data/query.ts: the key's own type, so that its index serves.
@@ -114,7 +124,8 @@ WHERE n.nspname = %s AND c.relname = %s AND a.attname = %s AND NOT a.attisdroppe
 FEATURE_SQL = "SELECT 1 FROM {} WHERE {} = %s::{}"
 HAS_SQL = f"""
 SELECT count(*)::integer AS live, coalesce(max(a.position) + 1, 0) AS next,
-  coalesce(bool_or(a.content_hash = %(hash)s), false) AS has_it
+  coalesce(bool_or(a.content_hash = %(hash)s), false) AS has_it,
+  coalesce(bool_or(a.content_hash = %(hash)s AND a.import_id = %(import)s), false) AS from_here
 FROM karta.attachments a JOIN karta.layers l ON l.id = a.layer_id
 WHERE a.layer_id = %(layer)s AND a.feature_id = %(feature)s AND {LIVE_SQL}
 """  # noqa: S608 (fixed text, no input)
@@ -157,6 +168,7 @@ class AttachmentImport(ImportRun):
         self.per_feature = per_feature
         self.deadline = time.monotonic() + time_left.total_seconds()
         self.picture_timeout = picture_timeout
+        self.slow = 0
 
     def counts(self, conn: psycopg.Connection[Any]) -> dict[str, Any]:
         return dict(conn.execute(COUNTS_SQL, (self.id,)).fetchone())
@@ -190,6 +202,8 @@ class AttachmentImport(ImportRun):
             if not self.job.progress(done_now / total):
                 raise JobNotRunning(self.job_id)
             self.beat()
+            if self.slow >= MAX_SLOW:
+                raise ImportRefused(TOO_SLOW)
             try:
                 self._add(zipped, entries.get(file["n"]), file)
                 faults = 0
@@ -211,12 +225,7 @@ class AttachmentImport(ImportRun):
             with tempfile.TemporaryDirectory(prefix="karta-import-") as tmp:
                 original = Path(tmp) / "original"
                 self._unpack(zipped, entry, file, original)
-                looked = attachment_files.look(
-                    original,
-                    Path(tmp),
-                    timeout=self.picture_timeout,
-                    should_stop=self.should_stop,
-                )
+                looked = self._look(original, Path(tmp))
                 if looked.content_hash != file["content_hash"]:
                     raise Refused(CHANGED)
                 columns = attachment_files.store(
@@ -239,6 +248,16 @@ class AttachmentImport(ImportRun):
         finally:
             if not added:
                 self._delete(uploaded)
+
+    def _look(self, original: Path, tmp: Path) -> attachment_files.Looked:
+        began = time.monotonic()
+        try:
+            return attachment_files.look(
+                original, tmp, timeout=self.picture_timeout, should_stop=self.should_stop
+            )
+        finally:  # also when it was refused, for that or something else
+            took = time.monotonic() - began
+            self.slow += took >= min(SLOW_SECONDS, self.picture_timeout)
 
     def _unpack(
         self, zipped: UntrustedZip, entry: Entry | None, file: dict[str, Any], path: Path
@@ -276,11 +295,17 @@ class AttachmentImport(ImportRun):
             return False
         now = conn.execute(
             HAS_SQL,
-            {"hash": file["content_hash"], "layer": self.layer_id, "feature": feature},
+            {
+                "hash": file["content_hash"],
+                "layer": self.layer_id,
+                "feature": feature,
+                "import": self.id,
+            },
         ).fetchone()
         # Before the limit: sending a zip twice is no reason to complain.
         if now["has_it"]:
-            self._mark(conn, file, "skipped", HAS_IT)
+            reason = "repeated" if now["from_here"] else "existing"
+            self._mark(conn, file, "skipped", HAS_IT, reason)
             return False
         if now["live"] >= self.per_feature:
             self._mark(conn, file, "refused", FEATURE_FULL)
@@ -316,9 +341,14 @@ class AttachmentImport(ImportRun):
         return conn.execute(query, (feature,)).fetchone() is not None
 
     def _mark(
-        self, conn: psycopg.Connection[Any], file: dict[str, Any], status: str, problem: str | None
+        self,
+        conn: psycopg.Connection[Any],
+        file: dict[str, Any],
+        status: str,
+        problem: str | None,
+        reason: str | None = None,
     ) -> None:
-        marked = conn.execute(MARK_SQL, (status, problem, self.id, file["n"])).rowcount
+        marked = conn.execute(MARK_SQL, (status, problem, reason, self.id, file["n"])).rowcount
         if marked != 1:  # nobody else changes it while this attempt is the latest
             raise RuntimeError(f"file {file['n']} was no longer waiting")
 

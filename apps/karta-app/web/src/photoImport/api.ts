@@ -1,8 +1,9 @@
 /** The routes of an import (D-190), and how the panel follows one. */
 import type { ScopedMutator } from "swr";
 import { POLL_MS, usePolledSWR } from "../activity/shared.tsx";
+import { api } from "../api/client.ts";
 import type { JobEvent } from "../notifications/events.ts";
-import type { FileOutcome, ImportStatus, ImportWay, PhotoImport } from "./types.ts";
+import type { FileOutcome, ImportStatus, ImportWay, LeftOutCounts, PhotoImport } from "./types.ts";
 
 export const importsKey = (layerId: string) =>
   `/api/layers/${encodeURIComponent(layerId)}/attachment-imports`;
@@ -54,6 +55,11 @@ export const isMoving = ({ status }: Pick<PhotoImport, "status">) => MOVING.has(
 export const isActive = ({ status }: Pick<PhotoImport, "status">) =>
   MOVING.has(status) || status === "uploading" || status === "preview";
 
+/** One that waits for a person may be ended in another tab, which no job tells. */
+const WAITING_POLL_MS = 15_000;
+const pollMs = (imports: PhotoImport[]) =>
+  imports.some(isMoving) ? POLL_MS : imports.some(isActive) ? WAITING_POLL_MS : 0;
+
 const ofLayer = (layerId: string) => (event: JobEvent) =>
   event.layerId === layerId &&
   (event.type === "attachment_import" || event.type === "attachment_import_read");
@@ -61,21 +67,47 @@ const ofLayer = (layerId: string) => (event: JobEvent) =>
 export const useImports = (layerId: string) =>
   usePolledSWR<{ imports: PhotoImport[] }>(
     importsKey(layerId),
-    (data) => (data?.imports.some(isMoving) ? POLL_MS : 0),
+    (data) => pollMs(data?.imports ?? []),
     { matchEvent: ofLayer(layerId) },
   );
 
 export const useImport = (layerId: string, id: string) =>
   usePolledSWR<{ import: PhotoImport }>(
     importKey(layerId, id),
-    (data) => (data && isMoving(data.import) ? POLL_MS : 0),
+    (data) => pollMs(data ? [data.import] : []),
     { matchEvent: ofLayer(layerId) },
   );
 
-/** Loads again what an import changes: the imports, the layer's count, and features' photos. */
+/** How many files an import that has begun left out, by reason: the lists' own totals. */
+export async function fetchLeftOut(
+  layerId: string,
+  { id, counts }: Pick<PhotoImport, "id" | "counts">,
+): Promise<LeftOutCounts> {
+  const total = async (outcome: FileOutcome, among: number) =>
+    among === 0
+      ? 0
+      : (await api<{ total: number }>(filesKey(layerId, id, {}, outcome, 0, 1))).total;
+  const [unmatched, several, overLimit, existing, repeated] = await Promise.all([
+    total("unmatched", counts.unmatched),
+    total("several", counts.unmatched),
+    total("over_limit", counts.unmatched),
+    total("existing", counts.skipped),
+    total("repeated", counts.skipped),
+  ]);
+  return { unmatched, several, overLimit, existing, repeated, unusable: counts.unusable };
+}
+
+/**
+ * Loads again what an import changes: the imports, the layer's count, and features' photos.
+ * Not a preview, which is slow and has a button for it.
+ */
 export function reloadAttachments(mutate: ScopedMutator, layerId: string): Promise<unknown> {
   const prefix = `/api/layers/${encodeURIComponent(layerId)}/`;
   return mutate(
-    (key) => typeof key === "string" && key.startsWith(prefix) && key.includes("/attachment"),
+    (key) =>
+      typeof key === "string" &&
+      key.startsWith(prefix) &&
+      key.includes("/attachment") &&
+      !key.includes("/preview"),
   );
 }

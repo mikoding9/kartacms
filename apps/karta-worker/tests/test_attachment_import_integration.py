@@ -21,12 +21,13 @@ from psycopg import sql
 from test_attachments_integration import PDF, ago
 from test_attachments_integration import Env as AttachmentEnv
 from test_attachments_integration import pytestmark as needs_services
-from zips import DEFLATED, Member, make_zip
+from zips import DEFLATED, Member, backwards, make_zip
 
 from karta_job_types import AttachmentImportJob, AttachmentImportReadJob
 from karta_worker import attachment_files, attachment_imports
 from karta_worker.attachment_files import Limits
 from karta_worker.jobs import JobRecord
+from karta_worker.storage import StorageError
 from karta_worker.tasks import attachment_import, attachment_import_read
 
 pytestmark = needs_services
@@ -195,7 +196,10 @@ class Env(AttachmentEnv):
 
     def assert_zip_gone(self) -> None:
         assert not self.storage.exists(self.zip_key)
-        assert self.q("SELECT 1 FROM karta.uploads WHERE id = %s", self.uploads[-1]) == []
+        # The row stays for a while: karta-app deletes what still arrives for an aborted one.
+        (row,) = self.q("SELECT * FROM karta.uploads WHERE id = %s", self.uploads[-1])
+        assert (row["status"], row["storage_key"]) == ("aborted", self.zip_key)
+        assert row["updated_at"] > ago(minutes=5)
 
     def at_insert(self, monkeypatch: pytest.MonkeyPatch, nth: int, do: Callable[[], Any]) -> None:
         """``do`` right before the nth file's transaction: it is unpacked, looked at, stored."""
@@ -270,9 +274,11 @@ def test_the_list(env: Env) -> None:
     first, second, *rest = rows
     assert (first["path"], first["size"]) == ("photos/A-12_1.pdf", len(good))
     assert first["content_hash"] == hashlib.sha256(good).hexdigest()
-    assert first["value_names"] == ["a-12_1", "a-12"]  # `photos` holds everything
-    assert (first["file_names"], first["status"]) == (["a-12_1.pdf"], "found")
-    assert (second["path"], second["value_names"]) == ("photos/Straße/x.jpg", ["x", "straße"])
+    assert first["value_names"] == ["A-12_1", "A-12"]
+    assert first["folder_names"] == []  # `photos` holds everything
+    assert (first["file_names"], first["status"]) == (["A-12_1.pdf"], "found")
+    assert (second["path"], second["value_names"]) == ("photos/Straße/x.jpg", ["x"])
+    assert second["folder_names"] == ["Straße"]
     says = [
         *("Only JPEG", "Save it as JPEG", "empty", "Only JPEG", "larger than", "password"),
         *("damaged", "longer than 1,000", "Only JPEG"),
@@ -280,6 +286,7 @@ def test_the_list(env: Env) -> None:
     for row, problem in zip(rest, says, strict=True):
         assert row["status"] == "unusable" and problem in row["problem"], row["path"]
         assert (row["content_hash"], row["value_names"], row["file_names"]) == (None, [], [])
+        assert row["folder_names"] == []
     assert env.imported()["status"] == "preview"
     assert env.imported()["finished_at"] is None
     job = env.job_row()
@@ -326,6 +333,21 @@ def test_read_again_after_a_crash(env: Env, monkeypatch: pytest.MonkeyPatch) -> 
     assert env.read(job_id) == {"files": 7, "unusable": 0}
     assert len(env.listed()) == 7
     assert env.job_row()["attempts"] == 2
+
+
+def test_a_directory_that_runs_backwards(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each file is read where the last one ended, and keeps its number in the directory."""
+    env.zip(backwards(make_zip(*(Member(f"{i}.pdf", pdf(str(i))) for i in range(5)))))
+    check, read = attachment_import_read.AttachmentImportRead._check, []
+
+    def watched(run: Any, *args: Any) -> Any:
+        read.append(args[1].path)
+        return check(run, *args)
+
+    monkeypatch.setattr(attachment_import_read.AttachmentImportRead, "_check", watched)
+    env.read()
+    assert read == [f"{i}.pdf" for i in range(5)]
+    assert [(r["n"], r["path"]) for r in env.listed()] == [(i, f"{4 - i}.pdf") for i in range(5)]
 
 
 def test_read_twice_at_once(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,7 +473,7 @@ def test_an_import(env: Env) -> None:
         env.assert_whole()
         done = env.imported()
         assert (done["status"], done["error"]) == ("done", None)
-        assert done["finished_at"] is not None and done["upload_id"] is None
+        assert done["finished_at"] is not None
         assert (env.job_row()["status"], env.job_row()["progress"]) == ("succeeded", 1)
         env.assert_zip_gone()
     finally:
@@ -474,6 +496,7 @@ def test_the_same_zip_again_adds_nothing(env: Env) -> None:
         "refused": 1,
     }
     assert env.attached() == before
+    assert [r["reason"] for r in env.listed()] == [*["existing"] * 3, None]
     env.assert_whole()
 
 
@@ -482,6 +505,7 @@ def test_the_same_content_twice(env: Env) -> None:
     job_id = env.ready(files, {"a.pdf": 1, "b.pdf": 1, "c.pdf": 2})
     assert env.add(job_id) == {"added": 2, "skipped": 1, "refused": 0}
     assert env.attached() == [("1", "a.pdf"), ("2", "c.pdf")]
+    assert [r["reason"] for r in env.listed()] == [None, "repeated", None]
 
 
 def test_a_deleted_one_can_come_back(env: Env) -> None:
@@ -623,6 +647,27 @@ def test_faults_without_end(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(attachment_imports.ImportFailed):
         env.add(env.ready(FILES, FEATURES))
     assert list(env.outcome().values()) == ["refused", "refused", *["matched"] * 3]
+
+
+@pytest.mark.parametrize("how", ["slow", "never ready"])
+def test_slow_pictures_end_the_import(env: Env, monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    monkeypatch.setattr(attachment_import, "MAX_SLOW", 2)
+    files = {f"{i}.jpg": photo(i) for i in range(1, 6)}
+    job_id = env.ready(files, {f"{i}.jpg": i for i in range(1, 6)})
+    if how == "slow":
+        monkeypatch.setattr(attachment_import, "SLOW_SECONDS", 0.0)
+        result = env.add(job_id)
+        counts = {"added": 2, "skipped": 0, "refused": 0}
+    else:
+        sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
+        monkeypatch.setattr(attachment_files, "picture_args", lambda *_: sleep)
+        result = env.add(job_id, picture_timeout=0.3)
+        counts = {"added": 0, "skipped": 0, "refused": 2}
+    assert result == {"refused": attachment_import.TOO_SLOW, **counts}
+    row = env.imported()
+    assert (row["status"], row["error"]) == ("failed", attachment_import.TOO_SLOW)
+    env.assert_whole()
+    env.assert_zip_gone()
     assert env.imported()["status"] == "failed"
 
 
@@ -677,11 +722,13 @@ def test_the_answer_to_a_commit_is_lost(env: Env, monkeypatch: pytest.MonkeyPatc
         return done
 
     monkeypatch.setattr(attachment_import.AttachmentImport, "transaction", breaks)
-    with pytest.raises(attachment_imports.ImportFailed):
+    with pytest.raises(attachment_imports.Interrupted):
         env.add(job_id)
     assert len(env.attached()) == 2
     env.assert_whole()  # the second one's files are still there
-    assert env.imported()["status"] == "failed"
+    assert (env.job_row()["status"], env.imported()["status"]) == ("running", "importing")
+    assert env.add(job_id) == {"added": 5, "skipped": 0, "refused": 0}
+    env.assert_whole()
 
 
 def test_two_runs_at_once(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -748,7 +795,18 @@ def test_the_layer_is_deleted_meanwhile(env: Env, monkeypatch: pytest.MonkeyPatc
     env.assert_zip_gone()
 
 
-def test_storage_that_fails(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("last", [False, True])
+@pytest.mark.parametrize(
+    "error",
+    [
+        *(OSError("lost"), StorageError("lost")),
+        *(psycopg.OperationalError("lost"), psycopg.InterfaceError("lost")),
+    ],
+)
+def test_one_fault_from_outside(
+    env: Env, monkeypatch: pytest.MonkeyPatch, error: Exception, last: bool
+) -> None:
+    """The next attempt goes on; only the last one ends the import."""
     job_id = env.ready(FILES, FEATURES)
     put, calls = env.storage.put_file, []
 
@@ -756,15 +814,37 @@ def test_storage_that_fails(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
         put(*args)
         calls.append(args)
         if len(calls) == 3:
-            raise OSError("the answer got lost")
+            raise error
 
     monkeypatch.setattr(env.storage, "put_file", third_fails)
-    with pytest.raises(attachment_imports.ImportFailed):
-        env.add(job_id)
-    assert (env.job_row()["status"], env.imported()["status"]) == ("failed", "failed")
+    with pytest.raises(attachment_imports.ImportFailed if last else attachment_imports.Interrupted):
+        env.add(job_id, last_try=last)
     assert len(env.attached()) == 2
-    env.assert_whole()
-    env.assert_zip_gone()
+    if last:
+        assert (env.job_row()["status"], env.imported()["status"]) == ("failed", "failed")
+        env.assert_zip_gone()
+        return
+    assert (env.job_row()["status"], env.imported()["status"]) == ("running", "importing")
+    assert env.add(job_id) == {"added": 5, "skipped": 0, "refused": 0}
+    assert len(env.attached()) == 5
+
+
+@pytest.mark.parametrize("how", ["fault", "out of time"])
+def test_killed_while_it_fails(env: Env, monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    """The job never fails alone: nobody would free the import then."""
+    job_id = env.ready(FILES, FEATURES)
+    fail = JobRecord.fail
+
+    def dies(job: JobRecord, *args: Any) -> bool:
+        fail(job, *args)
+        raise Killed
+
+    monkeypatch.setattr(JobRecord, "fail", dies)
+    if how == "fault":
+        monkeypatch.setattr(attachment_import.AttachmentImport, "_add_all", raising(ValueError()))
+    with pytest.raises(Killed):
+        env.add(job_id, last_try=True, time_left=timedelta(seconds=-1))
+    assert (env.job_row()["status"], env.imported()["status"]) == ("running", "importing")
 
 
 def test_a_database_that_is_gone_is_tried_again(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -843,6 +923,46 @@ def test_a_running_import_is_never_cleaned_up(env: Env) -> None:
     assert result["deleted_attachment_files"] == 0
     env.add(job_id)
     assert env.clean(ahead=True)["deleted_attachment_files"] == 1
+
+
+def test_an_import_whose_job_is_over_is_ended(env: Env) -> None:
+    job_id = env.ready({"1.pdf": PDF}, {"1.pdf": 1})
+    age(env, updated_at=ago(minutes=11))
+    assert env.clean()["ended_attachment_imports"] == 0
+    env.q("UPDATE karta.jobs SET status = 'failed' WHERE id = %s", job_id)
+    age(env, updated_at=ago(minutes=9))  # its worker may be at it
+    assert env.clean()["ended_attachment_imports"] == 0
+    age(env, updated_at=ago(minutes=11))
+    assert env.clean()["ended_attachment_imports"] == 1
+    row = env.imported()
+    assert (row["status"], row["error"]) == ("failed", attachment_import.AttachmentImport.fault)
+    assert row["finished_at"] is not None
+    age(env, updated_at=ago(minutes=61))
+    assert env.clean()["deleted_attachment_zips"] == 1
+    env.assert_zip_gone()
+
+
+def test_a_zip_that_takes_days_to_send_keeps_its_import(env: Env) -> None:
+    """Only the upload's row changes while its parts arrive."""
+    env.zip(b"", "uploading")
+    age(env, updated_at=ago(hours=60))
+    env.q("UPDATE karta.uploads SET status = 'pending' WHERE id = %s", env.uploads[-1])
+    assert env.clean()["deleted_attachment_imports"] == 0
+    assert env.imported()["status"] == "uploading"
+    # karta-app deletes the import when it gives the upload up. If not, it goes here.
+    env.q("UPDATE karta.uploads SET status = 'aborted' WHERE id = %s", env.uploads[-1])
+    assert env.clean()["deleted_attachment_imports"] == 1
+
+
+def test_an_aborted_zip_is_known_until_nothing_can_arrive(env: Env) -> None:
+    env.zip(make_zip(Member("a.pdf", PDF)), "failed")
+    env.q("UPDATE karta.uploads SET status = 'aborted' WHERE id = %s", env.uploads[-1])
+    age(env, updated_at=ago(days=7))
+    assert env.clean()["deleted_attachment_zips"] == 0
+    assert env.q("SELECT 1 FROM karta.uploads WHERE id = %s", env.uploads[-1]) != []
+    age(env, updated_at=ago(days=9))
+    env.clean()
+    assert env.q("SELECT 1 FROM karta.uploads WHERE id = %s", env.uploads[-1]) == []
 
 
 def test_a_finished_import_is_kept_30_days(env: Env) -> None:

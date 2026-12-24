@@ -49,10 +49,90 @@ const CASES: Record<string, Case> = {
     files: ["A-12.jpg", "A.jpg"],
     expected: { "A-12.jpg": "several", "A.jpg": "matched 3" },
   },
-  "the name before the folder, and the inner folder before the outer": {
+  "photos numbered in a folder for each tree, by name: none to the trees 1 to 3": {
+    rows: ["1", "2", "3", "17", "18"],
+    files: [
+      "photos/17/1.jpg",
+      "photos/17/2.jpg",
+      "photos/18/3.jpg",
+      "photos/18/4.jpg",
+      "17/17_1.jpg",
+    ],
+    expected: {
+      "photos/17/1.jpg": "several",
+      "photos/17/2.jpg": "several",
+      "photos/18/3.jpg": "several",
+      "photos/18/4.jpg": "matched 5",
+      "17/17_1.jpg": "matched 4",
+    },
+  },
+  "the same, by folder": {
+    way: "folder_has_value",
+    rows: ["1", "2", "3", "17", "18"],
+    files: ["photos/17/1.jpg", "photos/18/3.jpg", "2.jpg", "x/1.jpg"],
+    expected: {
+      "photos/17/1.jpg": "matched 4",
+      "photos/18/3.jpg": "matched 5",
+      "2.jpg": "unmatched",
+      "x/1.jpg": "unmatched",
+    },
+  },
+  "some by name, others in a folder": {
+    rows: ["T-001", "T-041"],
+    files: ["T-001.jpg", "T-041/IMG_a.jpg", "T-041/t-041 (2).jpg"],
+    expected: {
+      "T-001.jpg": "matched 1",
+      "T-041/IMG_a.jpg": "matched 2",
+      "T-041/t-041 (2).jpg": "matched 2",
+    },
+  },
+  "a name of several in a clear folder, and a clear name in a folder of several": {
+    rows: ["Oak", "Oak", "Park", "Elm"],
+    files: ["Park/Oak.jpg", "Oak/Elm.jpg", "Oak/x.jpg", "Park/x.jpg"],
+    expected: {
+      "Park/Oak.jpg": "several",
+      "Oak/Elm.jpg": "several",
+      "Oak/x.jpg": "several",
+      "Park/x.jpg": "matched 3",
+    },
+  },
+  "a comma in a file's name, before the parts": {
+    way: "field_has_name",
+    rows: [
+      "Tree, old.jpg",
+      "old.jpg",
+      "a.jpg, b.jpg",
+      "in/Oak; big.jpg",
+      "c.jpg;x/d.jpg",
+      "e.jpg, f.jpg",
+    ],
+    files: [
+      "Tree, old.jpg",
+      "old.jpg",
+      "a.jpg",
+      "b.jpg",
+      "Oak; big.jpg",
+      "c.jpg",
+      "d.jpg",
+      "e.jpg, f.jpg",
+      "f.jpg",
+    ],
+    expected: {
+      "Tree, old.jpg": "matched 1",
+      "old.jpg": "matched 2",
+      "a.jpg": "matched 3",
+      "b.jpg": "matched 3",
+      "Oak; big.jpg": "matched 4",
+      "c.jpg": "matched 5",
+      "d.jpg": "matched 5",
+      "e.jpg, f.jpg": "matched 6",
+      "f.jpg": "unmatched",
+    },
+  },
+  "the name against the folder, and the inner folder before the outer": {
     rows: ["A", "B", "C"],
     files: ["B/A.jpg", "B/C/x.jpg", "z.jpg"],
-    expected: { "B/A.jpg": "matched 1", "B/C/x.jpg": "matched 3", "z.jpg": "unmatched" },
+    expected: { "B/A.jpg": "several", "B/C/x.jpg": "matched 3", "z.jpg": "unmatched" },
   },
   "part of a value is not the value": {
     rows: ["A-1", "A-10", "1"],
@@ -288,12 +368,12 @@ describe.skipIf(!adminUrl)("matching the files of a zip (integration)", () => {
   it("suggests by the same rule", async () => {
     for (const [name, given] of Object.entries(CASES)) {
       const { layer, importId } = await make(given);
-      const { rows } = await db.execute<{ way: Way; files: number }>(
+      const { rows } = await db.execute<Record<Way, number>>(
         suggestSql(importId, table(layer.table), [{ name: "name", type: "text" }]),
       );
       const way = given.way ?? "name_has_value";
       const expected = Object.values(given.expected).filter((o) => o.includes(" ")).length;
-      expect(rows.find((r) => r.way === way)?.files ?? 0, name).toBe(expected);
+      expect(rows[0]?.[way] ?? 0, name).toBe(expected);
     }
   });
 });

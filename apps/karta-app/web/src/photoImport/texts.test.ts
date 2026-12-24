@@ -2,13 +2,23 @@ import { describe, expect, it } from "vitest";
 import { csvCell, filesCsv } from "./csv.ts";
 import { zipProblem } from "./sendZip.ts";
 import { makeImport, makePreviewCounts } from "./testing.ts";
-import { importLine, matchedPart, nothingToAdd, previewGroups, previewSentence } from "./texts.ts";
-import type { PreviewCounts } from "./types.ts";
+import {
+  importLine,
+  leftOutGroups,
+  matchedPart,
+  nothingToAdd,
+  previewSentence,
+  reportGroups,
+} from "./texts.ts";
+import type { ImportWay, PreviewCounts } from "./types.ts";
 
 describe("what a preview says", () => {
   it.each<[Partial<PreviewCounts>, string]>([
     [{ unmatched: 28 }, "912 of 940 files match 805 features."],
-    [{ files: 1, matched: 1, features: 1 }, "1 of 1 file matches 1 feature."],
+    [{ files: 1, matched: 1, features: 1 }, "The file matches a feature."],
+    [{ files: 1, matched: 0, unmatched: 1 }, "The file doesn't match this field."],
+    [{ files: 1, matched: 0, several: 1 }, "The file can't be added with this field."],
+    [{ files: 1, matched: 0, existing: 1 }, "Nothing new: the file is already there."],
     [
       { matched: 28, features: 20, existing: 912 },
       "28 of 940 files are new and match 20 features. 912 are already there.",
@@ -32,7 +42,7 @@ describe("what a preview says", () => {
   });
 
   it("groups only what there is, with the layer's own limit", () => {
-    const groups = previewGroups(
+    const groups = leftOutGroups(
       makePreviewCounts({ overLimit: 21, unusable: 2 }),
       "name_has_value",
       20,
@@ -45,8 +55,19 @@ describe("what a preview says", () => {
   });
 });
 
+it("a report has the preview's groups (24 over the limit are not without a feature)", () => {
+  const { counts } = makeImport({ counts: { added: 6, unmatched: 24, skipped: 1, waiting: 2 } });
+  const left = { ...makePreviewCounts({ overLimit: 24, repeated: 1 }) };
+  expect(reportGroups(counts, left, "name_has_value", 20).map((g) => [g.label, g.count])).toEqual([
+    ["Added", 6],
+    ["Not added yet", 2],
+    ["Too many for one feature", 24],
+    ["Twice in the zip", 1],
+  ]);
+});
+
 describe("the part that matched", () => {
-  const part = (path: string, value: string, way: "name_has_value" | "field_has_name") => {
+  const part = (path: string, value: string, way: ImportWay) => {
     const found = matchedPart(path, value, way);
     return found && [found.in, (found.in === "path" ? path : value).slice(found.start, found.end)];
   };
@@ -62,6 +83,15 @@ describe("the part that matched", () => {
   });
   it("is the folder, not a number in the name", () => {
     expect(matchedPart("1/photo_1.jpg", "1", "name_has_value")).toMatchObject({ start: 0, end: 1 });
+  });
+  it("is only ever a folder when the folders say it", () => {
+    expect(part("site/17/17.jpg", "17", "folder_has_value")).toEqual(["path", "17"]);
+    expect(matchedPart("site/17/17.jpg", "17", "folder_has_value")).toMatchObject({ start: 5 });
+    expect(matchedPart("site/17.jpg", "17", "folder_has_value")).toBeNull();
+  });
+  it("takes only a real extension off", () => {
+    expect(part("Tree 1.5", "Tree 1.5", "name_has_value")).toEqual(["path", "Tree 1.5"]);
+    expect(part("Tree 1.5.jpg", "Tree 1.5", "name_has_value")).toEqual(["path", "Tree 1.5"]);
   });
   it("stands in the field when that holds the names", () => {
     expect(part("x/IMG_2.jpg", "img_1.jpg, img_2.jpg", "field_has_name")).toEqual([
@@ -96,10 +126,20 @@ describe("the list as CSV", () => {
 
 it("says what each import did", () => {
   expect(
-    importLine(makeImport({ status: "done", counts: { added: 912, skipped: 3, unmatched: 25 } })),
-  ).toBe("912 photos and files were added. 3 were already there. 25 were left out.");
+    importLine(
+      makeImport({
+        status: "done",
+        counts: { added: 912, skipped: 3, unmatched: 25 },
+      }),
+    ),
+  ).toBe("912 photos and files were added. 3 did not need adding. 25 were left out.");
   expect(
-    importLine(makeImport({ status: "importing", counts: { added: 10, skipped: 2, waiting: 88 } })),
+    importLine(
+      makeImport({
+        status: "importing",
+        counts: { toAdd: 100, added: 10, refused: 2, waiting: 88 },
+      }),
+    ),
   ).toBe("Adding: 12 of 100");
   expect(importLine(makeImport({ status: "failed" }))).toBe("Failed. Nothing was added.");
 });

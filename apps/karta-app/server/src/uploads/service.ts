@@ -885,12 +885,17 @@ export function createUploadService(
           [...byNumber].map(([partNumber, etag]) => ({ partNumber, etag })),
         );
       } catch (e) {
-        log(`Completing multipart upload ${upload.id} failed: ${String(e)}`);
-        throw new ApiError(
-          409,
-          "upload_incomplete",
-          "Storage refused to complete the upload: a part is missing, too small or has a different ETag.",
-        );
+        // Joined already: by another request at the same time, or by one that ended before
+        // it could say so here. Nothing else puts a file under this key.
+        const joined = await storage.head(upload.storageKey).catch(() => null);
+        if (joined?.size !== upload.size) {
+          log(`Completing multipart upload ${upload.id} failed: ${String(e)}`);
+          throw new ApiError(
+            409,
+            "upload_incomplete",
+            "Storage refused to complete the upload: a part is missing, too small or has a different ETag.",
+          );
+        }
       }
     }
 

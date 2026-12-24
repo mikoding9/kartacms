@@ -10,51 +10,58 @@ from karta_worker.import_names import common_folders, names
 
 
 @pytest.mark.parametrize(
-    ("path", "values", "files"),
+    ("path", "values", "folders"),
     [
-        ("A-12.jpg", ["a-12", "a"], ["a-12.jpg"]),
-        ("A-12_1.jpg", ["a-12_1", "a-12"], ["a-12_1.jpg"]),
-        ("A-12-1.jpg", ["a-12-1", "a-12"], ["a-12-1.jpg"]),
-        ("A-12 1.jpg", ["a-12 1", "a-12"], ["a-12 1.jpg"]),
-        ("A-12(2).jpg", ["a-12(2)", "a-12"], ["a-12(2).jpg"]),
-        ("A-12 (2).JPG", ["a-12 (2)", "a-12"], ["a-12 (2).jpg"]),
-        ("A-12_1234.jpg", ["a-12_1234"], ["a-12_1234.jpg"]),  # no counter has four digits
-        ("A-12_1_2.jpg", ["a-12_1_2", "a-12_1"], ["a-12_1_2.jpg"]),  # only one is taken off
-        ("A-12/IMG_1.jpg", ["img_1", "img", "a-12"], ["img_1.jpg"]),
-        ("trees/A-12/x.jpg", ["x", "a-12", "trees"], ["x.jpg"]),
-        ("A-12/A-12.jpg", ["a-12", "a"], ["a-12.jpg"]),  # no repeats
-        ("12.jpg", ["12"], ["12.jpg"]),
-        ("2024-06-01.jpg", ["2024-06-01", "2024-06"], ["2024-06-01.jpg"]),
-        (
-            unicodedata.normalize("NFD", "Straße Ö 5.jpg"),
-            ["straße ö 5", "straße ö"],
-            ["straße ö 5.jpg"],
-        ),
+        ("A-12.jpg", ["A-12", "A"], []),
+        ("A-12_1.jpg", ["A-12_1", "A-12"], []),
+        ("A-12-1.jpg", ["A-12-1", "A-12"], []),
+        ("A-12 1.jpg", ["A-12 1", "A-12"], []),
+        ("A-12(2).jpg", ["A-12(2)", "A-12"], []),
+        ("A-12 (2).JPG", ["A-12 (2)", "A-12"], []),
+        ("A-12_1234.jpg", ["A-12_1234"], []),  # no counter has four digits
+        ("A-12_1_2.jpg", ["A-12_1_2", "A-12_1"], []),  # only one is taken off
+        # The first photo of 17 is not one of 1: the folder is told apart from the name.
+        ("17/1.jpg", ["1"], ["17"]),
+        ("A-12/IMG_1.jpg", ["IMG_1", "IMG"], ["A-12"]),
+        ("trees/A-12_1/x.jpg", ["x"], ["A-12_1", "trees"]),  # a folder has no counter
+        ("a/a/x.jpg", ["x"], ["a"]),  # no repeats
+        ("Tree 1.5/x.jpg", ["x"], ["Tree 1.5"]),
+        # Only a real extension is taken off.
+        ("Tree 1.5", ["Tree 1.5"], []),
+        ("Tree 1.5.jpg", ["Tree 1.5"], []),
+        ("St. Mary", ["St. Mary"], []),
+        ("St. Mary.jpeg", ["St. Mary"], []),
+        ("x.mp4", ["x"], []),
+        ("x.abcdef", ["x.abcdef"], []),
+        ("a.b.jpg", ["a.b"], []),
+        ("2024-06-01.jpg", ["2024-06-01", "2024-06"], []),
+        (unicodedata.normalize("NFD", "Ö/Straße Ö 5.jpg"), ["Straße Ö 5", "Straße Ö"], ["Ö"]),
         # The stem must not become empty.
-        ("_1.jpg", ["_1"], ["_1.jpg"]),
-        ("(1).jpg", ["(1)"], ["(1).jpg"]),
-        (" (1).jpg", ["(1)"], ["(1).jpg"]),
-        (".jpg", [".jpg"], [".jpg"]),  # never asked: it is ignored
-        ("A-12", ["a-12", "a"], ["a-12"]),
-        ("a.b.jpg", ["a.b"], ["a.b.jpg"]),
-        (" A 7 .jpg", ["a 7", "a"], ["a 7 .jpg"]),
-        # As PostgreSQL makes them lower: one letter at a time.
-        ("İZMİR.jpg", ["izmir"], ["izmir.jpg"]),
-        ("ΟΔΟΣ.jpg", ["οδοσ"], ["οδοσ.jpg"]),
-        ("٣_٣.jpg", ["٣_٣"], ["٣_٣.jpg"]),  # other digits are no counter
+        ("_1.jpg", ["_1"], []),
+        (" (1).jpg", ["(1)"], []),
+        (".jpg", [".jpg"], []),  # never asked: it is ignored
+        ("A-12", ["A-12", "A"], []),
+        (" A 7 .jpg", ["A 7", "A"], []),
+        ("٣_٣.jpg", ["٣_٣"], []),  # other digits are no counter
+        # PostgreSQL makes them lower, on both sides.
+        ("İZMİR.jpg", ["İZMİR"], []),
     ],
 )
-def test_names(path: str, values: list[str], files: list[str]) -> None:
+def test_names(path: str, values: list[str], folders: list[str]) -> None:
     found = names(path, 0)
-    assert (found.values, found.files) == (values, files)
+    assert (found.values, found.folders) == (values, folders)
+
+
+def test_the_file_name_is_whole() -> None:
+    assert names(unicodedata.normalize("NFD", "a/IMG_Ö.JPG"), 0).files == ["IMG_Ö.JPG"]
 
 
 def test_a_folder_that_holds_everything_is_no_name() -> None:
     paths = ["photos/2024/A-12/x.jpg", "photos/2024/A-13/x.jpg", "photos/2024/y.jpg"]
     common = common_folders(paths)
     assert common == 2
-    assert names(paths[0], common).values == ["x", "a-12"]
-    assert names(paths[2], common).values == ["y"]
+    assert names(paths[0], common).folders == ["A-12"]
+    assert names(paths[2], common).folders == []
 
 
 @pytest.mark.parametrize(
@@ -74,4 +81,4 @@ def test_common_folders(paths: list[str], common: int) -> None:
 
 def test_a_made_up_path_has_few_names() -> None:
     found = names("/".join(str(i) for i in range(400)) + "/x.jpg", 0)
-    assert found.values == ["x", *(str(i) for i in range(399, 389, -1))]
+    assert found.folders == [str(i) for i in range(399, 389, -1)]

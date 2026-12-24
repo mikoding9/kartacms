@@ -342,6 +342,25 @@ def test_mpo(tmp_path: Path) -> None:
     assert_upright(large)
 
 
+def scans(count: int, **options: Any) -> bytes:
+    """A progressive JPEG whose last scan is there again and again, up to ``count`` in all."""
+    data = saved(quarters(), "JPEG", progressive=True, **options)
+    last, had = data.rindex(b"\xff\xda"), data.count(b"\xff\xda")
+    return data[:last] + data[last:-2] * (count - had + 1) + data[-2:]
+
+
+def test_many_scans(tmp_path: Path) -> None:
+    versions(tmp_path, scans(200), "JPEG")
+    assert "too long to read" in refused(tmp_path / "..", scans(201), "JPEG")
+
+
+def test_only_scans_are_counted(tmp_path: Path) -> None:
+    """Not what looks like one in a comment, behind the end, or between restarts."""
+    data = saved(quarters(), "JPEG", restart_marker_blocks=1)
+    comment = b"\xff\xfe" + (1002).to_bytes(2, "big") + b"\xff\xda\0\2" * 250
+    versions(tmp_path, data[:2] + comment + data[2:] + b"\xff\xda\0\2" * 250, "JPEG")
+
+
 # --- What is refused -----------------------------------------------------------------
 
 

@@ -6,7 +6,7 @@ import { type DragEvent, type RefObject, useEffect, useId, useRef, useState } fr
 import { LuFileArchive } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
-import { ApiError } from "../api/client.ts";
+import type { ApiError } from "../api/client.ts";
 import type { ItemPage, Layer, UploadSettings } from "../api/types.ts";
 import { type AttachmentSettings, SETTINGS_KEY } from "../attachments/files.ts";
 import { APP_NAME } from "../brand/name.ts";
@@ -17,7 +17,7 @@ import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { formatBytes, isAbortError, type UploadProgress } from "../uploads/uploadFile.ts";
 import { importPage, importsKey } from "./api.ts";
 import { importMessage } from "./messages.ts";
-import { Step } from "./parts.tsx";
+import { Step, useFocusOnChange } from "./parts.tsx";
 import { sendZip, zipProblem } from "./sendZip.ts";
 import type { PhotoImport } from "./types.ts";
 
@@ -51,7 +51,6 @@ export function ChooseZip({
   const [notice, setNotice] = useState<{ title?: string; text: string; error: boolean } | null>(
     null,
   );
-  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,8 +61,10 @@ export function ChooseZip({
   const guard = useUnsavedChangesGuard(
     sending !== null,
     "The zip is still being sent. If you leave now, you have to send it again. Nothing has been added yet.",
-    "Stop sending the zip?",
+    { title: "Stop sending the zip?", cancelLabel: "Keep sending" },
   );
+  const isSending = sending !== null;
+  useFocusOnChange(isSending, headingRef);
 
   const settings = uploads.data;
   const data = items.data?.data;
@@ -96,17 +97,11 @@ export function ChooseZip({
       onSent(sent);
     } catch (caught) {
       setSending(null);
+      // Says too when another import isn't over: it then stands here in place of the form.
       void mutate(importsKey(layer.id));
       if (isAbortError(caught)) {
         setNotice({ text: "Cancelled. Nothing was added.", error: false });
         return;
-      }
-      if (caught instanceof ApiError && caught.code === "import_active") {
-        const id = caught.details.importId;
-        if (typeof id === "string") {
-          setElsewhere(id);
-          return;
-        }
       }
       setNotice({
         title: "The zip could not be sent",
@@ -132,7 +127,8 @@ export function ChooseZip({
         <div className="space-y-3">
           <p className="text-sm text-neutral-800">
             <span className="font-medium break-all">{sending.file.name}</span>. Keep this page open
-            until it is sent. Nothing is added yet.
+            until it is sent: leaving it, also with the browser's Back button, ends it. Nothing is
+            added yet.
           </p>
           <ProgressBar
             value={progress.total > 0 ? progress.loaded / progress.total : null}
@@ -159,12 +155,11 @@ export function ChooseZip({
     );
   }
 
-  const openId = active?.id ?? elsewhere;
-  if (openId !== null) {
+  if (active) {
     return (
       <Alert tone="info" title="An import of this layer isn't over yet">
         <p>Only one can go on at a time. Finish it or cancel it, then add more photos.</p>
-        <Link href={importPage(layer.id, openId)} className="mt-1 inline-block underline">
+        <Link href={importPage(layer.id, active.id)} className="mt-1 inline-block underline">
           Open it
         </Link>
       </Alert>
@@ -314,12 +309,13 @@ function NameExamples() {
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <ExampleTable
-          title="The photo is named after the feature"
+          title="The photo, or its folder, is named after the feature"
           head={["Photo", "Code of the feature"]}
           rows={[
+            ["A-12/1.jpg", "A-12"],
+            ["A-12/2.jpg", "A-12"],
             ["A-12.jpg", "A-12"],
             ["A-12_1.jpg", "A-12"],
-            ["A-12/front.jpg", "A-12"],
           ]}
         />
         <ExampleTable

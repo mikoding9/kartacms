@@ -22,6 +22,7 @@ export const PAGE = `/layers/${LAYER.id}/photos`;
 const NONE: ImportCounts = {
   files: 0,
   added: 0,
+  toAdd: 0,
   skipped: 0,
   refused: 0,
   unmatched: 0,
@@ -73,7 +74,7 @@ export const makePreview = ({
   field: "code",
   way: "name_has_value",
   suggested: true,
-  other: { way: "field_has_name", matched: 0 },
+  others: [],
   fingerprint: "print-1",
   examples: [
     { path: "north/A-12_1.jpg", value: "A-12", featureId: "7", title: "Old oak" },

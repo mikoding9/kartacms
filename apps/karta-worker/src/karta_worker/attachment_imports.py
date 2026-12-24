@@ -27,7 +27,7 @@ import psycopg
 from karta_worker import gdal
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
-from karta_worker.storage import Storage
+from karta_worker.storage import Storage, StorageError
 from karta_worker.untrusted_zip import ZipRefused
 
 log = logging.getLogger(__name__)
@@ -57,16 +57,24 @@ UPDATE karta.attachment_imports SET status = %(status)s::karta.attachment_import
   finished_at = CASE WHEN %(status)s = 'preview' THEN NULL ELSE now() END
 WHERE id = %(id)s
 """
-# Not while a job for it is open: another attempt may be at work.
-FREE_SQL = """
+FAIL_SQL = """
 UPDATE karta.attachment_imports i SET status = 'failed', error = %(error)s,
   finished_at = now(), updated_at = now()
 WHERE i.id = %(id)s AND i.status = %(status)s::karta.attachment_import_status
+"""
+# Not while a job for it is open: another attempt may be at work.
+FREE_SQL = f"""{FAIL_SQL}
   AND NOT EXISTS (
     SELECT 1 FROM karta.jobs j
     WHERE j.type IN ('attachment_import_read', 'attachment_import')
       AND j.status IN ('queued', 'running') AND lower(j.payload ->> 'import_id') = i.id::text
   )
+"""  # noqa: S608 (fixed text, no input)
+# As karta-app's `dropZip`: the zip's address works for a while longer, and karta-app deletes
+# what still arrives for an aborted upload. Without the row nobody would know of it.
+DROP_ZIP_SQL = """
+UPDATE karta.uploads SET status = 'aborted', multipart_upload_id = NULL, updated_at = now()
+WHERE id = %s AND for_attachments AND status <> 'aborted'
 """
 IS_OVER_SQL = """
 SELECT NOT EXISTS (
@@ -109,6 +117,10 @@ class Over(Exception):
 
 class Busy(Exception):
     """The database had other work for longer than we wait."""
+
+
+# Gone for now: what the run did is kept, and another attempt may find them back.
+_AWAY = (StorageError, OSError, psycopg.OperationalError, psycopg.InterfaceError, Busy)
 
 
 def end_by_replace(conn: psycopg.Connection[Any], layer_id: str) -> None:
@@ -287,8 +299,7 @@ class ImportRun:
             # Out of time, or the worker shuts down: a person's stop ends the job first.
             if not self.last_try:
                 raise Interrupted(self.job_id) from why
-            self.job.fail("The task runner stopped the job (timed out or cancelled).")
-            self._free(self.ran_out)
+            self._fail("The task runner stopped the job (timed out or cancelled).", self.ran_out)
             return {"status": "stopped"}
         log.info("job %s was cancelled, or another run has it", self.job_id)
         self._free(self.ran_out)
@@ -300,12 +311,30 @@ class ImportRun:
             if not self._is_mine():
                 self._free(self.fault)
                 return {"status": "cancelled"}
-            self.job.fail("The import failed; see the worker log.")
-        except psycopg.OperationalError as gone:
-            # Nothing can be recorded without the database. The next attempt may find it.
+            if isinstance(e, _AWAY) and not self.last_try:
+                raise Interrupted(self.job_id) from e
+            self._fail("The import failed; see the worker log.", self.fault)
+        except (psycopg.OperationalError, psycopg.InterfaceError) as gone:
+            # Nothing can be recorded without the database. The next attempt may find it; after
+            # the last one, the cleanup ends the import.
             raise Interrupted(self.job_id) from gone
-        self._free(self.fault)
         raise ImportFailed("internal error") from e
+
+    def _fail(self, message: str, error: str) -> None:
+        """The job and the import fail together: one alone would block the layer for ever."""
+
+        def fail(conn: psycopg.Connection[Any]) -> None:
+            conn.execute(FAIL_SQL, {"id": self.id, "status": self.status, "error": error})
+            held = conn.execute(HOLD_JOB_SQL, (self.job_id, self.attempt)).fetchone()
+            if held is None or not self.job.fail(message, conn):
+                raise JobNotRunning(self.job_id)
+
+        try:
+            self.transaction(fail)
+        except JobNotRunning:  # cancelled this very moment, or another attempt has begun
+            self._free(error)
+            return
+        self._delete_zip_if_over()
 
     def _free(self, error: str) -> None:
         """Nobody works on the import any more, so the layer must not wait for it."""
@@ -327,21 +356,19 @@ class ImportRun:
             self.delete_zip()
 
     def delete_zip(self) -> None:
-        """The object first: while the row is there, the cleanup knows of it."""
+        """The object first: until the row says ``aborted``, the cleanup tries again."""
         if self.zip_key is None:
             return
         try:
             self.storage.delete(self.zip_key)
             with self.db.connect() as conn:
-                conn.execute(
-                    "DELETE FROM karta.uploads WHERE id = %s AND for_attachments",
-                    (self.upload_id,),
-                )
+                conn.execute(DROP_ZIP_SQL, (self.upload_id,))
         except Exception:
             log.exception("job %s: could not delete the zip; cleanup removes it", self.job_id)
 
 
 __all__ = [
+    "DROP_ZIP_SQL",
     "REPLACED",
     "Busy",
     "ImportFailed",

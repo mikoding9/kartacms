@@ -19,6 +19,8 @@ const a = schema.attachments;
 const files = schema.attachmentImportFiles;
 
 export type Way = (typeof schema.attachmentImportWay.enumValues)[number];
+/** The ways, the first of equals first. */
+export const WAYS: readonly Way[] = schema.attachmentImportWay.enumValues;
 
 export const PREVIEW_OUTCOMES = [
   "matched",
@@ -52,81 +54,149 @@ const SPACES = " \t\n\r\f\v\u00a0\u3000\ufeff";
 const trimmed = (text: SQL): SQL => sql`btrim(${text}, ${SPACES}::text)`;
 
 /**
- * How values and names are compared. Both sides go through it: PostgreSQL and the
- * worker may lower a letter differently. Text of single bytes is NFC already.
+ * How values and names are compared. Both sides go through it: the worker gives the
+ * names as they are written, and only PostgreSQL lowers letters. Text of single bytes is NFC already.
  */
 function compared(text: SQL): SQL {
   const t = trimmed(text);
-  return sql`lower(case when octet_length(${t}) = length(${t}) then ${t}
+  return sql`lower(case when octet_length(${text}) = length(${text}) then ${t}
     else normalize(${t}, NFC) end)`;
 }
 
-/** The parts of a field that lists file names: between `,` and `;`, without folders. */
-const partsSql = (value: SQL): SQL => sql`(
-  select split_part(p, '/', -1) as part
-  from unnest(string_to_array(translate(${value}, ';\\', ',/'), ',')) as p)`;
+/**
+ * The file names a field holds, without folders: what lies between `,` and `;`, and,
+ * where there is one of these, the whole value too, since a file's name may have a comma.
+ * Not when a `/` follows it: then the end would pass for the whole.
+ *
+ * Each `from` gives rows of `p`, whose name is `partName`. They stand side by side in a
+ * lateral query, without a `where` or a query inside: only then does PostgreSQL remember
+ * the names of a value that many features have, which is several times faster. So `when`
+ * is in here.
+ */
+const partsOf = (value: SQL, when = sql`true`): { from: SQL; whole: SQL }[] => [
+  {
+    from: sql`unnest(case when ${when}
+      then string_to_array(translate(${value}, ';\\', ',/'), ',') end) as p`,
+    whole: sql`false`,
+  },
+  {
+    from: sql`unnest(case when translate(${value}, ',;', '') <> ${value}
+      and translate(${value}, '\\', '/') !~ '[,;].*/' then array[translate(${value}, '\\', '/')] end) as p`,
+    whole: sql`true`,
+  },
+];
+const partName = sql`split_part(p, '/', -1)`;
 
 const fieldText = (field: string): SQL => sql`t.${sql.identifier(field)}::text`;
+
+/** A row for each name of each file: n, kind (name, folder or file), name, and its place. */
+const namesSql = (importId: string, kinds: readonly ("name" | "folder" | "file")[]): SQL => {
+  const columns = { name: files.valueNames, folder: files.folderNames, file: files.fileNames };
+  const each = kinds.map(
+    (kind) => sql`select ${files.n} as n, ${kind}::text as kind, ${columns[kind]} as names
+      from ${files} where ${files.importId} = ${importId}::uuid and ${files.status} <> 'unusable'`,
+  );
+  return sql`select f.n, f.kind, ${compared(sql`u.name`)} as name, u.ord
+    from (${sql.join(each, sql` union all `)}) f
+    cross join lateral unnest(f.names) with ordinality as u(name, ord)`;
+};
 
 /**
  * The statement's CTEs, without the word `with`. The last, `match`, has a row for
  * each file: n, path, size, outcome, problem, value (as the field says it),
  * feature_id (only where it is one feature) and shortened (not by its first name).
+ *
+ * In the way `name_has_value` a file has two hits, by its name and by its folder,
+ * and both must be of the same feature: photos numbered 1, 2, 3 in a folder for
+ * each tree would else go to the trees 1, 2 and 3.
  */
 export function matchSql(m: Matching): SQL {
   const value = fieldText(m.field);
-  const byValue = m.way === "name_has_value";
-  const names = byValue ? files.valueNames : files.fileNames;
-  const values = byValue
-    ? sql`select t.ctid as row, t.${sql.identifier(m.data.idColumn)}::text as fid,
-            ${trimmed(value)} as value, ${compared(value)} as name
-          from ${m.table} t where ${value} is not null`
-    : sql`select t.ctid, t.${sql.identifier(m.data.idColumn)}::text,
-            ${trimmed(sql`x.part`)}, ${compared(sql`x.part`)}
-          from ${m.table} t cross join lateral ${partsSql(value)} x`;
+  const id = sql`t.${sql.identifier(m.data.idColumn)}::text`;
+  const byFile = m.way === "field_has_name";
+  const values = byFile
+    ? sql`select t.ctid as row, ${id} as fid, ${trimmed(sql`x.part`)} as value, x.name, x.whole
+          from ${m.table} t cross join lateral (${sql.join(
+            partsOf(value).map(
+              ({ from, whole }) =>
+                sql`select ${partName} as part, ${compared(partName)} as name, ${whole} as whole
+                  from ${from}`,
+            ),
+            sql` union all `,
+          )}) x`
+    : sql`select t.ctid as row, ${id} as fid, ${trimmed(value)} as value,
+            ${compared(value)} as name, true as whole
+          from ${m.table} t where ${value} is not null`;
+  // `one`: the hit by what the way goes by first. `other`: by the folder, beside the name.
+  const kinds = {
+    name_has_value: "name",
+    folder_has_value: "folder",
+    field_has_name: "file",
+  } as const;
+  const kind = kinds[m.way];
+  const beside = m.way === "name_has_value";
   const field = sql`${m.field}::text`;
-  const nothing = byValue
-    ? sql`format('No feature has this name in “%s”.', ${field})`
-    : sql`format('No feature names this file in “%s”.', ${field})`;
+  const nothing = {
+    name_has_value: sql`format('No feature has this name in “%s”.', ${field})`,
+    folder_has_value: sql`case when foldered
+      then format('No feature has the name of its folder in “%s”.', ${field})
+      else 'It lies in no folder that could name its feature.' end`,
+    field_has_name: sql`format('No feature names this file in “%s”.', ${field})`,
+  }[m.way];
   return sql`
     files as materialized (
       select ${files.n} as n, ${files.path} as path, ${files.size} as size,
         ${files.contentHash} as content_hash, ${files.status} = 'unusable' as unusable,
-        ${files.problem} as problem, ${names} as names
+        ${files.problem} as problem, cardinality(${files.folderNames}) > 0 as foldered
       from ${files} where ${files.importId} = ${m.importId}::uuid
     ),
-    names as materialized (
-      select f.n, ${compared(sql`u.name`)} as name, u.ord
-      from files f cross join lateral unnest(f.names) with ordinality as u(name, ord)
-      where not f.unusable
-    ),
+    names as materialized (${namesSql(m.importId, beside ? ["name", "folder"] : [kind])}),
     -- Not materialized: then it is known to be unique, and the table's values are looked
     -- up in it. Otherwise they may all be sorted, which takes half a minute for many rows.
     wanted as not materialized (
       select name, count(distinct n) as files from names where name <> '' group by name
     ),
-    field_values (row, fid, value, name) as (${values}),
-    hits as materialized (
-      select v.name, min(v.row) <> max(v.row) as several,
-        min(v.fid collate "C") as fid, min(v.value collate "C") as value
+    -- \`offset 0\` keeps the join with \`wanted\` out of the split of each value, where it
+    -- would be made again for every feature.
+    field_values as (${values} offset 0),
+    -- Of a feature whose whole value is a file's name, the parts say nothing.
+    found_values as (
+      select v.*, ${
+        byFile ? sql`v.whole or not bool_or(v.whole) over (partition by v.row)` : sql`true`
+      } as counts
       from field_values v join wanted w on w.name = v.name
-      group by v.name
     ),
-    -- The first of its names that any feature has, also when several have it.
-    best as (
-      select distinct on (s.n) s.n, s.ord, h.several, h.fid, h.value,
-        ${byValue ? sql`false` : sql`w.files > 1`} as twins
+    hits as materialized (
+      select name, min(row) as row, min(row) <> max(row) as several,
+        min(fid collate "C") as fid, min(value collate "C") as value
+      from found_values where counts group by name
+    ),
+    -- Of each kind, the first of its names that any feature has, also when several have it.
+    best as materialized (
+      select distinct on (s.n, s.kind) s.n, s.kind, s.ord, h.row, h.several, h.fid, h.value,
+        ${byFile ? sql`w.files > 1` : sql`false`} as twins
       from names s join hits h on h.name = s.name join wanted w on w.name = s.name
-      order by s.n, s.ord
+      order by s.n, s.kind, s.ord
+    ),
+    told as (
+      select coalesce(one.n, other.n) as n, one.ord,
+        coalesce(one.value, other.value) as value,
+        case when one.n is null then other.fid else one.fid end as fid,
+        coalesce(one.twins, false) as twins,
+        case when one.n is null then other.several else one.several end as several,
+        -- A folder that several features have is not the name's feature either.
+        coalesce(one.row <> other.row or (other.several and not one.several), false) as apart
+      from (select * from best where kind = ${kind}::text) one
+      full join (select * from best where kind <> ${kind}::text) other on other.n = one.n
     ),
     placed as (
-      select f.*, b.ord, b.value, b.several, b.twins, b.fid,
+      select f.*, b.ord, b.value, b.several, b.twins, b.apart, b.fid,
         case when f.unusable then 'unusable'
           when b.n is null then 'unmatched'
-          when b.several or b.twins then 'several'
+          when b.several or b.twins or b.apart then 'several'
           -- Its feature has no id to bind a photo to.
           when b.fid is null then 'unmatched' end as settled
-      from files f left join best b on b.n = f.n
+      from files f left join told b on b.n = f.n
     ),
     live as materialized (
       select ${a.featureId} as fid, count(*) as n, array_agg(${a.contentHash}) as hashes
@@ -153,13 +223,14 @@ export function matchSql(m: Matching): SQL {
     match as materialized (
       select n, path, size, outcome, value,
         case when settled is null then fid end as feature_id,
-        coalesce(ord > 1, false) as shortened,
+        ${beside ? sql`coalesce(ord, 2) > 1` : sql`false`} as shortened,
         case outcome
           when 'unusable' then problem
           when 'unmatched' then case when value is null then ${nothing}
             else 'The feature it belongs to has no id.' end
           when 'several' then case when several
             then format('Several features have “%s”.', left(value, 200))
+            when apart then 'The name and the folder belong to different features.'
             else 'Two files have this name.' end
           when 'over_limit' then format('The feature would get more than %s photos and files.',
             ${m.perFeature}::integer)
@@ -173,6 +244,10 @@ export function matchSql(m: Matching): SQL {
 /** Which files go where, in one number: the same only for the same result. */
 export const resultHashSql: SQL = sql`encode(sha256(convert_to(coalesce(
   string_agg(jsonb_build_array(n, outcome, feature_id)::text, '' order by n), ''), 'UTF8')), 'hex')`;
+
+/** The feature of each file that has one, and whether it would be added, to compare ways. */
+export const sentSql: SQL = sql`coalesce(json_agg(json_build_array(
+  n, feature_id, outcome = 'matched')) filter (where feature_id is not null), '[]')`;
 
 /** `counts` of a preview, over `match`. */
 export const countsSql: SQL = sql`json_build_object(
@@ -216,59 +291,78 @@ export function examplesSql(
 }
 
 /**
- * For the suggestion, in one pass over the table: how many files find one feature
- * by each of the fields, in each way. Rows of i (the field's place), way, files.
+ * For the suggestion: how many files find one feature
+ * by each of the fields, in each way, by the rules of `matchSql`. A row for each
+ * field that any file's name is in: i (its place), and a number for each way.
  */
 export function suggestSql(
   importId: string,
   table: SQL,
   fields: readonly Pick<LayerAttribute, "name" | "type">[],
 ): SQL {
-  const values = fields.flatMap(({ name, type }, i) => {
-    const value = fieldText(name);
-    const at = sql`${i}::integer`;
-    const byValue = sql`select ${at}, 'name_has_value', ${compared(value)}`;
+  // A value has mostly neither parts nor folders, and is compared once for both sides.
+  const value = sql`t.value`;
+  const plain = sql`translate(${value}, ',;/\\', '') = ${value}`;
+  const all = (asFile: SQL) => sql`select true, ${asFile}, ${compared(value)}, true`;
+  const parts = partsOf(value, sql`not (${plain})`).map(
+    ({ from, whole }) => sql`select false, true, ${compared(partName)}, ${whole} from ${from}`,
+  );
+  const values = fields.map(({ name, type }, i) => {
     // A whole number is no file's name.
-    return attributeKind(type) === "text"
-      ? [
-          byValue,
-          sql`select ${at}, 'field_has_name', ${compared(sql`x.part`)} from ${partsSql(value)} x`,
-        ]
-      : [byValue];
+    const each =
+      attributeKind(type) === "text"
+        ? sql.join([all(plain), ...parts], sql` union all `)
+        : all(sql`false`);
+    return sql`select t.row, ${i}::integer, v.*
+      from (select t.ctid as row, ${fieldText(name)} as value from ${table} t) t
+      cross join lateral (${each}) v`;
   });
   return sql`
-    with names as materialized (
-      select f.n, f.way, ${compared(sql`u.name`)} as name, u.ord
-      from (
-        select ${files.n} as n, 'name_has_value' as way, ${files.valueNames} as names
-        from ${files} where ${files.importId} = ${importId}::uuid and ${files.status} <> 'unusable'
-        union all
-        select ${files.n}, 'field_has_name', ${files.fileNames}
-        from ${files} where ${files.importId} = ${importId}::uuid and ${files.status} <> 'unusable'
-      ) f cross join lateral unnest(f.names) with ordinality as u(name, ord)
-    ),
+    with names as materialized (${namesSql(importId, ["name", "folder", "file"])}),
     -- By the name alone, and not materialized: as in matchSql.
     wanted as not materialized (
-      select name, array_agg(distinct way) as ways,
-        count(distinct n) filter (where way = 'field_has_name') > 1 as twins
+      select name, array_agg(distinct kind = 'file') as in_file,
+        count(distinct n) filter (where kind = 'file') > 1 as twins
       from names where name <> '' group by name
     ),
+    found_values as (
+      select v.i, side.in_file, v.name, w.twins, v.row,
+        v.whole or not bool_or(v.whole) over (partition by v.i, side.in_file, v.row) as counts
+      -- \`offset 0\`: as in matchSql.
+      from (${sql.join(values, sql` union all `)} offset 0) as v(row, i, as_value, as_file, name, whole)
+      join wanted w on w.name = v.name
+      cross join lateral unnest(w.in_file) as side(in_file)
+      where case when side.in_file then v.as_file else v.as_value end
+    ),
     hits as materialized (
-      select v.i, v.way, v.name, (v.way = 'field_has_name' and bool_or(w.twins)) or min(t.ctid) <> max(t.ctid) as several
-      from ${table} t
-      cross join lateral (${sql.join(values, sql` union all `)}) as v(i, way, name)
-      join wanted w on w.name = v.name and v.way = any(w.ways)
-      group by v.i, v.way, v.name
+      select i, in_file, name, min(row) as row,
+        (in_file and bool_or(twins)) or min(row) <> max(row) as several
+      from found_values where counts group by i, in_file, name
     ),
     best as (
-      select distinct on (h.i, s.way, s.n) h.i, s.way, h.several
-      from names s join hits h on h.way = s.way and h.name = s.name
-      order by h.i, s.way, s.n, s.ord
+      select distinct on (h.i, s.n, s.kind) h.i, s.n, s.kind, h.row, h.several
+      from names s join hits h on h.in_file = (s.kind = 'file') and h.name = s.name
+      order by h.i, s.n, s.kind, s.ord
+    ),
+    told as (
+      select i, n,
+        bool_and(not several) filter (where kind <> 'file')
+          and min(row) filter (where kind <> 'file') = max(row) filter (where kind <> 'file')
+          as name_has_value,
+        bool_and(not several) filter (where kind = 'folder') as folder_has_value,
+        bool_and(not several) filter (where kind = 'file') as field_has_name
+      from best group by i, n
     )
-    select i, way, (count(*) filter (where not several))::integer as files
-    from best group by i, way`;
+    select i, ${sql.join(
+      WAYS.map((way) => {
+        const column = sql.identifier(way);
+        return sql`(count(*) filter (where ${column}))::integer as ${column}`;
+      }),
+      sql`, `,
+    )}
+    from told group by i`;
 }
 
 /** A page of `match`, as the list of files shows it. */
-export const matchedFileColumns: SQL = sql`path, size::float8 as size, outcome, problem, value,
+export const matchedFileColumns: SQL = sql`n, path, size::float8 as size, outcome, problem, value,
   feature_id as "featureId"`;

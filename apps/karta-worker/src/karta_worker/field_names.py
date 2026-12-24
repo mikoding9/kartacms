@@ -110,6 +110,7 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("attachment_imports", "filename"): "a file name",
     ("attachment_imports", "error"): "text for people",
     ("attachment_import_files", "value_names"): "what a field may say, not its name",
+    ("attachment_import_files", "folder_names"): "what a field may say, not its name",
     ("attachment_import_files", "file_names"): "file names",
     ("maps", "opened_layer_ids"): "ids",
     ("maps", "view"): "a position",

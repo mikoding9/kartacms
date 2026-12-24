@@ -217,6 +217,7 @@ export async function importWork(
 const NOT_PROCESSED = "The file could not be processed. Add it again.";
 
 const NOT_READ = "The zip could not be read. Send it again.";
+const READING_CANCELLED = "Reading the zip was cancelled. Send it again to go on.";
 const NOT_FINISHED =
   "It ended before all files were added. Send the same zip again: files that are there already are skipped.";
 
@@ -255,7 +256,10 @@ export async function releaseAttachments(
   await endImport(tx, job, options.cancelled ?? false);
 }
 
-/** An import whose job was cancelled by hand was stopped; else it failed. What it added stays. */
+/**
+ * An import whose job was cancelled by hand was stopped, or, while the zip was still
+ * being read, says so; else it failed. What it added stays.
+ */
 async function endImport(
   tx: DbOrTx,
   job: Pick<JobRow, "type" | "payload">,
@@ -269,7 +273,10 @@ async function endImport(
     .set({
       ...(cancelled && !reads
         ? { status: "stopped" }
-        : { status: "failed", error: reads ? NOT_READ : NOT_FINISHED }),
+        : {
+            status: "failed",
+            error: cancelled ? READING_CANCELLED : reads ? NOT_READ : NOT_FINISHED,
+          }),
       finishedAt: sql`now()`,
     })
     .where(and(eq(i.id, id), eq(i.status, reads ? "reading" : "importing")));

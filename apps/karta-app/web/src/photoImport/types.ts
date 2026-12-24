@@ -4,8 +4,12 @@ import type { CreateUploadResponse } from "../api/types.ts";
 export type ImportStatus =
   "uploading" | "reading" | "preview" | "importing" | "done" | "stopped" | "failed" | "undone";
 
-/** Which side was named after the other: the file's name holds the value, or the field the name. */
-export type ImportWay = "name_has_value" | "field_has_name";
+/**
+ * What says which feature a file belongs to: its name (or a folder's), only the folder
+ * it lies in, or the field, which holds the file's name.
+ */
+export const WAYS = ["name_has_value", "folder_has_value", "field_has_name"] as const;
+export type ImportWay = (typeof WAYS)[number];
 
 export interface PhotoImport {
   id: string;
@@ -25,13 +29,29 @@ export interface PhotoImport {
   finishedAt: string | null;
 }
 
+/** The files that are left out, by reason. */
+export interface LeftOutCounts {
+  unmatched: number;
+  several: number;
+  overLimit: number;
+  existing: number;
+  repeated: number;
+  unusable: number;
+}
+
+/** Coarser than the reasons, which the report asks for by itself. */
 export interface ImportCounts {
   files: number;
+  /** Those that matched when it was started. */
+  toAdd: number;
   added: number;
+  /** There already, or twice in the zip. */
   skipped: number;
   refused: number;
+  /** No feature, more than one, or one with too many. */
   unmatched: number;
   unusable: number;
+  /** Of `toAdd`, those it hasn't come to. */
   waiting: number;
 }
 
@@ -41,17 +61,11 @@ export interface CreateImportResponse {
   upload: CreateUploadResponse;
 }
 
-export interface PreviewCounts {
+export interface PreviewCounts extends LeftOutCounts {
   files: number;
   /** The files that would be added now, and to how many features. */
   matched: number;
   features: number;
-  unmatched: number;
-  several: number;
-  overLimit: number;
-  existing: number;
-  repeated: number;
-  unusable: number;
 }
 
 export interface PreviewExample {
@@ -68,7 +82,8 @@ export interface ImportPreview {
   way: ImportWay;
   /** Karta chose the field. */
   suggested: boolean;
-  other: { way: ImportWay; matched: number } | null;
+  /** The ways that would match something else. */
+  others: { way: ImportWay; matched: number }[];
   counts: PreviewCounts;
   /** Sent back with the start, so that only what was seen is added. */
   fingerprint: string;
@@ -85,7 +100,6 @@ export type FileOutcome =
   | "unmatched"
   | "unusable"
   | "added"
-  | "skipped"
   | "refused"
   | "waiting";
 

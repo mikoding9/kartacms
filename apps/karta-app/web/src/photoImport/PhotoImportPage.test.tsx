@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route } from "wouter";
 import type { Layer } from "../api/types.ts";
+import { AttachmentsSection } from "../layers/AttachmentsSection.tsx";
 import { createFakeXhr, type FakeXhrReply } from "../test/fakeXhr.ts";
 import { findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
@@ -100,7 +101,8 @@ describe("choosing a zip", () => {
 
   it("says what fits, who will see it and what removes it", async () => {
     setup(null);
-    expect(await screen.findByText("The photo is named after the feature")).toBeInTheDocument();
+    expect(await screen.findByText(/The photo, or its folder, is named/)).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "A-12/1.jpg A-12" })).toBeInTheDocument();
     expect(screen.getByText("The feature lists its photos")).toBeInTheDocument();
     expect(await screen.findByText(/at most 20 for a feature/)).toBeInTheDocument();
     expect(screen.getByText(/and 5,000 files/)).toBeInTheDocument();
@@ -116,6 +118,9 @@ describe("choosing a zip", () => {
       await screen.findByRole("heading", { name: "Looking into the zip" }),
     ).toBeInTheDocument();
     expect(current()).toBe(`${PAGE}/i1`);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Looking into the zip" })).toHaveFocus(),
+    );
     expect(sent("POST", IMPORTS)[0]?.body).toEqual({
       data: "token-1",
       filename: "trees.zip",
@@ -147,12 +152,15 @@ describe("choosing a zip", () => {
     await userEvent.click(await button("Send and check"));
     await screen.findByRole("progressbar", { name: "Sending the zip" });
     await waitFor(() => expect(xhr.requests).toHaveLength(1));
+    expect(screen.getByRole("heading", { name: "Sending the zip" })).toHaveFocus();
+    expect(screen.getByText(/the browser's Back button, ends it/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Elsewhere" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("Stop sending the zip?");
-    await answer("Cancel");
+    await answer("Keep sending");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await userEvent.click(await button("Cancel"));
     expect(await screen.findByText("Cancelled. Nothing was added.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Choose a zip/ })).toHaveFocus();
     expect(xhr.requests[0]?.aborted).toBe(true);
     expect(sent("POST", `${ONE}/stop`)).toHaveLength(1);
   });
@@ -184,6 +192,48 @@ describe("choosing a zip", () => {
     });
     await userEvent.click(await button("Start again"));
     expect(await screen.findByLabelText("Choose a zip")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Start again", "uploading"],
+    ["Cancel the import", "preview"],
+  ] as const)(
+    "%s on a page that is behind doesn't stop an import that runs",
+    async (name, status) => {
+      const view = setup(makeImport({ status }), {
+        routes: { [`GET ${ONE}/preview`]: { body: { preview: makePreview() } } },
+      });
+      const start = await button(name);
+      view.server.item = makeImport({ status: "importing", counts: { toAdd: 9, waiting: 9 } });
+      await userEvent.click(start);
+      if (status === "preview") await answer("Cancel the import");
+      expect(await screen.findByRole("heading", { name: "Adding the photos" })).toBeInTheDocument();
+      expect(view.sent("POST", `${ONE}/stop`)).toHaveLength(0);
+    },
+  );
+
+  it("offers the form again once the other import is over", async () => {
+    const view = sending(
+      {},
+      {
+        [`POST ${IMPORTS}`]: () => {
+          view.server.item = makeImport();
+          return {
+            status: 409,
+            body: { error: "import_active", message: "Busy.", importId: "i1" },
+          };
+        },
+      },
+    );
+    await choose();
+    await userEvent.click(await button("Send and check"));
+    expect(await screen.findByText(/isn't over yet/)).toBeInTheDocument();
+    view.server.item = makeImport({ status: "done" });
+    await userEvent.click(screen.getByRole("link", { name: "Open it" }));
+    await screen.findByRole("heading", { name: "The import is done" });
+    await userEvent.click(screen.getByRole("link", { name: "Add another zip" }));
+    expect(await screen.findByLabelText("Choose a zip")).toBeInTheDocument();
+    expect(screen.queryByText(/isn't over yet/)).not.toBeInTheDocument();
   });
 });
 
@@ -277,7 +327,10 @@ describe("the preview", () => {
                 ? makePreview({
                     field: "plot",
                     suggested: false,
-                    other: { way: "field_has_name", matched: 3 },
+                    others: [
+                      { way: "folder_has_value", matched: 1 },
+                      { way: "field_has_name", matched: 3 },
+                    ],
                     counts: { matched: 5, features: 5 },
                   })
                 : makePreview(),
@@ -288,6 +341,8 @@ describe("the preview", () => {
     await screen.findByText(/912 of 940/);
     await chooseOption(screen.getByRole("combobox", { name: /Which field/ }), "plot");
     expect(await screen.findByText("5 of 940 files match 5 features.")).toBeInTheDocument();
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getByText("This way 1 file matches.")).toBeInTheDocument();
     expect(screen.getByText("This way 3 files match.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "The field holds the file's name" }));
     await waitFor(() =>
@@ -306,7 +361,7 @@ describe("the preview", () => {
           view.server.item = makeImport({
             status: "importing",
             progress: 0.5,
-            counts: { files: 940, added: 456, waiting: 456, unmatched: 28 },
+            counts: { files: 940, toAdd: 912, added: 456, waiting: 456, unmatched: 28 },
           });
           return { body: { import: view.server.item } };
         },
@@ -345,6 +400,50 @@ describe("the preview", () => {
     await userEvent.click(await button("Add 900 photos and files"));
     await waitFor(() => expect(sent("POST", `${ONE}/start`)).toHaveLength(2));
     expect(sent("POST", `${ONE}/start`)[1]?.body).toMatchObject({ fingerprint: "print-2" });
+  });
+
+  it("is not asked for again by itself after it failed", async () => {
+    let ok = false;
+    const { sent } = setup(makeImport(), {
+      routes: {
+        [`GET ${ONE}/preview`]: () =>
+          ok
+            ? { body: { preview: makePreview() } }
+            : { status: 503, body: { error: "query_timed_out", message: "Slow." } },
+      },
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await screen.findByText(/took too long/);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(sent("GET", `${ONE}/preview`)).toHaveLength(1);
+    ok = true;
+    await userEvent.click(await button("Try again"));
+    expect(await screen.findByText(/912 of 940/)).toBeInTheDocument();
+  });
+
+  it("lists a file twice when the zip has it twice", async () => {
+    const twice = {
+      path: "a.jpg",
+      size: 5,
+      outcome: "unmatched",
+      problem: null,
+      value: null,
+      featureId: null,
+    };
+    const complain = vi.spyOn(console, "error").mockImplementation(() => {});
+    setup(makeImport(), {
+      routes: {
+        [`GET ${ONE}/preview`]: { body: { preview: makePreview() } },
+        [`GET ${ONE}/files`]: { body: { files: [twice, twice], total: 2 } },
+      },
+    });
+    await userEvent.click(await button("No feature found (28)"));
+    expect(await screen.findAllByText("a.jpg")).toHaveLength(2);
+    expect(complain).not.toHaveBeenCalled();
   });
 
   it("offers another field when the chosen one is gone", async () => {
@@ -411,6 +510,9 @@ describe("the preview", () => {
     await answer("Cancel the import");
     await findToast("The import was cancelled. Nothing was added.");
     expect(view.current()).toBe(PAGE);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /Choose a zip/ })).toHaveFocus(),
+    );
   });
 
   it("downloads every file left out", async () => {
@@ -457,7 +559,11 @@ describe("the preview", () => {
 describe("while it adds, and afterwards", () => {
   it("stops after asking, and says that what was added stays", async () => {
     const view = setup(
-      makeImport({ status: "importing", progress: 0.3, counts: { added: 300, waiting: 612 } }),
+      makeImport({
+        status: "importing",
+        progress: 0.3,
+        counts: { toAdd: 912, added: 300, waiting: 612 },
+      }),
       {
         routes: {
           [`POST ${ONE}/stop`]: () => {
@@ -491,8 +597,12 @@ describe("while it adds, and afterwards", () => {
       }),
       {
         routes: {
-          [`GET ${ONE}/files`]: {
+          [`GET ${ONE}/files`]: ({ url }) => ({
             body: {
+              total:
+                { over_limit: 24, unmatched: 1 }[
+                  new URL(url, "http://x").searchParams.get("status") ?? ""
+                ] ?? 0,
               files: [
                 {
                   path: "A-12.jpg",
@@ -503,9 +613,8 @@ describe("while it adds, and afterwards", () => {
                   featureId: "12",
                 },
               ],
-              total: 1,
             },
-          },
+          }),
           [`POST ${ONE}/undo`]: () => {
             view.server.item = makeImport({ status: "undone", counts });
             return { body: { removed: 910 } };
@@ -515,6 +624,8 @@ describe("while it adds, and afterwards", () => {
     );
     expect(await screen.findByText("912 photos and files were added.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Could not be added (3)" })).toBeInTheDocument();
+    expect(await button("Too many for one feature (24)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No feature found (1)" })).toBeInTheDocument();
     await userEvent.click(await button("Added (912)"));
     expect(await screen.findByText("Code A-12")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the data" })).toHaveAttribute(
@@ -529,6 +640,8 @@ describe("while it adds, and afterwards", () => {
     await findToast("The import was undone: 910 photos and files removed.");
     const heading = await screen.findByRole("heading", { name: "The import was undone" });
     await waitFor(() => expect(heading).toHaveFocus());
+    // Some may have been restored or deleted since.
+    expect(screen.getByText("What it had added was removed.")).toBeInTheDocument();
   });
 
   it("says why an import failed", async () => {
@@ -571,6 +684,28 @@ describe("in the layer's section", () => {
     );
     expect(screen.getByText(/Nothing is added yet/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Add many photos…" })).not.toBeInTheDocument();
+  });
+
+  it("counts the photos again once the import is over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const summary = `/api/layers/${LAYER.id}/attachments/summary`;
+      let item = makeImport({ status: "importing", counts: { toAdd: 3, waiting: 3 } });
+      stubFetch({
+        [`GET ${IMPORTS}`]: () => ({ body: { imports: [item] } }),
+        [`GET ${summary}`]: () => ({ body: { count: item.counts.added, bytes: 1024 } }),
+        [`GET /api/layers/${LAYER.id}/schedule`]: { body: { schedule: null } },
+      });
+      renderAt("/", <AttachmentsSection layer={LAYER} />);
+      expect(await screen.findByText("No photos or files yet.")).toBeInTheDocument();
+      await screen.findByText("Adding: 0 of 3");
+      item = makeImport({ status: "done", counts: { toAdd: 3, added: 3 } });
+      await act(() => vi.advanceTimersByTimeAsync(2500));
+      expect(await screen.findByText("3 photos and files were added.")).toBeInTheDocument();
+      expect(await screen.findByText("3 photos and files, 1 KB.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("still lists them when photos and files are off", async () => {

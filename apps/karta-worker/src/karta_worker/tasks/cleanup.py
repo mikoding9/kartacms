@@ -62,12 +62,14 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    ``attachments/<layer id>/<attachment id>/<file>`` that no row points at, also
    beside those of an attachment that is in use, once older than the grace period and
    when no job for the attachment is open and no import adds photos to the layer.
-13. **Imports of photos** (D-190): one that nobody answered for a day (or whose zip never
-   came, or was never read), unless a job for it is open: the zip, its upload's row, then
-   the import. (Of a zip that never arrived, karta-app sees to the upload; its row goes
-   after 8 days.) The row of a finished one 30 days after its end; what it added stays. And
-   zips that no import waits for, after the grace period. Storage errors in steps 11 to
-   13 are logged and counted (``attachment_errors``), and the run goes on.
+13. **Imports of photos** (D-190): one that is adding files and has no open job any more
+   ends as failed. One that nobody answered for a day, or whose zip was never read, goes
+   with its zip, unless a job for it is open; while its zip is being sent, karta-app
+   watches over it. The row of a finished one goes 30 days after its end; what it added
+   stays. Zips that no import waits for go after the grace period: the file is deleted
+   and the upload aborted, and its row goes 8 days later, when nothing can arrive for it
+   any more. Storage errors in steps 11 to 13 are logged and counted
+   (``attachment_errors``), and the run goes on.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -95,11 +97,13 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
+from karta_worker.attachment_imports import DROP_ZIP_SQL
 from karta_worker.attachments import BELONGS_SQL
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.schedule import crons_from_env
 from karta_worker.storage import Storage
+from karta_worker.tasks import attachment_import
 
 log = logging.getLogger(__name__)
 
@@ -292,10 +296,15 @@ WHERE i.status = 'importing'
 IMPORT_ANSWER_HOURS = 24
 IMPORT_KEEP_DAYS = 30
 _IMPORT_ACTIVE = "i.status IN ('uploading', 'reading', 'preview', 'importing')"
+# While its zip is being sent only the upload's row changes. karta-app aborts one that
+# stands still for a day, and deletes its import with it.
 _IMPORT_GONE = f"""
 (%(layers)s::uuid[] IS NULL OR i.layer_id = ANY(%(layers)s::uuid[])) AND (
   (i.status IN ('uploading', 'reading', 'preview')
     AND i.updated_at <= now() - make_interval(hours => {IMPORT_ANSWER_HOURS})
+    AND NOT (i.status = 'uploading' AND EXISTS (
+      SELECT 1 FROM karta.uploads u WHERE u.id = i.upload_id AND u.status = 'pending'
+    ))
     AND NOT EXISTS (
       SELECT 1 FROM karta.jobs j
       WHERE j.type = 'attachment_import_read' AND j.status IN ('queued', 'running')
@@ -313,16 +322,28 @@ LOCK_IMPORT_SQL = f"""
 SELECT i.upload_id FROM karta.attachment_imports i
 WHERE i.id = %(id)s AND {_IMPORT_GONE} FOR UPDATE SKIP LOCKED
 """  # noqa: S608 (fixed text, no input)
-# One that didn't arrive is karta-app's: it aborts it after a day, and for a week more
-# deletes what still arrives. It needs the row for both.
-_ZIP_SETTLED = """
-u.multipart_upload_id IS NULL
-AND (u.status NOT IN ('pending', 'aborted') OR u.updated_at <= now() - interval '8 days')
+# Its job is over and it isn't: the worker was killed for good, or lost the database.
+END_IMPORTS_SQL = """
+UPDATE karta.attachment_imports i SET status = 'failed', error = %(error)s,
+  finished_at = now(), updated_at = now()
+WHERE i.status = 'importing' AND i.updated_at <= now() - interval '10 minutes'
+  AND (%(layers)s::uuid[] IS NULL OR i.layer_id = ANY(%(layers)s::uuid[]))
+  AND NOT EXISTS (
+    SELECT 1 FROM karta.jobs j
+    WHERE j.type = 'attachment_import' AND j.status IN ('queued', 'running')
+      AND lower(j.payload ->> 'import_id') = i.id::text
+  )
+RETURNING i.id
 """
+# A zip that didn't arrive (`pending`) is karta-app's, which aborts it after a day. For a
+# week it deletes what still arrives for an aborted one, and needs the row to know of it.
 # In a run for some layers, only what their imports name: a zip has no layer of its own.
 _ZIP_UNUSED = f"""
-u.for_attachments AND u.updated_at <= now() - make_interval(secs => %(grace)s)
-AND {_ZIP_SETTLED}
+u.for_attachments AND (
+  (u.status NOT IN ('pending', 'aborted')
+    AND u.updated_at <= now() - make_interval(secs => %(grace)s))
+  OR (u.status = 'aborted' AND u.updated_at <= now() - interval '8 days')
+)
 AND NOT EXISTS (
   SELECT 1 FROM karta.attachment_imports i WHERE i.upload_id = u.id AND {_IMPORT_ACTIVE}
 )
@@ -333,7 +354,7 @@ AND (%(layers)s::uuid[] IS NULL OR EXISTS (
 """  # noqa: S608 (fixed text, no input)
 ZIPS_SQL = f"SELECT u.id FROM karta.uploads u WHERE {_ZIP_UNUSED} ORDER BY u.created_at"  # noqa: S608
 LOCK_ZIP_SQL = f"""
-SELECT u.id, u.storage_key FROM karta.uploads u
+SELECT u.id, u.storage_key, u.status::text AS status FROM karta.uploads u
 WHERE u.id = %(id)s AND {_ZIP_UNUSED} FOR UPDATE SKIP LOCKED
 """  # noqa: S608 (fixed text, no input)
 # Retired tables (D-117): past the grace period, in the data schema, unused.
@@ -545,6 +566,7 @@ def cleanup(
         "deleted_feature_edits": 0,
         "deleted_attachments": 0,
         "deleted_attachment_files": 0,
+        "ended_attachment_imports": 0,
         "deleted_attachment_imports": 0,
         "deleted_attachment_zips": 0,
         "attachment_errors": 0,
@@ -913,6 +935,13 @@ def cleanup_attachment_imports(
     if layers == []:
         return True
     params = {"layers": layers, "grace": grace.total_seconds()}
+    with db.connect() as conn:
+        ended = conn.execute(
+            END_IMPORTS_SQL, {"error": attachment_import.AttachmentImport.fault, **params}
+        ).fetchall()
+    counts["ended_attachment_imports"] += len(ended)
+    for row in ended:
+        log.warning("cleanup: import of photos %s had no job any more; ended it", row["id"])
     # The imports first: a zip that one of them named may go in the same run then.
     for query, delete in ((IMPORTS_SQL, _delete_import), (ZIPS_SQL, _delete_unused_zip)):
         with db.connect() as conn:
@@ -943,8 +972,8 @@ def _delete_import(
     size = 0
     if found["upload_id"] is not None:
         zipped = conn.execute(
-            f"SELECT u.id, u.storage_key FROM karta.uploads u WHERE u.id = %s "  # noqa: S608
-            f"AND u.for_attachments AND {_ZIP_SETTLED} FOR UPDATE",
+            "SELECT id, storage_key, status::text AS status FROM karta.uploads WHERE id = %s "
+            "AND for_attachments AND status NOT IN ('pending', 'aborted') FOR UPDATE",
             (found["upload_id"],),
         ).fetchone()
         if zipped is not None:
@@ -965,10 +994,13 @@ def _delete_unused_zip(
 def _delete_zip(
     conn: psycopg.Connection[Any], storage: Storage, zipped: Any, counts: dict[str, int]
 ) -> int:
-    """The object, then the upload's row, which is locked."""
+    """The object; the upload, which is locked, is aborted, and its row goes a week later."""
     size = _object_size(storage, str(zipped["storage_key"]))
     storage.delete(str(zipped["storage_key"]))
-    conn.execute("DELETE FROM karta.uploads WHERE id = %s", (zipped["id"],))
+    if zipped["status"] == "aborted":
+        conn.execute("DELETE FROM karta.uploads WHERE id = %s", (zipped["id"],))
+        return size
+    conn.execute(DROP_ZIP_SQL, (zipped["id"],))
     counts["deleted_attachment_zips"] += 1
     log.info("cleanup: deleted zip of photos %s", zipped["storage_key"])
     return size

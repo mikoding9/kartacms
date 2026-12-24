@@ -42,7 +42,9 @@ import {
   matchSql,
   PREVIEW_OUTCOMES,
   resultHashSql,
+  sentSql,
   suggestSql,
+  WAYS,
   type Way,
 } from "./matching.js";
 
@@ -57,8 +59,10 @@ type ImportRow = typeof i.$inferSelect;
 const UNDO_DAYS = 30;
 /** How many imports of a layer are listed. */
 const LIST_LIMIT = 20;
-/** What a file's outcome can be once the import has started. */
-export const STARTED_OUTCOMES = [
+/** The numbers of an import's files; `toAdd` are those that were to be added at its start. */
+export const IMPORT_COUNTS = [
+  "files",
+  "toAdd",
   "added",
   "skipped",
   "refused",
@@ -66,7 +70,11 @@ export const STARTED_OUTCOMES = [
   "unusable",
   "waiting",
 ] as const;
-export const FILE_OUTCOMES = [...new Set([...PREVIEW_OUTCOMES, ...STARTED_OUTCOMES])];
+/**
+ * A file's outcome: once the import has started, what became of those that were
+ * `matched`, and the preview's outcome of the others.
+ */
+export const FILE_OUTCOMES = [...PREVIEW_OUTCOMES, "added", "refused", "waiting"] as const;
 export type FileOutcome = (typeof FILE_OUTCOMES)[number];
 
 /**
@@ -87,7 +95,7 @@ export interface ImportJson {
   way: Way | null;
   /** Which data it is of, as `data` of a feature. */
   data: string;
-  counts: Record<"files" | (typeof STARTED_OUTCOMES)[number], number>;
+  counts: Record<(typeof IMPORT_COUNTS)[number], number>;
   /** 0 to 1 while reading or importing. */
   progress: number | null;
   error: string | null;
@@ -114,13 +122,16 @@ export interface PreviewJson {
   field: string;
   way: Way;
   suggested: boolean;
-  other: { way: Way; matched: number };
+  /** The ways that would add something else by the same field. */
+  others: { way: Way; matched: number }[];
   counts: PreviewCounts;
   fingerprint: string;
   examples: { path: string; value: string; featureId: string; title: string | null }[];
 }
 
 export interface ImportFileJson {
+  /** Its place in the zip: a zip can hold the same path twice. */
+  n: number;
   path: string;
   size: number;
   outcome: FileOutcome;
@@ -313,12 +324,22 @@ export function createAttachmentImportService(
     const rows = await tx
       .select({
         row: i,
-        size: schema.uploads.size,
+        // The row of a deleted zip stays for a week, for what may still arrive (D-155).
+        size: sql<number | null>`case when ${schema.uploads.status} <> 'aborted'
+          then ${schema.uploads.size}::float8 end`,
         createdBy: { id: schema.users.id, name: schema.users.name },
-        files: sql<Partial<Record<string, number>> | null>`(
-          select json_object_agg(s.status, s.n) from (
-            select ${f.status} as status, count(*) as n from ${f}
-            where ${f.importId} = ${i}.id group by ${f.status}) s)`,
+        // Left out at the start since the feature has it: skipped, but never to be added.
+        counts: sql<ImportJson["counts"]>`(select json_build_object(
+          'files', count(*),
+          'toAdd', count(*) filter (where ${f.status} in ('matched', 'added', 'skipped', 'refused')),
+          'added', count(*) filter (where ${f.status} = 'added'),
+          'skipped', count(*) filter (where ${f.reason} in ('existing', 'repeated')),
+          'refused', count(*) filter (where ${f.status} = 'refused'),
+          'unmatched', count(*) filter (where ${f.status} = 'unmatched'
+            and ${f.reason} not in ('existing', 'repeated')),
+          'unusable', count(*) filter (where ${f.status} = 'unusable'),
+          'waiting', count(*) filter (where ${f.status} in ('found', 'matched')))
+          from ${f} where ${f.importId} = ${i}.id)`,
         progress: sql<number | null>`case when ${i.status} in ('reading', 'importing') then (
           select ${schema.jobs.progress} from ${schema.jobs}
           where ${schema.jobs.type} = case ${i.status} when 'reading'
@@ -333,8 +354,7 @@ export function createAttachmentImportService(
       .where(and(eq(i.layerId, layer.id), id === undefined ? undefined : eq(i.id, id)))
       .orderBy(desc(i.createdAt), desc(i.id))
       .limit(LIST_LIMIT);
-    return rows.map(({ row, size, createdBy, files, progress, canUndo }) => {
-      const n = (status: string) => files?.[status] ?? 0;
+    return rows.map(({ row, size, createdBy, counts, progress, canUndo }) => {
       const active = row.status === "reading" || row.status === "importing";
       const until = row.finishedAt && new Date(row.finishedAt.getTime() + UNDO_DAYS * 86_400_000);
       return {
@@ -345,15 +365,7 @@ export function createAttachmentImportService(
         field: row.field,
         way: row.way,
         data: dataToken(row),
-        counts: {
-          files: Object.values(files ?? {}).reduce<number>((sum, m) => sum + (m ?? 0), 0),
-          added: n("added"),
-          skipped: n("skipped"),
-          refused: n("refused"),
-          unmatched: n("unmatched"),
-          unusable: n("unusable"),
-          waiting: n("found") + n("matched"),
-        },
+        counts,
         progress: active ? Math.min(Math.max(progress ?? 0, 0), 1) : null,
         error: row.error,
         canUndo,
@@ -435,6 +447,16 @@ export function createAttachmentImportService(
   }
 
   /**
+   * One of the matching's statements, not compiled first: PostgreSQL expects far more rows
+   * than there are, and would take a third of a second for each statement to compile it.
+   */
+  const read = <T extends Record<string, unknown>>(query: SQL) =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`set local jit = off`);
+      return tx.execute<T>(query);
+    });
+
+  /**
    * The field, and the way, by which the most files find one feature. Null when
    * no field can be tried. Karta's own row number is never suggested: a photo
    * called 12.jpg would always find a feature by it, and say nothing of it.
@@ -450,22 +472,22 @@ export function createAttachmentImportService(
       20,
     );
     const started = Date.now();
-    let best: { field: string; files: number; byValue: boolean } | undefined;
+    let best: { field: string; files: number; rank: number } | undefined;
     const attempt = async (tried: typeof fields): Promise<void> => {
       if (tried.length === 0 || Date.now() - started > SUGGEST_MS) return;
       try {
-        const { rows } = await db.execute<{ i: number; way: Way; files: number }>(
+        const { rows } = await read<{ i: number } & Record<Way, number>>(
           suggestSql(importId, table, tried),
         );
         for (const row of rows.sort((x, y) => x.i - y.i)) {
           const field = tried[row.i]?.name;
-          const byValue = row.way === "name_has_value";
-          const wins =
-            !best ||
-            row.files > best.files ||
-            (row.files === best.files && byValue && !best.byValue);
-          if (field !== undefined && row.files > 0 && wins) {
-            best = { field, files: row.files, byValue };
+          if (field === undefined) continue;
+          for (const [rank, way] of WAYS.entries()) {
+            const files = row[way];
+            if (files === 0) continue;
+            if (!best || files > best.files || (files === best.files && rank < best.rank)) {
+              best = { field, files, rank };
+            }
           }
         }
       } catch (e) {
@@ -488,20 +510,22 @@ export function createAttachmentImportService(
     id: { column: string; kind: FeatureIdKind },
     title: string | null,
   ) {
-    const { rows } = await db.execute<{
+    const { rows } = await read<{
       counts: PreviewCounts;
       result: string;
+      sent: [n: number, featureId: string, added: boolean][];
       examples: PreviewJson["examples"];
     }>(sql`
       with ${matchSql(m)}
-      select ${countsSql} as counts, ${resultHashSql} as result,
+      select ${countsSql} as counts, ${resultHashSql} as result, ${sentSql} as sent,
         ${examplesSql(m.table, id, title)} as examples
       from match`);
     const [row] = rows;
     if (!row) throw new Error("The matching returned no row.");
-    const { counts, examples } = row;
+    const { counts, examples, sent } = row;
     return {
       way: m.way,
+      sent,
       counts,
       examples,
       fingerprint: fingerprintOf(m, row.result),
@@ -509,9 +533,6 @@ export function createAttachmentImportService(
       found: counts.matched + counts.overLimit + counts.existing + counts.repeated,
     };
   }
-
-  const opposite = (way: Way): Way =>
-    way === "name_has_value" ? "field_has_name" : "name_has_value";
 
   async function previewOf(
     layerId: string,
@@ -537,15 +558,21 @@ export function createAttachmentImportService(
         ? layer.popupTitle
         : null;
       const by = (way: Way) => result(matching(layer, data, row.id, { field, way }), key, title);
-      const [byValue, byName] = [await by("name_has_value"), await by("field_has_name")];
-      const way =
-        chosen.way ?? (byName.found > byValue.found ? "field_has_name" : "name_has_value");
-      const [picked, other] = way === "name_has_value" ? [byValue, byName] : [byName, byValue];
+      const results: Awaited<ReturnType<typeof result>>[] = [];
+      for (const way of WAYS) results.push(await by(way));
+      // The first of those that find the most.
+      const picked = results.reduce((best, each) =>
+        (chosen.way ? each.way === chosen.way : each.found > best.found) ? each : best,
+      );
+      // A way that sends files only where the picked one does is no choice.
+      const goes = new Map(picked.sent.map(([n, featureId]) => [n, featureId]));
       return {
         field,
-        way,
+        way: picked.way,
         suggested: chosen.field === undefined,
-        other: { way: opposite(way), matched: other.counts.matched },
+        others: results
+          .filter(({ sent }) => sent.some(([n, id, added]) => added && goes.get(n) !== id))
+          .map(({ way, counts }) => ({ way, matched: counts.matched })),
         counts: picked.counts,
         fingerprint: picked.fingerprint,
         examples: picked.examples,
@@ -698,7 +725,9 @@ export function createAttachmentImportService(
           sql`(select ${f.n} as n, ${f.path} as path, ${f.size} as size, ${f.problem} as problem,
               ${f.featureId} as feature_id, null::text as value,
               case when ${f.status} in ('found', 'matched') then 'waiting'
-                else ${f.status}::text end as outcome
+                when ${f.status} not in ('unmatched', 'skipped') then ${f.status}::text
+                when ${f.reason} = 'no_feature' then 'unmatched'
+                else ${f.reason}::text end as outcome
             from ${f} where ${f.importId} = ${row.id}::uuid) s`,
           sql``,
           query,
@@ -738,8 +767,11 @@ export function createAttachmentImportService(
             written as (
               update ${f} as w set
                 status = (case m.outcome when 'matched' then 'matched'
-                  when 'existing' then 'skipped' when 'repeated' then 'skipped'
                   else 'unmatched' end)::karta.attachment_import_file_status,
+                -- The worker's own skipped are those that were still to be added.
+                reason = (case m.outcome when 'matched' then null
+                  when 'unmatched' then 'no_feature'
+                  else m.outcome end)::karta.attachment_import_file_reason,
                 problem = m.problem, feature_id = m.feature_id
               from match m
               where w.import_id = ${row.id}::uuid and w.n = m.n and m.outcome <> 'unusable'

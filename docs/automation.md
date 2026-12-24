@@ -129,7 +129,7 @@ If features of the layer have photos or PDFs, the new data would remove them all
 
 ## Add many photos from a zip
 
-A key that may change things, of someone who manages the layer, can send a zip of photos and PDFs (D-190). The files find their features by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` go to the feature whose field says `A-12`.
+A key that may change things, of someone who manages the layer, can send a zip of photos and PDFs (D-190). The files find their features by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` go to the feature whose field says `A-12`. When the name and the folder belong to different features, the file goes to neither: for photos numbered in a folder for each feature, such as `A-12/1.jpg`, use the way `folder_has_value`.
 
 1. `GET /api/layers/{id}/items?limit=1` tells the `data` the features are of. Send it with the zip's name and size to `POST /api/layers/{id}/attachment-imports`.
 2. Send the zip as `upload` in the answer says, as in step 2 of [an upload](#2-upload-a-file-into-a-team), then `POST …/{importId}/complete`.
@@ -137,7 +137,7 @@ A key that may change things, of someone who manages the layer, can send a zip o
 4. `GET …/{importId}/preview?field=code` says how many files match, and `…/files` which don't and why. Look at the counts before going on.
 5. `POST …/{importId}/start` with `field`, `way` and `fingerprint` from the preview. `409 preview_changed` means that the layer changed since: ask for the preview again.
 
-`GET …/{importId}` tells how many were `added`. The same zip can be sent again: what is there already is skipped. `POST …/{importId}/undo` takes the import back for 30 days.
+`GET …/{importId}` tells how many of `toAdd` were `added`. The same zip can be sent again: what is there already is skipped. `POST …/{importId}/undo` takes the import back for 30 days.
 
 ## When something is refused
 

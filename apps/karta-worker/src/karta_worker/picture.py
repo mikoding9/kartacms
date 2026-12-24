@@ -13,6 +13,8 @@ or ``{"refused": "<a message for people>"}``. Any other end is a fault of ours.
 
 import io
 import json
+import mmap
+import re
 import resource
 import sys
 
@@ -22,6 +24,9 @@ LARGE, SMALL = 2000, 400
 MAX_PIXELS = 50_000_000
 # Its decoder holds the picture several times, so it takes twice the memory of a PNG.
 MAX_WEBP_PIXELS = 25_000_000
+# A progressive JPEG goes over the whole picture again with each scan. Cameras and programs
+# write a few dozen at most. Empty ones cost nothing to write, and time to read.
+MAX_SCANS = 200
 QUALITY = 82
 # Of address space. The largest pictures allowed take up to 0.5 GB as JPEG, 0.7 GB as PNG
 # (with one colour that means transparent) and 0.55 GB as WebP.
@@ -29,6 +34,11 @@ MEMORY_LIMIT = 896 * 1024**2
 
 UNREADABLE = "The picture can't be read. It may be damaged or incomplete."
 TOO_MUCH_MEMORY = "The picture takes too much memory to open. Save it again as JPEG, or smaller."
+
+TOO_MANY_SCANS = "The picture is saved in a way that takes too long to read. Save it again as JPEG."
+
+# Within a scan's data FF is followed by 00, or by one of D0 to D7, which go on with it.
+_MARKER = re.compile(rb"\xff[\x01-\xcf\xd8-\xfe]")
 
 ORIENTATION = 0x0112
 UPRIGHT = {
@@ -80,6 +90,24 @@ def check_size(size: tuple[int, int], form: str) -> None:
             f"The picture has {-(-pixels // 1_000_000)} megapixels, "
             f"and a {form} file can have at most {limit // 1_000_000}. {advice} and add it again."
         )
+
+
+def check_scans(original: str) -> None:
+    """Counts a JPEG's scans, without decoding, as the decoder will find them."""
+    with open(original, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        at, scans = 2, 0
+        # What lies between two markers is skipped, as the decoder does.
+        while (marker := _MARKER.search(data, at)) is not None:
+            kind, at = data[marker.start() + 1], marker.end()
+            if kind == 0xD9:  # the end: a phone may put a film or a second picture behind it
+                return
+            if kind in (0x01, 0xD8):  # these have no length
+                continue
+            if kind == 0xDA:
+                scans += 1
+                if scans > MAX_SCANS:
+                    raise Refused(TOO_MANY_SCANS)
+            at += max(2, int.from_bytes(data[at : at + 2], "big"))
 
 
 def orientation(im: Image.Image) -> int:
@@ -151,6 +179,8 @@ def read(form: str, original: str) -> tuple[Image.Image, tuple[int, int]]:
         if size is None:
             raise Refused(UNREADABLE)
         check_size(size, form)
+    if form == "JPEG":
+        check_scans(original)
     # Only the format the caller found; no other decoder ever sees the file.
     with Image.open(original, formats=[form]) as im:
         width, height = im.size

@@ -59,7 +59,11 @@ function FileList({ layerId, importId, choice, group }: Props & { group: Group }
   const { data, error, isValidating, mutate } = useSWR<
     { files: ImportFile[]; total: number },
     ApiError
-  >(filesKey(layerId, importId, choice, group.outcome, offset, PAGE), { keepPreviousData: true });
+  >(filesKey(layerId, importId, choice, group.outcome, offset, PAGE), {
+    keepPreviousData: true,
+    // In a preview it is as slow as that.
+    shouldRetryOnError: false,
+  });
 
   if (error) {
     return (
@@ -76,8 +80,9 @@ function FileList({ layerId, importId, choice, group }: Props & { group: Group }
   return (
     <div aria-busy={isValidating}>
       <ul aria-label={group.label} className="divide-y divide-neutral-100">
-        {data.files.map((file) => (
-          <li key={file.path} className="py-1.5">
+        {data.files.map((file, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a zip may hold a path twice, and rows have no state.
+          <li key={index} className="py-1.5">
             <span className="break-all text-neutral-900">{file.path}</span>{" "}
             <span className="text-xs whitespace-nowrap text-neutral-500">
               {formatBytes(file.size)}

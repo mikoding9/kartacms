@@ -1,5 +1,14 @@
 /** Pieces the steps of an import share (D-190). */
-import { type ReactNode, type Ref, useId, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useSWRConfig } from "swr";
 import { formatDateTime } from "../activity/shared.tsx";
 import { api } from "../api/client.ts";
@@ -10,6 +19,22 @@ import { toast } from "../ui/toast.tsx";
 import { importKey, reloadAttachments } from "./api.ts";
 import { importMessage } from "./messages.ts";
 import type { PhotoImport } from "./types.ts";
+
+/** Set when a step leads to another address: the next step shown takes the focus. */
+export const FocusNext = createContext<RefObject<boolean>>({ current: false });
+
+/** What had the focus went away. */
+const isFocusLost = () => !document.activeElement || document.activeElement === document.body;
+
+/** Brings a focus that got lost with a change to the heading of what came instead. */
+export function useFocusOnChange(value: unknown, headingRef: RefObject<HTMLHeadingElement | null>) {
+  const seen = useRef(value);
+  useEffect(() => {
+    if (seen.current === value) return;
+    seen.current = value;
+    if (isFocusLost()) headingRef.current?.focus();
+  }, [value, headingRef]);
+}
 
 const STEPS = ["Choose a zip", "Check", "Add"];
 
@@ -23,10 +48,16 @@ export function Step({
   /** 0 to 2; null once it is over. */
   step: number | null;
   title: string;
-  headingRef: Ref<HTMLHeadingElement>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   children: ReactNode;
 }) {
   const id = useId();
+  const focusNext = useContext(FocusNext);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    focusNext.current = false;
+    headingRef.current?.focus();
+  }, [focusNext, headingRef]);
   return (
     <>
       {step !== null && (

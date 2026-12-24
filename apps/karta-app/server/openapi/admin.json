@@ -4032,7 +4032,7 @@
           "Layers"
         ],
         "summary": "Add many photos from a zip",
-        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `upload` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `upload` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -4536,11 +4536,12 @@
             "name": "way",
             "in": "query",
             "required": false,
-            "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them.",
+            "description": "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them.",
             "schema": {
               "type": "string",
               "enum": [
                 "name_has_value",
+                "folder_has_value",
                 "field_has_name"
               ]
             }
@@ -4549,7 +4550,7 @@
             "name": "status",
             "in": "query",
             "required": false,
-            "description": "Only files with this outcome: one of `matched`, `unmatched`, `several`, `over_limit`, `existing`, `repeated`, `unusable`, `added`, `skipped`, `refused`, `waiting`, or several separated by commas.",
+            "description": "Only files with this outcome: one of `matched`, `unmatched`, `several`, `over_limit`, `existing`, `repeated`, `unusable`, `added`, `refused`, `waiting`, or several separated by commas.",
             "schema": {
               "type": "string"
             }
@@ -4684,7 +4685,7 @@
           "Layers"
         ],
         "summary": "Preview an import of photos",
-        "description": "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds more.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds the most.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -4719,11 +4720,12 @@
             "name": "way",
             "in": "query",
             "required": false,
-            "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them.",
+            "description": "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them.",
             "schema": {
               "type": "string",
               "enum": [
                 "name_has_value",
+                "folder_has_value",
                 "field_has_name"
               ]
             }
@@ -4864,9 +4866,10 @@
                     "type": "string",
                     "enum": [
                       "name_has_value",
+                      "folder_has_value",
                       "field_has_name"
                     ],
-                    "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+                    "description": "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them."
                   },
                   "fingerprint": {
                     "type": "string",
@@ -21471,9 +21474,10 @@
                 "type": "string",
                 "enum": [
                   "name_has_value",
+                  "folder_has_value",
                   "field_has_name"
                 ],
-                "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+                "description": "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them."
               },
               {
                 "type": "null"
@@ -21488,6 +21492,11 @@
             "type": "object",
             "properties": {
               "files": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "toAdd": {
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
@@ -21525,6 +21534,7 @@
             },
             "required": [
               "files",
+              "toAdd",
               "added",
               "skipped",
               "refused",
@@ -21532,7 +21542,7 @@
               "unusable",
               "waiting"
             ],
-            "description": "Files of the zip. added; skipped: the feature has it already, or it is in the zip twice; refused: it could not be added; unmatched: left out at the start; unusable: not a photo or PDF Karta takes; waiting: nothing has happened to it yet, or never did where the import ended early."
+            "description": "Files of the zip. toAdd: those that were to be added at the start, of which added is the progress; skipped: the feature has it already, or it is in the zip twice; refused: it could not be added; unmatched: left out at the start for another reason; unusable: not a photo or PDF Karta takes; waiting: nothing has happened to it yet, or never did where the import ended early."
           },
           "progress": {
             "description": "From 0 to 1 while reading or importing; else null.",
@@ -21624,6 +21634,12 @@
       "AttachmentImportFile": {
         "type": "object",
         "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its place in the zip, which can hold a path twice."
+          },
           "path": {
             "type": "string",
             "description": "As the zip says."
@@ -21644,11 +21660,10 @@
               "repeated",
               "unusable",
               "added",
-              "skipped",
               "refused",
               "waiting"
             ],
-            "description": "While the import is a preview: matched, unmatched, several, over_limit, existing, repeated or unusable. Once started: added, skipped, refused, unmatched, unusable or waiting."
+            "description": "While the import is a preview: matched, unmatched, several, over_limit, existing, repeated or unusable. Once started, a matched one is waiting, added, refused, existing or repeated; the others stay as they were."
           },
           "problem": {
             "description": "Why it isn't added, for people.",
@@ -21672,6 +21687,7 @@
           }
         },
         "required": [
+          "n",
           "path",
           "size",
           "outcome",
@@ -21691,36 +21707,41 @@
             "type": "string",
             "enum": [
               "name_has_value",
+              "folder_has_value",
               "field_has_name"
             ],
-            "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+            "description": "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them."
           },
           "suggested": {
             "type": "boolean",
             "description": "Karta chose the field."
           },
-          "other": {
-            "type": "object",
-            "properties": {
-              "way": {
-                "type": "string",
-                "enum": [
-                  "name_has_value",
-                  "field_has_name"
-                ],
-                "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+          "others": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "way": {
+                  "type": "string",
+                  "enum": [
+                    "name_has_value",
+                    "folder_has_value",
+                    "field_has_name"
+                  ],
+                  "description": "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them."
+                },
+                "matched": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
               },
-              "matched": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
+              "required": [
+                "way",
+                "matched"
+              ]
             },
-            "required": [
-              "way",
-              "matched"
-            ],
-            "description": "How many files the other way would add by the same field."
+            "description": "The other ways that would add files by the same field, and how many. Not those that would only add files to the features they go to already."
           },
           "counts": {
             "type": "object",
@@ -21782,7 +21803,7 @@
               "repeated",
               "unusable"
             ],
-            "description": "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`."
+            "description": "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, a name and a folder of different ones, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`."
           },
           "fingerprint": {
             "type": "string",
@@ -21825,7 +21846,7 @@
           "field",
           "way",
           "suggested",
-          "other",
+          "others",
           "counts",
           "fingerprint",
           "examples"

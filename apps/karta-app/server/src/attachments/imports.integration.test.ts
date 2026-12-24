@@ -270,7 +270,7 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
       field: "name",
       way: "name_has_value",
       suggested: true,
-      other: { way: "field_has_name", matched: 0 },
+      others: [],
       counts: { files: 5, matched: 3, features: 2, unmatched: 1, unusable: 1, several: 0 },
       examples: [
         { path: "A_1.jpg", value: "A", featureId: "1", title: "West" },
@@ -294,7 +294,7 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
       field: "name",
       way: "name_has_value",
       progress: 0,
-      counts: { files: 5, added: 0, waiting: 3, unmatched: 1, unusable: 1 },
+      counts: { files: 5, toAdd: 3, added: 0, waiting: 3, unmatched: 1, unusable: 1 },
     });
     expect(code(await start(one.id, shown.fingerprint))).toBe("409 import_not_ready");
     expect(await files(one.id)).toEqual({
@@ -319,7 +319,10 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
     ]);
 
     await work(one.id);
-    await sql("delete from karta.uploads where id = $1", [upload.upload.id]);
+    // The zip is gone; its row stays for what may still arrive.
+    await worker("update karta.uploads set status = 'aborted' where id = $1 and for_attachments", [
+      upload.upload.id,
+    ]);
     const done = await importOf(one.id);
     expect(done).toMatchObject({
       status: "done",
@@ -504,7 +507,144 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
     await post(at(layer, `/${again}/stop`));
 
     const more = await started([...zip, "B_2.jpg"]);
-    expect((await importOf(more)).counts).toMatchObject({ skipped: 4, waiting: 1 });
+    expect((await importOf(more)).counts).toMatchObject({ toAdd: 1, skipped: 4, waiting: 1 });
+  });
+
+  it("suggests the folders for photos numbered in a folder for each tree", async () => {
+    const table = `karta_data.${layer.table}`;
+    await sql(`update ${table} set name = karta_fid`);
+    await sql(`insert into ${table} (name) values ('3'), ('17'), ('18')`);
+    const id = await ready(["photos/17/1.jpg", "photos/18/3.jpg", "photos/18/x.jpg"]);
+    const shown = await preview(id);
+    expect(shown).toMatchObject({
+      field: "name",
+      way: "folder_has_value",
+      counts: { matched: 3, features: 2, several: 0 },
+      // By name only the one whose name says nothing, to the same tree.
+      others: [],
+    });
+    const byName = await preview(id, "?field=name&way=name_has_value");
+    expect(byName.counts).toMatchObject({ matched: 1, several: 2 });
+    expect(byName.others).toEqual([{ way: "folder_has_value", matched: 3 }]);
+    const { problems } = await problemsOf(id, "?field=name&way=name_has_value&status=several");
+    expect(problems).toEqual(["The name and the folder belong to different features."]);
+    // Seen by one way, it can't be started by the other.
+    expect(code(await start(id, shown.fingerprint))).toBe("409 preview_changed");
+    const byFolder = { field: "name", way: "folder_has_value" };
+    expect(code(await start(id, shown.fingerprint, layer, byFolder))).toBe("ok");
+    await work(id);
+    expect(await photos()).toEqual(["4 photos/17/1.jpg", "5 photos/18/3.jpg", "5 photos/18/x.jpg"]);
+    expect((await importOf(id)).way).toBe("folder_has_value");
+  });
+
+  it("offers no other way for a zip that has both files and folders with names", async () => {
+    const id = await ready(["A.jpg", "B/IMG_a.jpg"]);
+    expect(await preview(id)).toMatchObject({
+      way: "name_has_value",
+      counts: { matched: 2 },
+      // By folder only the second, to the same feature: no choice.
+      others: [],
+    });
+  });
+
+  /** The sentences of a list, each once. */
+  const problemsOf = async (id: string, query: string) => {
+    const { body } = await send(at(layer, `/${id}/files${query}`));
+    return { problems: [...new Set(body.files.map((x: Json) => x.problem))] };
+  };
+
+  it("the report keeps the preview's groups, and tells them from what the worker found", async () => {
+    await work(await started(["A.jpg"]));
+    await sql(`insert into karta_data.${layer.table} (name) values ('C'), ('C'), ('D')`);
+    const zip: File[] = [
+      "A.jpg",
+      "B.jpg",
+      ["B_1.jpg", "B.jpg"],
+      "B_2.jpg",
+      "C.jpg",
+      ...["D_1.jpg", "D_2.jpg", "D_3.jpg", "D_4.jpg"],
+      "Z.jpg",
+    ];
+    const id = await ready(zip);
+    const list = async (query = "") => {
+      const { body } = await send(at(layer, `/${id}/files${query}`));
+      expectDocumented("listAttachmentImportFiles", 200, body);
+      return Object.fromEntries(body.files.map((x: Json) => [x.path, x.outcome]));
+    };
+    const before = await list("?field=name&way=name_has_value");
+    expect(before).toEqual({
+      "A.jpg": "existing",
+      "B.jpg": "matched",
+      "B_1.jpg": "repeated",
+      "B_2.jpg": "matched",
+      "C.jpg": "several",
+      "D_1.jpg": "over_limit",
+      "D_2.jpg": "over_limit",
+      "D_3.jpg": "over_limit",
+      "D_4.jpg": "over_limit",
+      "Z.jpg": "unmatched",
+    });
+    const { fingerprint } = await preview(id, "?field=name&way=name_has_value");
+    expect(code(await start(id, fingerprint))).toBe("ok");
+    expect(await list()).toEqual({ ...before, "B.jpg": "waiting", "B_2.jpg": "waiting" });
+    expect(Object.keys(await list("?status=over_limit"))).toHaveLength(4);
+    expect((await importOf(id)).counts).toEqual({
+      files: 10,
+      toAdd: 2,
+      added: 0,
+      skipped: 2,
+      refused: 0,
+      unmatched: 6,
+      unusable: 0,
+      waiting: 2,
+    });
+    // Someone added the same photo meanwhile: the worker finds it.
+    await worker(
+      `update karta.attachment_import_files set status = 'skipped', reason = 'existing', problem = 'x'
+       where import_id = $1 and path = 'B_2.jpg'`,
+      [id],
+    );
+    await work(id);
+    expect(await list()).toEqual({ ...before, "B.jpg": "added", "B_2.jpg": "existing" });
+    expect((await importOf(id)).counts).toMatchObject({ toAdd: 2, added: 1, skipped: 3 });
+  });
+
+  it("completes a zip sent in parts that storage has joined already", async () => {
+    const { id, uploadId, key } = await begun();
+    const parted = async () => {
+      api.storage.multipart.set("mp-joined", key);
+      await sql(
+        "update karta.uploads set multipart_upload_id = 'mp-joined', part_size = 100 where id = $1",
+        [uploadId],
+      );
+    };
+    await parted();
+    api.storage.completedSize = ZIP.size;
+    const parts = [{ partNumber: 1, etag: "e1" }];
+    const path = at(layer, `/${id}/complete`);
+    try {
+      // The parts are gone, and nobody has joined them.
+      api.storage.multipart.delete("mp-joined");
+      expect(code(await post(path, { parts }))).toBe("409 upload_incomplete");
+      expect((await importOf(id)).status).toBe("uploading");
+      await parted();
+      const both = await Promise.all([post(path, { parts }), post(path, { parts })]);
+      expect(both.map(code)).toEqual(["ok", "ok"]);
+      expect((await importOf(id)).status).toBe("reading");
+      await post(at(layer, `/${id}/stop`));
+    } finally {
+      api.storage.completedSize = undefined;
+    }
+
+    // The server went away after the join: only storage knows of it.
+    const next = await begun();
+    api.storage.objects.set(next.key, ZIP.size);
+    await sql(
+      "update karta.uploads set multipart_upload_id = 'mp-gone', part_size = 100 where id = $1",
+      [next.uploadId],
+    );
+    const again = await post(at(layer, `/${next.id}/complete`), { parts });
+    expect(again.body.import?.status, JSON.stringify(again.body)).toBe("reading");
   });
 
   describe("undo", () => {
@@ -798,6 +938,18 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
         await client.end();
       }
       expect((await importOf(id)).status).toBe("stopped");
+    });
+
+    it("cancelling the reading says that it was cancelled", async () => {
+      const { id, key } = await begun();
+      api.storage.objects.set(key, ZIP.size);
+      await post(at(layer, `/${id}/complete`));
+      const { id: job } = await jobOf(id, "attachment_import_read");
+      expect(code(await post(`/jobs/${job}/cancel`))).toBe("ok");
+      expect(await importOf(id)).toMatchObject({
+        status: "failed",
+        error: "Reading the zip was cancelled. Send it again to go on.",
+      });
     });
 
     it("a zip that never came is given up as any upload, and frees the layer", async () => {

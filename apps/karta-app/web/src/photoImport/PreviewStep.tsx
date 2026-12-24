@@ -17,11 +17,18 @@ import { type Choice, importKey, previewKey } from "./api.ts";
 import { DownloadList, FileGroups } from "./FileGroups.tsx";
 import { importMessage } from "./messages.ts";
 import { Step } from "./parts.tsx";
-import { matchedPart, nothingToAdd, previewGroups, previewSentence } from "./texts.ts";
-import type { ImportPreview, ImportWay, PhotoImport, PreviewExample } from "./types.ts";
+import { leftOutGroups, matchedPart, nothingToAdd, previewSentence } from "./texts.ts";
+import {
+  type ImportPreview,
+  type ImportWay,
+  type PhotoImport,
+  type PreviewExample,
+  WAYS,
+} from "./types.ts";
 
 const WAY_LABEL: Record<ImportWay, string> = {
   name_has_value: "The file's name holds the value",
+  folder_has_value: "The folder's name holds the value",
   field_has_name: "The field holds the file's name",
 };
 
@@ -34,7 +41,7 @@ function useChoice(id: string) {
       const { field, way } = JSON.parse(sessionStorage.getItem(storageKey(id)) ?? "{}");
       return {
         ...(typeof field === "string" && { field }),
-        ...((way === "name_has_value" || way === "field_has_name") && { way }),
+        ...(WAYS.includes(way) && { way }),
       };
     } catch {
       return {};
@@ -93,6 +100,7 @@ export function PreviewStep({
     keepPreviousData: true,
     // It costs a pass over the layer, and the start checks it again.
     revalidateOnReconnect: false,
+    shouldRetryOnError: false,
   });
   const [starting, setStarting] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -240,9 +248,9 @@ function Result({
   perFeature: number | undefined;
   onWay: (way: ImportWay) => void;
 }) {
-  const { counts, way, other } = preview;
+  const { counts, way, others } = preview;
   const choice: Choice = { field: preview.field ?? undefined, way };
-  const groups = previewGroups(counts, way, perFeature);
+  const groups = leftOutGroups(counts, way, perFeature);
   const left = groups.reduce((sum, group) => sum + group.count, 0);
   return (
     <div aria-busy={waiting} className="space-y-5">
@@ -258,21 +266,24 @@ function Result({
         />
       )}
 
-      {other && other.matched > 0 && preview.field !== null && (
+      {others.length > 0 && preview.field !== null && (
         <Fieldset legend="How do they match?" className="space-y-1">
           <RadioGroup value={way} disabled={waiting} onValueChange={onWay} className="space-y-1">
-            {(["name_has_value", "field_has_name"] as const).map((value) => (
-              <Radio
-                key={value}
-                value={value}
-                label={WAY_LABEL[value]}
-                description={
-                  value === other.way
-                    ? `This way ${other.matched === 1 ? "1 file matches" : `${other.matched.toLocaleString()} files match`}.`
-                    : undefined
-                }
-              />
-            ))}
+            {WAYS.map((value) => {
+              const other = others.find((one) => one.way === value);
+              if (!other && value !== way) return null;
+              return (
+                <Radio
+                  key={value}
+                  value={value}
+                  label={WAY_LABEL[value]}
+                  description={
+                    other &&
+                    `This way ${other.matched === 1 ? "1 file matches" : `${other.matched.toLocaleString()} files match`}.`
+                  }
+                />
+              );
+            })}
           </RadioGroup>
         </Fieldset>
       )}
@@ -392,7 +403,7 @@ function Examples({
           {examples.map(({ path, value, featureId, title }) => {
             const part = matchedPart(path, value, way);
             return (
-              <tr key={path}>
+              <tr key={`${featureId}:${path}`}>
                 <td className={CELL}>
                   <Marked text={path} part={part?.in === "path" ? part : null} />
                 </td>

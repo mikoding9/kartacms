@@ -415,6 +415,28 @@ describe("JobDetailPage", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/jobs/job1/cancel")).toBe(true);
   });
 
+  it.each(["attachment_import_read", "attachment_import"])(
+    "ends a photo import for good: no Retry, and none promised (%s)",
+    async (type) => {
+      let job = makeJob({ type, status: "running", uploadId: null });
+      stubFetch({
+        "GET /api/jobs/job1": () => ({ body: { job } }),
+        "GET /api/jobs": { body: { jobs: [] } },
+        "POST /api/jobs/job1/cancel": () => {
+          job = { ...job, status: "cancelled" };
+          return { body: { job } };
+        },
+      });
+      renderAt("/jobs/job1", <JobDetailPage id="job1" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Cancel job" }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).not.toHaveTextContent(/retry/i);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel job" }));
+      expect(await screen.findAllByText("Cancelled")).not.toHaveLength(0);
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    },
+  );
+
   it("shows why an action was refused", async () => {
     stubFetch({
       "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },

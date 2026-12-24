@@ -4,7 +4,7 @@ import { IMPORT_MAX_FILES } from "../attachments/data.js";
 import {
   type AttachmentImportService,
   FILE_OUTCOMES,
-  STARTED_OUTCOMES,
+  IMPORT_COUNTS,
 } from "../attachments/imports.js";
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
@@ -20,7 +20,7 @@ const Field = z.string().min(1).max(63).meta({
 });
 const WayOf = z.enum(schema.attachmentImportWay.enumValues).meta({
   description:
-    "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them.",
+    "`name_has_value`: the file's name says the field's value, or the folder it lies in; when both do, it must be of the same feature. `folder_has_value`: only the folder counts, for photos numbered in a folder for each feature. `field_has_name`: the field holds the file's name, or several of them.",
 });
 
 const CreateBody = z.strictObject({
@@ -166,16 +166,15 @@ export const AttachmentImportSchema = named(
     way: WayOf.nullable(),
     data: z.string().meta({ description: "Which data it is of, as `data` of a feature." }),
     counts: z
-      .strictObject({
-        files: Count,
-        ...(Object.fromEntries(STARTED_OUTCOMES.map((o) => [o, Count])) as Record<
-          (typeof STARTED_OUTCOMES)[number],
+      .strictObject(
+        Object.fromEntries(IMPORT_COUNTS.map((name) => [name, Count])) as Record<
+          (typeof IMPORT_COUNTS)[number],
           typeof Count
-        >),
-      })
+        >,
+      )
       .meta({
         description:
-          "Files of the zip. added; skipped: the feature has it already, or it is in the zip twice; refused: it could not be added; unmatched: left out at the start; unusable: not a photo or PDF Karta takes; waiting: nothing has happened to it yet, or never did where the import ended early.",
+          "Files of the zip. toAdd: those that were to be added at the start, of which added is the progress; skipped: the feature has it already, or it is in the zip twice; refused: it could not be added; unmatched: left out at the start for another reason; unusable: not a photo or PDF Karta takes; waiting: nothing has happened to it yet, or never did where the import ended early.",
       }),
     progress: z.number().nullable().meta({
       description: "From 0 to 1 while reading or importing; else null.",
@@ -198,8 +197,9 @@ const PreviewSchema = named(
     field: z.string(),
     way: WayOf,
     suggested: z.boolean().meta({ description: "Karta chose the field." }),
-    other: z.strictObject({ way: WayOf, matched: Count }).meta({
-      description: "How many files the other way would add by the same field.",
+    others: z.array(z.strictObject({ way: WayOf, matched: Count })).meta({
+      description:
+        "The other ways that would add files by the same field, and how many. Not those that would only add files to the features they go to already.",
     }),
     counts: z
       .strictObject({
@@ -215,7 +215,7 @@ const PreviewSchema = named(
       })
       .meta({
         description:
-          "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`.",
+          "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, a name and a folder of different ones, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`.",
       }),
     fingerprint: z.string().meta({ description: "For `start`: which result was agreed to." }),
     examples: z
@@ -237,11 +237,12 @@ const FileSchema = named(
   "AttachmentImportFile",
   "A file in the zip of an import (D-190).",
   z.strictObject({
+    n: Count.meta({ description: "Its place in the zip, which can hold a path twice." }),
     path: z.string().meta({ description: "As the zip says." }),
     size: Count,
     outcome: z.enum(FILE_OUTCOMES).meta({
       description:
-        "While the import is a preview: matched, unmatched, several, over_limit, existing, repeated or unusable. Once started: added, skipped, refused, unmatched, unusable or waiting.",
+        "While the import is a preview: matched, unmatched, several, over_limit, existing, repeated or unusable. Once started, a matched one is waiting, added, refused, existing or repeated; the others stay as they were.",
     }),
     problem: z.string().nullable().meta({ description: "Why it isn't added, for people." }),
     value: z.string().nullable().meta({
@@ -349,7 +350,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       "3. `…/preview` says which files find which features, by a field Karta suggests or you choose.",
       "4. `…/start` with that preview's `fingerprint`. A job adds the files.",
       "",
-      "Files are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.",
+      "Files are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.",
     ].join("\n"),
     auth: "manage",
     params: LAYER,
@@ -431,7 +432,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Preview an import of photos",
     description:
-      "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds more.",
+      "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds the most.",
     auth: "manage",
     params: IMPORT,
     query: PreviewQuery,

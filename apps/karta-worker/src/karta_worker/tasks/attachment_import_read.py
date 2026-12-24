@@ -65,8 +65,9 @@ TOO_MUCH = "The zip unpacks to more than 16 GB. Split it and upload the parts."
 
 INSERT_SQL = """
 INSERT INTO karta.attachment_import_files
-  (import_id, n, path, size, content_hash, value_names, file_names, status, problem)
-VALUES (%s, %s, %s, %s, %s, %s::text[], %s::text[],
+  (import_id, n, path, size, content_hash, value_names, folder_names, file_names, status,
+   problem)
+VALUES (%s, %s, %s, %s, %s, %s::text[], %s::text[], %s::text[],
   %s::karta.attachment_import_file_status, %s)
 """
 
@@ -99,7 +100,8 @@ class AttachmentImportRead(ImportRun):
         common = common_folders(entry.path for entry in files)
         unusable = 0
         rows: list[tuple[Any, ...]] = []
-        for done, entry in enumerate(files, start=1):
+        # As they lie in the zip, whatever the directory's order: each stretch is read once.
+        for done, entry in enumerate(zipped.by_place(), start=1):
             row = self._read(zipped, entry, common)
             unusable += row[-1] is not None
             rows.append(row)
@@ -133,9 +135,10 @@ class AttachmentImportRead(ImportRun):
         else:
             problem = None
         # One that can't be used has no names, so that nothing ever matches it.
-        found = names(entry.path, common) if problem is None else Names([], [])
+        found = names(entry.path, common) if problem is None else Names([], [], [])
         return (
-            *(self.id, entry.n, entry.path, size, content_hash, found.values, found.files),
+            *(self.id, entry.n, entry.path, size, content_hash),
+            *(found.values, found.folders, found.files),
             *("found" if problem is None else "unusable", problem),
         )
 

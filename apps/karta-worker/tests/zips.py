@@ -88,5 +88,12 @@ def make_zip(
     return before + bytes(out) + comment
 
 
+def backwards(data: bytes) -> bytes:
+    """The same zip, its directory from the last entry to the first."""
+    length, start = struct.unpack("<2L", data[-10:-2])
+    entries = data[start : start + length].split(b"PK\x01\x02")[1:]
+    return data[:start] + b"".join(b"PK\x01\x02" + e for e in reversed(entries)) + data[-22:]
+
+
 def file_zip(files: dict[str, bytes], packing: int = STORED) -> bytes:
     return make_zip(*(Member(name, data, packing) for name, data in files.items()))

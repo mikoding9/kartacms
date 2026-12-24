@@ -9,7 +9,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { type ApiError, api } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
-import { filesText } from "../attachments/files.ts";
+import { type AttachmentSettings, SETTINGS_KEY } from "../attachments/files.ts";
 import { canHaveAttachments } from "../layers/attachmentSummary.ts";
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import {
+  fetchLeftOut,
   importKey,
   importPage,
   isActive,
@@ -35,9 +36,9 @@ import { DownloadList, FileGroups } from "./FileGroups.tsx";
 import { ImportList } from "./ImportList.tsx";
 import { importMessage } from "./messages.ts";
 import { PreviewStep } from "./PreviewStep.tsx";
-import { Step, UndoButton } from "./parts.tsx";
+import { FocusNext, Step, UndoButton, useFocusOnChange } from "./parts.tsx";
 import { addedText, importedSoFar, reportGroups, SEND_AGAIN } from "./texts.ts";
-import type { PhotoImport } from "./types.ts";
+import type { LeftOutCounts, PhotoImport } from "./types.ts";
 
 export function PhotoImportPage({
   layerId,
@@ -105,18 +106,32 @@ function Import({ layer, importId }: { layer: Layer; importId: string | undefine
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  if (importId !== undefined) {
-    return <OneImport key={importId} layer={layer} id={importId} headingRef={headingRef} />;
-  }
+  const focusNext = useRef(false);
+  const goTo = (id?: string) => {
+    focusNext.current = true;
+    navigate(importPage(layer.id, id), { replace: true });
+  };
   return (
-    <NewImport
-      layer={layer}
-      headingRef={headingRef}
-      onSent={(sent) => {
-        void mutate(importKey(layer.id, sent.id), { import: sent }, { revalidate: false });
-        navigate(importPage(layer.id, sent.id), { replace: true });
-      }}
-    />
+    <FocusNext value={focusNext}>
+      {importId !== undefined ? (
+        <OneImport
+          key={importId}
+          layer={layer}
+          id={importId}
+          headingRef={headingRef}
+          onGone={() => goTo()}
+        />
+      ) : (
+        <NewImport
+          layer={layer}
+          headingRef={headingRef}
+          onSent={(sent) => {
+            void mutate(importKey(layer.id, sent.id), { import: sent }, { revalidate: false });
+            goTo(sent.id);
+          }}
+        />
+      )}
+    </FocusNext>
   );
 }
 
@@ -158,12 +173,14 @@ function OneImport({
   layer,
   id,
   headingRef,
+  onGone,
 }: {
   layer: Layer;
   id: string;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  /** It was ended from here, and there is no report. */
+  onGone: () => void;
 }) {
-  const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const { data, error, mutate: reload } = useImport(layer.id, id);
   const [asking, setAsking] = useState(false);
@@ -171,22 +188,46 @@ function OneImport({
   const item = data?.import;
   const status = item?.status;
 
-  // The step changed: what depends on it is loaded again, and a focus that went with
-  // the last step goes to the new one's heading.
+  /** What opened the question, to go back to if it is still there. */
+  const opener = useRef<Element | null>(null);
+  const ask = () => {
+    opener.current = document.activeElement;
+    setAsking(true);
+  };
+
+  useFocusOnChange(status, headingRef);
+  // The step changed: what depends on it is loaded again.
   const seen = useRef(status);
   useEffect(() => {
     const before = seen.current;
     seen.current = status;
     if (before === undefined || status === undefined || before === status) return;
     void reloadAttachments(mutate, layer.id);
-    const focused = document.activeElement;
-    if (!focused || focused === document.body) headingRef.current?.focus();
-  }, [status, mutate, layer.id, headingRef]);
+    // Another question now, with another answer: it is asked anew.
+    if (status === "importing") setAsking(false);
+  }, [status, mutate, layer.id]);
 
-  /** Before anything is added the import goes with its zip; later it stops, and what was added stays. */
-  async function stop() {
+  /**
+   * Before anything is added the import goes with its zip; later it stops, and what was
+   * added stays. This page may be behind: one that has gone further than what was agreed
+   * to end is shown instead.
+   */
+  async function stop(shown: PhotoImport) {
     setStopping(true);
     try {
+      if (shown.status !== "importing") {
+        const latest = await api<{ import: PhotoImport }>(importKey(layer.id, id));
+        const { status: now } = latest.import;
+        const same =
+          shown.status === "uploading"
+            ? now === "uploading"
+            : now === "reading" || now === "preview";
+        if (!same) {
+          toast.info("This import has gone on in the meantime. Nothing was stopped.");
+          await reload(latest, { revalidate: false });
+          return;
+        }
+      }
       const { import: now } = await api<{ import: PhotoImport | null }>(
         `${importKey(layer.id, id)}/stop`,
         { method: "POST" },
@@ -195,7 +236,7 @@ function OneImport({
       if (now) await reload({ import: now }, { revalidate: false });
       else {
         toast.success("The import was cancelled. Nothing was added.");
-        navigate(importPage(layer.id), { replace: true });
+        onGone();
       }
     } catch (caught) {
       toast.error(importMessage(caught), "The import could not be stopped");
@@ -213,8 +254,8 @@ function OneImport({
         title="This import is gone"
         action={<ButtonLink href={importPage(layer.id)}>Add many photos</ButtonLink>}
       >
-        It was cancelled, or it is too old: reports are kept for 30 days. The photos it added are
-        still there, unless it was undone.
+        Most likely it waited a day without anyone adding the photos, and was ended: then nothing
+        was added. It may also have been cancelled, or be over for more than 30 days.
       </EmptyState>
     );
   }
@@ -243,7 +284,7 @@ function OneImport({
           </p>
           <Buttons>
             <Button onClick={() => void reload()}>Look again</Button>
-            <Button variant="primary" busy={stopping} onClick={() => void stop()}>
+            <Button variant="primary" busy={stopping} onClick={() => void stop(item)}>
               Start again
             </Button>
           </Buttons>
@@ -255,7 +296,7 @@ function OneImport({
             added yet. You can leave this page: the layer's page brings you back.
           </Working>
           <Buttons>
-            <Button onClick={() => setAsking(true)}>Cancel the import</Button>
+            <Button onClick={ask}>Cancel the import</Button>
           </Buttons>
         </Step>
       ) : item.status === "preview" ? (
@@ -263,7 +304,7 @@ function OneImport({
           layer={layer}
           item={item}
           headingRef={headingRef}
-          onCancel={() => setAsking(true)}
+          onCancel={ask}
           onChanged={() => reload()}
         />
       ) : importing ? (
@@ -275,7 +316,7 @@ function OneImport({
             You can leave this page: it goes on without you.
           </Working>
           <Buttons>
-            <Button onClick={() => setAsking(true)}>Stop</Button>
+            <Button onClick={ask}>Stop</Button>
           </Buttons>
         </Step>
       ) : (
@@ -291,9 +332,11 @@ function OneImport({
         busy={stopping}
         // The button that opened it may be gone with its step.
         finalFocus={() =>
-          document.activeElement === document.body ? (headingRef.current ?? true) : true
+          opener.current instanceof HTMLElement && opener.current.isConnected
+            ? opener.current
+            : (headingRef.current ?? true)
         }
-        onConfirm={() => void stop()}
+        onConfirm={() => void stop(item)}
       >
         {importing ? (
           <p>What was added so far stays, and can be undone. {SEND_AGAIN}</p>
@@ -344,6 +387,15 @@ const REPORT_TITLE: Partial<Record<PhotoImport["status"], string>> = {
   undone: "The import was undone",
 };
 
+const NONE_LEFT: LeftOutCounts = {
+  unmatched: 0,
+  several: 0,
+  overLimit: 0,
+  existing: 0,
+  repeated: 0,
+  unusable: 0,
+};
+
 function Report({
   layer,
   item,
@@ -355,7 +407,17 @@ function Report({
 }) {
   const { counts, status } = item;
   const undone = status === "undone";
-  const groups = reportGroups(counts);
+  const leftOut = useSWR<LeftOutCounts, ApiError>(
+    ["photo-import-left-out", layer.id, item.id, status],
+    () => fetchLeftOut(layer.id, item),
+  );
+  const { data: limits } = useSWR<AttachmentSettings, ApiError>(SETTINGS_KEY);
+  const groups = reportGroups(
+    counts,
+    leftOut.data ?? NONE_LEFT,
+    item.way ?? "name_has_value",
+    limits?.perFeature,
+  );
   const left = groups.filter((group) => group.outcome !== "added");
   const added = groups.filter((group) => group.outcome === "added");
   const unfinished = counts.waiting > 0 && !undone;
@@ -370,13 +432,11 @@ function Report({
             </Alert>
           )}
           <p role="status" className="text-lg font-semibold text-neutral-900">
-            {undone
-              ? `What it had added was removed (${filesText(counts.added)}).`
-              : addedText(counts.added)}
+            {undone ? "What it had added was removed." : addedText(counts.added)}
           </p>
           {undone && (
             <p className="text-sm text-neutral-700">
-              Each can be restored for 30 days: open its feature under Data.
+              Each photo or file can be restored for 30 days: open its feature under Data.
             </p>
           )}
           {unfinished && <p className="text-sm text-neutral-700">{SEND_AGAIN}</p>}
@@ -391,7 +451,17 @@ function Report({
             groups={added}
           />
         )}
-        {left.length > 0 && (
+        {leftOut.error ? (
+          <Alert title="The files that were left out could not be loaded">
+            <p>{leftOut.error.message}</p>
+            <Button className="mt-2" onClick={() => void leftOut.mutate()}>
+              Try again
+            </Button>
+          </Alert>
+        ) : (
+          !leftOut.data && <Spinner label="Loading the files that were left out" />
+        )}
+        {leftOut.data && left.length > 0 && (
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-neutral-900">

@@ -14,6 +14,9 @@ What a zip says of itself is never trusted:
   that many entries share is how a small zip unpacks to terabytes.
 - Only the two kinds of packing that photos come in are read: none, and deflate. Others
   need memory of the zip's choosing.
+- The Mac's Finder writes zips over 4 GB without the fields for large numbers, so all
+  places in it are only known modulo 4 GB. They are found from the order of the entries,
+  and checked: see :meth:`UntrustedZip._unwrapped`.
 - A name is text for people, without control characters. It is never used as a path.
 
 :class:`ZipRefused` says that the whole zip can't be used, :class:`EntryRefused` that one
@@ -38,6 +41,10 @@ NOT_A_ZIP = "The file is not a zip, or it is damaged. Make it again and upload t
 SPLIT_ZIP = "The zip is one part of several. Make a single zip and upload that."
 CHANGED_ZIP = "The zip changed while it was read. Upload it again."
 GONE_ZIP = "The zip is no longer there. Upload it again."
+WRAPPED_ZIP = (
+    "The zip is larger than 4 GB and written in a way Karta can't read. "
+    "Split it into smaller zips and upload those."
+)
 TOO_MANY = f"The zip holds more than {MAX_FILES:,} files. Split it and upload the parts."
 TOO_MANY_ENTRIES = (
     f"The zip holds more than {MAX_ENTRIES:,} files and folders. Split it and upload the parts."
@@ -60,6 +67,7 @@ _LOCAL = struct.Struct("<4s5H3L2H")
 _LOCAL_MARK = b"PK\x03\x04"
 _MAX_COMMENT = 0xFFFF
 _FULL_16, _FULL_32 = 0xFFFF, 0xFFFFFFFF
+_WRAP = 2**32
 _STORED, _DEFLATED = 0, 8
 # Encrypted; encrypted strongly; the directory's own values are masked.
 _ENCRYPTED_FLAGS = 0x1 | 0x40 | 0x2000
@@ -157,7 +165,8 @@ class UntrustedZip:
         """Reads the directory; ``beat`` is called now and then, and may raise."""
         self._file = ObjectReader(storage, key, ahead)
         self.entries: list[Entry] = []
-        start, end, self._shift = self._directory()
+        start, end, self._shift, wrapped = self._directory()
+        before = -1  # where the entry before lies, in a wrapped zip
         offsets: list[tuple[int, Entry | None]] = []
         at, n = start, 0
         while at < end:
@@ -165,7 +174,9 @@ class UntrustedZip:
                 beat()
             if n >= MAX_ENTRIES:
                 raise ZipRefused(TOO_MANY_ENTRIES)
-            entry, kept, at = self._entry(n, at, end)
+            entry, kept, at, raw_name = self._entry(n, at, end)
+            if wrapped:
+                before = entry._offset = self._unwrapped(entry._offset, before, start, raw_name)
             if kept:
                 if len(self.entries) >= MAX_FILES:
                     raise ZipRefused(TOO_MANY)
@@ -173,6 +184,9 @@ class UntrustedZip:
             # The others count here too: their data can be shared as well.
             offsets.append((entry._offset, entry if kept else None))
             n += 1
+        # The last one's data end where the directory starts: no 4 GB may be left over.
+        if wrapped and start - before >= _WRAP:
+            raise ZipRefused(WRAPPED_ZIP)
         offsets.sort(key=lambda o: o[0], reverse=True)
         limit = start
         for offset, sharing in offsets:
@@ -180,8 +194,34 @@ class UntrustedZip:
                 sharing._end = limit
             limit = min(limit, offset)
 
-    def _directory(self) -> tuple[int, int, int]:
-        """Where the directory starts and ends, and by how much all offsets are off."""
+    def by_place(self) -> list[Entry]:
+        """The entries as their data lie in the zip, so that reading goes forward only."""
+        return sorted(self.entries, key=lambda entry: entry._offset)
+
+    def _unwrapped(self, offset: int, before: int, start: int, name: bytes) -> int:
+        """Where an entry really lies, when the zip gives its place modulo 4 GB.
+
+        Such a zip was written front to back, so each entry comes after the one before it,
+        and a smaller number means that 4 GB more have passed. The entry's own header must be
+        there then. That is looked at once every 4 GB, so it costs next to nothing. An entry
+        that is misplaced all the same can't be taken for another: its checksum differs.
+        """
+        found = offset
+        if before >= 0:
+            found += before // _WRAP * _WRAP
+            if found <= before:
+                found += _WRAP
+        if found >= start:
+            raise ZipRefused(WRAPPED_ZIP)
+        if before < 0 or found // _WRAP != before // _WRAP:
+            raw = self._file.read(found, _LOCAL.size + len(name))
+            if not raw.startswith(_LOCAL_MARK) or raw[_LOCAL.size :] != name:
+                raise ZipRefused(WRAPPED_ZIP)
+        return found
+
+    def _directory(self) -> tuple[int, int, int, bool]:
+        """The directory's start and end, by how much all offsets are off, and whether they
+        are only known modulo 4 GB."""
         size = self._file.size
         tail_at = max(0, size - _END.size - _MAX_COMMENT)
         tail = self._file.read(tail_at, size - tail_at)
@@ -206,7 +246,11 @@ class UntrustedZip:
         shift = start - offset  # what was put in front of the zip, usually nothing
         if start < 0 or shift < 0:
             raise ZipRefused(NOT_A_ZIP)
-        return start, at, shift
+        if large is None and shift >= _WRAP:
+            if shift % _WRAP:  # something in front of it as well: nobody's zip is like that
+                raise ZipRefused(WRAPPED_ZIP)
+            return start, at, 0, True
+        return start, at, shift, False
 
     def _end64(self, end_at: int) -> tuple[int, int, int, int, int] | None:
         """The same of a large zip: position, disk, first disk, length, offset."""
@@ -224,8 +268,9 @@ class UntrustedZip:
                 return at, disk, first_disk, length, offset
         raise ZipRefused(NOT_A_ZIP)
 
-    def _entry(self, n: int, at: int, end: int) -> tuple[Entry, bool, int]:
-        """The entry at ``at``, whether it is a file to look at, and where the next one is."""
+    def _entry(self, n: int, at: int, end: int) -> tuple[Entry, bool, int, bytes]:
+        """The entry at ``at``, whether it is a file to look at, where the next one is, and
+        the name as it is written."""
         raw = self._file.read(at, _ENTRY.size)
         if len(raw) != _ENTRY.size or not raw.startswith(_ENTRY_MARK):
             raise ZipRefused(NOT_A_ZIP)
@@ -261,7 +306,7 @@ class UntrustedZip:
         elif packing == _STORED and packed != size:
             problem = DAMAGED
         entry = Entry(n, path, size, problem, packing, packed, crc, offset + self._shift)
-        return entry, kept, next_at
+        return entry, kept, next_at, name
 
     def read(self, entry: Entry, limit: int) -> Iterator[bytes]:
         """The entry's bytes in pieces of at most 1 MB, never more than ``limit`` in all.

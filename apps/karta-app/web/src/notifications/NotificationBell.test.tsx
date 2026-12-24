@@ -291,7 +291,9 @@ describe("NotificationBell (D-145)", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
       expect(await screen.findByText("The photos for Trees are ready to check")).toBeVisible();
       expect(await screen.findByText("The photo import for Signs failed")).toBeVisible();
-      expect(screen.getByText("The data was replaced.")).toBeVisible();
+      const failed = screen.getByText("The data was replaced.");
+      expect(failed).toBeVisible();
+      expect(failed.closest("li")?.querySelector("svg")).toHaveClass("text-red-600");
       expect(screen.queryByText("The photos for Signs are ready to check")).toBeNull();
     });
   });

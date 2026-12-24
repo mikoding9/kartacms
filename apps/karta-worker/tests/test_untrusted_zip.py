@@ -12,7 +12,7 @@ import zlib
 from typing import Any
 
 import pytest
-from zips import DEFLATED, STORED, Member, deflate, file_zip, make_zip
+from zips import DEFLATED, STORED, Member, backwards, deflate, file_zip, make_zip
 
 from karta_worker import untrusted_zip as uz
 
@@ -105,6 +105,95 @@ def test_reads_little_and_in_few_requests() -> None:
         content(z, entry)
     assert storage.gets < 6
     assert storage.read_bytes < 4 * len(storage.data)
+
+
+def test_a_directory_that_runs_backwards() -> None:
+    files = {f"{i}.jpg": os.urandom(100_000) for i in range(100)}
+    storage = FakeStorage(backwards(file_zip(files)))
+    z = uz.UntrustedZip(storage, "k", ahead=MB)  # type: ignore[arg-type]
+    assert [e.path for e in z.entries] == list(files)[::-1]
+    assert [e.n for e in z.entries] == list(range(100))
+    assert {e.path: content(z, e) for e in z.by_place()} == files
+    assert storage.read_bytes < 2 * len(storage.data)
+
+
+# --- Over 4 GB, as the Mac's Finder writes it ----------------------------------------------
+
+GB = 1024**3
+
+
+class Sparse(FakeStorage):
+    """An object of many GB, of which only some places hold anything."""
+
+    def __init__(self, parts: dict[int, bytes]) -> None:
+        super().__init__(b"")
+        self.parts = parts
+        self.size = max(at + len(data) for at, data in parts.items())
+
+    def head(self, _key: str) -> dict[str, Any]:
+        return {"size": self.size, "e_tag": self.tag}
+
+    def get_range(self, _key: str, start: int, end: int) -> bytes:
+        end = min(end, self.size)
+        self.read_bytes += end - start
+        out = bytearray(end - start)
+        for at, data in self.parts.items():
+            low, high = max(at, start), min(at + len(data), end)
+            if low < high:
+                out[low - start : high - start] = data[low - at : high - at]
+        return bytes(out)
+
+
+def finder_zip(places: list[int], start: int) -> tuple[Sparse, dict[str, bytes]]:
+    """A zip with a file at each of the places, and only the low 32 bits of them written."""
+    parts, files, directory = {}, {}, b""
+    for i, at in enumerate(places):
+        name, data = f"{i}.jpg", f"photo {i}".encode()
+        one = file_zip({name: data})
+        length, directory_at = struct.unpack("<2L", one[-10:-2])
+        parts[at] = one[:directory_at]
+        entry = one[directory_at : directory_at + length]
+        directory += entry[:42] + struct.pack("<L", at % 2**32) + entry[46:]
+        files[name] = data
+    end = struct.pack("<4s4H2LH", b"PK\x05\x06", 0, 0, 0, 0, len(directory), start % 2**32, 0)
+    parts[start] = directory + end
+    return Sparse(parts), files
+
+
+@pytest.mark.parametrize(
+    ("places", "start"),
+    [
+        ([0, GB, 3 * GB], 4 * GB + 5),  # only the directory lies behind
+        ([0, 3 * GB, 5 * GB, 6 * GB, 9 * GB, 12 * GB], 13 * GB),
+        ([0, GB, 5 * GB, 9 * GB], 10 * GB),  # the same number three times
+        ([0, 4 * GB - 10, 4 * GB + 90], 5 * GB),
+        ([0, 4 * GB], 8 * GB - 1),
+    ],
+)
+def test_places_modulo_4_gb(places: list[int], start: int) -> None:
+    storage, files = finder_zip(places, start)
+    z = uz.UntrustedZip(storage, "k", ahead=MB)  # type: ignore[arg-type]
+    assert [e._offset for e in z.entries] == places
+    assert {e.path: content(z, e) for e in z.entries} == files
+
+
+@pytest.mark.parametrize(
+    ("places", "start"),
+    [
+        ([0, 9 * GB], 10 * GB),  # a file of more than 4 GB: what comes after is misplaced
+        ([0, 9 * GB, 10 * GB], 11 * GB),
+        ([0, GB], 6 * GB),  # the last one is that large
+        ([5 * GB, 0], 6 * GB),  # not in order
+        ([70, GB], 5 * GB + 70),  # fine, but see below: something else is at the start
+    ],
+)
+def test_places_that_cant_be_known(places: list[int], start: int) -> None:
+    storage, _ = finder_zip(places, start)
+    if places[0] == 70:  # put in front of the zip, whose numbers don't count it
+        at = max(storage.parts)
+        storage.parts[at] = storage.parts[at][:-6] + struct.pack("<LH", 5 * GB % 2**32, 0)
+    with pytest.raises(uz.ZipRefused, match="Split it"):
+        uz.UntrustedZip(storage, "k", ahead=MB)  # type: ignore[arg-type]
 
 
 # --- Names -------------------------------------------------------------------------------

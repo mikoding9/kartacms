@@ -1,10 +1,11 @@
 /** A layer's last imports: where each one is, what it did, its report and Undo (D-190). */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LuImages } from "react-icons/lu";
+import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { Time } from "../activity/shared.tsx";
 import { Button, ButtonLink } from "../ui/index.tsx";
-import { importPage, isActive, useImports } from "./api.ts";
+import { importPage, isActive, reloadAttachments, useImports } from "./api.ts";
 import { UndoButton } from "./parts.tsx";
 import { importLine } from "./texts.ts";
 import type { PhotoImport } from "./types.ts";
@@ -14,6 +15,18 @@ const SHOWN = 3;
 /** For the layer's Photos and files section: the way to an import, or back to the one under way. */
 export function ImportsOfLayer({ layerId, canAdd }: { layerId: string; canAdd: boolean }) {
   const { data, error } = useImports(layerId);
+  const { mutate } = useSWRConfig();
+  // One ended while this is open, here or elsewhere: how many photos there are changed.
+  const over = data?.imports
+    .filter((item) => !isActive(item))
+    .map((item) => `${item.id}:${item.status}`)
+    .join();
+  const seen = useRef(over);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = over;
+    if (before !== undefined && before !== over) void reloadAttachments(mutate, layerId);
+  }, [over, mutate, layerId]);
   const imports = data?.imports ?? [];
   const active = imports.find(isActive);
   if (!canAdd && imports.length === 0) return null;
