@@ -26,6 +26,7 @@ import { formatDate } from "../layers/shared.tsx";
 import { mapOwnerId } from "../maps/ownership.ts";
 import { startTour, useFirstVisitTour } from "../onboarding/tour.ts";
 import { Button, PageHeader } from "../ui/index.tsx";
+import { BackgroundWarning } from "./BackgroundWarning.tsx";
 import { Card, CardEmpty, CardError, CardRow, CardRowsSkeleton } from "./Card.tsx";
 import { Checklist } from "./Checklist.tsx";
 import { StatTiles } from "./StatTiles.tsx";
@@ -94,6 +95,7 @@ export function DashboardPage() {
           </>
         }
       />
+      <BackgroundWarning />
       <NoTeamNote />
       {stats.error ? <CardError /> : <StatTiles stats={stats.data} />}
       <div className="grid gap-4 lg:grid-cols-2">

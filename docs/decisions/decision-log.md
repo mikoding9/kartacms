@@ -1748,3 +1748,20 @@ Reason: people who run Karta for others need to see trouble before their readers
 - CI builds the site only when its files, or files its build reads, change. A pull request that changes only `apps/site` does not run the product's test suites.
 
 Reason: a change to the product and to its documentation can go in one pull request, and the site cannot fall behind a copy of the brand or of a version number.
+
+## Decisions from the Milestone 36 plan
+
+<a id="d-185"></a>
+**D-185. Long and scheduled work runs in Hatchet, away from the replicas that answer requests. Refines [D-053](#d-053), [D-155](#d-155), [D-176](#d-176), [D-177](#d-177) and [D-183](#d-183).**
+- **A new role, `background`,** for `karta-app`: a Hatchet worker in TypeScript. It answers only health and metrics. `KARTA_SERVER_ROLE` takes a list, so replicas for requests are `api,tiles` (or either alone) and can scale and stop at any time. `all`, the default, is all three: a one-machine setup doesn't change.
+- **Tasks in Hatchet:** a round each minute that finds the schedules that are due and settles those that have ended, one run for each file to fetch, and the clean-up of uploads. `karta-worker` keeps loading, tiles and exports.
+- **The outbound guard (rule 13) stays in `karta-app` only.** The Python worker never fetches an address.
+- **Schedules stay rows** in `layer_schedules`, not a cron each in Hatchet: that would be two records of one thing, and Hatchet's database is not backed up ([D-130](#d-130)). `jobs` stays the record that people see (rule 8).
+- **A run belongs to whoever claimed it last.** Hatchet gives a run to another worker about half a minute after one goes silent, and a worker that was only frozen carries on. So each execution first writes a token of its own to the row, and changes something only while the token is still there. The number of the attempt is beside it, so that an earlier attempt that wakes late can't take the run back.
+- **A replica that is stopped hands its runs back** and doesn't wait for the downloads; they start again elsewhere.
+- **Retries are Hatchet's:** a run that broke, or whose connection failed, is tried again up to 3 times. Only then does the schedule count a failure (10 in a row stop it).
+- **Outside Hatchet, on purpose:** sending webhook messages, in `background`, whose rows are written with their change and have their own retries; and the checks for lost jobs and lost runs, which exist to notice when Hatchet loses one. Those run in `background` and in `api`, one replica at a time, so that a lost job is noticed also when nothing runs in the background.
+- **A run that only waits binds nobody:** its schedule can be changed, turned off or removed, which drops the run. Otherwise "Reload now" would lock the schedule for as long as nothing runs in the background.
+- **When nothing runs in the background,** admins get a warning in the panel, and `karta_background_last_round_timestamp_seconds` tells Prometheus. The round itself writes the time, so it proves that Hatchet, the worker and the database work together.
+
+Reason: Hatchet is a hard dependency, and D-176 had added a second scheduler beside it. A long download in a replica that answers requests starts again whenever that replica is stopped, which an orchestrator does often. Letting the Python worker download, or call an endpoint that does, would double the guard or still send the bytes through a web replica.

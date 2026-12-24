@@ -366,6 +366,15 @@ What an operator needs before trusting an instance with more people (D-182, D-18
 2. Metrics for Prometheus.
 3. Retries after a deadlock, and the API key in the edit history.
 
+## Milestone 36: background work in Hatchet
+
+Replicas that answer requests can come and go, because nothing long runs in them (D-185).
+
+1. The role `background`, and roles as a list.
+2. Schedules and the clean-up of uploads as Hatchet tasks, with a run that belongs to whoever claimed it last.
+3. A warning for admins, a metric, and Hatchet's dashboard explained.
+4. A Compose preset for background work apart from requests, and a CI test that stops a replica in the middle of a download.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

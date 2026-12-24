@@ -203,6 +203,16 @@ describe("Keep up to date (D-176)", () => {
     expect(within(dialog).getByText(/Saving turns it on again/)).toBeInTheDocument();
   });
 
+  it("says that a change drops the reload that was waiting (D-185)", async () => {
+    setup(schedule({ lastStatus: "running", jobId: null }), {
+      [`PUT ${PATH}`]: { body: { schedule: schedule({ enabled: false, nextRunAt: null }) } },
+    });
+    await menuItem("Turn off");
+    expect(
+      await findToast("The schedule is off. The reload that was waiting to start won't run."),
+    ).toBeInTheDocument();
+  });
+
   it("turns off, and removes after asking", async () => {
     const { calls } = setup(schedule(), {
       [`PUT ${PATH}`]: { body: { schedule: schedule({ enabled: false, nextRunAt: null }) } },

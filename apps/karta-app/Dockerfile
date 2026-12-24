@@ -110,6 +110,6 @@ EXPOSE 3000
 # The start period covers the wait for PostgreSQL (up to 120 s, D-144) and the
 # migrations; the first passing check reports healthy at once.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=150s --retries=5 \
-  CMD ["node", "-e", "const p=process.env.KARTA_SERVER_ROLE==='tiles'?'/pub/health':'/api/health';fetch('http://127.0.0.1:'+(process.env.KARTA_PORT||3000)+p).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  CMD ["node", "-e", "const p=(process.env.KARTA_SERVER_ROLE||'').trim()==='tiles'?'/pub/health':'/api/health';fetch('http://127.0.0.1:'+(process.env.KARTA_PORT||3000)+p).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 # Exec form: node is PID 1 and receives SIGTERM, which main.ts handles gracefully.
 CMD ["node", "dist/main.js"]

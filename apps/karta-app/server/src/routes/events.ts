@@ -104,14 +104,15 @@ export function eventRoutes(
         pingDue = true;
         nudge();
       }, pingMs);
-      const end = setTimeout(() => {
+      const end = setTimeout(() => close(), maxDurationMs);
+      const close = () => {
         closed = true;
         nudge();
-      }, maxDurationMs);
-      stream.onAbort(() => {
-        closed = true;
-        nudge();
-      });
+      };
+      stream.onAbort(close);
+      // The browser connects again, to another replica.
+      source?.stopping?.addEventListener("abort", close, { once: true });
+      if (source?.stopping?.aborted) close();
       try {
         // The first message sets the browser's reconnect delay and confirms the stream is open.
         await stream.writeSSE({ event: "ping", data: "{}", retry: 5000 });
@@ -140,6 +141,8 @@ export function eventRoutes(
         }
       } finally {
         unsubscribe();
+        // The signal lives as long as the process: a listener left on it would too.
+        source?.stopping?.removeEventListener("abort", close);
         clearInterval(ping);
         clearTimeout(end);
       }

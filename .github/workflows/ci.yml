@@ -105,11 +105,15 @@ jobs:
             deploy/compose.full.yaml:deploy/compose.utils.yaml:deploy/compose.hatchet.yaml
             deploy/compose.utils.yaml:deploy/compose.hatchet.yaml
             deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
-            deploy/compose.worker.yaml:deploy/compose.app.yaml"
+            deploy/compose.worker.yaml:deploy/compose.app.yaml
+            deploy/compose.background.yaml
+            deploy/compose.yaml:deploy/compose.background.yaml
+            deploy/compose.full.yaml:deploy/compose.background.yaml
+            deploy/compose.worker.yaml:deploy/compose.app.yaml:deploy/compose.background.yaml"
           for files in $presets deploy/compose.dev.yaml; do check "$files" repo; done
           docker compose -f deploy/compose.build.yaml config --quiet
           # The dev preset never holds a second worker or the app.
-          test "$(COMPOSE_FILE=deploy/compose.dev.yaml docker compose config --services | grep -cx 'karta-worker\|karta-app\|caddy')" = 0
+          test "$(COMPOSE_FILE=deploy/compose.dev.yaml docker compose config --services | grep -cx 'karta-worker\|karta-app\|karta-background\|caddy')" = 0
           # The deploy bundle, as a release makes it, unpacked away from the checkout.
           scripts/deploy-bundle.sh 0.0.0-ci "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/bundle"
@@ -384,9 +388,24 @@ jobs:
         run: docker compose up -d --wait karta-app karta-worker caddy
       - name: The published layer and the public map serve again
         run: python3 -I "$GITHUB_WORKSPACE/scripts/smoke/backup-roundtrip.py" verify http://app.localhost "$RUNNER_TEMP/roundtrip.json"
+      # D-185: replicas for requests, and others for background work. The one that
+      # downloads a schedule's file is stopped in the middle, then all of them are. The
+      # script serves the file on this machine, through the Compose network's gateway
+      # (it may differ from the one before the restore).
+      - name: Background work moves to another replica, and requests don't need it
+        timeout-minutes: 8
+        run: |
+          gateway="$(docker network inspect kartacms_default -f '{{(index .IPAM.Config 0).Gateway}}')"
+          test -n "$gateway"
+          export COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml
+          export KARTA_SERVER_ROLE=api,tiles KARTA_APP_PORT=3000-3001 KARTA_PROXY_ALLOW_PRIVATE="$gateway/32"
+          docker compose up -d --wait --scale karta-app=2 --scale karta-background=2 karta-app karta-background
+          python3 -I "$GITHUB_WORKSPACE/scripts/smoke/background-failover.py" http://app.localhost "$gateway"
       - name: Logs
         if: failure()
-        run: docker compose logs --no-color karta-app karta-worker hatchet-lite caddy rustfs postgres
+        run: >-
+          COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml
+          docker compose logs --no-color karta-app karta-background karta-worker hatchet-lite caddy rustfs postgres
       # D-144: the same images split in two Compose projects, joined only by
       # addresses in the environment, as on two machines. karta-deps runs
       # Hatchet Lite and RustFS from presets, and a plain PostgreSQL set up by
@@ -394,7 +413,7 @@ jobs:
       # the host's published ports.
       - name: Split stack, part 1 - the services, in their own project
         run: |
-          docker compose down -v
+          docker compose down -v --remove-orphans # karta-background is not in this .env's presets
           docker network create karta-split-db
           super="$(openssl rand -hex 24)"
           echo "::add-mask::$super"
@@ -446,7 +465,7 @@ jobs:
       - name: Stop and remove the stack
         if: always()
         run: |
-          docker compose down -v || true
+          docker compose down -v --remove-orphans || true
           COMPOSE_FILE=deploy/compose.full.yaml docker compose down -v || true
           COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml docker compose down -v || true
           docker rm -f split-postgres || true

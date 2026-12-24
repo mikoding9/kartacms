@@ -41,6 +41,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/me", user, "read"],
   ["PATCH", "/me", user],
   ["GET", "/stats", user, "read"],
+  // Whether the background work stands still (D-185).
+  ["GET", "/background", admin, "read"],
   // The stream sends each person the jobs they may see (D-145, D-169).
   ["GET", "/events", user, "read"],
   // Changes nothing in the catalog (D-044); "View as" is refused to non-admins there.

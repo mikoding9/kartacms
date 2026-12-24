@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createFontService } from "./assets/fonts.js";
@@ -7,6 +9,9 @@ import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
+import { startHatchetWorker } from "./background/hatchet.js";
+import { roundWaker, startBackground, WORKER_SLOTS } from "./background/service.js";
+import { createBackgroundStatusService, recordStart } from "./background/status.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { createCatalogueService } from "./catalogue/service.js";
@@ -18,7 +23,7 @@ import { createDataService } from "./data/service.js";
 import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
-import { waitForDatabase } from "./db/wait.js";
+import { waitForDatabase, waitForSchema } from "./db/wait.js";
 import { createExportService } from "./exports/service.js";
 import { createGeocoder } from "./geocode/geocoder.js";
 import { JobEventHub } from "./jobs/events.js";
@@ -27,7 +32,7 @@ import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createMailer } from "./mail/mailer.js";
-import { advisoryLock, SCHEDULE_LOCK_KEY, startMaintenance } from "./maintenance.js";
+import { advisoryLock, startMaintenance } from "./maintenance.js";
 import { createMapService } from "./maps/service.js";
 import { createMetrics } from "./metrics/metrics.js";
 import { clientAddress } from "./net/client-address.js";
@@ -39,9 +44,10 @@ import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
-import { type ScheduleRunner, startSchedules } from "./schedules/runner.js";
+import { createScheduleRunner } from "./schedules/runner.js";
 import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
+import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
@@ -58,13 +64,12 @@ import { createWebhookService } from "./webhooks/service.js";
 
 /** How long a queued or running job may stay unchanged before its run is checked (D-155). */
 const LOST_JOB_AFTER_MS = 15 * 60_000;
-/** How long after its last change a pending upload is aborted (D-155). */
-const ABANDONED_UPLOAD_AFTER_MS = 24 * 60 * 60_000;
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  const role = config.serverRole;
 
   // Any Compose combination may start karta-app before its database (D-144).
   await waitForDatabase(config.migrateOnStart ? config.migrationDatabaseUrl : config.databaseUrl, {
@@ -78,6 +83,9 @@ async function main(): Promise<void> {
       basemapSeedFile: config.basemapSeedFile,
       log,
     });
+  } else {
+    // Another replica migrates, and may start later than this one (D-185).
+    await waitForSchema(config.databaseUrl, { log });
   }
 
   const db = createDb(config.databaseUrl, config.statementTimeout);
@@ -96,7 +104,7 @@ async function main(): Promise<void> {
     onSignOnChange: (userId, { action, ...details }) =>
       audit.recordSignOnChange(userId, action, details),
   });
-  if (config.serverRole !== "tiles") {
+  if (role.api) {
     const firstAdmin = await ensureFirstAdmin(auth, db, config.firstAdmin);
     if (firstAdmin === "created") log(`Created the first admin, ${config.firstAdmin?.email}.`);
     if (firstAdmin === "not-configured") {
@@ -109,15 +117,16 @@ async function main(): Promise<void> {
   // The catalog cache serves the tile path, so only replicas with /ogc and /pub keep one.
   const catalog = new CatalogCache({
     load: () => loadCatalog(db),
-    listenUrl: config.serverRole === "api" ? undefined : config.listenDatabaseUrl,
+    listenUrl: role.tiles ? config.listenDatabaseUrl : undefined,
     ttlMs: config.catalogTtlMs,
     log,
   });
-  if (config.serverRole !== "api") await catalog.start();
+  if (role.tiles) await catalog.start();
 
-  // Job changes for the panel's event stream (D-145): only replicas that serve /api listen.
+  // Job changes: for the panel's event stream (D-145), and for the background work,
+  // which goes on when a schedule's job has ended.
   const jobEvents = new JobEventHub({
-    listenUrl: config.serverRole === "tiles" ? undefined : config.listenDatabaseUrl,
+    listenUrl: role.api || role.background ? config.listenDatabaseUrl : undefined,
     log,
   });
   await jobEvents.start();
@@ -128,12 +137,9 @@ async function main(): Promise<void> {
     apiKeys: async (hash) => (await catalog.current()).apiKeysByHash.get(hash),
   });
 
-  // Jobs start only from /api; the tiles role runs without Hatchet (D-061).
-  const jobs = createJobService(
-    db,
-    config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue,
-    { log },
-  );
+  // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
+  const queue = config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue;
+  const jobs = createJobService(db, queue, { log });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
@@ -174,7 +180,7 @@ async function main(): Promise<void> {
   const maps = createMapService(db);
   // Email (D-120): off unless both mail settings are set. The URL is logged without its password.
   const mailer = createMailer(config.mail);
-  if (config.serverRole !== "tiles") {
+  if (role.api) {
     log(
       config.mail
         ? `Email is on, through ${redactSmtpUrl(config.mail.smtpUrl)}.`
@@ -189,14 +195,28 @@ async function main(): Promise<void> {
     allowPrivate: config.proxy.allowPrivate,
   });
   const registry = createLayerRegistry(db, { dataSchema: config.dataSchema, jobs });
-  let scheduleRunner: ScheduleRunner | undefined;
+  const scheduleRunner = createScheduleRunner({
+    db,
+    queue,
+    // Hatchet shows it to whoever may see its dashboard (D-185).
+    hostKey: (host) =>
+      createHmac("sha256", config.authSecret).update(`schedule host ${host}`).digest("hex"),
+    downloader,
+    uploads,
+    registry,
+    jobs,
+    secrets,
+    audit,
+    log,
+  });
+  const wakeSchedules = roundWaker(queue, log);
   // For the operator's Prometheus (D-183): nothing is counted without a token.
   const metrics = config.metricsToken
-    ? createMetrics({ token: config.metricsToken, role: config.serverRole, db, catalog, log })
+    ? createMetrics({ token: config.metricsToken, role, db, catalog, log })
     : undefined;
 
   const app = createApp({
-    serverRole: config.serverRole,
+    serverRole: role,
     webDist: config.webDist,
     metrics,
     api: {
@@ -204,11 +224,8 @@ async function main(): Promise<void> {
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
       registry,
-      schedules: createScheduleService(db, {
-        downloader,
-        secrets,
-        wake: () => scheduleRunner?.wake(),
-      }),
+      schedules: createScheduleService(db, { downloader, secrets, wake: wakeSchedules }),
+      background: createBackgroundStatusService(db),
       fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
       uploads,
       jobs,
@@ -261,7 +278,7 @@ async function main(): Promise<void> {
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
       catalog,
       // Replicas without /pub and /ogc keep no catalog (see above).
-      onChange: config.serverRole !== "api" ? () => catalog.invalidate() : undefined,
+      onChange: role.tiles ? () => catalog.invalidate() : undefined,
       // The check fetches a style or tile 0/0/0 before a basemap is saved (D-070).
       basemaps: createBasemapService(db, {
         style: outbound("application/json", 5 * 1024 * 1024),
@@ -327,67 +344,72 @@ async function main(): Promise<void> {
     pages: { catalogue, settings, publicAppUrl: config.publicAppUrl },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
-    log(`Serving role "${config.serverRole}" on http://${info.address}:${info.port}`);
+    log(`Serving role "${role.name}" on http://${info.address}:${info.port}`);
   });
 
-  // Lost jobs and abandoned uploads (D-155), by one replica at a time.
+  // Lost jobs and lost runs of schedules (D-155, D-185), by one replica at a time.
   const maintenance =
-    config.serverRole === "tiles"
-      ? undefined
-      : startMaintenance({
+    role.api || role.background
+      ? startMaintenance({
           // The lock belongs to a session, so it needs the direct connection, as LISTEN does.
           lock: advisoryLock(config.listenDatabaseUrl),
           tasks: {
             "lost jobs": (signal) => jobs.failLost({ olderThanMs: LOST_JOB_AFTER_MS, signal }),
-            "abandoned uploads": (signal) =>
-              uploads.abortAbandoned({ olderThanMs: ABANDONED_UPLOAD_AFTER_MS, signal }),
-            "late files": (signal) => uploads.deleteLateFiles({ signal }),
-            "files of old schedules": (signal) => uploads.deleteLeftScheduled({ signal }),
+            "lost runs": (signal) => scheduleRunner.failLost({ signal }),
           },
           log,
-        });
+        })
+      : undefined;
 
-  // Every replica with /api sends: they share the messages out among them.
-  if (config.serverRole !== "tiles") webhookSender.start();
-
-  if (config.serverRole !== "tiles") {
-    const runner = startSchedules({
-      db,
-      lock: advisoryLock(config.listenDatabaseUrl, { key: SCHEDULE_LOCK_KEY, name: "schedules" }),
-      downloader,
-      uploads,
-      registry,
-      jobs,
-      secrets,
-      audit,
-      log,
-    });
-    scheduleRunner = runner;
+  // The background work (D-185). Its replicas share it: Hatchet deals out the
+  // tasks, and the webhooks' messages are claimed one by one.
+  const { hatchet } = config;
+  if (role.background) {
+    await recordStart(db).catch((e: unknown) =>
+      log(`Background: could not record the start: ${describe(e)}`),
+    );
+  }
+  const background =
+    role.background && hatchet
+      ? startBackground(
+          {
+            queue,
+            runner: scheduleRunner,
+            uploads,
+            downloadTimeoutMs: config.scheduleTimeoutMs,
+            log,
+          },
+          (tasks, onConnected) =>
+            startHatchetWorker(hatchet, { tasks, slots: WORKER_SLOTS, onConnected, log }),
+        )
+      : undefined;
+  if (role.background) {
+    webhookSender.start();
     // A run ends with its job, which nobody started: no need to wait for the next round.
     jobEvents.subscribe((job) => {
-      if (job.createdBy === null && job.layerId !== null && job.finishedAt !== null) runner.wake();
+      if (job.createdBy === null && job.layerId !== null && job.finishedAt !== null) {
+        wakeSchedules();
+      }
     });
   }
 
   const shutdown = () => {
     log("Shutting down.");
     proxyFetcher.close();
-    const maintenanceStopped = maintenance?.stop();
-    const schedulesStopped = scheduleRunner?.stop();
-    const webhooksStopped = webhookSender.stop();
-    server.close(
-      () =>
-        void Promise.all([
-          catalog.stop(),
-          jobEvents.stop(),
-          maintenanceStopped,
-          schedulesStopped,
-          webhooksStopped,
-        ])
-          // A pass under way still uses the pool.
-          .then(() => db.$client.end())
-          .then(() => process.exit(0)),
-    );
+    void shutDown({
+      server: server as Server,
+      stops: {
+        // Ends the event streams, which would keep the server open.
+        "job events": () => jobEvents.stop(),
+        catalog: () => catalog.stop(),
+        maintenance: () => maintenance?.stop(),
+        "background work": () => background?.stop(),
+        webhooks: () => webhookSender.stop(),
+      },
+      end: () => db.$client.end(),
+      exit: () => process.exit(0),
+      log,
+    });
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);

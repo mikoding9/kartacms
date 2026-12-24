@@ -6,7 +6,7 @@ import { createHmac } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { Hono } from "hono";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AuditEntry, createAuditService } from "../audit/service.js";
 import { auditTrail } from "../audit/trail.js";
 import type { AuthEnv } from "../auth/guard.js";
@@ -564,6 +564,16 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
     receiver = () => 200;
     await sender.drain();
     expect((await delivery(m)).status).toBe("delivered");
+  });
+
+  it("stops in time with a database that doesn't answer", async () => {
+    const silent = { execute: vi.fn(() => new Promise(() => {})) } as unknown as Db;
+    const running = createWebhookSender(silent, { poster, secrets, stopGraceMs: 10 });
+    running.start();
+    expect(silent.execute).toHaveBeenCalled();
+    const begun = Date.now();
+    await running.stop();
+    expect(Date.now() - begun).toBeLessThan(3_000);
   });
 
   it("deletes a webhook whose message is under way", async () => {

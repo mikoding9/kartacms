@@ -72,15 +72,17 @@ class Client:
 
 
 failures = 0
+#: What the checks are printed under; background-failover.py sets its own.
+label = "backup"
 
 
 def check(cond: bool, what: str, detail: str = "") -> bool:
     global failures
     if cond:
-        print(f"ok    backup: {what}")
+        print(f"ok    {label}: {what}")
     else:
         failures += 1
-        print(f"FAIL  backup: {what}{' (' + detail + ')' if detail else ''}")
+        print(f"FAIL  {label}: {what}{' (' + detail + ')' if detail else ''}")
     return cond
 
 
@@ -99,7 +101,7 @@ def upload_layer(c: Client) -> str | None:
         "POST",
         "/api/uploads",
         {
-            "filename": f"backup_roundtrip_{int(time.time())}.geojson",
+            "filename": f"{label}_check_{int(time.time())}.geojson",
             "size": len(data),
             "contentType": "application/geo+json",
         },

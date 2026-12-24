@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
+import { parseServerRoles } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService } from "../jobs/service.js";
@@ -46,7 +47,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     });
     const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
     app = createApp({
-      serverRole: "all",
+      serverRole: parseServerRoles("all"),
       pub: {
         catalog: {
           listening: true,

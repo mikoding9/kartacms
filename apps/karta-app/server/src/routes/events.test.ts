@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { type JobEvent, JobEventHub } from "../jobs/events.js";
 import { eventRoutes, jobVisibleTo } from "./events.js";
@@ -97,6 +97,29 @@ describe("GET /api/events (D-145)", () => {
     const text = await stream.until("event: job");
     expect(text).toContain("id: 33333333-3333-4333-8333-333333333333");
     expect(text).toContain(`"status":"succeeded"`);
+  });
+
+  it("ends when the server stops, also one opened after that", async () => {
+    const hub = new JobEventHub();
+    const app = make(ADMIN, hub);
+    const stream = await open(app);
+    await stream.until("retry: 5000");
+    await hub.stop();
+    // Resolves at the end of the stream, and would time out before it.
+    await stream.until("the end");
+    await (await open(app)).until("the end");
+  });
+
+  it("leaves nothing on the server's stop signal when a stream closes", async () => {
+    const signal = new AbortController().signal;
+    const added = vi.spyOn(signal, "addEventListener");
+    const removed = vi.spyOn(signal, "removeEventListener");
+    const source = { stopping: signal, subscribe: () => () => {} };
+    const stream = await open(make(ADMIN, source as unknown as JobEventHub));
+    await stream.until("retry: 5000");
+    await stream.cancel();
+    await vi.waitFor(() => expect(removed).toHaveBeenCalledTimes(1));
+    expect(removed.mock.calls[0]?.[1]).toBe(added.mock.calls[0]?.[1]);
   });
 
   it("sends a non-admin only the jobs they started", async () => {

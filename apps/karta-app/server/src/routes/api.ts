@@ -12,6 +12,7 @@ import {
   refuseKeyInUrl,
   requireUser,
 } from "../auth/guard.js";
+import type { BackgroundStatusService } from "../background/status.js";
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
@@ -46,6 +47,7 @@ import type { WebhookService } from "../webhooks/service.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { auditRoutes } from "./audit.js";
+import { backgroundRoutes } from "./background.js";
 import { basemapRoutes } from "./basemaps.js";
 import { eventRoutes } from "./events.js";
 import { exportRoutes } from "./exports.js";
@@ -113,6 +115,8 @@ export interface ApiDeps {
   remote?: RemoteService | undefined;
   /** Layers' schedules (D-176); without it, their routes answer 503. */
   schedules?: ScheduleService | undefined;
+  /** When the background work last ran (D-185); without it, its route answers 503. */
+  background?: BackgroundStatusService | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
@@ -243,6 +247,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   );
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));
+  api.route("/", backgroundRoutes(deps.background));
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts));
   api.route("/", uploadRoutes(deps.uploads));

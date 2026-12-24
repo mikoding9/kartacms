@@ -52,7 +52,7 @@ On a fresh machine, or to roll back on the same one:
 
 1. Get kartaCMS's files at the version the backup was made with (`git checkout vX.Y.Z`, or that release's deploy bundle), and the same `KARTA_VERSION`.
 2. Put `.env` in place, or leave it out and let the restore take the one in the backup.
-3. Stop kartaCMS, if it runs: `docker compose stop karta-app karta-worker caddy`.
+3. Stop kartaCMS, if it runs: `docker compose stop karta-app karta-worker caddy`, and `karta-background` where you have one. Do it on every machine that runs one of them: the restore sees only those in its own Compose setup. One left running would send old webhook messages and start schedules before the files are back.
 4. Restore:
 
    ```sh
@@ -69,7 +69,7 @@ On a fresh machine, or to roll back on the same one:
 
 The restore refuses:
 
-- while `karta-app` or a worker runs;
+- while `karta-app`, `karta-background` or a worker runs here;
 - when the storage prefix already holds files (`--force` copies over them, adding what is missing);
 - when `.env`'s `KARTA_AUTH_SECRET` or `KARTA_SECRETS_KEY` differ from the backup's (`--force` goes on: everyone signs in again, and proxy secrets must be entered again).
 
@@ -107,7 +107,7 @@ From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading fro
 
 ## Monitor
 
-`GET /api/health` (`/pub/health` on a `tiles` replica) says that a replica is up. For more, `karta-app` reports metrics in Prometheus form (D-183).
+`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up. For more, `karta-app` reports metrics in Prometheus form (D-183).
 
 1. Set `KARTA_METRICS_TOKEN` in `.env` to a random text of at least 16 characters (`openssl rand -hex 32`) and start `karta-app` again. Without it, `/api/metrics` doesn't exist.
 2. Let Prometheus read **each replica by its own address**, not through the load balancer: every replica counts its own requests.
@@ -133,14 +133,15 @@ What it reports:
 | `karta_http_request_duration_seconds{route,method}` | Histogram of the time to the start of the answer; a download or a stream goes on after it |
 | `karta_tiles_total{source,cache}` | Tiles answered. `source`: `live`, `cached`, `published`, `raster` (an uploaded raster) or `remote` (the proxy). `cache`: `hit`, `miss` or `stale` for cached layers, else `none` |
 | `karta_db_pool_connections{state}`, `karta_db_pool_max_connections`, `karta_db_pool_waiting` | The replica's database pool, and queries waiting for a connection |
-| `karta_catalog_age_seconds`, `karta_catalog_listening` | How old the catalogue in memory is, and whether changes to it arrive at once. Without requests the age grows, which is harmless. Not on `api` replicas |
+| `karta_catalog_age_seconds`, `karta_catalog_listening` | How old the catalogue in memory is, and whether changes to it arrive at once. Without requests the age grows, which is harmless. Only on replicas with the role `tiles` or `all` |
 | `karta_jobs{type,state}` | Jobs on record. The worker is seen through these |
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
 | `karta_webhook_messages_waiting` | Webhook messages not delivered yet |
+| `karta_background_last_round_timestamp_seconds` | When the background work last ran, which it does every minute (D-185). Missing until the first time |
 | `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules or webhooks; their numbers are then missing |
 | `process_*`, `nodejs_*`, `karta_build_info{version,role}` | Memory, CPU, how late the event loop runs, the version and the role |
 
-Jobs, schedules and webhooks come from the database, so every replica with the role `all` or `api` reports the same number: use `max`, not `sum`. `tiles` replicas leave them out. No metric names a layer, a map, a person, an address or a key.
+Jobs, schedules and webhooks come from the database, so every replica that reports them reports the same number: use `max`, not `sum`. Replicas with the role `tiles` alone leave them out. The replicas for background work have no published port: let Prometheus reach them on the Compose network, as `karta-background:3000`. No metric names a layer, a map, a person, an address or a key.
 
 Alerts worth having:
 
@@ -162,6 +163,11 @@ groups:
       - alert: KartaJobsNotStarting   # no worker, or no Hatchet
         expr: sum(max by (type) (karta_jobs{state="queued"})) > 0 and sum(max by (type) (karta_jobs{state="running"}) or vector(0)) == 0
         for: 15m
+      - alert: KartaBackgroundStalled   # no replica with the role background, or no Hatchet
+        expr: |
+          time() - max(karta_background_last_round_timestamp_seconds) > 300
+            or absent(karta_background_last_round_timestamp_seconds)
+        for: 5m
       - alert: KartaScheduleStopped
         expr: max(karta_schedules{state="stopped"}) > 0
       - alert: KartaMetricsIncomplete   # the numbers behind the two alerts above are missing
@@ -171,3 +177,26 @@ groups:
         expr: karta_catalog_listening == 0
         for: 10m
 ```
+
+### When background work stands still
+
+Schedules, webhook messages and clean-up run in the background, on the replicas of `karta-app` with the role `background` or `all` (D-185). When nothing has run for five minutes, admins see "Background work has stopped" in the panel, and the metric above grows old. After a pause, a replica that starts has two minutes before the panel says so again; one that starts over and over gets them only once. Maps, layers and sign-in are not affected. Check, in this order:
+
+1. **Does such a replica run?** `docker compose ps`. With `KARTA_SERVER_ROLE=api,tiles` in `.env`, there must be a `karta-background` (`deploy/compose.background.yaml` in `COMPOSE_FILE`).
+2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It logs once when it loses Hatchet, and connects again by itself.
+3. **Does Hatchet run?** `docker compose ps hatchet-lite` and its log. If uploads stay queued too, it is Hatchet.
+4. **Is the token right?** After Hatchet's database was made anew, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+
+Nothing is lost meanwhile: what is due runs once when the work goes on. A schedule whose run still waits can be changed, turned off or removed, which drops that run.
+
+### Hatchet's dashboard
+
+Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; from elsewhere, through an SSH tunnel). Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`.
+
+| Task | What it is |
+|---|---|
+| `app_schedule_round` | Every minute: which schedules are due, and which have ended |
+| `app_schedule_run` | One download or refresh. Failed here means that the schedule's run failed; the reason is on the layer |
+| `app_upload_cleanup` | Every 10 minutes: files of uploads that were given up, and of old schedules |
+
+The other tasks are `karta-worker`'s, and are listed in Karta under Activity › Jobs. A run of a schedule can be cancelled in the dashboard, and then shows as cancelled on the layer; one that was still waiting may take 25 minutes to show it. Rounds that Hatchet merged into one show as cancelled, which is normal. The tasks name ids only, never an address. Karta's own tables stay the record: what the dashboard forgets is not lost.

@@ -27,7 +27,7 @@ async function query(db: Db, text: SQL): Promise<Record<string, unknown>[]> {
   });
 }
 
-/** The jobs, schedules and webhooks: the same numbers from every replica that asks. */
+/** The jobs, schedules, background work and webhooks: the same numbers from every replica that asks. */
 export function databaseSources(db: Db): Source[] {
   return [
     {
@@ -70,6 +70,23 @@ export function databaseSources(db: Db): Source[] {
               labels: { state },
               value: count(row?.[state]),
             })),
+          },
+        ];
+      },
+    },
+    {
+      name: "background",
+      read: async () => {
+        const [row] = await query(
+          db,
+          sql`select extract(epoch from last_round_at)::float8 as at from karta.background_status`,
+        );
+        return [
+          {
+            name: "karta_background_last_round_timestamp_seconds",
+            help: "When a background round last ran, in Unix time; nothing before the first. One runs each minute: an old time means that schedules, webhooks and clean-up may stand still.",
+            type: "gauge",
+            samples: typeof row?.at === "number" ? [{ value: row.at }] : [],
           },
         ];
       },

@@ -12,6 +12,7 @@ import { createSpriteSetService } from "../assets/sprites.js";
 import { createAuditService } from "../audit/service.js";
 import type { Auth } from "../auth/auth.js";
 import { sessionResolver } from "../auth/guard.js";
+import { createBackgroundStatusService } from "../background/status.js";
 import { createBasemapService } from "../basemaps/service.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createCatalogueService } from "../catalogue/service.js";
@@ -159,6 +160,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         sender: webhookSender,
       }),
       stats: createStatsService(db),
+      background: createBackgroundStatusService(db),
       log: () => {},
     }),
   );

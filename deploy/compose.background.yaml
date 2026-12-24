@@ -1,0 +1,12 @@
+# karta-app for background work alone (D-185), beside replicas that only
+# answer requests. Combine it with a preset that has karta-app, and set
+# KARTA_SERVER_ROLE=api,tiles in .env:
+#   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml
+# or run it on a machine of its own, with PostgreSQL, S3 and Hatchet in .env.
+# Without it, karta-app does this work itself (KARTA_SERVER_ROLE=all, the default).
+
+name: kartacms
+
+include:
+  - path: compose/background.yaml
+    project_directory: ..

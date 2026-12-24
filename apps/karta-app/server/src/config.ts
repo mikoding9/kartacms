@@ -4,11 +4,46 @@ import { parseExtraCrsList } from "./data/crs.js";
 import { type AllowPrivate, parseAllowPrivate } from "./net/addresses.js";
 import { parseSecretsKey } from "./secrets.js";
 
-/** Which route groups this process serves (the role flag, D-053). */
-export type ServerRole = "all" | "api" | "tiles";
+const SERVER_ROLES = ["api", "tiles", "background"] as const;
+
+/** What this process does (the role flag, D-053, D-185). */
+export interface ServerRoles {
+  /** /api and the SPA. */
+  api: boolean;
+  /** /ogc and /pub. */
+  tiles: boolean;
+  /** Schedules, webhooks and clean-up; it serves only health and metrics. */
+  background: boolean;
+  /** As written in the environment, sorted: `all`, or for example `api,tiles`. */
+  name: string;
+}
+
+/** KARTA_SERVER_ROLE: `all`, or some of the roles with commas between them. */
+export function parseServerRoles(text: string): ServerRoles {
+  const names = text.split(",").map((name) => name.trim());
+  const all = names.length === 1 && names[0] === "all";
+  if (!all) {
+    for (const [i, name] of names.entries()) {
+      if (name === "all") throw new Error('"all" stands alone: it is every role');
+      if (!SERVER_ROLES.some((role) => role === name)) {
+        throw new Error(
+          `"${name}" is not a role: use all, or a list of ${SERVER_ROLES.join(", ")}`,
+        );
+      }
+      if (names.indexOf(name) !== i) throw new Error(`names "${name}" twice`);
+    }
+  }
+  const has = (role: string) => all || names.includes(role);
+  return {
+    api: has("api"),
+    tiles: has("tiles"),
+    background: has("background"),
+    name: names.sort().join(","),
+  };
+}
 
 export interface Config {
-  serverRole: ServerRole;
+  serverRole: ServerRoles;
   host: string;
   port: number;
   publicAppUrl: string;
@@ -55,7 +90,7 @@ export interface Config {
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
   firstAdmin: { email: string; password: string } | undefined;
-  /** Hatchet client settings (D-061); undefined for the tiles role, which starts no jobs. */
+  /** Hatchet client settings (D-061); undefined for tiles alone, which starts no jobs. */
   hatchet: HatchetSettings | undefined;
   /** Largest file a browser may upload, in bytes (D-060). */
   uploadMaxBytes: number;
@@ -216,11 +251,23 @@ export function redactSmtpUrl(value: string): string {
   return url.toString();
 }
 
+const needsHatchet = (role: ServerRoles) => role.api || role.background;
+
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
 const EnvSchema = z
   .object({
-    KARTA_SERVER_ROLE: z.enum(["all", "api", "tiles"]).default("all"),
+    KARTA_SERVER_ROLE: z
+      .string()
+      .default("all")
+      .transform((v, ctx) => {
+        try {
+          return parseServerRoles(v);
+        } catch (error) {
+          ctx.addIssue({ code: "custom", message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
     KARTA_HOST: z.string().min(1).default("127.0.0.1"),
     KARTA_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     KARTA_PUBLIC_APP_URL: httpUrl,
@@ -461,12 +508,13 @@ const EnvSchema = z
     message: "must not be shorter than KARTA_SIGNED_URL_TTL_SECONDS (D-100)",
     path: ["KARTA_EXPORT_TTL_HOURS"],
   })
-  .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_TOKEN !== undefined, {
-    message: "is required for the api and all roles (deploy/hatchet/create-token.sh makes one)",
+  .refine((e) => !needsHatchet(e.KARTA_SERVER_ROLE) || e.HATCHET_CLIENT_TOKEN !== undefined, {
+    message:
+      "is required for the api and background roles (deploy/hatchet/create-token.sh makes one)",
     path: ["HATCHET_CLIENT_TOKEN"],
   })
-  .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_HOST_PORT !== undefined, {
-    message: 'is required for the api and all roles, e.g. "localhost:7077"',
+  .refine((e) => !needsHatchet(e.KARTA_SERVER_ROLE) || e.HATCHET_CLIENT_HOST_PORT !== undefined, {
+    message: 'is required for the api and background roles, e.g. "localhost:7077"',
     path: ["HATCHET_CLIENT_HOST_PORT"],
   })
   .refine((e) => (e.KARTA_ADMIN_EMAIL === undefined) === (e.KARTA_ADMIN_PASSWORD === undefined), {
@@ -603,7 +651,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         ? { email: e.KARTA_ADMIN_EMAIL.toLowerCase(), password: e.KARTA_ADMIN_PASSWORD }
         : undefined,
     hatchet:
-      e.KARTA_SERVER_ROLE !== "tiles" && e.HATCHET_CLIENT_TOKEN && e.HATCHET_CLIENT_HOST_PORT
+      needsHatchet(e.KARTA_SERVER_ROLE) && e.HATCHET_CLIENT_TOKEN && e.HATCHET_CLIENT_HOST_PORT
         ? {
             token: e.HATCHET_CLIENT_TOKEN,
             hostPort: e.HATCHET_CLIENT_HOST_PORT,

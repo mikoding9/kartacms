@@ -1,14 +1,12 @@
 /**
  * The maintenance loop (D-155): a few passes over the records, one replica at a
- * time. It is in karta-app and not in the worker's cleanup because a lost job
- * often means the worker or Hatchet is in trouble.
+ * time. It is in karta-app, on a timer, and neither in the worker's cleanup nor in
+ * Hatchet (D-185), because a lost job often means that one of them is in trouble.
  */
 import pg from "pg";
 
 /** Key of the advisory lock held during a round. Any fixed bigint, unlike the other locks'. */
 const MAINTENANCE_LOCK_KEY = "7205759403792804";
-/** The schedules' own (D-176). */
-export const SCHEDULE_LOCK_KEY = "7205759403792805";
 
 const FIRST_DELAY_MS = 60_000;
 const INTERVAL_MS = 10 * 60_000;
@@ -20,14 +18,11 @@ export type TryLock = () => Promise<(() => Promise<void>) | null>;
  * A lock on a connection of its own, opened for one round: closing it releases
  * the lock whatever happened, and it needs none of the pool's connections.
  */
-export function advisoryLock(
-  url: string,
-  { key = MAINTENANCE_LOCK_KEY, name = "maintenance" }: { key?: string; name?: string } = {},
-): TryLock {
+export function advisoryLock(url: string): TryLock {
   return async () => {
     const client = new pg.Client({
       connectionString: url,
-      application_name: `karta-app ${name}`,
+      application_name: "karta-app maintenance",
       connectionTimeoutMillis: 10_000,
       keepAlive: true,
     });
@@ -39,7 +34,7 @@ export function advisoryLock(
       await client.connect();
       const { rows } = await client.query<{ locked: boolean }>(
         "select pg_try_advisory_lock($1) as locked",
-        [key],
+        [MAINTENANCE_LOCK_KEY],
       );
       if (rows[0]?.locked) return release;
     } catch (e) {

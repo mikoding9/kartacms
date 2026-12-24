@@ -9,6 +9,7 @@ import { ensureFirstAdmin } from "../auth/bootstrap.js";
 import { sessionResolver } from "../auth/guard.js";
 import { MAX_TEAMS_PER_USER, type UserRole } from "../auth/roles.js";
 import { loadCatalog } from "../catalog/cache.js";
+import { parseServerRoles } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
@@ -71,7 +72,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
     // Always fresh: these tests are about the API, not the cache.
     const catalog = { current: () => loadCatalog(db) };
     app = createApp({
-      serverRole: "all",
+      serverRole: parseServerRoles("all"),
       pub: {
         catalog: { listening: true, current: async () => snapshotOf() },
         tokens,

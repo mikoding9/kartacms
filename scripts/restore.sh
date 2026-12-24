@@ -8,10 +8,10 @@
 #   --force   restore into a storage prefix that already holds objects, and over an
 #             .env whose KARTA_AUTH_SECRET or KARTA_SECRETS_KEY differ from the backup's
 #
-# karta-app and the worker must be stopped. The karta database is replaced: a whole-
-# database backup drops and re-creates it, a --karta-only one replaces the karta and
-# data schemas. Hatchet starts fresh with a new token; jobs that were queued or running
-# when the backup was taken are marked failed, to be retried.
+# karta-app, karta-background and the worker must be stopped. The karta database is
+# replaced: a whole-database backup drops and re-creates it, a --karta-only one replaces
+# the karta and data schemas. Hatchet starts fresh with a new token; jobs that were
+# queued or running when the backup was taken are marked failed, to be retried.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/backup-lib.sh
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     --yes) yes=true; shift ;;
     --force) force=true; shift ;;
     -h | --help)
-      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*) die "unknown option $1 (see --help)" ;;
@@ -77,11 +77,13 @@ load_env .env
 
 # --- Preconditions -------------------------------------------------------------------
 need_bundled_postgres
-for service in karta-app karta-worker karta-worker-dev; do
-  if running "$service"; then
-    die "$service is running; stop it first: docker compose stop $service (and karta-app, karta-worker and caddy if they run)"
-  fi
+# karta-background would send old webhook messages and start schedules before their files
+# are back. CI checks that this list has every service of kartaCMS's.
+up=()
+for service in karta-app karta-background karta-worker karta-worker-dev; do
+  if running "$service"; then up+=("$service"); fi
 done
+[[ ${#up[@]} -eq 0 ]] || die "kartaCMS is running; stop it first: docker compose stop ${up[*]}"
 
 say "starting PostgreSQL and storage"
 if bundled rustfs; then

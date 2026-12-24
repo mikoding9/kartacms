@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { CatalogCache, type CatalogSnapshot, loadCatalog } from "../catalog/cache.js";
+import { parseServerRoles } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService } from "../jobs/service.js";
@@ -78,7 +79,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       apiKeys: async (hash) => (await cache.current()).apiKeysByHash.get(hash),
     });
     app = createApp({
-      serverRole: "all",
+      serverRole: parseServerRoles("all"),
       pub: {
         catalog: cache,
         tokens,

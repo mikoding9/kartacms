@@ -1,7 +1,7 @@
 /** `GET /api/metrics` (D-183): who may read it, what it says, and what it never says. */
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import type { ServerRole } from "../config.js";
+import { parseServerRoles } from "../config.js";
 import type { Db } from "../db/client.js";
 import { createSourceReader } from "./database.js";
 import { createMetrics } from "./metrics.js";
@@ -20,10 +20,10 @@ function fakeDb(rows: () => Record<string, unknown>[]): Db {
   } as unknown as Db;
 }
 
-function make(role: ServerRole = "all", db = fakeDb(() => [])) {
+function make(role = "all", db = fakeDb(() => [])) {
   const log = vi.fn();
   const catalog = { ageMs: () => 1500, listening: true };
-  const metrics = createMetrics({ token: TOKEN, role, db, catalog, log });
+  const metrics = createMetrics({ token: TOKEN, role: parseServerRoles(role), db, catalog, log });
   const app = new Hono();
   app.use("*", metrics.middleware);
   app.get("/api/metrics", metrics.handler);
@@ -146,6 +146,7 @@ describe("GET /api/metrics", () => {
     expect(log.mock.calls.flat()).toEqual([
       "Metrics: could not read jobs: no permission",
       "Metrics: could not read schedules: no permission",
+      "Metrics: could not read background: no permission",
       "Metrics: could not read webhooks: no permission",
     ]);
   });

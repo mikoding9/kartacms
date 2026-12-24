@@ -56,6 +56,7 @@ const WORDS = {
     none: "This layer's data changes only when someone replaces it.",
     run: "Reload now",
     started: "Reload started.",
+    dropped: "The reload that was waiting to start won't run.",
     ok: "Reloaded",
     unchanged: "Nothing new at the address",
   },
@@ -65,6 +66,7 @@ const WORDS = {
     none: "This layer is refreshed only when someone presses Refresh.",
     run: "Refresh now",
     started: "Refresh started.",
+    dropped: "The refresh that was waiting to start won't run.",
     ok: "Refreshed",
     unchanged: "Nothing changed",
   },
@@ -105,6 +107,9 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
   const isUpload = layer.sourceType === "upload";
   const words = isUpload ? WORDS.upload : WORDS.table;
   const store = (next: LayerSchedule | null) => mutate({ schedule: next }, { revalidate: false });
+  /** A change drops a run that only waited (D-185); that must not go unsaid. */
+  const changed = (text: string, saved: LayerSchedule) =>
+    running && saved.lastStatus !== "running" ? `${text} ${words.dropped}` : text;
 
   async function act(what: "run" | "switch" | "remove", work: () => Promise<string>) {
     setBusy(what);
@@ -132,7 +137,7 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
         body: storedInput(current, enabled),
       });
       await store(answer.schedule);
-      return enabled ? "The schedule is on." : "The schedule is off.";
+      return changed(enabled ? "The schedule is on." : "The schedule is off.", answer.schedule);
     });
 
   const remove = () =>
@@ -218,7 +223,7 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
           onSaved={async (saved) => {
             await store(saved);
             setDialog(null);
-            toast.success("Saved.");
+            toast.success(changed("Saved.", saved));
           }}
         />
       )}

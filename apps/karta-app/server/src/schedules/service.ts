@@ -68,6 +68,7 @@ export interface ScheduleFailure {
 export interface ScheduleService {
   /** The route's guard has checked that the caller manages the layer. */
   get(layerId: string): Promise<ScheduleJson | null>;
+  /** Also drops a run that has not begun; refused while one is under way. */
   set(
     layerId: string,
     input: ScheduleInput,
@@ -75,7 +76,7 @@ export interface ScheduleService {
   ): Promise<ScheduleJson>;
   /** Resolves to whether there was one. A job it has started goes on. */
   remove(layerId: string, user: Manager): Promise<boolean>;
-  /** "Reload now": the runner takes it, on this replica or another. */
+  /** "Reload now": a round takes it, on a replica that works in the background (D-185). */
   requestRun(layerId: string, user: Manager): Promise<ScheduleJson>;
   /** Of the layers the person manages, those whose last run failed, newest first. */
   failures(user: Pick<CurrentUser, "id" | "isAdmin">): Promise<ScheduleFailure[]>;
@@ -88,6 +89,10 @@ export const isStopped = (row: Pick<ScheduleRow, "enabled" | "failures">): boole
 /** Wanted or under way. */
 const isRunning = (row: Pick<ScheduleRow, "runId" | "runRequestedAt">): boolean =>
   row.runId !== null || row.runRequestedAt !== null;
+
+/** Begun: one that only waits, perhaps for a replica that isn't there, keeps nobody from a change. */
+const isUnderWay = (row: Pick<ScheduleRow, "runId" | "runToken" | "jobId">): boolean =>
+  row.runId !== null && (row.runToken !== null || row.jobId !== null);
 
 /** The database's time: every replica then agrees on what is due. */
 export async function databaseNow(tx: DbOrTx): Promise<Date> {
@@ -140,7 +145,7 @@ export function createScheduleService(
   options: {
     downloader: Pick<Downloader, "check">;
     secrets: Pick<SecretBox, "encrypt">;
-    /** Tells this replica's runner that there is something to do. */
+    /** Asks for a round of the background work, on whichever replica does it. */
     wake?: (() => void) | undefined;
   },
 ): ScheduleService {
@@ -263,7 +268,7 @@ export function createScheduleService(
         return await transact(db, async (tx) => {
           const { isAdmin } = await assertManages(tx, user, layerId);
           const row = await find(tx, layerId, true);
-          if (row && isRunning(row)) throw running();
+          if (row && isUnderWay(row)) throw running();
           const { every, atMinute, atHour, onWeekday, enabled } = input;
           const timing = { every, atMinute, atHour, onWeekday };
           // A reload would undo the field change that is under way (D-178).
@@ -289,6 +294,8 @@ export function createScheduleService(
           const changed = wanted !== undefined && (wanted.moved || wanted.headerChanged);
           // That failure is dealt with: the bell need not show it any more.
           const settled = row?.lastStatus === "failed" && (changed || isStopped(row));
+          // Sent to Hatchet, which finds it gone when its turn comes.
+          const waited = row !== undefined && row.runId !== null;
           const values = {
             ...timing,
             url: wanted?.url ?? null,
@@ -303,7 +310,14 @@ export function createScheduleService(
             // What another request was answered with says nothing about this one.
             // The hash stays: the same file is the same file.
             ...(changed ? { etag: null, lastModified: null } : {}),
-            ...(settled ? { lastStatus: null, lastError: null } : {}),
+            ...(settled || waited ? { lastStatus: null, lastError: null } : {}),
+            // A run that only waited was for the schedule as it was.
+            runId: null,
+            runAttempt: null,
+            hatchetRunId: null,
+            runSeenAt: null,
+            runRequestedAt: null,
+            runByHand: false,
           };
           const [saved] = await tx
             .insert(schema.layerSchedules)
@@ -342,7 +356,7 @@ export function createScheduleService(
         if (layer.sourceType === "upload") await checkReplace(tx, layerId, layer.kind);
         const [wanted] = await tx
           .update(schema.layerSchedules)
-          .set({ runRequestedAt: sql`now()` })
+          .set({ runRequestedAt: sql`now()`, runByHand: true })
           .where(eq(schema.layerSchedules.layerId, layerId))
           .returning();
         if (!wanted) throw new Error("Asking for a run returned no row.");
