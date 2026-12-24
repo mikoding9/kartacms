@@ -17,7 +17,13 @@ import { type Choice, importKey, previewKey } from "./api.ts";
 import { DownloadList, FileGroups } from "./FileGroups.tsx";
 import { importMessage } from "./messages.ts";
 import { Step } from "./parts.tsx";
-import { leftOutGroups, matchedPart, nothingToAdd, previewSentence } from "./texts.ts";
+import {
+  leftOutGroups,
+  matchedPart,
+  nothingToAdd,
+  numberedText,
+  previewSentence,
+} from "./texts.ts";
 import {
   type ImportPreview,
   type ImportWay,
@@ -248,15 +254,22 @@ function Result({
   perFeature: number | undefined;
   onWay: (way: ImportWay) => void;
 }) {
-  const { counts, way, others } = preview;
+  const { counts, way, others, numbered } = preview;
   const choice: Choice = { field: preview.field ?? undefined, way };
   const groups = leftOutGroups(counts, way, perFeature);
   const left = groups.reduce((sum, group) => sum + group.count, 0);
   return (
     <div aria-busy={waiting} className="space-y-5">
-      <p role="status" className="text-lg font-semibold text-neutral-900">
-        {waiting ? "Checking…" : previewSentence(counts)}
-      </p>
+      <div role="status" className="space-y-3">
+        <p className="text-lg font-semibold text-neutral-900">
+          {waiting ? "Checking…" : previewSentence(counts)}
+        </p>
+        {numbered && !waiting && (
+          <Alert tone="warning" title="Look closely" live={false}>
+            <p className="wrap-anywhere">{numberedText(numbered, APP_NAME)}</p>
+          </Alert>
+        )}
+      </div>
 
       {preview.examples.length > 0 && preview.field !== null && (
         <Examples

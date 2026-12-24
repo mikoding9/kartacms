@@ -40,6 +40,7 @@ import {
   type Matching,
   matchedFileColumns,
   matchSql,
+  numberedSql,
   PREVIEW_OUTCOMES,
   resultHashSql,
   sentSql,
@@ -126,6 +127,8 @@ export interface PreviewJson {
   others: { way: Way; matched: number }[];
   counts: PreviewCounts;
   fingerprint: string;
+  /** Files found only by a short number, though in different folders: perhaps by mistake. */
+  numbered: { files: number; example: { path: string; value: string } } | null;
   examples: { path: string; value: string; featureId: string; title: string | null }[];
 }
 
@@ -514,19 +517,22 @@ export function createAttachmentImportService(
       counts: PreviewCounts;
       result: string;
       sent: [n: number, featureId: string, added: boolean][];
+      numbered: PreviewJson["numbered"];
       examples: PreviewJson["examples"];
     }>(sql`
       with ${matchSql(m)}
       select ${countsSql} as counts, ${resultHashSql} as result, ${sentSql} as sent,
+        ${numberedSql} as numbered,
         ${examplesSql(m.table, id, title)} as examples
       from match`);
     const [row] = rows;
     if (!row) throw new Error("The matching returned no row.");
-    const { counts, examples, sent } = row;
+    const { counts, examples, numbered, sent } = row;
     return {
       way: m.way,
       sent,
       counts,
+      numbered,
       examples,
       fingerprint: fingerprintOf(m, row.result),
       // Also those that need no adding: the second time a zip is sent, most are there.
@@ -575,6 +581,7 @@ export function createAttachmentImportService(
           .map(({ way, counts }) => ({ way, matched: counts.matched })),
         counts: picked.counts,
         fingerprint: picked.fingerprint,
+        numbered: picked.numbered,
         examples: picked.examples,
       };
     });

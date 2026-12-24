@@ -75,6 +75,7 @@ export const makePreview = ({
   way: "name_has_value",
   suggested: true,
   others: [],
+  numbered: null,
   fingerprint: "print-1",
   examples: [
     { path: "north/A-12_1.jpg", value: "A-12", featureId: "7", title: "Old oak" },

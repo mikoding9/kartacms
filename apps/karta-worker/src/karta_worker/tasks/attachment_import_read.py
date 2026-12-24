@@ -36,7 +36,7 @@ from karta_worker.attachment_files import (
 )
 from karta_worker.attachment_imports import ImportFailed, ImportRun
 from karta_worker.db import Database
-from karta_worker.import_names import Names, common_folders, names
+from karta_worker.import_names import Names, names
 from karta_worker.storage import Storage
 from karta_worker.untrusted_zip import (
     GONE_ZIP,
@@ -97,12 +97,11 @@ class AttachmentImportRead(ImportRun):
         if all(entry.encrypted for entry in files):
             raise ZipRefused(ALL_ENCRYPTED)
         self.transaction(self._forget)
-        common = common_folders(entry.path for entry in files)
         unusable = 0
         rows: list[tuple[Any, ...]] = []
         # As they lie in the zip, whatever the directory's order: each stretch is read once.
         for done, entry in enumerate(zipped.by_place(), start=1):
-            row = self._read(zipped, entry, common)
+            row = self._read(zipped, entry)
             unusable += row[-1] is not None
             rows.append(row)
             if len(rows) >= BATCH or done == len(files):
@@ -127,7 +126,7 @@ class AttachmentImportRead(ImportRun):
         with conn.cursor() as cur:
             cur.executemany(INSERT_SQL, rows)
 
-    def _read(self, zipped: UntrustedZip, entry: Entry, common: int) -> tuple[Any, ...]:
+    def _read(self, zipped: UntrustedZip, entry: Entry) -> tuple[Any, ...]:
         try:
             size, content_hash = self._check(zipped, entry)
         except (Refused, EntryRefused) as e:
@@ -135,7 +134,7 @@ class AttachmentImportRead(ImportRun):
         else:
             problem = None
         # One that can't be used has no names, so that nothing ever matches it.
-        found = names(entry.path, common) if problem is None else Names([], [], [])
+        found = names(entry.path) if problem is None else Names([], [], [])
         return (
             *(self.id, entry.n, entry.path, size, content_hash),
             *(found.values, found.folders, found.files),

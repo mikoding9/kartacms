@@ -38,33 +38,20 @@ def _written(names: Iterable[str]) -> list[str]:
     return [form for form in dict.fromkeys(forms) if form]
 
 
-def common_folders(paths: Iterable[str]) -> int:
-    """How many folders, from the outside in, hold everything in the zip."""
-    common: list[str] | None = None
-    for path in paths:
-        folders = path.split("/")[:-1]
-        if common is None:
-            common = folders
-            continue
-        same = 0
-        for a, b in zip(common, folders, strict=False):
-            if a != b:
-                break
-            same += 1
-        common = common[:same]
-    return len(common or [])
+def names(path: str) -> Names:
+    """The names of the file at ``path``.
 
-
-def names(path: str, common: int) -> Names:
-    """The names of the file at ``path``, whose first ``common`` folders hold everything."""
+    All its folders count, also one that holds everything in the zip: that may be the folder
+    of a single tree, and its ``17/1.jpg`` must not go to tree 1.
+    """
     *folders, name = path.split("/")
     name = name.strip()
     stem = _EXTENSION.sub("", name).strip() or name
     return Names(
         values=_written([stem, _COUNTER.sub("", stem)]),
-        folders=_written(reversed(folders[common:][-MAX_FOLDERS:])),
+        folders=_written(reversed(folders[-MAX_FOLDERS:])),
         files=_written([name]),
     )
 
 
-__all__ = ["Names", "common_folders", "names"]
+__all__ = ["Names", "names"]

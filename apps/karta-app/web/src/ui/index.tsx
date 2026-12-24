@@ -159,9 +159,12 @@ export function TextArea({
 export function Alert({
   tone = "error",
   title,
+  live = true,
   children,
 }: {
   tone?: "error" | "info" | "success" | "warning";
+  /** False inside a region that is announced as a whole. */
+  live?: boolean;
   title?: string;
   children?: ReactNode;
 }) {
@@ -173,7 +176,7 @@ export function Alert({
   };
   return (
     <div
-      role={tone === "error" ? "alert" : "status"}
+      role={live ? (tone === "error" ? "alert" : "status") : undefined}
       className={cx("rounded-md border p-3 text-sm", tones[tone])}
     >
       {title && <p className="font-medium">{title}</p>}

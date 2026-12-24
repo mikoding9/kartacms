@@ -6,7 +6,7 @@ import unicodedata
 
 import pytest
 
-from karta_worker.import_names import common_folders, names
+from karta_worker.import_names import names
 
 
 @pytest.mark.parametrize(
@@ -48,37 +48,19 @@ from karta_worker.import_names import common_folders, names
     ],
 )
 def test_names(path: str, values: list[str], folders: list[str]) -> None:
-    found = names(path, 0)
+    found = names(path)
     assert (found.values, found.folders) == (values, folders)
 
 
 def test_the_file_name_is_whole() -> None:
-    assert names(unicodedata.normalize("NFD", "a/IMG_Ö.JPG"), 0).files == ["IMG_Ö.JPG"]
+    assert names(unicodedata.normalize("NFD", "a/IMG_Ö.JPG")).files == ["IMG_Ö.JPG"]
 
 
-def test_a_folder_that_holds_everything_is_no_name() -> None:
-    paths = ["photos/2024/A-12/x.jpg", "photos/2024/A-13/x.jpg", "photos/2024/y.jpg"]
-    common = common_folders(paths)
-    assert common == 2
-    assert names(paths[0], common).folders == ["A-12"]
-    assert names(paths[2], common).folders == []
-
-
-@pytest.mark.parametrize(
-    ("paths", "common"),
-    [
-        ([], 0),
-        (["a.jpg"], 0),
-        (["a/b.jpg"], 1),
-        (["a/b.jpg", "c.jpg"], 0),
-        (["a/b/1.jpg", "a/bc/1.jpg"], 1),
-        (["a/b/1.jpg", "a/b/c/1.jpg"], 2),
-    ],
-)
-def test_common_folders(paths: list[str], common: int) -> None:
-    assert common_folders(paths) == common
+def test_a_folder_that_holds_everything_counts_too() -> None:
+    """The zip may be the folder of one tree: then its 1.jpg is not tree 1."""
+    assert names("photos/17/1.jpg").folders == ["17", "photos"]
 
 
 def test_a_made_up_path_has_few_names() -> None:
-    found = names("/".join(str(i) for i in range(400)) + "/x.jpg", 0)
+    found = names("/".join(str(i) for i in range(400)) + "/x.jpg")
     assert found.folders == [str(i) for i in range(399, 389, -1)]

@@ -275,10 +275,10 @@ def test_the_list(env: Env) -> None:
     assert (first["path"], first["size"]) == ("photos/A-12_1.pdf", len(good))
     assert first["content_hash"] == hashlib.sha256(good).hexdigest()
     assert first["value_names"] == ["A-12_1", "A-12"]
-    assert first["folder_names"] == []  # `photos` holds everything
+    assert first["folder_names"] == ["photos"]
     assert (first["file_names"], first["status"]) == (["A-12_1.pdf"], "found")
     assert (second["path"], second["value_names"]) == ("photos/Straße/x.jpg", ["x"])
-    assert second["folder_names"] == ["Straße"]
+    assert second["folder_names"] == ["Straße", "photos"]
     says = [
         *("Only JPEG", "Save it as JPEG", "empty", "Only JPEG", "larger than", "password"),
         *("damaged", "longer than 1,000", "Only JPEG"),

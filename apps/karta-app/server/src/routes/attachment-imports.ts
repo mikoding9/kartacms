@@ -217,6 +217,16 @@ const PreviewSchema = named(
         description:
           "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, a name and a folder of different ones, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`.",
       }),
+    numbered: z
+      .strictObject({
+        files: Count,
+        example: z.strictObject({ path: z.string(), value: z.string() }),
+      })
+      .nullable()
+      .meta({
+        description:
+          "A doubt, in the way `name_has_value`: matched files whose name is only a number of 1 to 3 digits, in at least two folders, none of which says a feature. In `101/1.jpg` the 1 may be the photo's number and 101 a feature that this layer doesn't have. They would still be added. Else null.",
+      }),
     fingerprint: z.string().meta({ description: "For `start`: which result was agreed to." }),
     examples: z
       .array(

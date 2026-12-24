@@ -104,7 +104,8 @@ const namesSql = (importId: string, kinds: readonly ("name" | "folder" | "file")
 /**
  * The statement's CTEs, without the word `with`. The last, `match`, has a row for
  * each file: n, path, size, outcome, problem, value (as the field says it),
- * feature_id (only where it is one feature) and shortened (not by its first name).
+ * feature_id (only where it is one feature), shortened (not by its first name) and
+ * numbered (by a name of 1 to 3 digits, in a folder that says no feature).
  *
  * In the way `name_has_value` a file has two hits, by its name and by its folder,
  * and both must be of the same feature: photos numbered 1, 2, 3 in a folder for
@@ -173,7 +174,7 @@ export function matchSql(m: Matching): SQL {
     ),
     -- Of each kind, the first of its names that any feature has, also when several have it.
     best as materialized (
-      select distinct on (s.n, s.kind) s.n, s.kind, s.ord, h.row, h.several, h.fid, h.value,
+      select distinct on (s.n, s.kind) s.n, s.kind, s.ord, s.name, h.row, h.several, h.fid, h.value,
         ${byFile ? sql`w.files > 1` : sql`false`} as twins
       from names s join hits h on h.name = s.name join wanted w on w.name = s.name
       order by s.n, s.kind, s.ord
@@ -185,12 +186,15 @@ export function matchSql(m: Matching): SQL {
         coalesce(one.twins, false) as twins,
         case when one.n is null then other.several else one.several end as several,
         -- A folder that several features have is not the name's feature either.
-        coalesce(one.row <> other.row or (other.several and not one.several), false) as apart
+        coalesce(one.row <> other.row or (other.several and not one.several), false) as apart,
+        -- Perhaps only the photo's number, in a folder of something else.
+        ${beside ? sql`other.n is null and one.name ~ '^[0-9]{1,3}$'` : sql`false`} as numbered
       from (select * from best where kind = ${kind}::text) one
       full join (select * from best where kind <> ${kind}::text) other on other.n = one.n
     ),
     placed as (
       select f.*, b.ord, b.value, b.several, b.twins, b.apart, b.fid,
+        coalesce(b.numbered and f.foldered, false) as numbered,
         case when f.unusable then 'unusable'
           when b.n is null then 'unmatched'
           when b.several or b.twins or b.apart then 'several'
@@ -223,7 +227,7 @@ export function matchSql(m: Matching): SQL {
     match as materialized (
       select n, path, size, outcome, value,
         case when settled is null then fid end as feature_id,
-        ${beside ? sql`coalesce(ord, 2) > 1` : sql`false`} as shortened,
+        ${beside ? sql`coalesce(ord, 2) > 1` : sql`false`} as shortened, numbered,
         case outcome
           when 'unusable' then problem
           when 'unmatched' then case when value is null then ${nothing}
@@ -260,6 +264,19 @@ export const countsSql: SQL = sql`json_build_object(
   'existing', count(*) filter (where outcome = 'existing'),
   'repeated', count(*) filter (where outcome = 'repeated'),
   'unusable', count(*) filter (where outcome = 'unusable'))`;
+
+/**
+ * The doubt of a preview, over `match`: files that find features only by a short number,
+ * though they lie in different folders. In 101/1.jpg and 102/1.jpg the 1 is perhaps a
+ * photo's number, and the folders are features of another layer. Null without a doubt;
+ * photos of one folder raise none, since it may only hold them all.
+ */
+export const numberedSql: SQL = sql`(
+  select case when count(distinct regexp_replace(path, '/[^/]*$', '')) > 1 then json_build_object(
+    'files', count(*),
+    'example', (array_agg(json_build_object('path', path, 'value', value)
+      order by path collate "C", n))[1]) end
+  from match where numbered and outcome = 'matched')`;
 
 /**
  * Up to five files with their features, as JSON; those found by a shortened name

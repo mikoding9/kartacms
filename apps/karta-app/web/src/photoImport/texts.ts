@@ -3,6 +3,7 @@ import { filesText } from "../attachments/files.ts";
 import type {
   FileOutcome,
   ImportCounts,
+  ImportPreview,
   ImportWay,
   LeftOutCounts,
   PhotoImport,
@@ -40,6 +41,17 @@ export function previewSentence(c: PreviewCounts): string {
   return c.unmatched === c.files
     ? "No file matches this field."
     : `None of the ${files(c.files)} can be added with this field.`;
+}
+
+/** Asks to look closely at files whose number may only count the photos of a folder. */
+export function numberedText(
+  { files: count, example }: NonNullable<ImportPreview["numbered"]>,
+  app: string,
+): string {
+  const { path, value } = example;
+  return count === 1
+    ? `1 file has only a number as its name, ${path}, and no feature is called like its folder. ${app} takes ${value} for the feature. If it is only the photo's number, don't add it.`
+    : `${files(count)} have only a number as their name, such as ${path}, and no feature is called like their folder. ${app} takes ${value} for the feature. If it is only the photo's number, don't add them.`;
 }
 
 /** Why nothing can be added; null when something can. */

@@ -289,6 +289,35 @@ describe("the preview", () => {
     });
   });
 
+  it.each([
+    [
+      5,
+      /^5 files have only a number as their name, such as 101\/1\.jpg, .* takes 1 .* don't add them\.$/,
+    ],
+    [1, /^1 file has only a number as its name, 101\/1\.jpg, .* don't add it\.$/],
+  ])("asks to look closely at %i matched by a bare number, and lets one add", async (n, text) => {
+    const numbered = { files: n, example: { path: "101/1.jpg", value: "1" } };
+    setup(makeImport(), {
+      routes: { [`GET ${ONE}/preview`]: { body: { preview: makePreview({ numbered }) } } },
+    });
+    const notice = await screen.findByText(text);
+    // Announced as one with the result, and before the examples.
+    const region = notice.closest('[role="status"]');
+    expect(region).toHaveTextContent(/912 of 940 files match.*Look closely/);
+    expect(
+      notice.compareDocumentPosition(screen.getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(await button("Add 912 photos and files")).toBeEnabled();
+  });
+
+  it("says nothing of numbers when there is no doubt", async () => {
+    setup(makeImport(), {
+      routes: { [`GET ${ONE}/preview`]: { body: { preview: makePreview() } } },
+    });
+    await screen.findByText(/912 of 940/);
+    expect(screen.queryByText("Look closely")).not.toBeInTheDocument();
+  });
+
   it("pages through a long group", async () => {
     setup(makeImport(), {
       routes: {

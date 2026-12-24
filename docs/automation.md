@@ -134,7 +134,7 @@ A key that may change things, of someone who manages the layer, can send a zip o
 1. `GET /api/layers/{id}/items?limit=1` tells the `data` the features are of. Send it with the zip's name and size to `POST /api/layers/{id}/attachment-imports`.
 2. Send the zip as `upload` in the answer says, as in step 2 of [an upload](#2-upload-a-file-into-a-team), then `POST …/{importId}/complete`.
 3. Ask `GET …/{importId}` until its `status` is `preview`.
-4. `GET …/{importId}/preview?field=code` says how many files match, and `…/files` which don't and why. Look at the counts before going on.
+4. `GET …/{importId}/preview?field=code` says how many files match, and `…/files` which don't and why. Look at the counts before going on, and at `numbered`: when it isn't null, names such as `101/1.jpg` were matched by the 1 alone, perhaps to the wrong features.
 5. `POST …/{importId}/start` with `field`, `way` and `fingerprint` from the preview. `409 preview_changed` means that the layer changed since: ask for the preview again.
 
 `GET …/{importId}` tells how many of `toAdd` were `added`. The same zip can be sent again: what is there already is skipped. `POST …/{importId}/undo` takes the import back for 30 days.

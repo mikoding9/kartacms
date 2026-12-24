@@ -85,6 +85,11 @@ export interface ImportPreview {
   /** The ways that would match something else. */
   others: { way: ImportWay; matched: number }[];
   counts: PreviewCounts;
+  /**
+   * Files that match by a bare number, in a folder that no feature is called like: it may
+   * only count the photos. Null when there are none.
+   */
+  numbered: { files: number; example: { path: string; value: string } } | null;
   /** Sent back with the start, so that only what was seen is added. */
   fingerprint: string;
   examples: PreviewExample[];

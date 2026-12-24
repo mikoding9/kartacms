@@ -537,6 +537,38 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
     expect((await importOf(id)).way).toBe("folder_has_value");
   });
 
+  it("doubts numbers in folders that say no feature", async () => {
+    const table = `karta_data.${layer.table}`;
+    await sql(`update ${table} set name = karta_fid`);
+    await sql(`insert into ${table} (name) values ('3'), ('4'), ('12'), ('13'), ('2024')`);
+    const doubt = async (paths: File[], query = "?field=name&way=name_has_value") => {
+      const id = await ready(paths);
+      const shown = await preview(id, query);
+      await post(at(layer, `/${id}/stop`));
+      return [shown.counts.matched, shown.numbered];
+    };
+    const other: File[] = ["101/1.jpg", "101/2.jpg", "102/1.jpg", "103/1.jpg"];
+    const raised = { files: 4, example: { path: "101/1.jpg", value: "1" } };
+    // The way isn't chosen: it is the only one that finds anything.
+    expect(await doubt(other, "?field=name")).toEqual([4, raised]);
+    expect(await doubt(other, "?field=name&way=folder_has_value")).toEqual([0, null]);
+    expect(await doubt(["north/12.jpg", "south/13.jpg"])).toEqual([
+      2,
+      { files: 2, example: { path: "north/12.jpg", value: "12" } },
+    ]);
+    // Folders inside others, and a name without its counter.
+    expect((await doubt(["x/a/1_2.jpg", "x/b/2.jpg"]))[1]).toMatchObject({ files: 2 });
+
+    // One folder that holds them all, or none.
+    expect(await doubt(["photos/1.jpg", "photos/2.jpg"])).toEqual([2, null]);
+    expect(await doubt(["1.jpg", "2.jpg", "x/3.jpg"])).toEqual([3, null]);
+    // The folder says the same feature, or the name is no short number.
+    expect(await doubt(["1/1.jpg", "2/2.jpg"])).toEqual([2, null]);
+    expect(await doubt(["x/2024.jpg", "y/2024_1.jpg"])).toEqual([2, null]);
+    // Files that would not be added don't count.
+    expect(await doubt(["x/1.jpg", "y/99.jpg"])).toEqual([1, null]);
+  });
+
   it("offers no other way for a zip that has both files and folders with names", async () => {
     const id = await ready(["A.jpg", "B/IMG_a.jpg"]);
     expect(await preview(id)).toMatchObject({

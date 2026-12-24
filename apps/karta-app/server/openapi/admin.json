@@ -21805,6 +21805,43 @@
             ],
             "description": "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, a name and a folder of different ones, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`."
           },
+          "numbered": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "example": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "value"
+                    ]
+                  }
+                },
+                "required": [
+                  "files",
+                  "example"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A doubt, in the way `name_has_value`: matched files whose name is only a number of 1 to 3 digits, in at least two folders, none of which says a feature. In `101/1.jpg` the 1 may be the photo's number and 101 a feature that this layer doesn't have. They would still be added. Else null."
+          },
           "fingerprint": {
             "type": "string",
             "description": "For `start`: which result was agreed to."
@@ -21848,6 +21885,7 @@
           "suggested",
           "others",
           "counts",
+          "numbered",
           "fingerprint",
           "examples"
         ],
