@@ -48,12 +48,18 @@ export function SearchBox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const request = useRef(0);
+  /** What a pick wrote: shown as people read it, which a search might not find. */
+  const picked = useRef<string | null>(null);
   const latest = useRef({ getToken, fetchImpl, meta });
   latest.current = { getToken, fetchImpl, meta };
 
   useEffect(() => {
     const text = q.trim();
     const n = ++request.current;
+    if (q === picked.current) {
+      setStatus("done");
+      return;
+    }
     if (text.length < MIN_QUERY) {
       setHits([]);
       setStatus("idle");
@@ -88,7 +94,8 @@ export function SearchBox({
 
   const pick = (hit: SearchHit) => {
     setOpen(false);
-    setQ(hitText(meta, hit));
+    picked.current = hitText(meta, hit);
+    setQ(picked.current);
     onPick(hit);
   };
 
@@ -107,7 +114,10 @@ export function SearchBox({
       }
     } else if (event.key === "Escape") {
       if (open) setOpen(false);
-      else setQ("");
+      else {
+        picked.current = null;
+        setQ("");
+      }
     }
   };
 
@@ -135,6 +145,7 @@ export function SearchBox({
           placeholder={placeholder}
           value={q}
           onChange={(event) => {
+            picked.current = null;
             setQ(event.target.value);
             setOpen(true);
           }}
