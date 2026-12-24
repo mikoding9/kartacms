@@ -105,7 +105,8 @@ export function parseKey(kind: FeatureIdKind, value: string | number): string | 
     case "uuid":
       return UUID.test(text) ? text : undefined;
     case "text":
-      return text;
+      // PostgreSQL has no text with a NUL.
+      return text.includes("\0") ? undefined : text;
   }
 }
 

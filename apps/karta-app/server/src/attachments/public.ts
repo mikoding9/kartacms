@@ -19,9 +19,11 @@ import { dataToken, layerData } from "./data.js";
 import { type AttachmentJson, attachmentJson, findAttachments, shownSql } from "./list.js";
 
 /**
- * For this long after a layer's data was replaced, nothing is given: a replica
- * whose catalog is behind (at most its TTL, 60 s) may still draw a tile of the
- * old data beside a style that names the new.
+ * For this long after a layer's tiles changed to other data, nothing is given: a
+ * replica whose catalog is behind (at most its TTL, 60 s) may still draw a tile
+ * of the old data beside a style that names the new. They change when the data
+ * is replaced and, of a published layer, when the build of it takes over: then
+ * the build before it was of another table, or of one it doesn't say.
  */
 const AFTER_REPLACE_SECONDS = 120;
 
@@ -70,9 +72,15 @@ export function createPublicAttachments(
       const [found] = await db
         .select({
           layer: schema.layers,
+          // `layers.` as text: in a query of one table Drizzle leaves the table's name out,
+          // and in here a bare `id` would be the build's own.
           replaced: sql<boolean>`exists (select 1 from ${schema.retiredTables} r
-            where r.layer_id = ${schema.layers.id}
-              and r.retired_at > now() - make_interval(secs => ${AFTER_REPLACE_SECONDS}))`,
+              where r.layer_id = layers.id
+                and r.retired_at > now() - make_interval(secs => ${AFTER_REPLACE_SECONDS}))
+            or exists (select 1 from ${schema.builds} b
+              where b.layer_id = layers.id
+                and b.superseded_at > now() - make_interval(secs => ${AFTER_REPLACE_SECONDS})
+                and b.source_table is distinct from layers.source_table)`,
         })
         .from(schema.layers)
         .where(eq(schema.layers.id, cached.id));

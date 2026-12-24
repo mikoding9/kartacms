@@ -56,39 +56,44 @@ export function belongsSql(layerId: string, data: LayerData): SQL {
     and ${a.idColumn} = ${data.idColumn})`;
 }
 
-/** Those of them that count: neither deleted nor refused. */
+/** How long an upload's address works at most: 20 MB over a slow line. Storage checks when it starts. */
+export const UPLOAD_URL_SECONDS = 15 * 60;
+
+/** Given up, as far as we know: the file never came, and its address no longer works. */
+export const givenUpSql = sql`(${a.status} = 'pending'
+  and ${a.createdAt} <= now() - make_interval(secs => ${sql.raw(String(UPLOAD_URL_SECONDS))}))`;
+
+/**
+ * Those of them that count: not deleted, refused or given up. The worker has the
+ * same rule for a replace (`LIVE_SQL` in its attachments.py).
+ */
 export function liveSql(layerId: string, data: LayerData): SQL {
-  return and(belongsSql(layerId, data), isNull(a.deletedAt), ne(a.status, "failed")) as SQL;
+  return and(
+    belongsSql(layerId, data),
+    isNull(a.deletedAt),
+    ne(a.status, "failed"),
+    sql`not ${givenUpSql}`,
+  ) as SQL;
 }
 
 /** How many live attachments the layer has, also while they are turned off. */
-export async function countLive(
-  tx: DbOrTx,
-  layer: DataLayer & { id: string },
-  addedAfter?: Date,
-): Promise<number> {
+export async function countLive(tx: DbOrTx, layer: DataLayer & { id: string }): Promise<number> {
   const data = layerData(layer);
   if (!data) return 0;
   const [found] = await tx
     .select({ n: sql<number>`count(*)::integer` })
     .from(a)
-    .where(
-      and(
-        liveSql(layer.id, data),
-        addedAfter ? sql`${a.createdAt} > ${addedAfter.toISOString()}::timestamptz` : undefined,
-      ),
-    );
+    .where(liveSql(layer.id, data));
   return found?.n ?? 0;
 }
 
 /**
  * 409 attachments_lost while new data would remove live attachments and nobody
  * agreed to that. Call it under the layer's lock, before the job is recorded.
- * `agreedAt`: when someone agreed; what was added since, they didn't know of.
  */
-export async function refuseLosing(tx: DbOrTx, layerId: string, agreedAt?: Date): Promise<void> {
+export async function refuseLosing(tx: DbOrTx, layerId: string): Promise<void> {
   const [layer] = await tx.select().from(schema.layers).where(eq(schema.layers.id, layerId));
-  const count = layer ? await countLive(tx, layer, agreedAt) : 0;
+  const count = layer ? await countLive(tx, layer) : 0;
   if (count === 0) return;
   const files = count === 1 ? "1 attachment" : `${count} attachments`;
   throw new ApiError(
@@ -112,6 +117,16 @@ export async function hideWithFeature(
     .update(a)
     .set({ deletedAt: sql`now()`, deletedBy: userId, deletedWithFeature: true })
     .where(and(liveSql(layer.id, data), sql`${a.featureId} = ${featureId}`));
+}
+
+/**
+ * The layer's features get another id column: what is left (deleted or refused;
+ * it can't change while there are live ones) must never come back, also when the
+ * column is changed back and the same ids are other features. As the worker does
+ * when a field takes the old column's name.
+ */
+export async function unbindAll(tx: DbOrTx, layerId: string): Promise<void> {
+  await tx.update(a).set({ idColumn: "" }).where(eq(a.layerId, layerId));
 }
 
 /** Brings back exactly what `hideWithFeature` hid, unless the clean-up has removed it. */

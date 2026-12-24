@@ -1074,7 +1074,7 @@ const AttachmentsQuery = z.object({
 const AttachmentsBody = z.strictObject({ attachments: z.array(PublicAttachmentSchema) });
 const dataMissing: ErrorDoc = { status: 400, code: "invalid_query", when: "`data` is missing." };
 const ATTACHMENTS =
-  "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after a replace, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address.";
+  "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address.";
 
 export const pubDocs: RouteDoc[] = [
   {

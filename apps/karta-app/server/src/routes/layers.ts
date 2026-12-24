@@ -1135,7 +1135,7 @@ export const layerDocs: RouteDoc[] = [
     ].join("\n"),
     auth: "manage",
     keyRefused:
-      "With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds, or a change that would remove a row rule.",
+      "With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds; a change that would remove a row rule; `attachments` with `private: false`, or with `enabled: true` where they aren't private after the change.",
     params: LAYER_ID,
     body: UpdateBody,
     responses: { 200: { description: "The changed layer.", schema: LayerBody } },

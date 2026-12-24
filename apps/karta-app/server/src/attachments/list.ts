@@ -1,10 +1,10 @@
 /** Reading a feature's attachments and showing them: for the panel, and for `/pub`. */
-import { and, asc, eq, isNotNull, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import type { DbOrTx } from "../jobs/service.js";
 import type { Storage } from "../storage/types.js";
-import { belongsSql, type LayerData } from "./data.js";
+import { belongsSql, givenUpSql, type LayerData } from "./data.js";
 
 const a = schema.attachments;
 const adder = alias(schema.users, "adder");
@@ -64,6 +64,8 @@ export async function findAttachments(tx: DbOrTx, where: SQL | undefined) {
  * - `ready`: what readers see.
  * - `all`: also those being worked on and those refused, for who may edit.
  * - `deleted`: also the deleted ones, but not one that was refused: it has no file.
+ *
+ * None whose file never came.
  */
 export type Shown = "ready" | "all" | "deleted";
 
@@ -77,6 +79,7 @@ export function shownSql(
   return and(
     belongsSql(layerId, data),
     eq(a.featureId, featureId),
+    sql`not ${givenUpSql}`,
     shown === "deleted" ? or(isNull(a.deletedAt), deleted) : isNull(a.deletedAt),
     shown === "ready" ? eq(a.status, "ready") : undefined,
   );

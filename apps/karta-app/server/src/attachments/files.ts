@@ -17,11 +17,22 @@ export interface NewFile {
   contentType: string;
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are what is taken out.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+
 /** The name as it is shown and downloaded: without a folder or control characters. */
 export function shownName(filename: string): string {
-  const name = filename.split(/[/\\]/).at(-1) ?? "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are what is taken out.
-  return name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return (filename.split(/[/\\]/).at(-1) ?? "").replace(CONTROL, "").trim();
+}
+
+/** A caption as it is kept: one line, without control characters; null for none. */
+export function shownCaption(caption: string): string | null {
+  return (
+    caption
+      .replace(/\r\n|[\n\r\t\u0085\u2028\u2029]/g, " ")
+      .replace(CONTROL, "")
+      .trim() || null
+  );
 }
 
 const megabytes = (bytes: number) => `${Math.round((bytes / 1024 ** 2) * 10) / 10} MB`;

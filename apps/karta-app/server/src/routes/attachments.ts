@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { ATTACHMENT_TYPES } from "../attachments/files.js";
+import { ATTACHMENT_TYPES, shownCaption } from "../attachments/files.js";
 import type { AttachmentService } from "../attachments/service.js";
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
@@ -19,10 +19,10 @@ export const DataToken = z.string().min(1).max(64).meta({
 const Caption = z
   .string()
   .max(MAX_CAPTION)
-  .transform((v) => v.trim() || null)
+  .transform(shownCaption)
   .nullable()
   .meta({
-    description: `At most ${MAX_CAPTION} characters; also a photo's alternative text. Null: none.`,
+    description: `At most ${MAX_CAPTION} characters; also a photo's alternative text. One line: line breaks become spaces. Null: none.`,
   });
 
 const ListQuery = z.strictObject({
@@ -48,7 +48,8 @@ const CaptionBody = z.strictObject({ caption: Caption });
 const OrderBody = z.strictObject({
   data: DataToken,
   ids: z.array(z.uuid()).max(1000).meta({
-    description: "Every attachment that is neither deleted nor failed, once, in the new order.",
+    description:
+      "Every attachment of the feature that is neither deleted nor failed, once, in the new order.",
   }),
 });
 
@@ -388,6 +389,10 @@ export const attachmentDocs: RouteDoc[] = [
     errors: [
       ...changeErrors,
       attachmentGone,
+      {
+        ...tooMany,
+        when: `The file came after \`expiresAt\`, and others took its place. ${tooMany.when}`,
+      },
       { status: 409, code: "upload_incomplete", when: "Storage doesn't have the file yet." },
       {
         status: 409,

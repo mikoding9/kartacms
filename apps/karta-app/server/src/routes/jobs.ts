@@ -166,7 +166,7 @@ export const jobDocs: RouteDoc[] = [
       {
         status: 409,
         code: "attachments_lost",
-        when: "The job replaces a layer's data, and the features have photos or PDFs that nobody agreed to lose, or that were added since (D-186). `count` says how many. Replace the data again instead.",
+        when: "The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.",
       },
       {
         status: 409,

@@ -791,7 +791,7 @@
           "Attachments"
         ],
         "summary": "List a feature's photos and PDFs",
-        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after a replace, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read as the layer's tiles are, without a map; row rules apply.",
+        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read as the layer's tiles are, without a map; row rules apply.",
         "parameters": [
           {
             "name": "slug",
@@ -1458,7 +1458,7 @@
           "Attachments"
         ],
         "summary": "List a feature's photos and PDFs through a map",
-        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after a replace, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).",
+        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).",
         "parameters": [
           {
             "name": "slug",

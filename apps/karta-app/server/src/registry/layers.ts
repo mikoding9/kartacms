@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { countLive } from "../attachments/data.js";
+import { countLive, unbindAll } from "../attachments/data.js";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
@@ -17,7 +17,7 @@ import {
   type JobService,
   jobToJson,
 } from "../jobs/service.js";
-import { refuseKey } from "../keys/use.js";
+import { type MaybeKeyed, refuseKey } from "../keys/use.js";
 import { dropRowRules, type RowRuleDrop, refuseDropByKey } from "../permissions/drop.js";
 import {
   lockForChange,
@@ -623,19 +623,25 @@ export async function recordBuild(
  * feature id it sets.
  * - On, only where features can be edited, and not beside a schedule that loads
  *   a file: a reload would remove them, and can't ask.
- * - Another feature id column would leave them with ids that mean nothing.
+ * - Another feature id column would leave them with ids that mean nothing: not
+ *   while there are any, and those deleted before can't come back.
+ * - An API key never opens them to others (D-172): it turns them on only private.
  */
 async function checkAttachments(
   tx: DbOrTx,
   current: Layer,
   changes: LayerUpdate,
   dataSchema: string,
+  actor: MaybeKeyed | null,
 ): Promise<void> {
   const next = {
     ...current,
     ...(changes.featureIdColumn !== undefined ? { featureIdColumn: changes.featureIdColumn } : {}),
   };
   const wanted = changes.attachments;
+  if (wanted?.enabled && !(wanted.private ?? current.attachmentsPrivate)) {
+    refuseKey(actor, "An API key can turn attachments on only when they are private.");
+  }
   if ((wanted?.enabled || wanted?.private) && structuralEditBlock(next, dataSchema)) {
     throw new ApiError(
       409,
@@ -668,6 +674,7 @@ async function checkAttachments(
         { count },
       );
     }
+    await unbindAll(tx, current.id);
   }
 }
 
@@ -814,6 +821,9 @@ export function createLayerRegistry(
       if (changes.visibility !== undefined) {
         refuseKey(actor, "An API key can't make a layer public or private.");
       }
+      if (changes.attachments?.private === false) {
+        refuseKey(actor, "An API key can't show a layer's private attachments to others.");
+      }
       refuseDropByKey(actor, changes);
       const { layer, jobs } = await transact(db, async (tx) => {
         // Locked first, so a row rule added meanwhile is either seen here or
@@ -832,7 +842,7 @@ export function createLayerRegistry(
             "The field settings were changed since you read them. Load them again, then save.",
           );
         }
-        await checkAttachments(tx, current, changes, options.dataSchema);
+        await checkAttachments(tx, current, changes, options.dataSchema, actor);
         const minZoom = changes.minZoom ?? current.minZoom;
         const maxZoom = changes.maxZoom ?? current.maxZoom;
         if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {

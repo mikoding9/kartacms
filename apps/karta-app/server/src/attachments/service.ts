@@ -35,7 +35,15 @@ import { ApiError } from "../errors.js";
 import type { JobService } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import type { Storage } from "../storage/types.js";
-import { belongsSql, dataToken, type LayerData, layerData, liveSql } from "./data.js";
+import {
+  belongsSql,
+  dataToken,
+  givenUpSql,
+  type LayerData,
+  layerData,
+  liveSql,
+  UPLOAD_URL_SECONDS,
+} from "./data.js";
 import { checkFile, fileTooLarge, type NewFile } from "./files.js";
 import {
   type AttachmentJson,
@@ -46,9 +54,6 @@ import {
 } from "./list.js";
 
 const a = schema.attachments;
-
-/** Long enough for 20 MB over a slow line: storage checks it when the upload starts. */
-const UPLOAD_URL_SECONDS = 15 * 60;
 
 export interface AttachmentService {
   /** A feature's attachments; none when `data` is of other data than the layer has now. */
@@ -219,6 +224,14 @@ export function createAttachmentService(
     return now?.next ?? 0;
   }
 
+  const isGivenUp = async (tx: Tx, id: string): Promise<boolean> =>
+    (
+      await tx
+        .select({ id: a.id })
+        .from(a)
+        .where(and(eq(a.id, id), givenUpSql))
+    ).length > 0;
+
   /** After their row is gone. One that can't be deleted now is an orphan, for the clean-up. */
   async function deleteFiles(keys: (string | null)[]): Promise<void> {
     for (const key of keys) {
@@ -298,12 +311,8 @@ export function createAttachmentService(
     },
 
     async complete(user, layerId, id) {
-      const waiting = async (tx: Tx, use: TargetUse) => {
-        const { view } = await find(tx, user, layerId, id, use);
-        if (view.row.deletedAt) throw notFound(id);
-        return view;
-      };
-      const seen = await db.transaction((tx) => waiting(tx, "preview"));
+      const { view: seen } = await db.transaction((tx) => find(tx, user, layerId, id, "preview"));
+      if (seen.row.deletedAt) throw notFound(id);
       if (seen.row.status !== "pending") {
         return { attachment: await toJson(seen, user), started: false };
       }
@@ -331,9 +340,13 @@ export function createAttachmentService(
             );
       }
       const job = await transact(db, async (tx) => {
-        const { row } = await waiting(tx, "write");
+        const { view, feature: of } = await find(tx, user, layerId, id, "write");
+        const { row } = view;
+        if (row.deletedAt) throw notFound(id);
         if (row.status !== "pending") return undefined;
-        await tx.update(a).set({ status: "processing" }).where(eq(a.id, row.id));
+        // One that comes after its address ended no longer had its place.
+        const position = (await isGivenUp(tx, row.id)) ? await nextPosition(tx, of) : row.position;
+        await tx.update(a).set({ status: "processing", position }).where(eq(a.id, row.id));
         return jobs.record(tx, {
           type: "attachment_process",
           payload: { attachment_id: row.id },
@@ -405,8 +418,8 @@ export function createAttachmentService(
       const view = await transact(db, async (tx) => {
         const { view, feature: of } = await find(tx, user, layerId, id, "write");
         if (view.row.deletedAt === null) return view;
-        // Refused: there is no file to bring back.
-        if (view.row.status === "failed") throw notFound(id);
+        // Refused, or it never came: there is no file to bring back.
+        if (view.row.status === "failed" || (await isGivenUp(tx, view.row.id))) throw notFound(id);
         await nextPosition(tx, of);
         await tx
           .update(a)

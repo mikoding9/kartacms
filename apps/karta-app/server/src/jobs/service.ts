@@ -453,9 +453,9 @@ export function createJobService(
               "Data for this layer is already being replaced or built. Wait until it ends.",
             );
           }
-          // Whoever agreed to lose the attachments (D-186) knew of those there then.
-          const { drop_attachments: agreed } = current.payload as { drop_attachments?: unknown };
-          await refuseLosing(tx, layerId, agreed === true ? current.createdAt : undefined);
+          // Also when someone agreed to lose the attachments (D-186): others may have
+          // been added or restored since. They start a new replace, and are asked again.
+          await refuseLosing(tx, layerId);
         }
         // A field change never runs beside what reads the columns by name (D-178).
         if (typeof layerId === "string") {

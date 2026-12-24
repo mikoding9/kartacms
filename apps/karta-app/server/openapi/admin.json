@@ -2937,7 +2937,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), or an attachment (add the file again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs that nobody agreed to lose, or that were added since (D-186). `count` says how many. Replace the data again instead.\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), or an attachment (add the file again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3712,7 +3712,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds, or a change that would remove a row rule.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`make_public_required`: A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds; a change that would remove a row rule; `attachments` with `private: false`, or with `enabled: true` where they aren't private after the change.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`make_public_required`: A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3918,7 +3918,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "At most 500 characters; also a photo's alternative text. Null: none."
+                    "description": "At most 500 characters; also a photo's alternative text. One line: line breaks become spaces. Null: none."
                   }
                 },
                 "required": [
@@ -4191,7 +4191,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8417,7 +8417,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "At most 500 characters; also a photo's alternative text. Null: none."
+                    "description": "At most 500 characters; also a photo's alternative text. One line: line breaks become spaces. Null: none."
                   }
                 },
                 "required": [
@@ -8619,7 +8619,7 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "description": "Every attachment that is neither deleted nor failed, once, in the new order."
+                    "description": "Every attachment of the feature that is neither deleted nor failed, once, in the new order."
                   }
                 },
                 "required": [

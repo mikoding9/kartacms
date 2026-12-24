@@ -1141,6 +1141,8 @@ def test_attachments_go_with_the_data_only_when_agreed(env: Env) -> None:
             attach(env, before, status="failed"),
             attach(env, before, source_table="an_older_one"),
             attach(env, before, id_column="district"),
+            # Its upload's address ended, and nothing came.
+            attach(env, before, status="pending", created_at="2026-01-01T00:00:00Z"),
         ]
         for agreed in (None, False):
             upload_id = env.upload_data(points(3), "sites.geojson")
@@ -1153,7 +1155,7 @@ def test_attachments_go_with_the_data_only_when_agreed(env: Env) -> None:
                 "SELECT count(*) AS n FROM karta.attachments "
                 "WHERE layer_id = %s AND deleted_at IS NULL",
                 layer_id,
-            ) == {"n": 5}
+            ) == {"n": 6}
 
         # The same numbers come back in the new table, for other features.
         upload_id = env.upload_data(points(3), "sites.geojson")

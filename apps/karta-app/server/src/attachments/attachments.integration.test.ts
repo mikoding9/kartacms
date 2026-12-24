@@ -284,6 +284,41 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       // Another feature has room of its own.
       await add("2");
     });
+
+    it("counts none whose file never came, but takes one that comes late", async () => {
+      const data = await tokenOf();
+      const path = `/layers/${layer.id}/items/1/attachments`;
+      const pending = async () => (await post(path, { data, ...PHOTO })).body.attachment.id;
+      const all = [await pending(), await pending(), await pending()];
+      const summary = async () =>
+        (await send(`/layers/${layer.id}/attachments/summary`)).body.count;
+      expect(code(await post(path, { data, ...PHOTO }))).toBe("409 too_many_attachments");
+      expect(await summary()).toBe(3);
+      await sql(
+        "update karta.attachments set created_at = now() - interval '16 minutes' where layer_id = $1",
+        [layer.id],
+      );
+      expect(await summary()).toBe(0);
+      expect(await list(eve)).toEqual([]);
+      const late = async (id: string) => {
+        api.storage.objects.set(`attachments/${layer.id}/${id}/original`, 100);
+        return post(`/layers/${layer.id}/attachments/${id}/complete`);
+      };
+      const [first, second] = [await add(), await add()];
+      expect((await late(all[0])).status).toBe(200);
+      expect(ids(await list(eve))).toEqual([first, second, all[0]]);
+      expect(code(await late(all[1]))).toBe("409 too_many_attachments");
+    });
+
+    it("keeps a caption to one line, without control characters", async () => {
+      const id = await add();
+      const { body, status } = await send(`/layers/${layer.id}/attachments/${id}`, {
+        method: "PATCH",
+        body: { caption: " North\u0000 side\r\nin\u0007 May\n" },
+      });
+      expect(status).toBe(200);
+      expect(body.attachment.caption).toBe("North side in May");
+    });
   });
 
   describe("changing", () => {
@@ -485,6 +520,34 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       expect(ids(await pub(asked(layer, "1", data), ria))).toEqual([id]);
     });
 
+    it("gives nothing just after a build of other data was superseded", async () => {
+      const supersede = async (table: string | null, ago: string) => {
+        await sql("delete from karta.builds where layer_id = $1 and superseded_at is not null", [
+          layer.id,
+        ]);
+        await sql(
+          `insert into karta.builds (id, layer_id, format, storage_key, size, min_zoom, max_zoom, source_table, superseded_at)
+           values (gen_random_uuid(), $1, 'pmtiles', gen_random_uuid()::text, 5, 0, 14, $2, now() - $3::interval)`,
+          [layer.id, table, ago],
+        );
+      };
+      const old = layer.table;
+      await replaceData(layer);
+      await publish(layer, layer.table);
+      const id = await add();
+      const seen = async () => ids(await pub(asked(layer, "1", await tokenOf()), ria));
+      // The rebuild has just ended: a replica may still serve the old build.
+      for (const table of [old, null]) {
+        await supersede(table, "100 seconds");
+        expect(await seen()).toEqual([]);
+        await supersede(table, "121 seconds");
+        expect(await seen()).toEqual([id]);
+      }
+      // An ordinary rebuild shows the same features.
+      await supersede(layer.table, "1 second");
+      expect(await seen()).toEqual([id]);
+    });
+
     it("drops a file whose feature's data was replaced while it was sent", async () => {
       const data = await tokenOf();
       const made = await post(`/layers/${layer.id}/items/1/attachments`, { data, ...PHOTO });
@@ -515,6 +578,7 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       await process(made.body.attachment.id);
       expect(ids(await pub(asked(layer, "A", told.data), ria))).toEqual([made.body.attachment.id]);
       expect(await pub(asked(layer, "1", told.data), ria)).toEqual([]);
+      expect(await pub(asked(layer, "%00", told.data), ria)).toEqual([]);
     });
   });
 
@@ -666,22 +730,21 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       expect(job.payload).toMatchObject({ layer_id: layer.id, drop_attachments: true });
     });
 
-    it("asks again when the replace is tried again and there are others", async () => {
-      await add();
+    it("never tries an agreed replace again while there are any, whatever their age", async () => {
+      const old = await add();
+      const at = `/layers/${layer.id}/attachments/${old}`;
+      await send(at, { method: "DELETE" });
       const { job } = (await complete(await upload(), { dropAttachments: true })).body;
       const fail = () => sql("update karta.jobs set status = 'failed' where id = $1", [job.id]);
       await fail();
       expect((await post(`/jobs/${job.id}/retry`, {}, ada)).status).toBe(200);
       await fail();
-      await add("2");
+      // It was there before anyone agreed, but deleted: nobody knew of it.
+      expect((await post(`${at}/restore`)).status).toBe(200);
       const again = await post(`/jobs/${job.id}/retry`, {}, ada);
       expect(code(again)).toBe("409 attachments_lost");
       expect(again.body.count).toBe(1);
-      // Without an agreement, any of them counts.
-      await sql("update karta.jobs set payload = payload - 'drop_attachments' where id = $1", [
-        job.id,
-      ]);
-      expect((await post(`/jobs/${job.id}/retry`, {}, ada)).body.count).toBe(2);
+      expect((await complete(await upload(), { dropAttachments: true })).status).toBe(200);
     });
 
     it("has either attachments or a schedule that loads a file", async () => {
@@ -756,6 +819,47 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       expect((await patch(layer, { featureIdColumn: key })).status).toBe(200);
       await send(`/layers/${layer.id}/attachments/${id}`, { method: "DELETE" });
       expect((await patch(layer, { featureIdColumn: "name" })).status).toBe(200);
+    });
+
+    it("lets none come back once the feature id was another", async () => {
+      await sql(`alter table karta_data.${layer.table} alter name set not null, add unique (name)`);
+      const id = await add();
+      await send(`/layers/${layer.id}/attachments/${id}`, { method: "DELETE" });
+      for (const featureIdColumn of ["name", null]) {
+        expect((await patch(layer, { featureIdColumn })).status).toBe(200);
+      }
+      expect(code(await post(`/layers/${layer.id}/attachments/${id}/restore`))).toBe(
+        "404 attachment_not_found",
+      );
+      expect(await list(eve, "1", layer, "&deleted=true")).toEqual([]);
+    });
+
+    it("lets a key make them private, never open them to others", async () => {
+      const { secret } = await api.apiKeys.createPersonalKey(
+        { name: "Script", access: "write", expiresAt: new Date(Date.now() + 86_400_000) },
+        eve.id,
+      );
+      const byKey = async (l: Layer, attachments: object) => {
+        const res = await api.app.request(`/api/layers/${l.id}`, {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+          body: JSON.stringify({ attachments }),
+        });
+        const body: Json = await res.json();
+        return res.status === 200 ? body.layer.attachments : `${res.status} ${body.error}`;
+      };
+      const off = await newLayer(false);
+      const no = "403 key_not_allowed";
+      expect(await byKey(off, { enabled: true })).toBe(no);
+      expect(await byKey(off, { enabled: true, private: false })).toBe(no);
+      expect(await byKey(off, { enabled: true, private: true })).toEqual({
+        enabled: true,
+        private: true,
+      });
+      expect(await byKey(off, { private: false })).toBe(no);
+      expect(await byKey(off, { enabled: false })).toEqual({ enabled: false, private: true });
+      expect(await byKey(off, { enabled: true })).toEqual({ enabled: true, private: true });
+      expect(await byKey(layer, { private: true })).toEqual({ enabled: true, private: true });
     });
 
     it("builds a published layer again when its build doesn't say its data", async () => {
