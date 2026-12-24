@@ -1131,6 +1131,20 @@ describe("the rows that break a rule (D-180)", () => {
     expect(params(count).get("broken")).toBe("true");
   });
 
+  it("says beside the switch when counting them takes too long", async () => {
+    renderTab(() => ({ body: page() }), {
+      layer: ruled,
+      routes: {
+        [`GET ${ITEMS}/count`]: {
+          status: 503,
+          body: { error: "query_timed_out", message: "Counting took too long." },
+        },
+      },
+    });
+    await userEvent.click(await screen.findByRole("switch", { name: "Breaks a rule" }));
+    expect(await screen.findByText("Counting took too long.")).toHaveAttribute("role", "status");
+  });
+
   it("aren't offered without rules, or to someone who can't edit", async () => {
     renderTab(() => ({ body: page() }), { layer: { ...ruled, canEdit: false } });
     await screen.findByText("First");

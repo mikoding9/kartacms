@@ -163,10 +163,14 @@ function compareValues(kind: AttributeKind, a: unknown, b: unknown): number | un
   return undefined;
 }
 
+/** Text without the spaces that a `character(n)` column pads it with. */
+const unpadded = (type: string, value: unknown) =>
+  /^(?:character|bpchar)\(/i.test(type.trim()) ? String(value).replace(/ +$/, "") : String(value);
+
 /** Whether two values of a field are the same one: 1.5 and "1.50" are. */
 export function sameValue(type: string, a: unknown, b: unknown): boolean {
   if (attributeKind(type) === "number") return compareValues("number", a, b) === 0;
-  return String(a) === String(b);
+  return unpadded(type, a) === unpadded(type, b);
 }
 
 /** The choice with this value, if any. */
@@ -389,7 +393,7 @@ export function labelledChoices(rules: FieldRules | undefined): FieldRules | und
  */
 export function brokenRules(type: string, rules: FieldRules, value: unknown): FieldRuleName[] {
   const kind = attributeKind(type);
-  if (value === null || value === undefined || (kind === "text" && value === "")) {
+  if (value === null || value === undefined || (kind === "text" && unpadded(type, value) === "")) {
     return rules.required ? ["required"] : [];
   }
   const broken: FieldRuleName[] = [];
@@ -397,10 +401,47 @@ export function brokenRules(type: string, rules: FieldRules, value: unknown): Fi
   if (listed === false) broken.push("choices");
   if (rules.min !== undefined && compareValues(kind, value, rules.min) === -1) broken.push("min");
   if (rules.max !== undefined && compareValues(kind, value, rules.max) === 1) broken.push("max");
-  if (rules.maxLength !== undefined && lengthOf(String(value)) > rules.maxLength) {
+  if (rules.maxLength !== undefined && lengthOf(unpadded(type, value)) > rules.maxLength) {
     broken.push("maxLength");
   }
   return broken;
+}
+
+/** A number as a column of this type keeps it: rounded, where the type rounds. */
+function rounded(pgType: string, value: string | number): string | number {
+  const type = pgType.trim().toLowerCase();
+  if (type === "real") return Math.fround(Number(value));
+  if (type === "double precision") return Number(value);
+  const scale = /^numeric\(\d+,(-?\d+)\)$/.exec(type.replaceAll(" ", ""))?.[1];
+  const decimal = decimalOf(value);
+  if (scale === undefined || !decimal || decimal.scale <= Number(scale)) return value;
+  const unit = 10n ** BigInt(decimal.scale - Number(scale));
+  const size = decimal.digits < 0n ? -decimal.digits : decimal.digits;
+  // Halves go away from zero, as PostgreSQL's do.
+  const units = (2n * size + unit) / (2n * unit);
+  return `${decimal.digits < 0n ? "-" : ""}${units}e${-Number(scale)}`;
+}
+
+/**
+ * The rules a value breaks for certain, for a form: a number that keeps to its limits
+ * once the column has rounded it is left to the server, which judges what is stored.
+ */
+export function surelyBroken(type: string, rules: FieldRules, value: unknown): FieldRuleName[] {
+  const broken = brokenRules(type, rules, value);
+  if (broken.length === 0 || attributeKind(type) !== "number") return broken;
+  if (typeof value !== "number" && typeof value !== "string") return broken;
+  const { min, max, choices } = rules;
+  const stored = brokenRules(
+    type,
+    {
+      ...rules,
+      min: min === undefined ? min : rounded(type, min),
+      max: max === undefined ? max : rounded(type, max),
+      choices: choices?.map((choice) => ({ value: rounded(type, choice.value) })),
+    },
+    rounded(type, value),
+  );
+  return broken.filter((rule) => stored.includes(rule));
 }
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

@@ -8,6 +8,7 @@ import {
   labelledChoices,
   ruleMessage,
   rulesProblem,
+  surelyBroken,
 } from "@karta/job-types/form-rules";
 import { describe, expect, it } from "vitest";
 import { withDefaults } from "./form-rules.js";
@@ -122,6 +123,31 @@ describe("values against the rules", () => {
   it("counts characters as PostgreSQL does, not UTF-16 units", () => {
     expect(brokenRules("text", { maxLength: 2 }, "🌍🌍")).toEqual([]);
     expect(brokenRules("text", { maxLength: 2 }, "abc")).toEqual(["maxLength"]);
+  });
+
+  it("leaves a number to the server when the column's rounding can make it fit", () => {
+    const upTo5 = (type: string, value: unknown) => surelyBroken(type, { min: 0, max: 5 }, value);
+    expect(upTo5("numeric(10,2)", "5.004")).toEqual([]);
+    expect(upTo5("numeric(10,2)", "-0.004")).toEqual([]);
+    // A half goes away from zero.
+    expect(upTo5("numeric(10,2)", "5.005")).toEqual(["max"]);
+    expect(upTo5("numeric(10,2)", "-0.005")).toEqual(["min"]);
+    expect(upTo5("numeric(10,0)", 5.4)).toEqual([]);
+    expect(upTo5("numeric(3,-1)", "4.9")).toEqual([]);
+    expect(upTo5("numeric", "5.004")).toEqual(["max"]);
+    expect(upTo5("integer", 6)).toEqual(["max"]);
+    expect(surelyBroken("real", { max: 0.1 }, "0.1000000001")).toEqual([]);
+    expect(surelyBroken("real", { max: 0.1 }, "0.1001")).toEqual(["max"]);
+    expect(surelyBroken("double precision", { max: 0.1 }, "0.10000000000000000001")).toEqual([]);
+    expect(surelyBroken("numeric(10,2)", { required: true }, null)).toEqual(["required"]);
+  });
+
+  it("ignores the spaces a character(n) column adds", () => {
+    const rules = { required: true as const, choices: [{ value: "ab" }], maxLength: 3 };
+    expect(brokenRules("character(5)", rules, "ab   ")).toEqual([]);
+    expect(brokenRules("character(5)", rules, "     ")).toEqual(["required"]);
+    expect(choiceOf("character(5)", rules, "ab   ")?.value).toBe("ab");
+    expect(brokenRules("character varying(5)", rules, "ab   ")).toEqual(["choices", "maxLength"]);
   });
 
   it("finds a choice by its number, unless the number lost digits", () => {

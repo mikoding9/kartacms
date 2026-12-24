@@ -3,7 +3,7 @@
  * options of a list, the hint under a field and what a value breaks. What the rules
  * mean is in @karta/job-types/form-rules, which the server uses too.
  */
-import { brokenRules, choiceOf, type FieldRules, ruleMessage } from "@karta/job-types/form-rules";
+import { choiceOf, type FieldRules, ruleMessage, surelyBroken } from "@karta/job-types/form-rules";
 import { attributeKind } from "@karta/job-types/row-rule";
 import type { Layer, LayerAttribute } from "../api/types.ts";
 import { fieldViews } from "../fields/layerFields.ts";
@@ -81,13 +81,13 @@ export function ruleHint(
   return undefined;
 }
 
-/** What is wrong with a value, in words; undefined when it breaks no rule. */
+/** What is wrong with a value, in words; undefined when it breaks no rule for certain. */
 export function valueProblems(
   attribute: LayerAttribute,
   rules: FieldRules | undefined,
   value: unknown,
 ): string | undefined {
   if (!rules) return undefined;
-  const broken = brokenRules(attribute.type, rules, value);
+  const broken = surelyBroken(attribute.type, rules, value);
   return broken.map((rule) => ruleMessage(attribute.type, rules, rule)).join(" ") || undefined;
 }

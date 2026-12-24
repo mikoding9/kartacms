@@ -143,6 +143,12 @@ function formatApplies(key: keyof FieldFormat, kind: AttributeKind): boolean {
   return kind === "number";
 }
 
+/** The most a layer's settings may take as JSON: whoever opens the layer loads them. */
+export const MAX_FIELDS_BYTES = 256 * 1024;
+
+export const fieldsTooLarge = (fields: readonly LayerField[]): boolean =>
+  Buffer.byteLength(JSON.stringify(fields)) > MAX_FIELDS_BYTES;
+
 export interface FieldsProblem {
   message: string;
   attribute?: string;

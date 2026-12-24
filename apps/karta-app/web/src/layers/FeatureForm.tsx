@@ -184,8 +184,8 @@ export function FeatureForm({
       }
       const problem = valueProblems(attribute, rules.get(attribute.name), value.value);
       if (problem) errors[attribute.name] = problem;
-      // A new feature sends the defaults it shows; what was left empty is not sent.
-      if (!same || !field.empty) properties[attribute.name] = value.value;
+      // What a new feature was not given is left to the server, the defaults too.
+      if (!same) properties[attribute.name] = value.value;
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {

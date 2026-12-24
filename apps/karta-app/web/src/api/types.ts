@@ -365,6 +365,8 @@ export type LayerUpdate = {
   title?: string;
   /** The whole list (D-158); [] clears it. */
   fields?: LayerField[];
+  /** The list as it was read: 409 `fields_changed` when it is another now. */
+  previousFields?: LayerField[];
   popupTitle?: string | null;
   description?: string | null;
   attribution?: string | null;

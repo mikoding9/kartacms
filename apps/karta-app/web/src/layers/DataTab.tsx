@@ -221,7 +221,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     [layer],
   );
   const broken = hasRules && wantsBroken;
-  const { data: brokenCount } = useSWR<ItemCount, ApiError>(
+  const { data: brokenCount, error: brokenError } = useSWR<ItemCount, ApiError>(
     broken ? countUrl(layer.id, { rule, bbox, broken }) : null,
   );
   const {
@@ -591,6 +591,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                       label={<span className="text-sm font-normal">Breaks a rule</span>}
                     />
                     <span role="status" className="text-sm text-neutral-600">
+                      {broken && brokenError && !brokenCount && toMessage(brokenError)}
                       {broken &&
                         brokenCount &&
                         `${brokenCount.count.toLocaleString()} ${brokenCount.count === 1 ? "row" : "rows"}`}

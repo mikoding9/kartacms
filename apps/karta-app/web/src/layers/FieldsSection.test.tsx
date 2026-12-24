@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import useSWR from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Layer } from "../api/types.ts";
@@ -27,6 +28,13 @@ afterEach(() => vi.unstubAllGlobals());
 function Host() {
   const { data } = useSWR<{ layer: Layer }>(PATH);
   return data ? <FieldsSection layer={data.layer} /> : null;
+}
+
+/** The same for a layer that the test loads again. */
+function Loaded({ box }: { box: { load?: (layer: Layer) => void } }) {
+  const [layer, setLayer] = useState(base);
+  box.load = setLayer;
+  return <FieldsSection layer={layer} />;
 }
 
 async function renderSection(
@@ -57,7 +65,14 @@ async function renderSection(
   });
   renderAt(`/layers/${layer.id}`, <Host />);
   await screen.findByRole("region", { name: "Fields" });
-  const sent = () => stub.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
+  /** What is asked for; `previousFields` has a test of its own. */
+  const sent = () =>
+    stub.calls
+      .filter((call) => call.method === "PATCH")
+      .map(({ body }) => {
+        const { previousFields: _read, ...changes } = body as Record<string, unknown>;
+        return changes;
+      });
   return { sent };
 }
 
@@ -215,6 +230,50 @@ describe("FieldsSection", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Label of name" }), "s");
     await userEvent.click(save());
     await waitFor(() => expect(sent()[1]).toEqual({ fields: [{ name: "name", label: "Names" }] }));
+  });
+
+  it("keeps the rules someone else saved while a label was typed here (D-180)", async () => {
+    const theirs = [{ name: "name", rules: { required: true as const } }];
+    let refused = false;
+    const layer = { ...base, fields: [] as Layer["fields"] };
+    const stub = stubFetch({
+      [`GET ${PATH}`]: () => ({ body: { layer } }),
+      [`GET ${PATH}/items`]: { body: { rows: [], next: null } },
+      [`PATCH ${PATH}`]: ({ body }) => {
+        if (!refused) {
+          refused = true;
+          layer.fields = theirs;
+          return { status: 409, body: { error: "fields_changed", message: "Changed." } };
+        }
+        layer.fields = (body as Layer).fields;
+        return { body: { layer: { ...layer } } };
+      },
+    });
+    renderAt(`/layers/${base.id}`, <Host />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Label of name" }), "Name");
+    await userEvent.click(save());
+    expect(await screen.findByText("The layer's fields changed meanwhile")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Label of name" })).toHaveValue("Name");
+    await userEvent.click(save());
+    await findToast("Saved.");
+    const bodies = stub.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
+    expect(bodies).toEqual([
+      { fields: [{ name: "name", label: "Name" }], previousFields: [] },
+      { fields: [{ name: "name", label: "Name", ...theirs[0] }], previousFields: theirs },
+    ]);
+    expect(screen.queryByText("The layer's fields changed meanwhile")).toBeNull();
+  });
+
+  it("says when the same setting was saved by someone else, and keeps this one", async () => {
+    stubFetch({ [`GET ${PATH}/items`]: { body: { rows: [], next: null } } });
+    const box: { load?: (layer: Layer) => void } = {};
+    renderAt("/", <Loaded box={box} />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of name" }), "Mine");
+    act(() => box.load?.({ ...base, fields: [{ name: "name", label: "Theirs" }] }));
+    expect(await screen.findByText("The layer's fields changed meanwhile")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Label of name" })).toHaveValue("Mine");
+    await userEvent.click(screen.getByRole("button", { name: "Load the saved settings" }));
+    expect(screen.getByRole("textbox", { name: "Label of name" })).toHaveValue("Theirs");
   });
 
   it("lets text be dropped into a label, and says where images load", async () => {

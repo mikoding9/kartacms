@@ -324,6 +324,30 @@ describe("the fields' rules (D-180)", () => {
   };
   const saveIt = () => userEvent.click(screen.getByRole("button", { name: "Save" }));
 
+  it("leaves an untouched default to the server, and a value the column may round", async () => {
+    const attributes = layer.attributes.map((attribute) =>
+      attribute.name === "rating" ? { ...attribute, type: "numeric(10,2)" } : attribute,
+    );
+    const fields = [
+      { name: "capacity", rules: { default: 10 } },
+      { name: "rating", rules: { max: 5 } },
+    ];
+    const { calls } = renderForm(
+      { [`POST ${ITEMS}`]: saved() },
+      { layer: { ...layer, attributes, fields }, item: null },
+    );
+    const rating = screen.getByLabelText("rating numeric(10,2)");
+    await userEvent.type(rating, "5.006");
+    await saveIt();
+    expect(rating).toHaveAccessibleDescription("5 or less. Must be 5 or less.");
+    await userEvent.clear(rating);
+    await userEvent.type(rating, "5.004");
+    await saveIt();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toMatchObject({ properties: { rating: 5.004 } });
+    expect(calls[0]?.body).not.toHaveProperty("properties.capacity");
+  });
+
   it("starts a new feature with the defaults, and checks every field", async () => {
     const { calls, onSaved } = renderForm(
       { [`POST ${ITEMS}`]: saved() },
@@ -348,7 +372,7 @@ describe("the fields' rules (D-180)", () => {
     await saveIt();
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(calls[0]?.body).toEqual({
-      properties: { name: "Depot", capacity: 10 },
+      properties: { name: "Depot" },
       geometry: point,
     });
   });

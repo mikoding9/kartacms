@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { LayerField } from "../api/types.ts";
 import { makeLayer } from "../test/utils.tsx";
 import {
+  isContested,
   moveRow,
   reconcile,
+  redraft,
   renameRow,
   toFields,
   toRows,
@@ -94,12 +96,15 @@ describe("the Fields section's model", () => {
         { name: "name", type: "text" },
       ],
     });
-    const result = reconcile(rows, next);
+    const result = reconcile({ rows, base: toRows(plain) }, next);
     expect(result.map((row) => [row.name, row.label, row.kind])).toEqual([
       ["id", "Id", "text"],
-      ["name", "", "text"],
       ["added", "", "text"],
+      ["name", "", "text"],
     ]);
+    // After a move, a new column joins at the end.
+    const moved = { rows: moveRow(rows, "name", 0), base: toRows(plain) };
+    expect(reconcile(moved, next).map((row) => row.name)).toEqual(["name", "id", "added"]);
   });
 
   it("moves what is unsaved to a renamed field's new name (D-178)", () => {
@@ -123,7 +128,43 @@ describe("the Fields section's model", () => {
   it("gives a field that joins its saved settings, so that a save keeps them", () => {
     const draft = toRows(plain).filter((row) => row.name !== "area");
     const now = withFields([{ name: "area", label: "Area" }]);
-    expect(reconcile(draft, now).find((row) => row.name === "area")?.label).toBe("Area");
+    const merged = reconcile({ rows: draft, base: draft }, now);
+    expect(merged.find((row) => row.name === "area")?.label).toBe("Area");
+  });
+
+  it("takes what someone else saved, but for the settings edited here (D-180)", () => {
+    const required = { rules: { required: true as const } };
+    const rows = toRows(plain).map((row) =>
+      row.name === "name" ? { ...row, label: "Mine" } : row,
+    );
+    const draft = { rows, base: toRows(plain) };
+    const now = withFields([
+      { name: "opened", ...required },
+      { name: "name", ...required },
+    ]);
+    // Their rules on both fields and their order stay, and so does the label typed here.
+    expect(toFields(reconcile(draft, now), now)).toEqual([
+      { name: "opened", ...required },
+      { name: "name", label: "Mine", ...required },
+    ]);
+    expect(isContested(draft, now)).toBe(false);
+  });
+
+  it("knows when one setting was changed on both sides, and keeps the one from here", () => {
+    const rows = toRows(plain).map((row) =>
+      row.name === "name" ? { ...row, label: "Mine" } : row,
+    );
+    const draft = { rows, base: toRows(plain) };
+    const theirs = withFields([{ name: "name", label: "Theirs" }]);
+    expect(isContested(draft, theirs)).toBe(true);
+    const merged = reconcile(draft, theirs);
+    expect(merged.find((row) => row.name === "name")?.label).toBe("Mine");
+    // Said once: the draft now starts from theirs.
+    expect(isContested(redraft(merged, theirs, draft), theirs)).toBe(false);
+    expect(isContested(draft, withFields([{ name: "name", label: "Mine" }]))).toBe(false);
+    const moved = { rows: moveRow(toRows(plain), "opened", 0), base: toRows(plain) };
+    expect(isContested(moved, withFields([{ name: "area" }]))).toBe(true);
+    expect(isContested(moved, withFields([{ name: "opened" }]))).toBe(false);
   });
 });
 

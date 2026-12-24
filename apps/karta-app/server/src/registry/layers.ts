@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
@@ -86,6 +87,8 @@ export interface LayerUpdate extends RowRuleDrop {
   searchAttributes?: string[] | undefined;
   /** How attributes are shown (D-158), checked by the route; replaces the list, no revision bump. */
   fields?: schema.LayerField[] | undefined;
+  /** The `fields` as the editor read them: 409 fields_changed when they are others now. */
+  previousFields?: readonly unknown[] | undefined;
   /** The attribute that heads popups (D-158), checked by the route; no revision bump. */
   popupTitle?: string | null | undefined;
 }
@@ -747,6 +750,16 @@ export function createLayerRegistry(
         const management = await lockForChange(tx, actor, id);
         const current = management.layer;
         assertNamesKnown(current, changes);
+        if (
+          changes.previousFields !== undefined &&
+          !isDeepStrictEqual(changes.previousFields, current.fields)
+        ) {
+          throw new RegistryError(
+            409,
+            "fields_changed",
+            "The field settings were changed since you read them. Load them again, then save.",
+          );
+        }
         const minZoom = changes.minZoom ?? current.minZoom;
         const maxZoom = changes.maxZoom ?? current.maxZoom;
         if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {

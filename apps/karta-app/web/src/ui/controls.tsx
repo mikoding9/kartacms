@@ -149,7 +149,12 @@ function PlainSelect<V extends string>({
           sideOffset={4}
           alignItemWithTrigger={false}
         >
-          <BaseSelect.Popup className={cx(POPUP, "min-w-[var(--anchor-width)]")}>
+          <BaseSelect.Popup
+            className={cx(
+              POPUP,
+              "min-w-[var(--anchor-width)] max-w-[var(--available-width)] wrap-anywhere",
+            )}
+          >
             <BaseSelect.List className="max-h-[min(20rem,var(--available-height))] overflow-y-auto">
               {items.map((option) => (
                 <BaseSelect.Item

@@ -113,23 +113,83 @@ export function toRows(layer: FieldsOf): FieldRow[] {
 /** Every attribute as it is without settings, in table order. */
 export const defaultRows = (layer: FieldsOf) => toRows({ ...layer, fields: [] });
 
+/** Unsaved rows, and the saved ones they were made from: the difference is what was edited. */
+export interface FieldsDraft {
+  rows: FieldRow[];
+  base: FieldRow[];
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const byName = (rows: FieldRow[]) => new Map(rows.map((row) => [row.name, row]));
+/** The names of `rows` that `others` have too, in order. */
+const orderIn = (rows: FieldRow[], others: FieldRow[]) => {
+  const names = byName(others);
+  return rows.filter((row) => names.has(row.name)).map((row) => row.name);
+};
+const isMoved = ({ rows, base }: FieldsDraft) => !same(orderIn(rows, base), orderIn(base, rows));
+const settingsOf = (row: FieldRow) =>
+  (Object.keys(row) as (keyof FieldRow)[]).filter(
+    (key) => key !== "name" && key !== "type" && key !== "kind",
+  );
+
 /**
- * Unsaved rows against the layer as it is now: a column that is gone goes, and a
- * new one joins at the end with what is saved for it, so that a save never clears
- * settings it has not seen (Refresh and field changes happen while the section is open).
+ * A draft against the layer as it is now: what was edited stays, everything else is
+ * what is saved now, so that a save never undoes what someone else changed meanwhile.
+ * A column that is gone goes, and a new one joins (Refresh and field changes happen
+ * while the section is open).
  */
-export function reconcile(rows: FieldRow[], layer: FieldsOf): FieldRow[] {
-  const current = defaultRows(layer);
-  const byName = new Map(current.map((row) => [row.name, row]));
-  const known = new Set(rows.map((row) => row.name));
+export function reconcile(draft: FieldsDraft, layer: FieldsOf): FieldRow[] {
+  const saved = toRows(layer);
+  const edited = byName(draft.rows);
+  const base = byName(draft.base);
+  const merged = saved.map((now) => {
+    const row = edited.get(now.name);
+    if (!row) return now;
+    const was = base.get(now.name);
+    const own = settingsOf(row).filter((key) => !was || !same(row[key], was[key]));
+    return own.length === 0
+      ? now
+      : { ...now, ...Object.fromEntries(own.map((key) => [key, row[key]])) };
+  });
+  if (!isMoved(draft)) return merged;
+  const now = byName(merged);
   return [
-    ...rows.flatMap((row) => {
-      const now = byName.get(row.name);
-      if (!now) return [];
-      return now.type === row.type ? [row] : [{ ...row, type: now.type, kind: now.kind }];
-    }),
-    ...toRows(layer).filter((row) => !known.has(row.name)),
+    ...draft.rows.flatMap((row) => now.get(row.name) ?? []),
+    ...merged.filter((row) => !edited.has(row.name)),
   ];
+}
+
+/** Whether something edited here was saved with another value meanwhile. */
+export function isContested(draft: FieldsDraft, layer: FieldsOf): boolean {
+  const saved = toRows(layer);
+  const edited = byName(draft.rows);
+  const base = byName(draft.base);
+  const differs = (a: unknown, b: unknown, c: unknown) => !same(a, b) && !same(b, c) && !same(a, c);
+  return (
+    saved.some((now) => {
+      const row = edited.get(now.name);
+      const was = base.get(now.name);
+      return row && was && settingsOf(row).some((key) => differs(row[key], was[key], now[key]));
+    }) ||
+    (isMoved(draft) &&
+      !same(orderIn(draft.base, saved), orderIn(saved, draft.base)) &&
+      !same(orderIn(draft.rows, saved), orderIn(saved, draft.rows)))
+  );
+}
+
+/**
+ * The draft with `rows`, made from what is saved now. Rows the layer no longer has
+ * stay in it: a rename may be about to claim them.
+ */
+export function redraft(
+  rows: FieldRow[],
+  layer: FieldsOf,
+  before: FieldsDraft | null,
+): FieldsDraft {
+  const saved = toRows(layer);
+  const names = byName(saved);
+  const gone = (list: FieldRow[] = []) => list.filter((row) => !names.has(row.name));
+  return { rows: [...rows, ...gone(before?.rows)], base: [...saved, ...gone(before?.base)] };
 }
 
 /**

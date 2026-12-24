@@ -73,9 +73,12 @@ import {
   type DateStyle,
   defaultRows,
   type FieldRow,
+  type FieldsDraft,
+  isContested,
   isDateKind,
   moveRow,
   reconcile,
+  redraft,
   renameRow,
   toFields,
   toRows,
@@ -127,7 +130,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function FieldsSection({ layer }: { layer: Layer }) {
   const storeLayer = useStoreLayer();
   // Null: nothing edited, so the section follows the layer.
-  const [draft, setDraft] = useState<FieldRow[] | null>(null);
+  const [draft, setDraft] = useState<FieldsDraft | null>(null);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -143,12 +146,25 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   const fieldsChanged = useFieldsChanged(layer.id);
   const { job: changing, outcome } = useFieldChanges(layer.id);
   useFollowRename(layer, (from, to) => {
-    setDraft((current) => current && renameRow(current, from, to));
+    setDraft(
+      (current) =>
+        current && {
+          rows: renameRow(current.rows, from, to),
+          base: renameRow(current.base, from, to),
+        },
+    );
     setTitleDraft((current) => (current === from ? to : current));
     setOpen((current) => new Set([...current].map((name) => (name === from ? to : name))));
     setKeys((current) => ({ ...current, [to]: current[from] ?? from }));
     setError(null);
   });
+  // The same setting was changed here and by someone else: this one stays, and it is said.
+  // Not while saving: what comes back then is this section's own.
+  const contested = useMemo(() => draft !== null && isContested(draft, layer), [draft, layer]);
+  if (contested && !busy) {
+    setDraft((current) => current && redraft(reconcile(current, layer), layer, current));
+    setStale(true);
+  }
   const keyOf = (name: string) =>
     keys[name] ?? (Object.values(keys).includes(name) ? `new:${name}` : name);
 
@@ -174,15 +190,14 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   // Rows are memoised: with 60 of them, typing in one must not draw the others.
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
   const [change] = useState(() => (name: string, update: Partial<FieldRow>) => {
     setError(null);
     const next = rowsRef.current.map((row) => (row.name === name ? { ...row, ...update } : row));
-    // Rows the layer no longer has stay in the draft: a rename may be about to claim them.
-    setDraft((current) => [
-      ...next,
-      ...(current ?? []).filter((row) => !next.some((item) => item.name === row.name)),
-    ]);
+    setDraft((current) => redraft(next, layerRef.current, current));
   });
+  const edit = (next: FieldRow[]) => setDraft((current) => redraft(next, layer, current));
   const [toggleOpen] = useState(() => (name: string, next: boolean) => {
     setOpen((current) => {
       const names = new Set(current);
@@ -204,7 +219,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
     },
     onMove: (name, to) => {
       setError(null);
-      setDraft(moveRow(rows, name, to));
+      edit(moveRow(rows, name, to));
     },
   });
   const reorderRef = useRef(reorder);
@@ -248,7 +263,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   useEffect(() => () => clearFieldOutcome(layer.id), [layer.id]);
 
   const inPopup = rows.filter((row) => row.popup).length;
-  const setAll = (popup: boolean) => setDraft(rows.map((row) => ({ ...row, popup })));
+  const setAll = (popup: boolean) => edit(rows.map((row) => ({ ...row, popup })));
 
   function discard() {
     setDraft(null);
@@ -281,11 +296,15 @@ export function FieldsSection({ layer }: { layer: Layer }) {
     try {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
         method: "PATCH",
-        body: changes,
+        // What the rows were compared with: refused when it isn't what is saved any more.
+        body: { ...changes, ...(changes.fields && { previousFields: layer.fields ?? [] }) },
       });
       await storeLayer(result.layer);
       // What was typed while saving stays, unsaved.
-      setDraft((current) => (current === draft ? null : current));
+      setDraft((current) =>
+        current && current !== draft ? { ...current, base: toRows(result.layer) } : null,
+      );
+      setStale(false);
       setTitleDraft((current) => (current === titleDraft ? null : current));
       toast.success("Saved.");
     } catch (caught) {
@@ -493,7 +512,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
             disabled={isDefault || busy}
             onClick={() => {
               setError(null);
-              setDraft(defaultRows(layer));
+              edit(defaultRows(layer));
               setTitleDraft("");
             }}
           >

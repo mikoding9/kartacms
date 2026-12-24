@@ -516,6 +516,45 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       );
     });
 
+    it("refuses field settings that were changed since they were read, when told what was read", async () => {
+      const path = `/layers/${layer.id}`;
+      const read = (await call("GET", path)).body.layer.fields;
+      const theirs = [{ name: "name", label: "Name", rules: { maxLength: 9, required: true } }];
+      const mine = [{ name: "name", label: "Mine" }];
+      const first = await call("PATCH", path, { fields: theirs, previousFields: read });
+      expect(first.status).toBe(200);
+      expect(await said("PATCH", path, { fields: mine, previousFields: read })).toBe(
+        "409 fields_changed",
+      );
+      const now = (await call("GET", path)).body.layer.fields;
+      expect(now).toEqual(theirs);
+      expect(await said("PATCH", path, { fields: mine, previousFields: now })).toBe("200 ok");
+      // Left out: the last save wins, as before.
+      expect(await said("PATCH", path, { fields: theirs })).toBe("200 ok");
+      expect(await said("PATCH", path, { fields: [], previousFields: "x" })).toBe(
+        "400 invalid_body",
+      );
+    });
+
+    it("refuses field settings of more than 256 KB", async () => {
+      const label = "é".repeat(200);
+      const choices = Array.from({ length: 200 }, (_, i) => ({
+        value: `${i}${label}`.slice(0, 200),
+        label,
+      }));
+      // Under the limit on each list, over it together.
+      await sql(
+        `update karta.layers set attributes = attributes || '[{"name":"b","type":"text"}]' where id = $1`,
+        [layer.id],
+      );
+      const path = `/layers/${layer.id}`;
+      const field = (name: string) => ({ name, rules: { choices } });
+      expect(await said("PATCH", path, { fields: [field("name")] })).toBe("200 ok");
+      expect(await said("PATCH", path, { fields: [field("name"), field("b")] })).toBe(
+        "422 fields_too_large",
+      );
+    });
+
     it("refuses settings whose field goes while they are being saved", async () => {
       // The rename holds the layer while the save waits for it.
       const rename = new pg.Client({ connectionString: testDb.urlFor("karta_worker") });

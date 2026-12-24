@@ -688,6 +688,25 @@ def test_a_removed_fields_values_never_become_anothers(env: Env, take: str) -> N
     assert (None, feature({"size": 2})) in got
 
 
+@pytest.mark.parametrize("take", ["add", "rename"])
+def test_a_dropped_columns_settings_never_become_anothers(env: Env, take: str) -> None:
+    layer_id = new_layer(env)
+    kind = {"name": "kind", "label": "Kind", "rules": {"required": True}}
+    # As a replace leaves it: the column has gone, its settings have not.
+    left = {"name": "gone", "label": "Old", "rules": {"maxLength": 3}}
+    env.q(
+        "UPDATE karta.layers SET fields = %s::jsonb WHERE id = %s",
+        json.dumps([left, kind]),
+        layer_id,
+    )
+    if take == "add":
+        env.change(layer_id, "add", "gone", type="text")
+        assert env.layer(layer_id)["fields"] == [kind]
+    else:
+        env.change(layer_id, "rename", "kind", new_name="gone")
+        assert env.layer(layer_id)["fields"] == [{**kind, "name": "gone"}]
+
+
 @pytest.mark.parametrize(
     ("name", "new_name", "says"),
     [
