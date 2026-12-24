@@ -345,5 +345,5 @@ Each item says what is missing and where to look. None is a known security hole;
 ## Out of scope for version 1
 
 - Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": writing to registered user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is in (D-137); more providers and a settings UI for them are not.
-- The [roadmap](roadmap.md)'s "After version 1" and "Far future, not planned" sections.
+- The [roadmap](roadmap.md)'s "After version 1", "Version 2 and beyond" and "Far future, not planned" sections.
 - Deferred in the decision log: client SDKs ([D-110](decisions/decision-log.md#d-110)).
