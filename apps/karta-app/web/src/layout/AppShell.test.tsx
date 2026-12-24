@@ -313,10 +313,13 @@ describe("AppShell", () => {
     await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
   });
 
-  it("has no theme button: the theme is set on the Account page (D-141)", async () => {
+  it("has the theme menu in the narrow top bar, but not in the map editor (D-198)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/", app, { toaster: false });
+    const { unmount } = renderAt("/layers", app, { toaster: false });
+    expect(await screen.findByRole("button", { name: "Theme" })).toBeInTheDocument();
+    unmount();
+    renderAt("/maps/m1", app, { toaster: false });
     await screen.findByRole("navigation", { name: "Main" });
-    expect(screen.queryByRole("button", { name: /theme/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Theme" })).toBeNull();
   });
 });

@@ -16,6 +16,7 @@ import type { ComponentProps, ReactNode, TextareaHTMLAttributes } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { LuCheck, LuChevronRight, LuCopy, LuEllipsis, LuLoaderCircle } from "react-icons/lu";
 import { Link } from "wouter";
+import { ThemeMenu } from "../theme/ThemeMenu.tsx";
 import { CONTROL } from "./controls.tsx";
 
 export * from "./controls.tsx";
@@ -335,12 +336,13 @@ export function PageHeader({
           </div>
           {description && <div className="mt-1 text-sm text-neutral-600">{description}</div>}
         </div>
-        {(actions || hasMenu) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            {hasMenu && <ActionsMenu items={menu} />}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {hasMenu && <ActionsMenu items={menu} />}
+          {/* In the page, not floating over it, where it would cover these buttons.
+              Narrow screens have it in the top bar. */}
+          <ThemeMenu variant="bordered" className="max-md:hidden" />
+        </div>
       </div>
     </div>
   );

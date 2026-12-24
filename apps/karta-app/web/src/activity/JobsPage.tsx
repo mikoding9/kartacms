@@ -251,6 +251,7 @@ export function JobsPage() {
           toolbar={
             <Checkbox
               label="Show maintenance jobs"
+              className="self-center"
               checked={maintenance}
               onCheckedChange={(checked) =>
                 table.update({ filters: { maintenance: checked ? "true" : "" } })

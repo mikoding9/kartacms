@@ -35,6 +35,7 @@ import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { NotificationBell } from "../notifications/NotificationBell.tsx";
 import { CommandPalette, PaletteTrigger } from "../palette/CommandPalette.tsx";
+import { ThemeMenu } from "../theme/ThemeMenu.tsx";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
@@ -205,6 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <PaletteTrigger collapsed />
             <NotificationBell collapsed />
+            {!fullBleed && <ThemeMenu />}
           </div>
         </header>
         <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>

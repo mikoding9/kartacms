@@ -1957,4 +1957,6 @@ Reason: someone who only tried Karta leaves a team, layers and files that nobody
 - **A map without a picture shows its layers' names** (`layerTitles`), without those hidden from the person. Pictures are still taken only at Save ([D-123](#d-123)): the owner didn't want opening a map to write one.
 - **A missing `KARTA_SECRETS_KEY` is told before the form** (`canAdd` of `GET /api/webhooks`), with what to do and a link to the documentation, since an admin may not run the server.
 - **Layer › Data:** the selected feature and its form are under the table and the map, over the whole width, and the page scrolls so that those two fill it from the top. The map keeps its size while someone draws. This replaces the place under the map alone ([D-153](#d-153)).
+- **Theme:** an icon at the end of every page header opens System, Light and Dark, in the admin panel only. It isn't in the map editor. It is part of the page, not floating, so it never covers a page's buttons or the map's. Changes [D-141](#d-141), which left the choice to the Account page alone.
+- **Pages use the whole width,** Maps too; its cards take as many columns as fit.
 - **People:** a row's actions are in one menu, and the status names the sign-in provider. `sso.createsAccounts` of `GET /api/health` lets the sign-in page say how to get an account.

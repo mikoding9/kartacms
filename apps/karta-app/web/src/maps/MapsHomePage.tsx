@@ -222,7 +222,10 @@ export function MapsHomePage() {
           shown.length === 0 ? (
             nothing
           ) : (
-            <ul aria-label="Maps" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <ul
+              aria-label="Maps"
+              className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-5"
+            >
               {shown.map((map) => (
                 <MapCard key={map.id} map={map} actions={actions} />
               ))}
@@ -242,7 +245,7 @@ export function MapsHomePage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div>
       <PageHeader
         title="Maps"
         description={

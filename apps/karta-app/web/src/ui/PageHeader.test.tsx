@@ -1,7 +1,8 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderAt } from "../test/utils.tsx";
+import { useTheme } from "../theme/theme.ts";
 import { Badge, Button, PageHeader } from "./index.tsx";
 
 describe("PageHeader (D-145)", () => {
@@ -22,6 +23,20 @@ describe("PageHeader (D-145)", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
     expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+  });
+
+  it("ends with the theme menu (D-198)", async () => {
+    const user = userEvent.setup();
+    renderAt("/", <PageHeader title="Roads" actions={<Button>Refresh</Button>} />, {
+      toaster: false,
+    });
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent || button.title),
+    ).toEqual(["Refresh", "Theme"]);
+    await user.click(screen.getByRole("button", { name: "Theme" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Dark" }));
+    expect(useTheme.getState().choice).toBe("dark");
+    act(() => useTheme.setState({ choice: "system" }));
   });
 
   it("draws a breadcrumb trail with the current page last", () => {
