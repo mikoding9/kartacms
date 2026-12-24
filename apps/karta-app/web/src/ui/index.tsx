@@ -389,10 +389,13 @@ const PAGE_MENU_ITEM =
 export function ActionsMenu({
   items,
   label = "More actions",
+  compact = false,
 }: {
   items: PageMenuItem[];
   /** Names the button for screen readers. */
   label?: string;
+  /** Without a border and small, beside a row's icon buttons. */
+  compact?: boolean;
 }) {
   const plain = items.filter((item) => !item.danger);
   const danger = items.filter((item) => item.danger);
@@ -419,8 +422,11 @@ export function ActionsMenu({
       <Menu.Trigger
         aria-label={label}
         className={cx(
-          "inline-flex size-9 items-center justify-center rounded-md border border-neutral-300 bg-surface text-neutral-700",
-          "hover:bg-neutral-50 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
+          "inline-flex shrink-0 items-center justify-center rounded-md hover:text-neutral-900",
+          compact
+            ? "p-1 text-neutral-600 hover:bg-neutral-100"
+            : "size-9 border border-neutral-300 bg-surface text-neutral-700 hover:bg-neutral-50",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
         )}
       >
         <LuEllipsis className="size-4" aria-hidden />

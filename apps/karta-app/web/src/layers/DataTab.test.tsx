@@ -1,11 +1,17 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import useSWR from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CurrentUser, Item, ItemPage, ItemRow, Layer } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { ADMIN, EDITOR, makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { DataTab, readOnlyReason, savedMessage } from "./DataTab.tsx";
+import {
+  resetFieldChangesForTests,
+  useFollowFieldChanges,
+  useStartFieldChange,
+} from "./fieldChanges.ts";
 
 vi.mock("../map/EditableMap.tsx", () => ({
   EditableMap: ({
@@ -965,5 +971,127 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
       expect(ruleOf(itemCalls().at(-1))).toEqual({ attr: "site", op: "contains", value: "org" }),
     );
     expect(screen.getByRole("button", { name: "Remove filter on Website" })).toBeInTheDocument();
+  });
+});
+
+describe("a layer that starts empty (D-179)", () => {
+  const empty = () => ({ body: page({ rows: [], next: null, estimatedCount: 0 }) });
+  const drawable = { ...layer, geometryType: "MultiPoint", canEdit: true };
+
+  it("opens with a first feature to draw, once", async () => {
+    stubFetch({ [`GET ${ITEMS}`]: empty });
+    const { current } = renderAt(
+      `/layers/${layer.id}/data?draw=1`,
+      <CurrentUserProvider user={ADMIN}>
+        <DataTab layer={drawable} canManage />
+      </CurrentUserProvider>,
+    );
+    expect(await screen.findByTestId("session")).toHaveTextContent("draw");
+    expect(screen.getByRole("form", { name: "New feature" })).toBeInTheDocument();
+    await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/data`));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("session")).toBeNull();
+    expect(screen.getByText(/Use Add feature to draw the first one/)).toBeInTheDocument();
+  });
+
+  it("does not draw for someone who can't edit", async () => {
+    stubFetch({ [`GET ${ITEMS}`]: empty });
+    const { current } = renderAt(
+      `/layers/${layer.id}/data?draw=1`,
+      <CurrentUserProvider user={EDITOR}>
+        <DataTab layer={{ ...drawable, canEdit: false }} canManage={false} />
+      </CurrentUserProvider>,
+    );
+    expect(await screen.findByText("No rows.")).toBeInTheDocument();
+    await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/data`));
+    expect(screen.queryByTestId("session")).toBeNull();
+  });
+});
+
+function RenamingHost() {
+  const { data } = useSWR<{ layer: Layer }>(`/api/layers/${layer.id}`);
+  return data ? <RenamingPage target={data.layer} /> : null;
+}
+
+/** The page's part: it follows field changes, and here also starts one. */
+function RenamingPage({ target }: { target: Layer }) {
+  useFollowFieldChanges(target, true);
+  const start = useStartFieldChange(target.id);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void start({ action: "rename", name: "name", newName: "title" })}
+      >
+        Rename
+      </button>
+      <DataTab layer={target} canManage />
+    </>
+  );
+}
+
+describe("a field renamed meanwhile (D-178)", () => {
+  afterEach(resetFieldChangesForTests);
+
+  it("loads the rows again, and the filter and the open form follow", async () => {
+    let target: Layer = { ...layer, sourceType: "upload", geometryType: "Point", canEdit: true };
+    let named = "name";
+    const JOB = "job-1";
+    let job: Record<string, unknown> = {
+      id: JOB,
+      type: "layer_fields",
+      status: "running",
+      progress: 0.5,
+      layerId: layer.id,
+    };
+    const rowNow = (gid: number) =>
+      row(gid, { properties: { [named]: `Place ${gid}`, gid, open: true, tags: null } });
+    const { calls } = stubFetch({
+      [`GET /api/layers/${layer.id}`]: () => ({ body: { layer: target } }),
+      [`GET ${ITEMS}`]: () => ({ body: page({ rows: [rowNow(1)], next: null }) }),
+      [`GET ${ITEMS}/1`]: () => ({
+        body: { item: item(1, { properties: rowNow(1).properties }) },
+      }),
+      [`PATCH ${ITEMS}/1`]: () => ({ body: { item: item(1), revision: 5 } }),
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+      [`GET /api/jobs/${JOB}`]: () => ({ body: { job } }),
+      [`PATCH /api/layers/${layer.id}/fields/name`]: () => ({ status: 202, body: { job } }),
+    });
+    renderAt(
+      `/layers/${layer.id}/data`,
+      <CurrentUserProvider user={ADMIN}>
+        <RenamingHost />
+      </CurrentUserProvider>,
+    );
+    await userEvent.click(await screen.findByText("Place 1"));
+    await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+    const input = await within(await screen.findByRole("form")).findByLabelText("name text");
+    await userEvent.type(input, "!");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+
+    named = "title";
+    target = {
+      ...target,
+      attributes: target.attributes.map((attribute) =>
+        attribute.name === "name" ? { ...attribute, name: "title" } : attribute,
+      ),
+    };
+    job = { ...job, status: "succeeded", progress: 1 };
+    const renamed = await within(screen.getByRole("form")).findByLabelText(
+      "title text",
+      {},
+      { timeout: 4000 },
+    );
+    expect(renamed).toHaveValue("Place 1!");
+    expect(screen.getByTestId("tiles")).toHaveTextContent("tiles 1");
+    // The table has the rows under the new name.
+    const table = screen.getByRole("grid");
+    expect(await within(table).findByText("Place 1")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        calls.find((call) => call.path === `${ITEMS}/1` && call.method === "PATCH")?.body,
+      ).toEqual({ properties: { title: "Place 1!" } }),
+    );
   });
 });

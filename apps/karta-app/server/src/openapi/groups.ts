@@ -15,6 +15,7 @@ import { eventDocs } from "../routes/events.js";
 import { exportDocs } from "../routes/exports.js";
 import { itemDocs } from "../routes/items.js";
 import { jobDocs } from "../routes/jobs.js";
+import { layerFieldDocs } from "../routes/layer-fields.js";
 import { layerDocs } from "../routes/layers.js";
 import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
@@ -167,6 +168,7 @@ export const API_GROUP: DocGroup = {
       ...userDocs,
       ...layerDocs,
       ...scheduleDocs,
+      ...layerFieldDocs,
       ...itemDocs,
       ...remoteDocs,
       ...styleDocs,

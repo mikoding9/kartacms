@@ -119,44 +119,141 @@ const EDITOR_KEY = "karta:editor";
 // Keys in the visual editor's model (web/src/styles/model.ts) whose string
 // value names an attribute: categorized, graduated and label settings.
 const EDITOR_ATTRIBUTE_KEYS = new Set(["attribute"]);
-// Expressions that read a feature property: ["get", name] and ["has", name].
-const PROPERTY_EXPRESSIONS = new Set(["get", "has"]);
+// Expressions whose arguments are data: a list in it is not an expression.
+const DATA_EXPRESSIONS = new Set(["literal", "within", "distance"]);
+const COMPARISONS = new Set(["==", "!=", ">", ">=", "<", "<="]);
+// The older filters that name a property first.
+const LEGACY_TESTS = new Set([...COMPARISONS, "in", "!in", "has", "!has"]);
+const LEGACY_GROUPS = new Set(["all", "any", "none"]);
+// The properties whose text may hold {field} (`tokens` in MapLibre's style spec).
+const TOKEN_PROPERTIES = new Set(["text-field", "icon-image"]);
 
-/** Attributes a style reads: `["get", name]`/`["has", name]` anywhere, and the editor's settings. */
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Which of MapLibre's two filter syntaxes a filter is in: its `classifyFilter`. */
+function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
+  if (typeof node === "boolean") return "neutral";
+  if (!Array.isArray(node) || node.length === 0) return "legacy";
+  const [op, first, second] = node as unknown[];
+  if (op === "has") {
+    if (node.length < 2 || first === "$id" || first === "$type") return "legacy";
+    return node.length === 2 ? "neutral" : "expression";
+  }
+  if (op === "in") {
+    return node.length >= 3 && (typeof first !== "string" || Array.isArray(second))
+      ? "expression"
+      : "legacy";
+  }
+  if (op === "!in" || op === "!has" || op === "none") return "legacy";
+  if (COMPARISONS.has(op as string)) {
+    return node.length !== 3 || Array.isArray(first) || Array.isArray(second)
+      ? "expression"
+      : "legacy";
+  }
+  if (op === "any" || op === "all") {
+    const kinds = new Set(node.slice(1).map(filterSyntax));
+    if (kinds.has("expression")) return "expression";
+    return kinds.has("legacy") ? "legacy" : "neutral";
+  }
+  return "expression";
+}
+
+/**
+ * The attributes a style reads, in both of MapLibre's syntaxes (expressions,
+ * and the older filters, functions and `{field}` text), and those the visual
+ * editor's settings name. The worker finds and renames the same names in
+ * `karta_worker/field_names.py`; both run the cases in
+ * packages/schemas/rules/fixtures/style_fields.json.
+ */
 export function styleColumns(spec: unknown): Set<string> {
   const found = new Set<string>();
-  const expressions = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      if (
-        node.length === 2 &&
-        typeof node[0] === "string" &&
-        PROPERTY_EXPRESSIONS.has(node[0]) &&
-        typeof node[1] === "string"
-      ) {
-        found.add(node[1]);
-      }
-      for (const item of node) expressions(item);
-    } else if (typeof node === "object" && node !== null) {
-      for (const value of Object.values(node)) expressions(value);
+
+  const expression = (node: unknown): void => {
+    if (isObject(node)) {
+      // The options of format, number-format and collator.
+      for (const value of Object.values(node)) expression(value);
+      return;
+    }
+    if (!Array.isArray(node)) return;
+    const op: unknown = node[0];
+    if (DATA_EXPRESSIONS.has(op as string)) return;
+    // With a third argument they read an object given to them, which may be the
+    // feature's own properties.
+    const object: unknown = node[2];
+    const ofFeature =
+      node.length === 2 ||
+      (node.length === 3 &&
+        Array.isArray(object) &&
+        object.length === 1 &&
+        object[0] === "properties");
+    if ((op === "get" || op === "has") && ofFeature && typeof node[1] === "string") {
+      found.add(node[1]);
+      return;
+    }
+    node.forEach((item, i) => {
+      // ["match", input, label, output, …, fallback]: a label may be a list of values.
+      if (op === "match" && i > 0 && i % 2 === 0 && i < node.length - 1) return;
+      expression(item);
+    });
+  };
+
+  const legacyFilter = (node: unknown): void => {
+    if (!Array.isArray(node)) return;
+    const [op, key] = node as unknown[];
+    if (LEGACY_GROUPS.has(op as string)) {
+      for (const child of node.slice(1)) legacyFilter(child);
+    } else if (
+      LEGACY_TESTS.has(op as string) &&
+      typeof key === "string" &&
+      key !== "$type" &&
+      key !== "$id"
+    ) {
+      found.add(key);
     }
   };
+
+  const tokens = (text: unknown): void => {
+    if (typeof text !== "string") return;
+    for (const match of text.matchAll(/\{([^{}]+)\}/g)) if (match[1]) found.add(match[1]);
+  };
+
+  const property = (key: string, value: unknown): void => {
+    const hasTokens = TOKEN_PROPERTIES.has(key);
+    if (typeof value === "string") {
+      if (hasTokens) tokens(value);
+    } else if (isObject(value)) {
+      // An older function: of a property, or stops by zoom alone.
+      if (typeof value.property === "string") found.add(value.property);
+      else if (hasTokens && Array.isArray(value.stops)) {
+        for (const stop of value.stops) if (Array.isArray(stop)) tokens(stop[1]);
+      }
+    } else expression(value);
+  };
+
   const editor = (node: unknown): void => {
     if (Array.isArray(node)) {
       for (const item of node) editor(item);
-    } else if (typeof node === "object" && node !== null) {
+    } else if (isObject(node)) {
       for (const [key, value] of Object.entries(node)) {
         if (EDITOR_ATTRIBUTE_KEYS.has(key) && typeof value === "string" && value) found.add(value);
         else editor(value);
       }
     }
   };
-  expressions(spec);
-  if (typeof spec === "object" && spec !== null && !Array.isArray(spec)) {
-    const metadata = (spec as Record<string, unknown>).metadata;
-    if (typeof metadata === "object" && metadata !== null && !Array.isArray(metadata)) {
-      editor((metadata as Record<string, unknown>)[EDITOR_KEY]);
+
+  if (!isObject(spec)) return found;
+  if (Array.isArray(spec.layers)) {
+    for (const layer of spec.layers) {
+      if (!isObject(layer)) continue;
+      if (filterSyntax(layer.filter) === "legacy") legacyFilter(layer.filter);
+      else expression(layer.filter);
+      for (const group of [layer.layout, layer.paint]) {
+        if (isObject(group)) for (const [key, value] of Object.entries(group)) property(key, value);
+      }
     }
   }
+  if (isObject(spec.metadata)) editor(spec.metadata[EDITOR_KEY]);
   return found;
 }
 

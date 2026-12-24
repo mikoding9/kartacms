@@ -10,6 +10,11 @@ const MESSAGES: Record<string, string> = {
   make_public_required:
     "None of your teams that manage this layer may make layers public or private. Ask an admin.",
   not_uploaded: "This layer wasn't made from an upload, so only an admin can delete it.",
+  layer_published:
+    "A field of a published layer can't be renamed. Switch the layer to live or cached first, and publish it again afterwards.",
+  layer_scheduled:
+    "This layer reloads its data on a schedule, which would undo the change. Turn the schedule off first.",
+  field_not_found: "That field is not there any more. Reload the page.",
 };
 
 /** Why other people's maps keep a publisher from deleting a layer; `count` when it is known. */

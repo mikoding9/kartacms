@@ -362,6 +362,65 @@ describe("Styles tab", () => {
     expect(screen.getByRole("button", { name: "Save style" })).toBeEnabled();
   });
 
+  it("keeps the edits when the style changed meanwhile, and loads the saved one on request", async () => {
+    const T2 = "2026-12-02T10:00:00Z";
+    let now = VISUAL;
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${STYLES}`]: () => ({ body: { styles: [STARTING, now] } }),
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => {
+        const { updatedAt, ...change } = body as Partial<Style>;
+        if (updatedAt !== now.updatedAt) {
+          return { status: 409, body: { error: "style_changed", message: "Changed." } };
+        }
+        now = { ...now, ...change, updatedAt: "2026-12-03T10:00:00Z" };
+        return { body: { style: now } };
+      },
+    });
+    const colour = await screen.findByLabelText("Fill colour");
+    await userEvent.clear(colour);
+    await userEvent.type(colour, "#00ff00");
+    now = {
+      ...VISUAL,
+      spec: modelToSpec({ ...visualModel, color: "#0000ff" }, "polygon"),
+      updatedAt: T2,
+    };
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(await screen.findByText("This style changed since you opened it")).toBeInTheDocument();
+    expect(colour).toHaveValue("#00ff00");
+    expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Load the saved style" }));
+    await waitFor(() => expect(screen.getByLabelText("Fill colour")).toHaveValue("#0000ff"));
+    expect(screen.queryByText("This style changed since you opened it")).toBeNull();
+    await userEvent.clear(screen.getByLabelText("Fill colour"));
+    await userEvent.type(screen.getByLabelText("Fill colour"), "#00ff00");
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === "PATCH").at(-1)?.body).toMatchObject({
+      updatedAt: T2,
+    });
+  });
+
+  it("saves edits after the style was given another name", async () => {
+    const renamed = { ...VISUAL, name: "Scarlet", updatedAt: "2026-12-02T10:00:00Z" };
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`PATCH ${STYLES}/s-visual`]: { body: { style: renamed } },
+    });
+    const colour = await screen.findByLabelText("Fill colour");
+    await userEvent.clear(colour);
+    await userEvent.type(colour, "#00ff00");
+    await chooseAction("Rename");
+    await userEvent.type(await screen.findByLabelText("Style name"), "x{Enter}");
+    await screen.findByRole("heading", { name: "Scarlet" });
+    expect(colour).toHaveValue("#00ff00");
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === "PATCH")[1]?.body).toMatchObject({
+        updatedAt: renamed.updatedAt,
+      }),
+    );
+  });
+
   it("shows the server's invalid_style message when saving fails", async () => {
     renderStyles(`/layers/${layer.id}/styles/s-expr`, {
       [`PATCH ${STYLES}/s-expr`]: {

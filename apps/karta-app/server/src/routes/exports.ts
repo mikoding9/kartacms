@@ -324,6 +324,11 @@ export const exportDocs: RouteDoc[] = [
         code: "too_many_exports",
         when: `The caller already has ${MAX_UNFINISHED_EXPORTS} unfinished exports.`,
       },
+      {
+        status: 409,
+        code: "layer_busy",
+        when: "The layer's fields are being changed, or were a moment ago (D-178).",
+      },
     ],
   },
   {

@@ -23,6 +23,10 @@
  * one fetched when editing began, so a refetch cannot swap it under the form.
  * After a save the rows, the layer and the map's tiles are loaded again, and a
  * note says when the tiles show the change for the mode.
+ *
+ * `?draw=1` opens with a new feature to draw: where a layer that starts empty lands
+ * (D-179). A field change that ends meanwhile (D-178) loads the rows and the map
+ * again; filters, sorting and an open form follow a rename.
  */
 import {
   type KeyboardEvent,
@@ -38,7 +42,7 @@ import {
 import { LuLoaderCircle, LuMap, LuPlus, LuRows3, LuRows4 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type {
   CurrentUser,
@@ -88,8 +92,9 @@ import { FeatureHistory } from "./FeatureHistory.tsx";
 import { FeaturePanel } from "./FeaturePanel.tsx";
 import { type FeatureRow, FeatureTable } from "./FeatureTable.tsx";
 import { FilterBar } from "./FilterBar.tsx";
+import { useFieldChanges, useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes, distinctLabel } from "./fieldText.ts";
-import { type Filters, filterRule, NO_FILTERS, withoutChip } from "./filters.ts";
+import { type Filters, filterRule, NO_FILTERS, renameInFilters, withoutChip } from "./filters.ts";
 import {
   countUrl,
   formatElapsed,
@@ -164,7 +169,7 @@ const keyOf = (id: string | number) => `id:${id}`;
 export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean }) {
   const [draft, setDraft] = useState<Filters>(NO_FILTERS);
   const [applied, setApplied] = useState<Filters>(NO_FILTERS);
-  const [sort, setSort] = useState<Sort | null>(null);
+  const [wantedSort, setSort] = useState<Sort | null>(null);
   const [inView, setInView] = useState(false);
   const [view, setView] = useState<ViewBox | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -172,9 +177,20 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const [editing, setEditing] = useState<Editing | null>(null);
   const [drawn, setDrawn] = useState<{ key: string; geometry: Geometry | null } | null>(null);
   const [tilesVersion, setTilesVersion] = useState(0);
+  const [mapVersion, setMapVersion] = useState(0);
   const versionRef = useRef(0);
   const user = useCurrentUser();
   const { mutate } = useSWRConfig();
+
+  useFollowRename(layer, (from, to) => {
+    setDraft((current) => renameInFilters(current, from, to));
+    setApplied((current) => renameInFilters(current, from, to));
+    setSort((current) => (current?.attr === from ? { ...current, attr: to } : current));
+  });
+  const sort =
+    wantedSort && layer.attributes.some((attribute) => attribute.name === wantedSort.attr)
+      ? wantedSort
+      : null;
 
   const [split, setSplit] = useSplit();
   const [mapShown, setMapShown] = useMapShown();
@@ -211,6 +227,19 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     },
     { keepPreviousData: true, revalidateFirstPage: false },
   );
+
+  // The rows and the map's style name the fields: both again once one has changed (D-178).
+  const { version: fieldsVersion } = useFieldChanges(layer.id);
+  const loadedVersion = useRef(fieldsVersion);
+  const isEditing = editing !== null;
+  useEffect(() => {
+    if (loadedVersion.current === fieldsVersion) return;
+    loadedVersion.current = fieldsVersion;
+    void reloadRows();
+    // A new map would lose what is being drawn; then only its tiles are loaded again.
+    if (isEditing) setTilesVersion((current) => current + 1);
+    else setMapVersion((current) => current + 1);
+  }, [fieldsVersion, isEditing, reloadRows]);
 
   const first = pages?.[0];
   const featureId = first ? first.featureId : (layer.effectiveFeatureId ?? null);
@@ -317,6 +346,16 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     setEditing(null);
     setDrawn(null);
   };
+
+  // ?draw=1: start with a new feature, once.
+  const [, navigate] = useLocation();
+  const wantsToDraw = new URLSearchParams(useSearch()).get("draw") === "1";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the address it opened with.
+  useEffect(() => {
+    if (!wantsToDraw) return;
+    if (canEdit && !editing && drawModes(family).length > 0) startNew();
+    navigate(`/layers/${layer.id}/data`, { replace: true });
+  }, [wantsToDraw]);
 
   const move = (delta: number) => {
     if (editing || rows.length === 0) return;
@@ -630,7 +669,9 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                         ? "No rows in the map view."
                         : rule
                           ? "No rows match the filters."
-                          : "No rows."
+                          : canEdit && drawModes(family).length > 0
+                            ? "No rows yet. Use Add feature to draw the first one."
+                            : "No rows."
                       : null
                   }
                 />
@@ -689,6 +730,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                   }
                 >
                   <EditableMap
+                    key={mapVersion}
                     slug={layer.slug}
                     highlight={highlight}
                     hover={hover}

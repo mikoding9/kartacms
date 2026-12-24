@@ -163,6 +163,11 @@ export const jobDocs: RouteDoc[] = [
         code: "replace_active",
         when: "The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
       },
+      {
+        status: 409,
+        code: "layer_busy",
+        when: "The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+      },
     ],
   },
   {

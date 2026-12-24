@@ -193,8 +193,9 @@ def test_style_columns_expressions_and_editor() -> None:
     # ["get", name, object] reads an object, not the feature: not a column.
     assert vi.style_columns(spec) == {"kind", "status", "category", "size", "landuse", "title"}
     assert vi.style_columns({}) == set()
-    # Lists that start with something else than a name (e.g. objects) are walked too.
-    assert vi.style_columns({"x": [{"a": 1}, ["get", "deep"]]}) == {"deep"}
+    # Nested expressions are walked too.
+    layer = {"id": "a", "type": "line", "paint": {"line-width": ["+", 1, ["get", "deep"]]}}
+    assert vi.style_columns({"layers": [layer]}) == {"deep"}
     assert vi.style_columns(None) == set()
 
 

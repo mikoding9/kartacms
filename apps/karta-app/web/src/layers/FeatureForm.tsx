@@ -20,6 +20,7 @@ import type {
 import { fieldLabel } from "../fields/layerFields.ts";
 import { Alert, Button, Checkbox, ConfirmDialog, Input, Select } from "../ui/index.tsx";
 import { FieldName } from "./FieldName.tsx";
+import { useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes } from "./fieldText.ts";
 import {
   type Draft,
@@ -76,7 +77,7 @@ export function FeatureForm({
   const attributes = displayAttributes(layer, featureId);
   const editable = attributes.filter((attribute) => attribute.name !== featureId);
   // The form is mounted again for another item (its key), so the first values hold.
-  const [initial] = useState<Draft>(() => toDraft(editable, item?.properties ?? {}));
+  const [initial, setInitial] = useState<Draft>(() => toDraft(editable, item?.properties ?? {}));
   const [draft, setDraft] = useState<Draft>(initial);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<FormError | null>(null);
@@ -84,6 +85,14 @@ export function FeatureForm({
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // What is typed in a field stays with it when it is renamed (D-178).
+  useFollowRename(layer, (from, to) => {
+    const follow = <T,>({ [from]: value, ...rest }: Record<string, T>): Record<string, T> =>
+      value === undefined ? rest : { ...rest, [to]: value };
+    setInitial(follow);
+    setDraft(follow);
+    setFieldErrors(follow);
+  });
   const isNew = item === null;
   const title = isNew ? "New feature" : `Feature ${item.id}`;
 

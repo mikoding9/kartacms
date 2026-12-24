@@ -413,6 +413,11 @@ export const uploadDocs: RouteDoc[] = [
       },
       {
         status: 409,
+        code: "layer_busy",
+        when: "A change of the `replaceLayerId` layer's fields is queued or running (D-178).",
+      },
+      {
+        status: 409,
         code: "upload_incomplete",
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
       },

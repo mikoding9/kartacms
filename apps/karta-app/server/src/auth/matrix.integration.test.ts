@@ -59,6 +59,10 @@ const EXPECTED: Record<string, string> = {
   // Layers: managing.
   updateLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   deleteLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  addLayerField: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  renameLayerField: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  removeLayerField: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  getLayerFieldUsage: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   getLayerFeatureSettings:
     "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   refreshLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
@@ -146,6 +150,7 @@ const EXPECTED: Record<string, string> = {
   setMapVisibility: "admin_required admin_required admin_required map_not_found admin_required 2xx",
 
   // Uploads of Planners, started by someone else, and a job of a managed layer.
+  createEmptyLayer: "ability_required ability_required 2xx not_in_team 2xx 2xx",
   getUploadSettings: "ability_required ability_required 2xx 2xx 2xx 2xx",
   listUploads: "ability_required ability_required 2xx 2xx 2xx 2xx",
   createUpload: "ability_required ability_required 2xx not_in_team 2xx 2xx",
@@ -715,6 +720,14 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       createPersonalApiKey: { name: "Mine" },
       createMapApiKey: { name: "Site" },
       updateLayer: { title: "New title" },
+      addLayerField: { name: "height", type: "decimal" },
+      renameLayerField: { name: "label" },
+      createEmptyLayer: {
+        title: "Trees",
+        teamId: planners.id,
+        geometryType: "point",
+        fields: [{ name: "species", type: "text" }],
+      },
       refreshLayer: {},
       publishLayer: {},
       setLayerSchedule: { every: "day", atHour: 3 },

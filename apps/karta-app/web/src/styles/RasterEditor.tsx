@@ -9,7 +9,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LuSlidersHorizontal } from "react-icons/lu";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { readLegendSettings } from "../legend/derive.ts";
 import { useMapImages } from "../map/useMapImages.ts";
@@ -22,6 +22,7 @@ import { LEGEND_KEY, withLegend } from "./legendSettings.ts";
 import { ReliefControls } from "./ReliefControls.tsx";
 import type { ReliefContext } from "./relief.ts";
 import { JsonEditor, ModeSwitch } from "./StyleEditor.tsx";
+import { useSavedStyle } from "./savedStyle.tsx";
 import { canonicalJson, parseSpec, prettyJson } from "./spec.ts";
 
 const LayerMap = lazy(() =>
@@ -153,6 +154,18 @@ export function RasterStyleEditor({
   const spec = parsed.ok ? parsed.spec : null;
   const dirty = spec ? canonicalJson(spec) !== canonicalJson(saved.spec) : true;
   const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty);
+  const stored = useSavedStyle({
+    style,
+    saved,
+    dirty,
+    setSaved,
+    show: (next) => {
+      setSaved(next);
+      setText(prettyJson(next.spec));
+      setSaveError(null);
+    },
+    onSaved,
+  });
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // The preview: the draft's layers, or the last ones that parsed.
@@ -179,15 +192,13 @@ export function RasterStyleEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      const response = await api<{ style: Style }>(`/api/layers/${layer.id}/styles/${saved.id}`, {
-        method: "PATCH",
-        body: { spec },
-      });
+      const response = await stored.save(spec);
       setSaved(response.style);
       setText(prettyJson(response.style.spec));
       toast.success("Saved. Maps using this style pick it up within a minute.");
       onSaved(response.style);
     } catch (error) {
+      if (stored.refuse(error)) return;
       // An invalid style is shown beside the editor, to be fixed; any other failure is a toast.
       if (error instanceof ApiError && error.code === "invalid_style") {
         setSaveError({ title: "The style is not valid", message: error.message });
@@ -217,13 +228,15 @@ export function RasterStyleEditor({
           canManage
             ? {
                 onDiscard: () => {
+                  // What the edits started from is not the saved style any more.
+                  if (stored.changed) return stored.load();
                   setText(prettyJson(saved.spec));
                   setSaveError(null);
                 },
                 canDiscard: dirty,
                 onSave: () => void save(),
-                canSave: dirty && spec !== null,
-                saving,
+                canSave: dirty && spec !== null && !stored.changed,
+                saving: saving || stored.loading,
               }
             : undefined
         }
@@ -244,6 +257,7 @@ export function RasterStyleEditor({
           </>
         }
       >
+        {stored.notice}
         {saveError && (
           <Alert title={saveError.title}>
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>

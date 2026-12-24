@@ -56,7 +56,7 @@ CHECK_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND status = 'running'"
 COMPLETE_SQL = """
 UPDATE karta.jobs
 SET status = 'succeeded', progress = 1, result = %s::jsonb, layer_id = %s,
-    finished_at = now(), updated_at = now()
+    finished_at = clock_timestamp(), updated_at = now()
 WHERE id = %s AND status = 'running'
 """
 FAIL_SQL = """

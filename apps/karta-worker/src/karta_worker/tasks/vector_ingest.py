@@ -44,7 +44,6 @@ import os
 import re
 import time
 import unicodedata
-import uuid
 import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -61,8 +60,10 @@ from karta_job_types import VectorIngestJob
 from karta_worker import gdal, grants, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
+from karta_worker.field_names import rule_attributes, style_columns
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
+from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
@@ -442,12 +443,6 @@ def narrowed_type(found: Iterable[str]) -> str | None:
 # --- Re-ingest (D-117) ------------------------------------------------------------------
 
 REPLACE_HINT = "To go ahead, replace again and allow removing what no longer fits."
-EDITOR_KEY = "karta:editor"
-# Keys in the visual editor's model (web/src/styles/model.ts) whose string value
-# names an attribute: categorized, graduated and label settings.
-EDITOR_ATTRIBUTE_KEYS = frozenset({"attribute"})
-# Expressions that read a feature property: ["get", name] and ["has", name].
-_PROPERTY_EXPRESSIONS = frozenset({"get", "has"})
 # karta.style_family -> plain words (singular, plural).
 _FAMILY_WORDS = {
     "point": ("point", "points"),
@@ -484,25 +479,6 @@ def family_mismatch_message(new_family: str, old_family: str) -> str:
         f"The new data has {new_one} geometries; this layer draws {old_many}. Upload a file "
         f"with {old_one} geometries, or add the file as a new layer."
     )
-
-
-def rule_attributes(rule: Any) -> set[str]:
-    """Every attribute a row rule names (its conditions' ``attr``), at any depth."""
-    found: set[str] = set()
-
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            attr = node.get("attr")
-            if isinstance(attr, str):
-                found.add(attr)
-            for value in node.values():
-                walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-
-    walk(rule)
-    return found
 
 
 @dataclass(slots=True)
@@ -592,44 +568,6 @@ def misfit_message(misfit: Misfit) -> str:
         parts.append(f'The time attribute "{misfit.time_attribute}" is gone.')
     parts.append(REPLACE_HINT)
     return " ".join(parts)
-
-
-def style_columns(spec: Any) -> set[str]:
-    """Attributes a style reads: ``["get", name]`` / ``["has", name]`` anywhere in it,
-    and the visual editor's settings in ``metadata["karta:editor"]``."""
-    found: set[str] = set()
-
-    def expressions(node: Any) -> None:
-        if isinstance(node, list):
-            if (
-                len(node) == 2
-                and isinstance(node[0], str)
-                and node[0] in _PROPERTY_EXPRESSIONS
-                and isinstance(node[1], str)
-            ):
-                found.add(node[1])
-            for item in node:
-                expressions(item)
-        elif isinstance(node, dict):
-            for value in node.values():
-                expressions(value)
-
-    def editor(node: Any) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key in EDITOR_ATTRIBUTE_KEYS and isinstance(value, str) and value:
-                    found.add(value)
-                else:
-                    editor(value)
-        elif isinstance(node, list):
-            for item in node:
-                editor(item)
-
-    expressions(spec)
-    metadata = spec.get("metadata") if isinstance(spec, dict) else None
-    if isinstance(metadata, dict):
-        editor(metadata.get(EDITOR_KEY))
-    return found
 
 
 def style_warnings(
@@ -1008,7 +946,7 @@ class _Ingest:
 
                 rebuild_job_id: str | None = None
                 if layer["mode"] == "published":
-                    rebuild_job_id, rebuild = self._record_rebuild(conn, layer)
+                    rebuild_job_id, rebuild = record_rebuild(conn, layer, self.job_id)
                 self._notify(conn, "layer", layer_id, "update")
                 result = {
                     "layer_ids": [layer_id],
@@ -1033,40 +971,6 @@ class _Ingest:
         self.created.clear()  # the layer points at it now
         log.info("job %s: layer %s now reads %s (was %s)", self.job_id, layer_id, table, old_table)
         return result, rebuild
-
-    def _record_rebuild(
-        self, conn: psycopg.Connection, layer: Mapping[str, Any]
-    ) -> tuple[str | None, dict[str, Any] | None]:
-        """A published layer is rebuilt at its current build's maximum zoom (D-118).
-
-        Returns (the rebuild job's id, the row to enqueue after commit). A
-        ``vector_tile_build`` already queued reads the layer when it runs, so it
-        is the rebuild, and nothing new is recorded or enqueued.
-        """
-        layer_id = str(self.layer_id)
-        queued = conn.execute(
-            "SELECT id FROM karta.jobs WHERE type = 'vector_tile_build' AND status = 'queued' "
-            "AND layer_id = %s ORDER BY created_at DESC LIMIT 1",
-            (layer_id,),
-        ).fetchone()
-        if queued is not None:
-            return str(queued["id"]), None
-        build = conn.execute(
-            "SELECT max_zoom FROM karta.builds WHERE id = %s", (layer["current_build_id"],)
-        ).fetchone()
-        if build is None:  # pragma: no cover (published implies a build)
-            return None, None
-        creator = conn.execute(
-            "SELECT created_by FROM karta.jobs WHERE id = %s", (self.job_id,)
-        ).fetchone()
-        job_id = str(uuid.uuid4())
-        payload = {"job_id": job_id, "layer_id": layer_id, "max_zoom": int(build["max_zoom"])}
-        conn.execute(
-            "INSERT INTO karta.jobs (id, type, status, payload, layer_id, created_by) "
-            "VALUES (%s, 'vector_tile_build', 'queued', %s::jsonb, %s, %s)",
-            (job_id, json.dumps(payload), layer_id, creator["created_by"] if creator else None),
-        )
-        return job_id, {"id": job_id, "type": "vector_tile_build", "payload": payload}
 
     def _enqueue(self, job: dict[str, Any]) -> None:
         """After commit (D-061, D-118); a failure is recorded on the rebuild job."""

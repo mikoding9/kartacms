@@ -29,6 +29,7 @@ import { parseAllowPrivate } from "../net/addresses.js";
 import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
 import { createDownloader } from "../net/safe-fetch.js";
 import { createPermissionService } from "../permissions/service.js";
+import { createFieldChangeService } from "../registry/field-changes.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { createRemoteService } from "../remote/service.js";
@@ -105,6 +106,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         ),
         secrets: createSecretBox({ key: Buffer.alloc(32, 7) }),
       }),
+      fields: createFieldChangeService(db, { dataSchema: "karta_data", jobs }),
       jobs,
       events,
       tokens,

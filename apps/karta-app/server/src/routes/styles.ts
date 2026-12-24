@@ -22,6 +22,10 @@ const CreateBody = z.strictObject({
 const UpdateBody = z.strictObject({
   name: name.optional(),
   spec: z.unknown().optional(),
+  updatedAt: Timestamp.optional().meta({
+    description:
+      "The style's `updatedAt` when it was read. With it, the change is refused if the style was changed since, by anyone or by a renamed field (D-178); without it, the last save wins.",
+  }),
 });
 
 /** Only `classes` is read; other parameters are ignored. */
@@ -218,7 +222,18 @@ export const styleDocs: RouteDoc[] = [
     params: STYLE_PARAMS,
     body: UpdateBody,
     responses: { 200: { description: "The changed style.", schema: StyleBody } },
-    errors: [layerNotFound, styleNotFound, nameTaken, tooLarge, invalidStyle],
+    errors: [
+      layerNotFound,
+      styleNotFound,
+      nameTaken,
+      {
+        status: 409,
+        code: "style_changed",
+        when: "`updatedAt` is not the style's: it was changed since it was read.",
+      },
+      tooLarge,
+      invalidStyle,
+    ],
   },
   {
     method: "delete",

@@ -228,6 +228,14 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         needs: "manage_layers",
       },
       {
+        id: "action:empty-layer",
+        group: "Actions",
+        label: "New empty layer",
+        keywords: "add create draw blank start",
+        href: "/layers/new?source=empty",
+        needs: "manage_layers",
+      },
+      {
         id: "action:add-user",
         group: "Actions",
         label: "Invite user",

@@ -168,9 +168,11 @@ describe("Data source section", () => {
     expect(within(earlier).getByText("First load")).toBeInTheDocument();
   });
 
-  it("says when no file is recorded", async () => {
+  it("says when the layer started without a file", async () => {
     setup({ [`GET ${FILES_PATH}`]: { body: { files: [] } } });
-    expect(await screen.findByText("No file is recorded for this layer.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/This layer started empty, without a file\./),
+    ).toBeInTheDocument();
   });
 });
 

@@ -4,6 +4,8 @@ import type {
   DropUploadedTableJob,
   ExportJob,
   GlyphBuildJob,
+  LayerCreateJob,
+  LayerFieldsJob,
   NoopJob,
   RasterBuildJob,
   SpriteBuildJob,
@@ -28,6 +30,8 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { refuseKey } from "../keys/use.js";
+import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { assertMayCancel, assertMayRetry, type JobUser, visibleJobs } from "./access.js";
 import type { JobQueue, RunState } from "./queue.js";
@@ -44,6 +48,8 @@ export interface JobPayloads {
   cleanup: CleanupJob;
   export: ExportJob;
   raster_build: RasterBuildJob;
+  layer_fields: LayerFieldsJob;
+  layer_create: LayerCreateJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -57,6 +63,8 @@ export const JOB_TYPES = [
   "cleanup",
   "export",
   "raster_build",
+  "layer_fields",
+  "layer_create",
 ] as const;
 /** Housekeeping the system starts on its own; the jobs list hides them by default (D-076, D-081). */
 export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge", "cleanup"];
@@ -429,6 +437,30 @@ export function createJobService(
               "replace_active",
               "Data for this layer is already being replaced or built. Wait until it ends.",
             );
+          }
+        }
+        // A field change never runs beside what reads the columns by name (D-178).
+        if (typeof layerId === "string") {
+          const fields = current.type === "layer_fields";
+          if (fields || current.type === "vector_ingest" || current.type === "vector_tile_build") {
+            await tx
+              .select({ id: schema.layers.id })
+              .from(schema.layers)
+              .where(eq(schema.layers.id, layerId))
+              .for("update");
+            if (fields) {
+              const { action } = current.payload as { action?: unknown };
+              if (user !== "system" && action !== "add") refuseKey(user);
+              await refuseScheduled(tx, layerId);
+              await refuseOpenJobs(tx, layerId, [
+                "layer_fields",
+                "vector_ingest",
+                "vector_tile_build",
+                ...(action === "add" ? [] : (["export"] as const)),
+              ]);
+            } else {
+              await refuseFieldChange(tx, layerId);
+            }
           }
         }
         // The file must still be there (D-156). The key-share lock makes a

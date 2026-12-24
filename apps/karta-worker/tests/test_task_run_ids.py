@@ -13,6 +13,7 @@ import typing
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from enum import Enum
 from types import SimpleNamespace
 from typing import Any
 
@@ -58,10 +59,16 @@ def payload_for(model: Any) -> Any:
     if model is None:
         return {}
     samples = {uuid.UUID: uuid.uuid4(), str: "x", int: 1}
+
+    def sample(kind: Any) -> Any:
+        if typing.get_origin(kind) is list:
+            return []
+        if isinstance(kind, type) and issubclass(kind, Enum):
+            return next(iter(kind))
+        return samples.get(kind)
+
     values = {
-        name: [] if typing.get_origin(f.annotation) is list else samples.get(f.annotation)
-        for name, f in model.model_fields.items()
-        if f.is_required()
+        name: sample(f.annotation) for name, f in model.model_fields.items() if f.is_required()
     }
     return model.model_construct(**values)
 

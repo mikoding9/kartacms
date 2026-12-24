@@ -203,6 +203,8 @@ function JobResult({ job }: { job: Job }) {
   const isPurge = job.type === "tile_cache_purge";
   const isBuild = job.type === "vector_tile_build";
   const isRaster = job.type === "raster_build";
+  const isCreate = job.type === "layer_create";
+  const isFieldChange = job.type === "layer_fields";
   const isCleanup = job.type === "cleanup";
   const succeeded = job.status === "succeeded";
   // A raster's new layer may be named in the result rather than on the job (M12).
@@ -211,10 +213,10 @@ function JobResult({ job }: { job: Job }) {
   const layerIds = succeeded
     ? (job.result?.layer_ids ?? (resultLayer && !job.layerId ? [resultLayer] : []))
     : [];
-  const ownLayerId = job.layerId ?? (isRaster && succeeded ? resultLayer : null);
+  const ownLayerId = job.layerId ?? ((isRaster || isCreate) && succeeded ? resultLayer : null);
   // A purge or build names its layer only by id: fetch the title (the layer may be gone).
   const namedLayer = useSWR<{ layer: Layer }, ApiError>(
-    (isPurge || isBuild || isRaster) && ownLayerId
+    (isPurge || isBuild || isRaster || isCreate || isFieldChange) && ownLayerId
       ? `/api/layers/${encodeURIComponent(ownLayerId)}`
       : null,
   );

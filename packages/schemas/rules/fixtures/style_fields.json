@@ -1,0 +1,912 @@
+{
+  "description": "Where a style names fields, for styleColumns (karta-app) and karta_worker/field_names.py. Each case is one style: `columns` are the fields it reads, and `renamed` is the style after \"kind\" becomes \"type of use\".",
+  "from": "kind",
+  "to": "type of use",
+  "cases": [
+    {
+      "name": "get and has in an expression",
+      "columns": ["kind", "size"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "case",
+                ["has", "kind"],
+                ["match", ["get", "kind"], "forest", "#060", "#ccc"],
+                ["interpolate", ["linear"], ["get", "size"], 0, "#fff", 9, "#000"]
+              ]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "case",
+                ["has", "type of use"],
+                ["match", ["get", "type of use"], "forest", "#060", "#ccc"],
+                ["interpolate", ["linear"], ["get", "size"], 0, "#fff", 9, "#000"]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "get and has with the feature's properties as the object",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["has", "kind", ["properties"]],
+            "paint": {
+              "fill-color": ["match", ["get", "kind", ["properties"]], "kind", "#111", "#222"],
+              "fill-opacity": [
+                "get",
+                "kind",
+                [
+                  "literal",
+                  {
+                    "kind": 1
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["has", "type of use", ["properties"]],
+            "paint": {
+              "fill-color": [
+                "match",
+                ["get", "type of use", ["properties"]],
+                "kind",
+                "#111",
+                "#222"
+              ],
+              "fill-opacity": [
+                "get",
+                "kind",
+                [
+                  "literal",
+                  {
+                    "kind": 1
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a value equal to the name stays",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": ["match", ["get", "kind"], "kind", "#111", "kinds", "#222", "kind"]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "match",
+                ["get", "type of use"],
+                "kind",
+                "#111",
+                "kinds",
+                "#222",
+                "kind"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a list of labels in match is not an expression",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "match",
+                ["get", "kind"],
+                ["get", "kind"],
+                "#111",
+                ["has", "kind"],
+                ["to-color", ["get", "kind"]],
+                "#222"
+              ]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "match",
+                ["get", "type of use"],
+                ["get", "kind"],
+                "#111",
+                ["has", "kind"],
+                ["to-color", ["get", "type of use"]],
+                "#222"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "literal lists are data",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "case",
+                ["in", ["get", "kind"], ["literal", ["get", "kind"]]],
+                "#111",
+                "#222"
+              ]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "case",
+                ["in", ["get", "type of use"], ["literal", ["get", "kind"]]],
+                "#111",
+                "#222"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "get from an object is not a field; its object may be",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "coalesce",
+                ["get", "kind", ["object", ["get", "kind"]]],
+                ["get", "kind"]
+              ]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "coalesce",
+                ["get", "kind", ["object", ["get", "type of use"]]],
+                ["get", "type of use"]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "let and var",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["let", "kind", ["get", "kind"], ["concat", ["var", "kind"], "kind"]]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": [
+                "let",
+                "kind",
+                ["get", "type of use"],
+                ["concat", ["var", "kind"], "kind"]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "format with options",
+      "columns": ["kind", "size"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": [
+                "format",
+                ["get", "kind"],
+                {
+                  "font-scale": ["get", "size"],
+                  "text-color": ["match", ["get", "kind"], "kind", "#111", "#222"]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": [
+                "format",
+                ["get", "type of use"],
+                {
+                  "font-scale": ["get", "size"],
+                  "text-color": ["match", ["get", "type of use"], "kind", "#111", "#222"]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "modern filter",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["all", ["==", ["get", "kind"], "kind"], ["has", "kind"]]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["all", ["==", ["get", "type of use"], "kind"], ["has", "type of use"]]
+          }
+        ]
+      }
+    },
+    {
+      "name": "modern in",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["in", ["get", "kind"], ["literal", ["kind", "b"]]]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["in", ["get", "type of use"], ["literal", ["kind", "b"]]]
+          }
+        ]
+      }
+    },
+    {
+      "name": "modern in, text in text",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["!", ["in", "kind", ["get", "kind"]]]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["!", ["in", "kind", ["get", "type of use"]]]
+          }
+        ]
+      }
+    },
+    {
+      "name": "has alone reads the same in both syntaxes",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["has", "kind"]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["has", "type of use"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "within holds data",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": [
+              "all",
+              [
+                "within",
+                {
+                  "type": "Polygon",
+                  "coordinates": [],
+                  "kind": ["get", "kind"]
+                }
+              ],
+              ["has", "kind"]
+            ]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": [
+              "all",
+              [
+                "within",
+                {
+                  "type": "Polygon",
+                  "coordinates": [],
+                  "kind": ["get", "kind"]
+                }
+              ],
+              ["has", "type of use"]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "older comparison: the key, not the value",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["==", "kind", "kind"]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["==", "type of use", "kind"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "older groups",
+      "columns": ["kind", "size"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": [
+              "all",
+              ["any", ["in", "kind", "kind", "b"], ["!in", "kind", "get", "kind"]],
+              ["none", ["!has", "kind"], [">=", "size", 3]],
+              ["!=", "kind", true]
+            ]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": [
+              "all",
+              ["any", ["in", "type of use", "kind", "b"], ["!in", "type of use", "get", "kind"]],
+              ["none", ["!has", "type of use"], [">=", "size", 3]],
+              ["!=", "type of use", true]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "$type and $id are not fields",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": [
+              "all",
+              ["==", "$type", "Polygon"],
+              ["!=", "$id", 3],
+              ["has", "$id"],
+              ["<", "kind", 3]
+            ]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": [
+              "all",
+              ["==", "$type", "Polygon"],
+              ["!=", "$id", 3],
+              ["has", "$id"],
+              ["<", "type of use", 3]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "one modern test makes the whole filter modern: the older test in it reads no field",
+      "columns": ["size"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["all", ["==", "kind", "x"], ["==", ["get", "size"], 1]]
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "filter": ["all", ["==", "kind", "x"], ["==", ["get", "size"], 1]]
+          }
+        ]
+      }
+    },
+    {
+      "name": "older function of a property",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": {
+                "property": "kind",
+                "type": "categorical",
+                "stops": [["kind", "#111"], ["b", "#222"]],
+                "default": "#333"
+              }
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": {
+                "property": "type of use",
+                "type": "categorical",
+                "stops": [["kind", "#111"], ["b", "#222"]],
+                "default": "#333"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "older function by zoom and property",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": {
+                "property": "kind",
+                "stops": [
+                  [
+                    {
+                      "zoom": 0,
+                      "value": 0
+                    },
+                    "#111"
+                  ],
+                  [
+                    {
+                      "zoom": 9,
+                      "value": 5
+                    },
+                    "#222"
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": {
+                "property": "type of use",
+                "stops": [
+                  [
+                    {
+                      "zoom": 0,
+                      "value": 0
+                    },
+                    "#111"
+                  ],
+                  [
+                    {
+                      "zoom": 9,
+                      "value": 5
+                    },
+                    "#222"
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "older identity function",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": {
+                "type": "identity",
+                "property": "kind"
+              }
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "fill",
+            "paint": {
+              "fill-color": {
+                "type": "identity",
+                "property": "type of use"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "text with tokens",
+      "columns": ["kind", "name"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": "{name} ({kind}) kind"
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": "{name} ({type of use}) kind"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "icon with tokens",
+      "columns": ["kind"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "icon-image": "icon-{kind}-15"
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "icon-image": "icon-{type of use}-15"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tokens in stops by zoom",
+      "columns": ["kind", "name"],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": {
+                "stops": [[0, "{kind}"], [10, "{name}: {kind}"]]
+              }
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": {
+                "stops": [[0, "{type of use}"], [10, "{name}: {type of use}"]]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "braces elsewhere are text",
+      "columns": [],
+      "spec": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["concat", "{kind}"],
+              "text-font": ["{kind}"],
+              "text-anchor": "{kind}"
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "a",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["concat", "{kind}"],
+              "text-font": ["{kind}"],
+              "text-anchor": "{kind}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "names of other things stay",
+      "columns": [],
+      "spec": {
+        "name": "kind",
+        "metadata": {
+          "kind": "kind",
+          "karta:legend": {
+            "title": "kind"
+          }
+        },
+        "layers": [
+          {
+            "id": "kind",
+            "type": "line",
+            "metadata": {
+              "attribute": "kind"
+            },
+            "paint": {
+              "line-color": "kind",
+              "line-color-transition": {
+                "duration": 3
+              }
+            }
+          }
+        ]
+      },
+      "renamed": {
+        "name": "kind",
+        "metadata": {
+          "kind": "kind",
+          "karta:legend": {
+            "title": "kind"
+          }
+        },
+        "layers": [
+          {
+            "id": "kind",
+            "type": "line",
+            "metadata": {
+              "attribute": "kind"
+            },
+            "paint": {
+              "line-color": "kind",
+              "line-color-transition": {
+                "duration": 3
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "the visual editor's settings",
+      "columns": ["kind"],
+      "spec": {
+        "metadata": {
+          "karta:legend": {
+            "title": "kind"
+          },
+          "karta:editor": {
+            "version": 1,
+            "mode": "categorized",
+            "categorized": {
+              "attribute": "kind",
+              "categories": [
+                {
+                  "value": "kind",
+                  "color": "#111"
+                }
+              ],
+              "otherColor": "#222"
+            },
+            "label": {
+              "attribute": "kind",
+              "font": "kind"
+            }
+          }
+        },
+        "layers": []
+      },
+      "renamed": {
+        "metadata": {
+          "karta:legend": {
+            "title": "kind"
+          },
+          "karta:editor": {
+            "version": 1,
+            "mode": "categorized",
+            "categorized": {
+              "attribute": "type of use",
+              "categories": [
+                {
+                  "value": "kind",
+                  "color": "#111"
+                }
+              ],
+              "otherColor": "#222"
+            },
+            "label": {
+              "attribute": "type of use",
+              "font": "kind"
+            }
+          }
+        },
+        "layers": []
+      }
+    },
+    {
+      "name": "not a style",
+      "columns": [],
+      "spec": {},
+      "renamed": {}
+    }
+  ]
+}

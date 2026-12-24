@@ -69,6 +69,7 @@ import {
 } from "../permissions/managed.js";
 import { nextFreeSlug, slugify } from "../registry/layers.js";
 import { checkFilter, checkGroups, groupsInUse, translateFilter } from "./arrange.js";
+import { readableBy, sharedWith } from "./readers.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type MapRow = typeof schema.maps.$inferSelect;
@@ -544,22 +545,6 @@ export function createMapService(db: Db): MapService {
       .where(eq(schema.mapLayers.mapId, mapId))
       .orderBy(asc(schema.mapLayers.position));
     return rows.map(({ hidden, title, ...l }) => ({ ...l, title: hidden ? null : title }));
-  }
-
-  /** Whether the map is shared with one of the teams (D-133). */
-  function sharedWith(mapId: SQL | typeof schema.maps.id, teamIds: readonly string[]): SQL {
-    return sql`exists (select 1 from ${schema.mapTeams} mt
-      where mt.map_id = ${mapId} and mt.team_id = any(${sql.param([...teamIds])}::uuid[]))`;
-  }
-
-  /** A non-admin reads their own maps, public ones and those shared with their teams (D-085, D-133). */
-  function readableBy(actor: MapActor | undefined): SQL | undefined {
-    if (!actor || actor.isAdmin) return undefined;
-    return or(
-      eq(schema.maps.ownerId, actor.id),
-      eq(schema.maps.visibility, "public"),
-      ...(actor.teamIds.length > 0 ? [sharedWith(schema.maps.id, actor.teamIds)] : []),
-    );
   }
 
   /** Whether the actor reads the map without owning it: public or shared with a team of theirs. */
@@ -1075,7 +1060,11 @@ export function createMapService(db: Db): MapService {
           schema.layers.id,
           layers.map((l) => l.layerId),
         ),
-      );
+      )
+      // A field being renamed or removed (D-178) holds the row: the filter is then
+      // checked against the names it leaves, and a later change sees this one.
+      .orderBy(asc(schema.layers.id))
+      .for("key share");
     const byId = new Map(rows.map((l) => [l.id, l]));
     const out: MapLayerInput[] = [];
     for (const l of layers) {

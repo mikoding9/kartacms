@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "layer_create.schema.json",
+  "title": "LayerCreateJob",
+  "description": "Payload of the task that makes an empty layer (D-179). The worker creates the table in the data schema, in WGS84, with its key, its geometry column and its index, and in the same transaction the layer with its starting style and the team's permissions, as for an upload, and completes the job.",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "title": {
+      "description": "The layer's title; the table's name is made from it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "team_id": {
+      "description": "The team that gets read, export, write and manage on the layer (D-169). Without it the layer is for admins only.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "geometry_type": {
+      "description": "The kind of geometry. The column takes its multi form.",
+      "enum": ["point", "line", "polygon"]
+    },
+    "fields": {
+      "description": "The layer's fields, in order. The key and the geometry are made besides.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "title": "LayerCreateField",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "The field's name, as typed.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "type": {
+            "description": "They become text, bigint, double precision, boolean, date and timestamptz.",
+            "enum": ["text", "integer", "decimal", "boolean", "date", "datetime"]
+          }
+        },
+        "required": ["name", "type"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["job_id", "title", "geometry_type", "fields"],
+  "additionalProperties": false
+}

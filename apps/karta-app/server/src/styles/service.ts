@@ -44,6 +44,8 @@ export interface NewStyle {
 export interface StyleChanges {
   name?: string | undefined;
   spec?: unknown;
+  /** The style's `updatedAt` as the editor read it: 409 style_changed when it is another now. */
+  updatedAt?: string | undefined;
 }
 
 export interface AttributeStats {
@@ -306,7 +308,14 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       const spec = changes.spec !== undefined ? await checkSpec(layer, changes.spec) : undefined;
       return transact(db, async (tx) => {
         const locked = await lockLayer(tx, layerId, actor);
-        await getStyle(tx, layerId, styleId);
+        const stored = await getStyle(tx, layerId, styleId);
+        // A rename of a field (D-178) holds the layer's lock too, so what it wrote is seen here.
+        if (
+          changes.updatedAt !== undefined &&
+          new Date(changes.updatedAt).getTime() !== stored.updatedAt.getTime()
+        ) {
+          throw new ApiError(409, "style_changed", "This style was changed since you opened it.");
+        }
         if (name !== undefined) await ensureNameFree(tx, layerId, name, styleId);
         const [row] = await tx
           .update(schema.styles)

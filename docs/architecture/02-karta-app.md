@@ -266,6 +266,19 @@ Every request to a URL an admin typed goes through one guard, `src/net/safe-fetc
 - `GET /pub/maps/{slug}/search?q=` (`src/data/search.ts`): the map's layers whose `search_attributes` are still text attributes, read through the map by `layerAccess` as tiles are (row rules compiled in). One item query per layer, with `any` of `contains` as an extra filter: 5 results per layer, 10 layers, `q` 2 to 100 characters, 60 a minute per client address. Each result: the layer, feature id, matched attribute and value, and WGS84 box. `private, no-store`.
 - `GET /pub/geocode?q=` (`src/geocode/geocoder.ts`): only with `KARTA_GEOCODER_URL`, else 404 `geocoder_off`. The template's `{query}` and `{lang}` (from `Accept-Language`) are filled in and URL-encoded; the GeoJSON answer of Nominatim, Photon or Pelias becomes `{label, point, bbox}`, 10 at most. Cached in process for 10 minutes; 30 a minute per client address; 502 `geocoder_failed` when the geocoder fails.
 
+## Fields and empty layers (D-178, D-179)
+
+Routes in `src/routes/layer-fields.ts`; `src/registry/field-changes.ts` checks and records the job, and the worker makes the change (see [the worker](03-karta-worker.md#field-changes-d-178)). Every change answers 202 with the job.
+
+- `POST /api/layers/:id/fields {name, type}`, `PATCH …/fields/:name {name}` and `DELETE …/fields/:name`, for whoever manages the layer. An API key may add a field, never rename or remove one, nor retry such a job.
+- Only uploaded vector layers whose table is in the data schema (`fields_not_supported`, 422). The key and the geometry are not fields (`field_not_found`, 404).
+- Names are trimmed, 1 to 63 bytes, unique whatever the case, and without `{`, `}`, control characters or reserved names (`src/registry/field-names.ts`; the worker has the same rules in `fields.py`).
+- **Row rules never move to another column.** A name that a row rule still has can't be taken. A freed name also rests for 90 seconds, longer than a replica's catalog may lag, except when a field is renamed straight back.
+- **One thing at a time** (`src/registry/open-jobs.ts`): a field change is refused with `layer_busy` (409) while a replace, a build or another field change is queued or running, and a rename or removal also while an export is. While a field change is open, a replace, a publish, an export and their retries are refused in the same way. All of them look under the layer's lock.
+- `GET …/fields/:name/usage` lists what names a field. Maps the caller can't read are only counted, and so are row rules, whose teams are never named. The same list comes with `field_in_use` (409), when a row rule, a map's filter or the feature id keeps a field from being removed.
+- `POST /api/layers/empty {title, teamId?, geometryType, fields}`, for whoever may upload, with an upload's rules for the team. The layer has no extent until its first feature; a saved edit with a geometry grows the extent of any layer it is outside of. An extent that is empty because the table was too big to measure stays empty.
+- **Saves from before a change** don't bring an old name back. A rename raises the revision of each map whose filter it rewrites (`map_changed`). A style's `PATCH` takes the `updatedAt` it was read with and answers `style_changed` (409) when it is another now. Settings that name a field are checked again under the layer's lock (`fields_changed`, 409).
+
 ## Maps (D-067 to D-069)
 
 Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). Any signed-in user reads the maps they may and changes their own (D-085); a publisher may make their own public (D-170); map keys need an admin.

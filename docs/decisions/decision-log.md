@@ -1674,6 +1674,28 @@ Reason: published data goes stale because reloading it is a chore. The guard and
 
 Reason: other systems should not have to ask Karta every minute whether something changed.
 
+## Decisions from the Milestone 32 plan
+
+<a id="d-178"></a>
+**D-178. The fields of an uploaded layer can be added, renamed and removed. Refines [D-059](#d-059), [D-127](#d-127) and [D-158](#d-158).**
+- **Only tables in `karta_data`,** never a registered table (rule 1). Whoever manages the layer may; an API key may not remove or rename.
+- **The worker does it** (rule 14: karta-app never changes structure), as a job of one transaction with the catalogue: the column, the layer's attributes, and everything that names the field.
+- **Types:** text, whole number, decimal, yes/no, date, date and time. A field's type can't be changed; add another one.
+- **Rename** changes the field's name in the layer's styles, field settings, search and time settings, map filters and row rules. A label (D-158) is enough when only the wording should change, and the dialog says so first.
+- **Remove** lists what uses the field. It is refused while a row rule or a map filter does, or when the field is the feature id. Styles that use it fall back as they do after a replace.
+- **A published layer** is rebuilt afterwards; a rename waits until it is live or cached, because old tiles and a new style would not fit together.
+- **A layer that reloads from an address** (D-176) refuses field changes: the next reload would undo them. Turn the schedule off first.
+- **A rename also changes the edit history,** so that an earlier edit can still be put back (D-181).
+- The key and the geometry are not fields. At most 200 fields.
+
+<a id="d-179"></a>
+**D-179. A layer can start empty. Refines [D-049](#d-049) and [D-169](#d-169).**
+- A title, a team, a geometry type (point, line, polygon, each as its multi form) and fields. The worker makes the table in `karta_data` in WGS84 with its indexes, and the layer with its starting style and the team's permissions, as for an upload.
+- It is private and live, and opens on its map ready to draw.
+- It is an uploaded layer without a file in every other respect; a file can replace its data later.
+
+Reason: a list of twenty sites should not need a desktop GIS to begin, and a missing column should not need a new file.
+
 ## Decisions from the Milestone 34 plan
 
 <a id="d-181"></a>

@@ -146,6 +146,23 @@ describe("AuditLogPage (D-145)", () => {
     ]);
   });
 
+  it("names a renamed field, old and new (D-178)", async () => {
+    const renamed = event({
+      action: "rename",
+      entityType: "field",
+      entityId: "area",
+      title: "area",
+      details: { parent: { type: "layer", id: "l1" }, newName: "size" },
+    });
+    stubFetch({ "GET /api/audit": { body: { events: [renamed], total: 1 } } });
+    renderAt("/access/audit", <AuditLogPage />);
+    const button = await screen.findByRole("button", { name: "Details: Renamed area" });
+    expect(button.closest("tr")).toHaveTextContent("Fieldarea");
+    await userEvent.click(button);
+    expect(await screen.findByRole("term")).toHaveTextContent("New name");
+    expect(screen.getByRole("definition")).toHaveTextContent("size");
+  });
+
   it("asks the server for the chosen filter and sorts newest first", async () => {
     const { calls } = stubFetch({ "GET /api/audit": { body: { events: EVENTS, total: 3 } } });
     const { current } = renderAt("/access/audit", <AuditLogPage />);

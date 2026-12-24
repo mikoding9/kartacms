@@ -1,7 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Toggle } from "@base-ui/react/toggle";
 import { type FormEvent, useMemo, useState } from "react";
-import { LuCloudDownload, LuDatabase, LuSearch, LuUpload } from "react-icons/lu";
+import { LuCloudDownload, LuDatabase, LuPencilRuler, LuSearch, LuUpload } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -23,6 +23,7 @@ import {
   ToggleGroup,
 } from "../ui/index.tsx";
 import { UploadPanel } from "../uploads/UploadPanel.tsx";
+import { AddEmptyLayer } from "./AddEmptyLayer.tsx";
 import { AddRemoteLayer } from "./AddRemoteLayer.tsx";
 import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
 
@@ -82,79 +83,106 @@ export function analyseSource(source: SourceTable): Analysis {
   };
 }
 
+type Source = "postgis" | "upload" | "empty" | "remote";
+
+const SOURCES: {
+  value: Source;
+  title: string;
+  description: string;
+  icon: React.ReactNode;
+  adminOnly?: boolean;
+}[] = [
+  {
+    value: "postgis",
+    title: "PostGIS table",
+    description: "A table or view in the database.",
+    icon: <LuDatabase className="size-5" aria-hidden />,
+    adminOnly: true,
+  },
+  {
+    value: "upload",
+    title: "Upload a file",
+    description:
+      "GeoPackage, GeoJSON, a zipped Shapefile, CSV, KML and more, or a raster such as a GeoTIFF.",
+    icon: <LuUpload className="size-5" aria-hidden />,
+  },
+  {
+    value: "empty",
+    title: "Start empty",
+    description: "No file yet: choose the fields and draw the features on the map.",
+    icon: <LuPencilRuler className="size-5" aria-hidden />,
+  },
+  {
+    value: "remote",
+    title: "Remote source",
+    description: "XYZ or vector tiles, WMS, TileJSON or a PMTiles file.",
+    icon: <LuCloudDownload className="size-5" aria-hidden />,
+    adminOnly: true,
+  },
+];
+
 /**
  * Add a layer (docs/architecture/07-admin-panel.md, "Layers"). Only admins register
- * tables and remote sources, so a publisher gets the upload straight away (D-169).
+ * tables and remote sources, so a publisher uploads a file or starts empty (D-169, D-179).
  */
 export function AddLayerPage() {
-  const canAdminister = can(useCurrentUser(), "administer");
+  const user = useCurrentUser();
+  const canAdminister = can(user, "administer");
+  const sources = SOURCES.filter((source) => canAdminister || !source.adminOnly);
   // ?source=upload opens the upload directly (e.g. from Files › Uploads).
   const wanted = new URLSearchParams(useSearch()).get("source");
-  const [source, setSource] = useState<"postgis" | "upload" | "remote">(
-    wanted === "upload" || wanted === "remote" ? wanted : "postgis",
+  const [source, setSource] = useState<Source | undefined>(
+    (sources.find((item) => item.value === wanted) ?? sources[0])?.value,
   );
-
-  if (!canAdminister) {
-    return (
-      <div>
-        <PageHeader
-          title="Add layer"
-          breadcrumbs={[{ label: "Layers", href: "/layers" }, { label: "Add layer" }]}
-          description={`Upload a file so ${APP_NAME} can style it and serve it as tiles and features.`}
-        />
-        <UploadPanel />
-      </div>
-    );
-  }
+  // Without a team a publisher can make nothing: the upload panel says so.
+  const noTeam = !canAdminister && user.teams.length === 0;
 
   return (
     <div>
       <PageHeader
         title="Add layer"
         breadcrumbs={[{ label: "Layers", href: "/layers" }, { label: "Add layer" }]}
-        description={`Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`}
+        description={
+          canAdminister
+            ? `Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`
+            : `Upload a file or start empty. ${APP_NAME} styles the layer and serves it as tiles and features.`
+        }
       />
-      <Fieldset
-        className="mb-6"
-        legend="Source"
-        legendClassName="mb-2 text-sm font-medium text-neutral-800"
-      >
-        <ToggleGroup
-          value={[source]}
-          onValueChange={(next) => {
-            const chosen = next[0];
-            if (chosen === "postgis" || chosen === "upload" || chosen === "remote") {
-              setSource(chosen);
-            }
-          }}
-          className="grid gap-3 sm:grid-cols-3"
-        >
-          <SourceOption
-            icon={<LuDatabase className="size-5" aria-hidden />}
-            title="PostGIS table"
-            description="A table or view in the database."
-            value="postgis"
-            selected={source === "postgis"}
-          />
-          <SourceOption
-            icon={<LuUpload className="size-5" aria-hidden />}
-            title="Upload a file"
-            description="GeoPackage, GeoJSON, a zipped Shapefile, CSV, KML and more, or a raster such as a GeoTIFF."
-            value="upload"
-            selected={source === "upload"}
-          />
-          <SourceOption
-            icon={<LuCloudDownload className="size-5" aria-hidden />}
-            title="Remote source"
-            description="XYZ or vector tiles, WMS, TileJSON or a PMTiles file."
-            value="remote"
-            selected={source === "remote"}
-          />
-        </ToggleGroup>
-      </Fieldset>
-      {source === "postgis" && <PostgisSources />}
-      {source === "upload" && <UploadPanel />}
-      {source === "remote" && <AddRemoteLayer />}
+      {noTeam ? (
+        <UploadPanel />
+      ) : (
+        <>
+          <Fieldset
+            className="mb-6"
+            legend="Source"
+            legendClassName="mb-2 text-sm font-medium text-neutral-800"
+          >
+            <ToggleGroup
+              value={source ? [source] : []}
+              onValueChange={(next) => {
+                const chosen = sources.find((item) => item.value === next[0]);
+                if (chosen) setSource(chosen.value);
+              }}
+              className={cx("grid gap-3 sm:grid-cols-2", canAdminister && "xl:grid-cols-4")}
+            >
+              {sources.map((item) => (
+                <SourceOption
+                  key={item.value}
+                  icon={item.icon}
+                  title={item.title}
+                  description={item.description}
+                  value={item.value}
+                  selected={source === item.value}
+                />
+              ))}
+            </ToggleGroup>
+          </Fieldset>
+          {source === "postgis" && <PostgisSources />}
+          {source === "upload" && <UploadPanel />}
+          {source === "empty" && <AddEmptyLayer />}
+          {source === "remote" && <AddRemoteLayer />}
+        </>
+      )}
     </div>
   );
 }

@@ -34,6 +34,7 @@ import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
+import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
@@ -202,6 +203,7 @@ async function main(): Promise<void> {
         secrets,
         wake: () => scheduleRunner?.wake(),
       }),
+      fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
       uploads,
       jobs,
       events: jobEvents,

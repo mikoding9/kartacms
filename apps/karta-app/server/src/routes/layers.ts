@@ -1149,6 +1149,11 @@ export const layerDocs: RouteDoc[] = [
         when: "A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).",
       },
       { ...rasterAlwaysPublished, when: "A mode change of an uploaded raster (D-105)." },
+      {
+        status: 409,
+        code: "fields_changed",
+        when: "A field that the settings name was renamed or removed while they were being saved (D-178).",
+      },
       rowRulesPresent,
       rowRuleAdminOnly,
     ],
@@ -1334,6 +1339,11 @@ export const layerDocs: RouteDoc[] = [
         when: "Not a vector layer from a table or an upload.",
       },
       rasterAlwaysPublished,
+      {
+        status: 409,
+        code: "layer_busy",
+        when: "A change of the layer's fields is queued or running (D-178).",
+      },
       rowRulesPresent,
       rowRuleAdminOnly,
     ],

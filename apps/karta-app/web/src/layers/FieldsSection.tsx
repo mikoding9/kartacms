@@ -7,6 +7,11 @@
  *
  * One line per attribute; the rest opens under it. Long lists scroll in place and
  * can be searched. Everything is saved at once.
+ *
+ * On an uploaded layer fields can also be added, renamed and removed (D-178): "Add
+ * field" and a menu on each row, apart from Save, each a job of its own
+ * (fieldChanges.ts, FieldDialogs.tsx). Unsaved settings stay through one, under the
+ * field's new name; Save waits for it.
  */
 import {
   type FormEvent,
@@ -23,8 +28,11 @@ import {
   LuArrowUp,
   LuChevronDown,
   LuGripVertical,
+  LuPencil,
+  LuPlus,
   LuRotateCcw,
   LuSearch,
+  LuTrash2,
 } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
@@ -32,6 +40,7 @@ import type { ItemPage, Layer, LayerUpdate } from "../api/types.ts";
 import { type FieldKind, formatField } from "../fields/format.ts";
 import { popupContent, popupHeading } from "../fields/popup.ts";
 import {
+  ActionsMenu,
   Alert,
   Button,
   Checkbox,
@@ -47,16 +56,31 @@ import { toast } from "../ui/toast.tsx";
 import { useReorder } from "../ui/useReorder.ts";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
+  AddFieldDialog,
+  FieldChangeStatus,
+  FieldsChangedNotice,
+  RemoveFieldDialog,
+  RenameFieldDialog,
+} from "./FieldDialogs.tsx";
+import {
+  clearFieldOutcome,
+  useFieldChanges,
+  useFieldsChanged,
+  useFollowRename,
+} from "./fieldChanges.ts";
+import {
   type DateStyle,
   defaultRows,
   type FieldRow,
   isDateKind,
   moveRow,
   reconcile,
+  renameRow,
   toFields,
   toRows,
   toViews,
 } from "./fieldsDraft.ts";
+import { MAX_FIELDS } from "./fieldTypes.ts";
 import { Card, cx, SelectField, useStoreLayer } from "./shared.tsx";
 
 /** Lists longer than this get a search box. */
@@ -75,6 +99,25 @@ const KIND_TEXT: Record<FieldKind, string> = {
   other: "Other",
 };
 
+/** Whether the layer's fields can be added, renamed and removed: only an upload's table is ours. */
+export const hasOwnFields = (layer: Layer) =>
+  layer.canManage && layer.sourceType === "upload" && layer.kind === "vector";
+
+/** What a row's menu needs; null on a layer whose fields can't be changed. */
+interface FieldMenu {
+  /** Why nothing can be changed now. */
+  wait: string | undefined;
+  /** Why a field can't be renamed. */
+  noRename: string | undefined;
+  /** The key is not a field: it has no menu. */
+  key: string | null;
+  featureId: string | null;
+  onRename: (name: string) => void;
+  onRemove: (name: string) => void;
+}
+
+type FieldDialog = { kind: "add" } | { kind: "rename" | "remove"; name: string };
+
 const nameOf = (row: FieldRow) => row.label.trim() || row.name;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -90,11 +133,27 @@ export function FieldsSection({ layer }: { layer: Layer }) {
 
   const saved = useMemo(() => toRows(layer), [layer]);
   const rows = useMemo(() => (draft ? reconcile(draft, layer) : saved), [draft, layer, saved]);
+  const [dialog, setDialog] = useState<FieldDialog | null>(null);
+  // A renamed row keeps its key, and with it the focus and what is open.
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [stale, setStale] = useState(false);
+  const fieldsChanged = useFieldsChanged(layer.id);
+  const { job: changing, outcome } = useFieldChanges(layer.id);
+  useFollowRename(layer, (from, to) => {
+    setDraft((current) => current && renameRow(current, from, to));
+    setTitleDraft((current) => (current === from ? to : current));
+    setOpen((current) => new Set([...current].map((name) => (name === from ? to : name))));
+    setKeys((current) => ({ ...current, [to]: current[from] ?? from }));
+    setError(null);
+  });
+  const keyOf = (name: string) =>
+    keys[name] ?? (Object.values(keys).includes(name) ? `new:${name}` : name);
+
   // A title attribute that is gone counts as none, as in the popup itself.
   const known = (name: string | null | undefined) =>
     name && rows.some((row) => row.name === name) ? name : "";
   const savedTitle = known(layer.popupTitle);
-  const title = titleDraft === null ? savedTitle : known(titleDraft);
+  const title = titleDraft === null || (titleDraft && !known(titleDraft)) ? savedTitle : titleDraft;
 
   const fields = toFields(rows, layer);
   // Only what changed is sent, so that one admin's title does not undo another's labels.
@@ -114,7 +173,12 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   rowsRef.current = rows;
   const [change] = useState(() => (name: string, update: Partial<FieldRow>) => {
     setError(null);
-    setDraft(rowsRef.current.map((row) => (row.name === name ? { ...row, ...update } : row)));
+    const next = rowsRef.current.map((row) => (row.name === name ? { ...row, ...update } : row));
+    // Rows the layer no longer has stay in the draft: a rename may be about to claim them.
+    setDraft((current) => [
+      ...next,
+      ...(current ?? []).filter((row) => !next.some((item) => item.name === row.name)),
+    ]);
   });
   const [toggleOpen] = useState(() => (name: string, next: boolean) => {
     setOpen((current) => {
@@ -143,6 +207,41 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   const reorderRef = useRef(reorder);
   reorderRef.current = reorder;
 
+  const own = hasOwnFields(layer);
+  const wait = changing
+    ? "Wait until the field change is done."
+    : busy
+      ? "Wait until the settings are saved."
+      : layer.editBlock === "replace_active"
+        ? "Wait until the data is replaced."
+        : undefined;
+  const menu = useMemo<FieldMenu | null>(
+    () =>
+      own
+        ? {
+            wait,
+            noRename:
+              layer.mode === "published"
+                ? "Not while the layer is published. Switch it to live or cached first."
+                : undefined,
+            key: layer.primaryKey,
+            featureId: layer.effectiveFeatureId ?? null,
+            onRename: (name) => setDialog({ kind: "rename", name }),
+            onRemove: (name) => setDialog({ kind: "remove", name }),
+          }
+        : null,
+    [own, wait, layer.mode, layer.primaryKey, layer.effectiveFeatureId],
+  );
+  const full = layer.attributes.length >= MAX_FIELDS;
+  const addRef = useRef<HTMLButtonElement>(null);
+  // A removed row takes the focus with it.
+  useEffect(() => {
+    if (outcome?.change.action !== "remove" || outcome.status !== "succeeded") return;
+    if (document.activeElement === document.body) addRef.current?.focus();
+  }, [outcome]);
+  // How a change ended is said once, not again on the next visit.
+  useEffect(() => () => clearFieldOutcome(layer.id), [layer.id]);
+
   const inPopup = rows.filter((row) => row.popup).length;
   const setAll = (popup: boolean) => setDraft(rows.map((row) => ({ ...row, popup })));
 
@@ -150,13 +249,16 @@ export function FieldsSection({ layer }: { layer: Layer }) {
     setDraft(null);
     setTitleDraft(null);
     setError(null);
+    setStale(false);
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!dirty || busy) return;
+    // While a field changes, the names here can be the ones from before.
+    if (!dirty || busy || changing) return;
     setBusy(true);
     setError(null);
+    setStale(false);
     try {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
         method: "PATCH",
@@ -168,6 +270,14 @@ export function FieldsSection({ layer }: { layer: Layer }) {
       setTitleDraft((current) => (current === titleDraft ? null : current));
       toast.success("Saved.");
     } catch (caught) {
+      const sent = [
+        ...(changes.fields ?? []).map((field) => field.name),
+        ...(changes.popupTitle ? [changes.popupTitle] : []),
+      ];
+      if (await fieldsChanged(caught, sent)) {
+        setStale(true);
+        return;
+      }
       const code = caught instanceof ApiError ? caught.code : "";
       if (caught instanceof ApiError && code === "invalid_fields") {
         const attribute = caught.details.attribute;
@@ -192,16 +302,55 @@ export function FieldsSection({ layer }: { layer: Layer }) {
 
   const description =
     "Give attributes readable names and choose what a popup shows. Hidden fields are still in the tiles, the API and exports.";
+  const actions = own && (
+    <Button
+      ref={addRef}
+      disabled={wait !== undefined || full}
+      aria-describedby={full ? "fields-full" : undefined}
+      onClick={() => setDialog({ kind: "add" })}
+    >
+      <LuPlus className="size-4" aria-hidden />
+      Add field
+    </Button>
+  );
+  // Outside the form: a dialog's submit would reach it.
+  const around = (
+    <>
+      {own && dialog?.kind === "add" && (
+        <AddFieldDialog layer={layer} onClose={() => setDialog(null)} />
+      )}
+      {own && dialog?.kind === "rename" && (
+        <RenameFieldDialog layer={layer} name={dialog.name} onClose={() => setDialog(null)} />
+      )}
+      {own && dialog?.kind === "remove" && (
+        <RemoveFieldDialog layer={layer} name={dialog.name} onClose={() => setDialog(null)} />
+      )}
+      {guard.dialog}
+    </>
+  );
+  const status = own && (
+    <>
+      <FieldChangeStatus layer={layer} />
+      {full && (
+        <p id="fields-full" className="mb-4 text-sm text-neutral-600">
+          The layer has {MAX_FIELDS} fields, the most it can have.
+        </p>
+      )}
+    </>
+  );
   if (rows.length === 0) {
     return (
-      <Card title="Fields" description={description}>
+      <Card title="Fields" description={description} actions={actions}>
+        {status}
         <p className="text-sm text-neutral-500">No attributes besides the geometry.</p>
+        {around}
       </Card>
     );
   }
 
   return (
-    <Card title="Fields" description={description}>
+    <Card title="Fields" description={description} actions={actions}>
+      {status}
       <form noValidate onSubmit={save}>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-3">
@@ -267,8 +416,9 @@ export function FieldsSection({ layer }: { layer: Layer }) {
                   const index = rows.indexOf(row);
                   return (
                     <Row
-                      key={row.name}
+                      key={keyOf(row.name)}
                       row={row}
+                      menu={menu}
                       index={index}
                       isLast={index === rows.length - 1}
                       canMove={!text}
@@ -309,6 +459,11 @@ export function FieldsSection({ layer }: { layer: Layer }) {
             <PopupPreview layer={layer} rows={rows} title={title || null} />
           </div>
         </div>
+        {stale && (
+          <div className="mt-4">
+            <FieldsChangedNotice onLoad={discard} />
+          </div>
+        )}
         {error && !error.attribute && (
           <div className="mt-4">
             <Alert>{error.message}</Alert>
@@ -333,18 +488,30 @@ export function FieldsSection({ layer }: { layer: Layer }) {
               Discard changes
             </Button>
           )}
-          <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy}
+            disabled={!dirty || changing !== null}
+            aria-describedby={dirty && changing ? "fields-save-help" : undefined}
+          >
             Save
           </Button>
         </div>
+        {dirty && changing && (
+          <p id="fields-save-help" className="mt-2 text-right text-xs text-neutral-500">
+            Your changes are kept. You can save them when the field change is done.
+          </p>
+        )}
       </form>
-      {guard.dialog}
+      {around}
     </Card>
   );
 }
 
 const Row = memo(function Row({
   row,
+  menu,
   index,
   isLast,
   canMove,
@@ -358,6 +525,7 @@ const Row = memo(function Row({
   onOpen,
 }: {
   row: FieldRow;
+  menu: FieldMenu | null;
   index: number;
   isLast: boolean;
   /** False while a search hides rows: a position among some rows means nothing. */
@@ -465,6 +633,35 @@ const Row = memo(function Row({
                 />
               )}
             </CollapsibleParts.Trigger>
+            {menu &&
+              (name === menu.key ? (
+                // Keeps the other buttons in line.
+                <span aria-hidden className="size-6 shrink-0" />
+              ) : (
+                <ActionsMenu
+                  compact
+                  label={`Change the field ${name}`}
+                  items={[
+                    {
+                      label: "Rename field…",
+                      icon: <LuPencil className="size-4 shrink-0" aria-hidden />,
+                      disabled: Boolean(menu.wait ?? menu.noRename),
+                      hint: menu.wait ?? menu.noRename,
+                      onSelect: () => menu.onRename(name),
+                    },
+                    {
+                      label: "Remove field…",
+                      danger: true,
+                      icon: <LuTrash2 className="size-4 shrink-0" aria-hidden />,
+                      disabled: Boolean(menu.wait) || name === menu.featureId,
+                      hint:
+                        menu.wait ??
+                        (name === menu.featureId ? "It is the layer's feature id." : undefined),
+                      onSelect: () => menu.onRemove(name),
+                    },
+                  ]}
+                />
+              ))}
           </div>
         </div>
         {error && (
