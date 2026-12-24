@@ -1810,3 +1810,24 @@ Reason: people waiting for this publish inspections, sites and assets, where the
 - New dependency: Pillow, in the worker only.
 
 Reason: a photo from a phone holds the place it was taken, often someone's home. What the public gets must be made by Karta, not passed on.
+
+<a id="d-188"></a>
+**D-188. A link or image field can have an address template. Extends [D-158](#d-158) and [D-159](#d-159).**
+- In the field's settings: `https://photos.example.com/{value}.jpg`. `{value}` is that field's own value, encoded for an address. It works for text and whole-number fields; a link shows the value, an image the picture.
+- **Only `{value}`,** no other fields: so a renamed field can't break it, and a popup never waits for another value.
+- **The host is fixed:** `{value}` may stand only after it, so data can never choose where a reader's browser goes. Images stay `https` only; links may be `http`.
+- The rest is as before: the table asks the host for nothing, no referrer is sent, and an empty value shows nothing. The template of a public layer is public, so it must not hold a secret key; the setting says so.
+- Karta never fetches these pictures itself.
+
+Reason: many organisations already have their photos in another system, and only the number of the asset in their data.
+
+<a id="d-189"></a>
+**D-189. A text field can be shown as Markdown; HTML is never rendered. Extends [D-159](#d-159).**
+- **A display choice,** like link and image. The stored value is plain text, so exports, QGIS and the API get what was written.
+- **Shown:** headings, bold, italic, strikethrough, lists, quotes, code, tables and links. **HTML inside it is shown as text.** Links follow D-159. A picture inside it is shown as a link, since loading it would tell its host who looked.
+- **Built from nodes, never `innerHTML`,** as every popup value. The parser is loaded only when a field needs it, so the map viewer stays light.
+- Tables of rows show the first line as plain text; popups shorten long texts with "Show more".
+- In the form: a text box with Write and Preview, no rich editor.
+- **HTML in a file** stays text. Turning it into Markdown while loading is a later step, if people ask for it.
+
+Reason: a description needs a list or a link now and then. HTML from data would let whoever writes a row imitate Karta's own screens on a public page, which the security policy ([D-182](#d-182)) doesn't stop.
