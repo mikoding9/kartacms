@@ -3,8 +3,50 @@ title: Upload a file
 description: "Turn a GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV, KML or KMZ file into a layer."
 ---
 
-Turn a GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV, KML or KMZ file into a layer.
+Turn a file with points, lines or polygons into a layer. Admins and publishers can upload. For images and elevation data, see [Upload a raster](/docs/guides/upload-a-raster/).
 
-:::note[Not written yet]
-Until then, see [the status page](https://github.com/mikoding9/kartacms/blob/release/docs/status.md#shipped) in the product repository. It is written for contributors.
-:::
+## Upload it
+
+1. Go to **Layers**, choose **Add layer**, then **Upload a file**.
+2. Drop the file or choose it. The [supported formats](/docs/reference/supported-formats/) are GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV, KML and KMZ.
+3. Choose the **team**. A publisher picks one of their own teams. An admin can pick any team, or none.
+4. Start the upload and wait for the job to finish. You can leave the page: the bell tells you when it is done.
+
+The file goes straight from your browser to the storage. The largest file is 2 GB, unless the operator changed it.
+
+## What you get
+
+- **One layer for each table in the file.** A GeoPackage with three tables gives three layers. In KML, each folder is a table.
+- **The layers are private.** The team can read, export and edit them, and its publishers manage them.
+- **Karta keeps the original file.** Whoever manages the layer can download it again.
+
+## Coordinate systems
+
+Karta keeps the coordinate system of the file and converts for the map. A Shapefile needs its `.prj` file inside the zip. A file that does not say which system it uses is refused, except GeoJSON, which is always longitude and latitude (WGS84).
+
+## CSV files
+
+A CSV file needs its position in one of these forms. Upper and lower case do not matter:
+
+| Columns | Names Karta looks for |
+|---|---|
+| Two columns | `lon`, `lng`, `long`, `x` or `easting`, with `lat`, `y` or `northing` |
+| One column with shapes as WKT text | `wkt`, `geom` or `the_geom` |
+
+- The coordinates are read as longitude and latitude. If yours use another system, choose it in the upload form.
+- Rows without a position are left out, and the job says how many.
+- The file must be UTF-8 text. Save an Excel file as CSV first.
+
+## KML files
+
+Karta keeps the name and description of each placemark. Its colours, extra data and heights are not read, and links to other files are not followed.
+
+## If the job fails
+
+The job's page says why, in words. Common reasons are a missing coordinate system, a CSV without position columns, and coordinates that do not fit the chosen system. Fix the file and upload it again.
+
+## Next
+
+- [Style the layer](/docs/guides/style-a-layer/).
+- [Set up its fields](/docs/guides/fields-and-rules/), so popups are easy to read.
+- [Replace its data](/docs/guides/replace-a-layers-data/) when you have a newer file.

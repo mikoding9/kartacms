@@ -7,7 +7,7 @@ Karta is an open-source content management system for spatial data: data that ha
 
 ## What you do with it
 
-1. **Bring your data.** Register a table that is already in PostGIS, or upload a file. Karta never changes a table you register.
+1. **Bring your data.** Register a table that is already in PostGIS, or upload a file. Karta never changes the structure of a table you register.
 2. **Style it.** Choose colours, lines, icons and labels, and see the result as you work.
 3. **Make a map.** Put layers in order over a basemap.
 4. **Share it.** Send a link, put the map in a web page, or give other software an address to read from.

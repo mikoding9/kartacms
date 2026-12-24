@@ -39,7 +39,7 @@ Nothing at the moment.
 3. **Names.** Write "Karta", capital K, wherever people read the name. Write "kartaCMS" (exactly so) only in the HTML title and meta description, in licence and legal text, in the link to the repository, and where a reader could not tell what "Karta" refers to. Technical names are never changed: `kartacms` (repository, packages), `karta-app`, `karta-worker`, the `karta` and `karta_data` schemas, `KARTA_*` environment variables.
 4. **Plain language.** Short sentences, common words, one idea per sentence. Explain a technical term the first time it appears. No marketing superlatives ("blazing fast", "powerful", "seamless") and no claims without a source in the product repository. Do not use the em dash.
 5. **No invented material.** No testimonials, user counts, customer logos, benchmarks or comparisons with other products unless the owner supplies them.
-6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up. Do not take any, and do not write demo maps or step-by-step tutorials, until the owner says the screens have settled. Until they exist, leave a labelled placeholder; do not draw a fake interface.
+6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up. Do not take any until the owner says the screens have settled. Until they exist, leave a labelled placeholder; do not draw a fake interface. Guides name the buttons and tabs of the panel, and do not describe its layout.
 7. **Accessibility.** Body text at least 4.5 to 1 against its background, visible keyboard focus, real headings in order, alt text on every image, and links inside running text underlined (the brand's link colour is too close to the text colour to mark a link by colour alone).
 8. **Ask before** adding a dependency beyond Astro, Starlight and their official integrations, and before anything in "Not decided".
 
@@ -59,8 +59,10 @@ The website and the admin panel should look like the same product: same colours,
 
 ## Where the work stands
 
-- Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), the documentation skeleton from `plan/site-map.md`, and the pages whose facts are stable (what Karta is, concepts, requirements, and the Project group). `src/pages/index.astro` is now the source of the landing page's words; the two landing-page files in `plan/` are a record of the first draft.
+- Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), and the documentation from `plan/site-map.md`. `src/pages/index.astro` is now the source of the landing page's words; the two landing-page files in `plan/` are a record of the first draft.
 - With each release: add it to `docs/project/changelog.md`, and check the roadmap, the concepts and the landing page against the product's `CHANGELOG.md`.
-- Once the owner says the screens have settled: screenshots, tutorials and task guides. Until then keep the labelled placeholders and the "Not written yet" notes. Test every command in a guide against a clean checkout before publishing it.
+- Written on 25 December 2026, for `main` before 0.6.0: all documentation pages. They describe features that 0.5.0 does not have (photos and PDFs, editing registered tables, GitHub sign-in, personal teams, storage limits, the background role), so do not deploy them before that release. The panel was being restyled then: before the release, compare every button and tab named in the guides with the panel.
+- Once the owner says the screens have settled: the screenshots.
+- Test every command in a guide against a clean checkout before publishing it. The first start is the part that breaks most easily: `create-token.sh` must run before `karta-app` starts, and Hatchet refuses an admin password without a capital letter or longer than 64 characters.
 
 At each step, report what you checked and what you did not.

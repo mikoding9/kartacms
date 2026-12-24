@@ -3,8 +3,119 @@ title: Deploy with Docker Compose
 description: "Run Karta in production on one machine."
 ---
 
-Run Karta in production on one machine.
+Run Karta on a server, on one machine. For a trial on your own computer, the [quick start](/docs/quick-start/) is shorter.
 
-:::note[Not written yet]
-Until then, see [deployment option A](https://github.com/mikoding9/kartacms/blob/release/docs/architecture/05-deployment.md#option-a-one-machine-docker-compose-production) in the product repository. It is written for contributors.
+## Before you start
+
+- A server with Docker and Compose. See [Requirements](/docs/operate/requirements/).
+- **Two host names** that point to it, for example `maps.example.org` for Karta and `files.example.org` for its storage. Browsers upload and download files straight from the storage.
+- Ports 80 and 443 open to the internet.
+
+## 1. Get the files
+
+Download `kartacms-deploy-X.Y.Z.tar.gz` from the [releases](https://github.com/mikoding9/kartacms/releases), and unpack it:
+
+```sh
+tar -xzf kartacms-deploy-X.Y.Z.tar.gz
+cd kartacms-X.Y.Z
+cp .env.example .env
+```
+
+## 2. Fill in `.env`
+
+The addresses, with `https://`, without a path and without a slash at the end:
+
+```ini
+KARTA_PUBLIC_APP_URL=https://maps.example.org
+KARTA_PUBLIC_STORAGE_URL=https://files.example.org
+KARTA_STORAGE_CORS_ORIGINS=https://maps.example.org
+KARTA_PUBLIC_BIND_ADDRESS=0.0.0.0
+```
+
+Then replace every value that starts with `change-me`. Use a different random value for each. `openssl rand -hex 24` makes one. `HATCHET_ADMIN_PASSWORD` must also have a capital letter, so add one to it. It can have at most 64 characters.
+
+Two settings are worth adding now:
+
+```ini
+# Encrypts stored secrets. Make it with: openssl rand -base64 32
+KARTA_SECRETS_KEY=
+# Where Let's Encrypt writes to about certificates
+KARTA_ACME_EMAIL=
+```
+
+:::caution
+Do not leave an optional setting empty. Fill it in or remove the line: some empty values stop Karta from starting.
 :::
+
+The database passwords count when the database is first made. To change one later, change it in PostgreSQL too.
+
+## 3. Start
+
+```sh
+docker compose pull
+docker compose up -d hatchet-lite
+deploy/hatchet/create-token.sh
+docker compose up -d
+```
+
+The job queue, Hatchet, starts first, because Karta needs an access token for it. `create-token.sh` writes the token to `.env`, and you run it only once. If it fails, wait a few seconds and run it again.
+
+Caddy, the included web server, gets the HTTPS certificates by itself. Then check:
+
+```sh
+docker compose ps
+curl -s https://maps.example.org/api/health
+```
+
+Sign in with `KARTA_ADMIN_EMAIL` and `KARTA_ADMIN_PASSWORD`. Karta uses these two only while there are no users.
+
+## What runs
+
+| Container | What it does |
+|---|---|
+| Caddy | Receives all visitors, and handles HTTPS |
+| `karta-app` | The admin panel, the API and the tiles |
+| `karta-worker` | Loads files, builds published layers, makes exports |
+| Hatchet Lite | The queue of background jobs |
+| PostgreSQL with PostGIS | Your data and Karta's own records |
+| RustFS | Files, with the S3 interface |
+
+Only Caddy is reachable from outside. The other ports are bound to `127.0.0.1`.
+
+## Use your own services
+
+`COMPOSE_FILE` in `.env` chooses what runs here. Join several with a colon:
+
+| You have | `COMPOSE_FILE` |
+|---|---|
+| Nothing yet | `deploy/compose.yaml` |
+| Your own PostgreSQL and S3 | `deploy/compose.full.yaml:deploy/compose.hatchet.yaml` |
+| Your own PostgreSQL, S3 and Hatchet | `deploy/compose.full.yaml` |
+| Your own web server in place of Caddy | `deploy/compose.worker.yaml:deploy/compose.app.yaml`, and the services you need |
+
+- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database).
+- **S3:** set the [storage settings](/docs/operate/settings/#storage). The bucket must allow your Karta address (CORS). `scripts/storage-setup.sh` can make the bucket and set this.
+- **Hatchet:** set its token and addresses.
+- **Your own web server:** it must pass on the `Host` header, and must not limit the size of uploads to the storage.
+
+If your PostgreSQL goes through a pooler in transaction mode, set `KARTA_LISTEN_DATABASE_URL` to an address that reaches it directly.
+
+## More than one machine or replica
+
+One `karta-app` does everything by default, and that is enough for one machine. To run several, let some answer requests and others do the background work:
+
+1. Set `KARTA_SERVER_ROLE=api,tiles`.
+2. Add `deploy/compose.background.yaml` to `COMPOSE_FILE`.
+3. Give the replicas a range of ports: `KARTA_APP_PORT=3000-3001`.
+4. Run `docker compose up -d --scale karta-app=2`. Caddy finds them by itself.
+
+At least one replica must do the background work. Otherwise schedules, webhooks and clean-up stand still, and admins see a warning.
+
+For more loading and building at once, run more workers: `docker compose up -d --scale karta-worker=2`.
+
+The [deployment document](https://github.com/mikoding9/kartacms/blob/release/docs/architecture/05-deployment.md) in the product repository describes every combination.
+
+## Next
+
+- Set up [backups](/docs/operate/backup-restore-and-upgrade/) before people start to use it.
+- Turn on [email](/docs/operate/email/), or [sign-in with existing accounts](/docs/operate/single-sign-on/).

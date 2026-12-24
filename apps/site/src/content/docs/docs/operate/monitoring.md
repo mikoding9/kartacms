@@ -3,8 +3,97 @@ title: Monitoring
 description: "Check that Karta is healthy, and collect its metrics with Prometheus."
 ---
 
-Check that Karta is healthy, and collect its metrics with Prometheus.
+Know that Karta is up, and see early when something is wrong.
 
-:::note[Not written yet]
-Until then, see [Monitor](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#monitor) in the product repository.
-:::
+## Is it up?
+
+`GET /api/health` answers with the version and `"status":"ok"`. Point your uptime check at it.
+
+## Metrics
+
+Karta reports numbers for [Prometheus](https://prometheus.io), once you set a token:
+
+1. Set `KARTA_METRICS_TOKEN` in `.env` to a random text of at least 16 characters, and run `docker compose up -d`. Without it, Karta gives no numbers.
+2. Try it:
+
+   ```sh
+   curl -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/metrics
+   ```
+
+3. Tell Prometheus to read **each replica** by its own address:
+
+   ```yaml
+   scrape_configs:
+     - job_name: karta
+       metrics_path: /api/metrics
+       authorization:
+         credentials_file: /etc/prometheus/karta-token   # the token, nothing else
+       static_configs:
+         - targets: ["karta-app:3000"]
+   ```
+
+The numbers name no layer, map, person or key. If you do not want the address open to the outside, refuse `/api/metrics` in your proxy.
+
+The most useful ones:
+
+| Metric | What it says |
+|---|---|
+| `karta_http_requests_total` | Requests answered, by kind and status |
+| `karta_http_request_duration_seconds` | How long the answers took |
+| `karta_tiles_total` | Tiles, by where they came from, and if the cache had them |
+| `karta_db_pool_waiting` | Queries that wait for a database connection |
+| `karta_jobs` | Jobs, by kind and state |
+| `karta_schedules` | Layers that reload by themselves, and those that fail |
+| `karta_background_last_round_timestamp_seconds` | When the background work last ran |
+
+Jobs, schedules and webhooks are the same on every replica: use `max`, not `sum`.
+
+## Alerts to start from
+
+```yaml
+groups:
+  - name: karta
+    rules:
+      - alert: KartaDown
+        expr: up{job="karta"} == 0
+        for: 2m
+      - alert: KartaErrors   # more than 5 % of the answers are server errors
+        expr: |
+          sum(rate(karta_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(karta_http_requests_total[5m])) > 0.05
+        for: 10m
+      - alert: KartaDatabaseBusy   # requests wait for a connection
+        expr: karta_db_pool_waiting > 0
+        for: 5m
+      - alert: KartaJobsNotStarting   # no worker, or no Hatchet
+        expr: sum(max by (type) (karta_jobs{state="queued"})) > 0 and sum(max by (type) (karta_jobs{state="running"}) or vector(0)) == 0
+        for: 15m
+      - alert: KartaBackgroundStalled   # no replica with the role background, or no Hatchet
+        expr: |
+          time() - max(karta_background_last_round_timestamp_seconds) > 300
+            or absent(karta_background_last_round_timestamp_seconds)
+        for: 5m
+      - alert: KartaScheduleStopped
+        expr: max(karta_schedules{state="stopped"}) > 0
+      - alert: KartaMetricsIncomplete   # the numbers behind the two alerts above are missing
+        expr: karta_metrics_source_up == 0
+        for: 10m
+      - alert: KartaCatalogNotListening   # changes take up to KARTA_CATALOG_TTL_SECONDS to show
+        expr: karta_catalog_listening == 0
+        for: 10m
+```
+
+## "Background work has stopped"
+
+Admins see this in the panel when schedules, webhooks and clean-up have not run for five minutes. Maps and sign-in still work. Check in this order:
+
+1. **Does a replica do that work?** Look at `docker compose ps`. If `KARTA_SERVER_ROLE` is `api,tiles`, there must be a `karta-background`.
+2. **What does it say?** Look at `docker compose logs karta-app`, or `karta-background`.
+3. **Does Hatchet run?** Look at `docker compose ps hatchet-lite`. If uploads wait too, it is Hatchet.
+4. **Is the token right?** If Hatchet's database is new, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+
+Nothing is lost. What was due runs once the work goes on.
+
+## Hatchet's own page
+
+Hatchet Lite shows its tasks at `http://127.0.0.1:8888` on the server. Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`. From your own computer, use an SSH tunnel.
