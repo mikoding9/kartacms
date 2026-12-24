@@ -35,7 +35,7 @@ import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { NotificationBell } from "../notifications/NotificationBell.tsx";
 import { CommandPalette, PaletteTrigger } from "../palette/CommandPalette.tsx";
-import { ThemeMenu } from "../theme/ThemeMenu.tsx";
+import { ThemeSpinner } from "../theme/ThemeSpinner.tsx";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
@@ -206,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <PaletteTrigger collapsed />
             <NotificationBell collapsed />
-            {!fullBleed && <ThemeMenu />}
+            {!fullBleed && <ThemeSpinner shape="bar" />}
           </div>
         </header>
         <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -238,6 +238,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="relative flex min-w-0 flex-1">
             <Decoration />
             <main className="relative min-w-0 flex-1 overflow-y-auto">
+              {/* Scrolls away with the page. Narrow screens have it in the top bar. */}
+              <ThemeSpinner shape="corner" className="max-md:hidden" />
               <div className="p-6 md:p-8">{children}</div>
             </main>
           </div>

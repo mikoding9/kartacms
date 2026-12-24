@@ -1,6 +1,6 @@
-/** Choosing the colour theme (D-115): the Account page's picker. ThemeMenu sets the same choice. */
+/** Choosing the colour theme (D-115): the Account page's picker. ThemeSpinner sets the same choice. */
 import { Radio, RadioGroup, SEGMENTS } from "../ui/controls.tsx";
-import { THEME_ICONS } from "./ThemeMenu.tsx";
+import { THEME_ICONS } from "./ThemeSpinner.tsx";
 import { THEME_CHOICES, useTheme } from "./theme.ts";
 
 /** System, Light or Dark as a segmented radio group. */

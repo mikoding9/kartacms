@@ -271,7 +271,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **No user block**: the name, email and role are on the Account page, not in the sidebar.
 - **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.
 - **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.
-- **Theme** (D-115): System, Light or Dark, chosen from an icon at the end of every page header (in the top bar on narrow screens; not in the map editor, D-198), or on the Account page under Appearance. Kept per browser. The public viewer stays light.
+- **Theme** (D-115): System, Light or Dark, turned to the next with the spinner in the top right corner of every page (`web/src/theme/ThemeSpinner.tsx`; in the top bar on narrow screens, not in the map editor, D-198), or chosen on the Account page under Appearance. Kept per browser. The public viewer stays light.
 
 ### Tables (D-143)
 
