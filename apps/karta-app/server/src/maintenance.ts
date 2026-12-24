@@ -7,6 +7,8 @@ import pg from "pg";
 
 /** Key of the advisory lock held during a round. Any fixed bigint, unlike the other locks'. */
 const MAINTENANCE_LOCK_KEY = "7205759403792804";
+/** The schedules' own (D-176). */
+export const SCHEDULE_LOCK_KEY = "7205759403792805";
 
 const FIRST_DELAY_MS = 60_000;
 const INTERVAL_MS = 10 * 60_000;
@@ -18,11 +20,14 @@ export type TryLock = () => Promise<(() => Promise<void>) | null>;
  * A lock on a connection of its own, opened for one round: closing it releases
  * the lock whatever happened, and it needs none of the pool's connections.
  */
-export function advisoryLock(url: string): TryLock {
+export function advisoryLock(
+  url: string,
+  { key = MAINTENANCE_LOCK_KEY, name = "maintenance" }: { key?: string; name?: string } = {},
+): TryLock {
   return async () => {
     const client = new pg.Client({
       connectionString: url,
-      application_name: "karta-app maintenance",
+      application_name: `karta-app ${name}`,
       connectionTimeoutMillis: 10_000,
       keepAlive: true,
     });
@@ -34,7 +39,7 @@ export function advisoryLock(url: string): TryLock {
       await client.connect();
       const { rows } = await client.query<{ locked: boolean }>(
         "select pg_try_advisory_lock($1) as locked",
-        [MAINTENANCE_LOCK_KEY],
+        [key],
       );
       if (rows[0]?.locked) return release;
     } catch (e) {
@@ -108,7 +113,7 @@ export function startMaintenance(options: MaintenanceOptions): Maintenance {
 }
 
 /** The message, or that of the driver's error behind it: drizzle's own only repeats the query. */
-function reason(error: unknown): string {
+export function reason(error: unknown): string {
   const cause = error instanceof Error && error.cause ? error.cause : error;
   return cause instanceof Error ? cause.message : String(cause);
 }

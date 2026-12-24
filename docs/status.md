@@ -195,12 +195,17 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A layer can have a filter on one map, so that the same layer serves several maps. It is for display: the other rows stay readable.
 - Published point layers keep all their points at low zooms, as long as the tiles stay small enough.
 
+**Milestone 31: scheduled refresh and webhooks** (D-176, D-177)
+- An uploaded layer reloads from a web address on a schedule or on request; a registered table is refreshed on the same schedules. karta-app downloads through the outbound guard and runs the usual replace.
+- Webhooks tell other systems of changed layers and maps and of failed jobs, signed and retried. [`webhooks.md`](webhooks.md)
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
 
 ### Data and processing
 
+- A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused, because a cut-off file would look complete. [D-176]
 - A map filter can't use a shape, nor compare numbers beyond ±(2^52 − 1). On whole-number columns that hold values below −2^52, "less than" and "more than" can pick wrong rows on the map. [D-175]
 - A map filter with "contains" can miss text holding the Turkish "İ", which the database reads as "i" and the browser does not. In published layers it also misses rows whose number is NaN or infinite, because the build leaves such values out. [D-175]
 - In a large published point layer, a low zoom's tiles hold only some of the points, and a map filter picks from those. Zoom in to see all that match. [D-175]

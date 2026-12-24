@@ -84,6 +84,10 @@
       "description": "Teams, which layer permissions, row rules and map shares are given to."
     },
     {
+      "name": "Webhooks",
+      "description": "Addresses that are told what changed, and what was sent to them. Admins only."
+    },
+    {
       "name": "Settings",
       "description": "Instance settings, such as the public catalogue. Admins only."
     },
@@ -2468,6 +2472,19 @@
             "in": "query",
             "required": false,
             "description": "`true`: only the jobs the caller started.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "routine",
+            "in": "query",
+            "required": false,
+            "description": "`false`: leave out succeeded jobs that nobody started, such as those of a layer's schedule (D-176).",
             "schema": {
               "type": "string",
               "enum": [
@@ -7851,6 +7868,493 @@
         ]
       }
     },
+    "/layers/{id}/schedule": {
+      "get": {
+        "operationId": "getLayerSchedule",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Get a layer's schedule",
+        "description": "For admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The schedule; null when the layer has none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/LayerSchedule"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`schedules_unavailable`: This replica has no schedules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "setLayerSchedule",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Set a layer's schedule",
+        "description": "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`.\n\nRow rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "description": "Where the file is: an http(s) address. Left out, the stored one stays. A registered table has none.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "header": {
+                    "description": "One request header for the address, such as a token. Left out, or a name without a value: the stored value stays while the address stays the same, and is dropped otherwise. Null removes it.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "every": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "hour",
+                          "day",
+                          "week"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "How often it runs; null: only when someone asks."
+                  },
+                  "atMinute": {
+                    "default": 0,
+                    "description": "UTC.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 59
+                  },
+                  "atHour": {
+                    "default": 0,
+                    "description": "UTC. For `day` and `week`.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  },
+                  "onWeekday": {
+                    "default": 1,
+                    "description": "From 1, Monday, to 7. For `week`.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  },
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "every"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "Every night at 02:30 UTC, with a token": {
+                  "value": {
+                    "url": "https://data.example.org/parcels.gpkg",
+                    "header": {
+                      "name": "Authorization",
+                      "value": "Bearer s3cr3t"
+                    },
+                    "every": "day",
+                    "atHour": 2,
+                    "atMinute": 30
+                  }
+                },
+                "A registered table, every hour": {
+                  "value": {
+                    "every": "hour"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The schedule as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schedule": {
+                      "$ref": "#/components/schemas/LayerSchedule"
+                    }
+                  },
+                  "required": [
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_header`: The header can't be set, or it has no value and none is stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`admin_required`: An admin set the address on a private host, and someone else changes its header. They may still change the times, turn it off, or set another address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`schedule_running`: A run is wanted or under way.\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`url_not_allowed`: A new address is not http(s), holds a user name or password, can't be found, or is a private one: only an admin may set those, and only on hosts in `KARTA_PROXY_ALLOW_PRIVATE`. Or the layer is a registered table, which has no address.\n\n`url_required`: An uploaded layer, and no address.\n\n`schedule_not_supported`: A remote layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`schedules_unavailable`: This replica has no schedules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteLayerSchedule",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Remove a layer's schedule",
+        "description": "Also ends a download under way. A job it has already started goes on. The answer is the same when there is no schedule.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`schedules_unavailable`: This replica has no schedules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/schedule/run": {
+      "post": {
+        "operationId": "runLayerSchedule",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Run a layer's schedule now",
+        "description": "Asks for a run now, also when the schedule is off. The answer comes at once; `lastStatus` is `running` until the run has ended.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The schedule, running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schedule": {
+                      "$ref": "#/components/schemas/LayerSchedule"
+                    }
+                  },
+                  "required": [
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.\n\n`schedule_not_found`: The layer has no schedule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`schedule_running`: A run is wanted or under way.\n\n`replace_active`: A replace or build of the layer is queued or running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`schedules_unavailable`: This replica has no schedules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/layers/{id}/styles": {
       "get": {
         "operationId": "listStyles",
@@ -11697,6 +12201,122 @@
         ]
       }
     },
+    "/schedules/failures": {
+      "get": {
+        "operationId": "listScheduleFailures",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "List failing schedules",
+        "description": "The layers the caller manages whose schedule failed at its last run, newest first, at most 20. One that a person turned off is left out.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "The failures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "failures": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "layer": {
+                            "$ref": "#/components/schemas/LayerRef"
+                          },
+                          "endedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "When the run ended."
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "failures": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "stopped": {
+                            "type": "boolean"
+                          },
+                          "jobId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The job that failed; null when the run failed before it had one."
+                          }
+                        },
+                        "required": [
+                          "layer",
+                          "endedAt",
+                          "error",
+                          "failures",
+                          "stopped",
+                          "jobId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "failures"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`schedules_unavailable`: This replica has no schedules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/settings/catalogue": {
       "get": {
         "operationId": "getCatalogueSettings",
@@ -15392,6 +16012,815 @@
           }
         ]
       }
+    },
+    "/webhooks": {
+      "get": {
+        "operationId": "listWebhooks",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List webhooks",
+        "description": "Admins only.\n\n**API key:** none; sign in.",
+        "responses": {
+          "200": {
+            "description": "All of them, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "webhooks": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Webhook"
+                      }
+                    }
+                  },
+                  "required": [
+                    "webhooks"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Add a webhook",
+        "description": "Karta then sends a signed POST to the address for each event (D-177), as the Standard Webhooks specification says. The message has the event, the time, and the id, slug, title and visibility of the thing. Data changes of a layer within a minute are one message. At most 50 webhooks.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "format": "uri",
+                    "description": "An http or https address, without a user name or password. A private address only if the operator allows it (`KARTA_PROXY_ALLOW_PRIVATE`)."
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "layer.created",
+                        "layer.updated",
+                        "layer.data_changed",
+                        "layer.deleted",
+                        "map.created",
+                        "map.updated",
+                        "map.deleted",
+                        "job.failed"
+                      ]
+                    }
+                  },
+                  "layerIds": {
+                    "anyOf": [
+                      {
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Only these layers' events, and failed jobs of these layers; null for all. Map events come for every map."
+                  }
+                },
+                "required": [
+                  "name",
+                  "url",
+                  "events"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "Every data change": {
+                  "value": {
+                    "name": "Rebuild the site",
+                    "url": "https://hooks.example.org/karta",
+                    "events": [
+                      "layer.data_changed",
+                      "layer.deleted"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The webhook, and its secret (shown once).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "webhook": {
+                      "$ref": "#/components/schemas/Webhook"
+                    },
+                    "secret": {
+                      "type": "string",
+                      "description": "The signing secret, `whsec_…`. Shown only in this answer: store it now."
+                    }
+                  },
+                  "required": [
+                    "webhook",
+                    "secret"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`secrets_key_missing`: The server has no `KARTA_SECRETS_KEY` to encrypt the secret with.\n\n`too_many_webhooks`: There are 50 already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`url_not_allowed`: The address is private, or has a user name or password.\n\n`layer_not_found`: One of `layerIds` is no layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/webhooks/{id}": {
+      "patch": {
+        "operationId": "updateWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Change a webhook, or turn it on or off",
+        "description": "`enabled: true` also clears a stop. While it is off nothing is recorded for it, and what was waiting is marked failed.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The webhook's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "format": "uri",
+                    "description": "An http or https address, without a user name or password. A private address only if the operator allows it (`KARTA_PROXY_ALLOW_PRIVATE`)."
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "layer.created",
+                        "layer.updated",
+                        "layer.data_changed",
+                        "layer.deleted",
+                        "map.created",
+                        "map.updated",
+                        "map.deleted",
+                        "job.failed"
+                      ]
+                    }
+                  },
+                  "layerIds": {
+                    "anyOf": [
+                      {
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Only these layers' events, and failed jobs of these layers; null for all. Map events come for every map."
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "webhook": {
+                      "$ref": "#/components/schemas/Webhook"
+                    }
+                  },
+                  "required": [
+                    "webhook"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`url_not_allowed`: The address is private, or has a user name or password.\n\n`layer_not_found`: One of `layerIds` is no layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Delete a webhook and its deliveries",
+        "description": "Admins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The webhook's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/webhooks/{id}/deliveries": {
+      "get": {
+        "operationId": "listWebhookDeliveries",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List a webhook's deliveries",
+        "description": "Newest first, 50 a page, of the last 30 days.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The webhook's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "`nextCursor` of the page before.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deliveries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WebhookDelivery"
+                      }
+                    },
+                    "nextCursor": {
+                      "description": "Null on the last page.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "deliveries",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/webhooks/{id}/deliveries/{deliveryId}/resend": {
+      "post": {
+        "operationId": "resendWebhookDelivery",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Send a message again",
+        "description": "The same message with the same `webhook-id`, within seconds. If it fails, what is left of its retries follows.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The webhook's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "description": "The delivery's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The delivery, pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "delivery": {
+                      "$ref": "#/components/schemas/WebhookDelivery"
+                    }
+                  },
+                  "required": [
+                    "delivery"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`webhook_not_found`: No such webhook.\n\n`delivery_not_found`: This webhook has no such delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`webhook_off`: The webhook is off.\n\n`delivery_pending`: It is about to be sent, or being sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/webhooks/{id}/rotate-secret": {
+      "post": {
+        "operationId": "rotateWebhookSecret",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Make a new signing secret",
+        "description": "The old one stops at once: messages sent from now on are signed with the new one.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The webhook's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The webhook, and its new secret (shown once).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "webhook": {
+                      "$ref": "#/components/schemas/Webhook"
+                    },
+                    "secret": {
+                      "type": "string",
+                      "description": "The signing secret, `whsec_…`. Shown only in this answer: store it now."
+                    }
+                  },
+                  "required": [
+                    "webhook",
+                    "secret"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`secrets_key_missing`: The server has no `KARTA_SECRETS_KEY` to encrypt the secret with.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/webhooks/{id}/test": {
+      "post": {
+        "operationId": "testWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Send a test",
+        "description": "Sends one message of type `test` now and waits up to 10 seconds for the answer: the outcome is in the delivery. It is not tried again. Works while the webhook is off.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The webhook's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery, delivered or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "delivery": {
+                      "$ref": "#/components/schemas/WebhookDelivery"
+                    }
+                  },
+                  "required": [
+                    "delivery"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -17036,6 +18465,187 @@
         ],
         "description": "A reference to a layer: its id, slug and title. `GET /api/layers/{id}` has the rest."
       },
+      "LayerSchedule": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "description": "Null for a registered table.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "headerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasHeader": {
+            "type": "boolean",
+            "description": "A header is stored. Its value is never returned."
+          },
+          "every": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "hour",
+                  "day",
+                  "week"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often it runs; null: only when someone asks."
+          },
+          "atMinute": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "atHour": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "onWeekday": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "Karta turned it off after 10 failures in a row. Saving it turns it on again, and so does a run that works."
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastRunAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the last run started."
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the last run ended; null while one is under way."
+          },
+          "lastStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "running",
+                  "ok",
+                  "unchanged",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was, or, on a published layer, loaded without new tiles; cancelled: someone cancelled its job."
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failures": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "In a row."
+          },
+          "jobId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job of the last run, if it started one."
+          },
+          "setBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who saved it last. It goes on when they leave."
+          }
+        },
+        "required": [
+          "url",
+          "headerName",
+          "hasHeader",
+          "every",
+          "atMinute",
+          "atHour",
+          "onWeekday",
+          "enabled",
+          "stopped",
+          "nextRunAt",
+          "lastRunAt",
+          "endedAt",
+          "lastStatus",
+          "lastError",
+          "failures",
+          "jobId",
+          "setBy"
+        ],
+        "description": "How a layer keeps its data up to date by itself (D-176)."
+      },
       "Map": {
         "type": "object",
         "properties": {
@@ -18349,6 +19959,245 @@
           "createdAt"
         ],
         "description": "A user, with their role and teams. Passwords are never returned."
+      },
+      "Webhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "layer.created",
+                "layer.updated",
+                "layer.data_changed",
+                "layer.deleted",
+                "map.created",
+                "map.updated",
+                "map.deleted",
+                "job.failed"
+              ]
+            }
+          },
+          "layerIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chosen layers, which may be gone since; null: every layer."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "Karta turned it off itself: it failed for 5 days, or its receiver answered 410."
+          },
+          "stoppedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingSince": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when nothing has been delivered; null after a delivery that worked."
+          },
+          "lastDelivery": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "delivered",
+                      "failed"
+                    ]
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "status",
+                  "at"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url",
+          "events",
+          "layerIds",
+          "enabled",
+          "stopped",
+          "stoppedAt",
+          "failingSince",
+          "lastDelivery",
+          "createdAt"
+        ],
+        "description": "An address that is told what changed (D-177). The secret is never in it."
+      },
+      "WebhookDelivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Also the message's `webhook-id`, the same at every attempt."
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "layer.created",
+              "layer.updated",
+              "layer.data_changed",
+              "layer.deleted",
+              "map.created",
+              "map.updated",
+              "map.deleted",
+              "job.failed",
+              "test"
+            ]
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The layer, map or job; null for a test."
+          },
+          "title": {
+            "description": "The layer's or map's title then; for a job its layer's title, or its type.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "delivered",
+              "failed"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "responseStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the last attempt."
+          },
+          "error": {
+            "description": "Why the last attempt failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastAttemptAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextAttemptAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once delivered or failed."
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "subjectId",
+          "title",
+          "status",
+          "attempts",
+          "responseStatus",
+          "error",
+          "createdAt",
+          "lastAttemptAt",
+          "nextAttemptAt"
+        ],
+        "description": "One message to one webhook. Kept for 30 days."
       }
     },
     "securitySchemes": {

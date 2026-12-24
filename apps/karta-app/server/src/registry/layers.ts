@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
@@ -196,6 +196,13 @@ export function isCacheable(layer: Pick<Layer, "kind" | "sourceType">): boolean 
 export interface RefreshOptions {
   /** Delete the row rules that no longer fit, and reset the feature-id column and time attribute. */
   allowDroppedColumns?: boolean | undefined;
+  /**
+   * Also build a published layer again, at the maximum zoom it has now (D-176).
+   * A layer in another mode only refreshes: this never publishes one.
+   */
+  rebuild?: boolean | undefined;
+  /** Runs last in the refresh's own transaction, with the build it has recorded. */
+  within?: ((tx: DbOrTx, build: JobRow | null) => Promise<void>) | undefined;
 }
 
 /** What a refresh changed in the layer's description of its table (D-132). */
@@ -216,6 +223,8 @@ export interface RefreshResult {
   layer: Layer;
   /** Null for layers without a table: rasters. */
   columns: RefreshedColumns | null;
+  /** With `rebuild`: the build of a published layer. */
+  build: JobRow | null;
 }
 
 /** Highest zoom kartaCMS serves; matches the WebMercatorQuad matrices it declares. */
@@ -251,6 +260,16 @@ export interface LayerRegistry {
    * removes a row rule: 403 row_rule_admin_only for anyone else.
    */
   refresh(id: string, actor: Manager | null, options?: RefreshOptions): Promise<RefreshResult>;
+  /**
+   * Builds a published layer again, at the zoom it has, when its last build
+   * failed or was cancelled, so that its tiles are older than its data. As the
+   * server itself (D-176). Null when there is nothing to do. `within` runs in
+   * the transaction that records the build.
+   */
+  rebuildFailed(
+    id: string,
+    within: (tx: DbOrTx, build: JobRow) => Promise<void>,
+  ): Promise<JobRow | null>;
   cacheStats(id: string): Promise<LayerCacheStats>;
   /**
    * Starts a purge of all of the layer's cached tiles, in any mode. Returns
@@ -626,6 +645,20 @@ export function createLayerRegistry(
     return layer;
   }
 
+  /** A published layer's build at the maximum zoom it has now; undefined for one in another mode. */
+  async function buildAgain(
+    tx: DbOrTx,
+    layer: Layer,
+    createdBy: string | null,
+  ): Promise<{ job: JobRow; created: boolean } | undefined> {
+    if (layer.mode !== "published" || !isPublishable(layer)) return undefined;
+    const [current] = await tx
+      .select({ maxZoom: schema.builds.maxZoom })
+      .from(schema.builds)
+      .where(eq(schema.builds.id, sql`${layer.currentBuildId}::uuid`));
+    return current && recordBuild(tx, options.jobs, layer.id, current.maxZoom, createdBy);
+  }
+
   return {
     async editBlocks(layers) {
       const result = new Map<string, EditBlock | null>();
@@ -854,6 +887,16 @@ export function createLayerRegistry(
           }
         }
         if (uploadId !== undefined && layer.uploadId !== uploadId) throw uploadChanged();
+        if (uploadId === undefined && layer.uploadId !== null) {
+          // The person keeps the file: from now on it is an upload like any
+          // other, not one that maintenance deletes with its schedule (D-176).
+          await tx
+            .update(schema.uploads)
+            .set({ scheduleLayerId: null })
+            .where(
+              and(eq(schema.uploads.id, layer.uploadId), isNotNull(schema.uploads.scheduleLayerId)),
+            );
+        }
         // The layer's builds outlive it (their layer_id becomes null), superseded
         // now: cleanup removes the files only after the grace period from this
         // moment, when no replica or signed URL can still reach them (D-081).
@@ -888,7 +931,7 @@ export function createLayerRegistry(
 
     async refresh(id, actor, refreshOptions = {}) {
       // The refresh action (D-051): a new revision, so every cache key changes.
-      const { layer, purge, columns } = await transact(db, async (tx) => {
+      const { layer, purge, columns, build } = await transact(db, async (tx) => {
         const management = await lockForChange(tx, actor, id);
         if (management.layer.sourceType === "remote") {
           throw new RegistryError(
@@ -916,10 +959,33 @@ export function createLayerRegistry(
           layer.mode === "cached"
             ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
             : undefined;
-        return { layer, purge, columns };
+        const build = refreshOptions.rebuild
+          ? await buildAgain(tx, layer, actor?.id ?? null)
+          : undefined;
+        await refreshOptions.within?.(tx, build?.job ?? null);
+        return { layer, purge, columns, build };
       });
       if (purge?.created) await options.jobs.enqueue(purge.job);
-      return { layer, columns };
+      const built = build?.created ? await options.jobs.enqueue(build.job) : build?.job;
+      return { layer, columns, build: built ?? null };
+    },
+
+    async rebuildFailed(id, within) {
+      const build = await transact(db, async (tx) => {
+        const { layer } = await lockForChange(tx, null, id);
+        const [last] = await tx
+          .select({ status: schema.jobs.status })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.type, "vector_tile_build"), eq(schema.jobs.layerId, id)))
+          .orderBy(desc(schema.jobs.createdAt), desc(schema.jobs.id))
+          .limit(1);
+        if (last?.status !== "failed" && last?.status !== "cancelled") return undefined;
+        const again = await buildAgain(tx, layer, null);
+        if (again) await within(tx, again.job);
+        return again;
+      });
+      if (!build) return null;
+      return build.created ? await options.jobs.enqueue(build.job) : build.job;
     },
 
     async cacheStats(id) {

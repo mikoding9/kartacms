@@ -2,7 +2,8 @@
  * The notification bell (D-145): work that finished or failed, newest first, with
  * a count of what came since the user last marked it read. Publishers and admins see
  * the jobs the server lists for them (GET /api/jobs, D-169); other users their own
- * exports (GET /api/exports). The list is refetched when the job event stream says a job
+ * exports (GET /api/exports). Layers whose scheduled refresh failed come with the
+ * jobs (D-176), as a failed download has none; admins also see webhooks Karta turned off (D-177). The list is refetched when the job event stream says a job
  * finished, and every minute as a safety net (the stream does not replay what it
  * missed). The user gets a toast when one of their own jobs ends while they are
  * elsewhere. "Last seen" is kept per user in this browser.
@@ -15,9 +16,10 @@ import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { excerpt, jobTypeLabel } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
-import type { ExportJson, Job } from "../api/types.ts";
+import type { ExportJson, Job, ScheduleFailure, Webhook } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { WEBHOOKS_KEY } from "../settings/webhooks.ts";
 import { Tooltip } from "../ui/controls.tsx";
 import { toast } from "../ui/toast.tsx";
 import { isJobFinished, type JobEvent, useJobEvents } from "./events.ts";
@@ -30,10 +32,14 @@ export const NOTIFICATIONS_REFRESH_MS = 60_000;
 
 const FINISHED = "succeeded,failed";
 
-/** What the bell lists: the finished jobs the server lists for publishers and admins, the user's own exports for others. */
+/**
+ * What the bell lists: the finished jobs the server lists for publishers and
+ * admins, the user's own exports for others. What a schedule did without
+ * trouble is left out (`routine`), or an hourly reload would fill the bell.
+ */
 export function notificationsUrl(hasJobs: boolean): string {
   return hasJobs
-    ? `/api/jobs?${new URLSearchParams({ sort: "-finished", limit: "20", status: FINISHED })}`
+    ? `/api/jobs?${new URLSearchParams({ sort: "-finished", limit: "20", status: FINISHED, routine: "false" })}`
     : `/api/exports?${new URLSearchParams({ sort: "-created", limit: "20", status: FINISHED })}`;
 }
 
@@ -86,6 +92,60 @@ export function toNotices(
   );
 }
 
+const newestFirst = (notices: Notice[]) =>
+  notices.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
+export const SCHEDULE_FAILURES_KEY = "/api/schedules/failures";
+
+/**
+ * The jobs with the layers whose scheduled run failed (D-176), newest first. A
+ * run whose job failed is in both lists: it is shown once, by its layer's name,
+ * at the time the job ended.
+ */
+export function withScheduleFailures(
+  notices: Notice[],
+  failures: ScheduleFailure[] | undefined,
+): Notice[] {
+  if (!failures?.length) return notices;
+  const jobs = new Map(notices.map((notice) => [notice.id, notice]));
+  const merged = failures.map((failure): Notice => {
+    const found = failure.jobId ? jobs.get(failure.jobId) : undefined;
+    const job = found?.failed ? found : undefined;
+    if (job) jobs.delete(job.id);
+    const { title, id } = failure.layer;
+    return {
+      id: `schedule:${id}:${failure.endedAt}`,
+      title: failure.stopped
+        ? `The schedule of ${title} stopped`
+        : `Scheduled refresh of ${title} failed`,
+      failed: true,
+      error: failure.error,
+      at: job && job.at > failure.endedAt ? job.at : failure.endedAt,
+      href: `/layers/${id}`,
+    };
+  });
+  return newestFirst([...merged, ...jobs.values()]);
+}
+
+/** With the webhooks Karta turned off itself (D-177), for admins. */
+export function withStoppedWebhooks(notices: Notice[], webhooks: Webhook[] | undefined): Notice[] {
+  const stopped = (webhooks ?? []).flatMap((webhook): Notice[] =>
+    webhook.stopped && webhook.stoppedAt
+      ? [
+          {
+            id: `webhook:${webhook.id}:${webhook.stoppedAt}`,
+            title: `The webhook ${webhook.name} was turned off`,
+            failed: true,
+            error: "Messages could not be delivered.",
+            at: webhook.stoppedAt,
+            href: `/settings/webhooks/${webhook.id}`,
+          },
+        ]
+      : [],
+  );
+  return stopped.length === 0 ? notices : newestFirst([...notices, ...stopped]);
+}
+
 export const seenKey = (userId: string) => `karta.notifications.seen.${userId}`;
 
 /** When the user last marked notifications read; the first visit starts the clock now. */
@@ -126,9 +186,20 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     { refreshInterval: NOTIFICATIONS_REFRESH_MS },
   );
 
+  const schedules = useSWR<{ failures: ScheduleFailure[] }, ApiError>(
+    hasJobs ? SCHEDULE_FAILURES_KEY : null,
+    { refreshInterval: NOTIFICATIONS_REFRESH_MS },
+  );
+
+  const webhooks = useSWR<{ webhooks: Webhook[] }, ApiError>(
+    can(user, "administer") ? WEBHOOKS_KEY : null,
+    { refreshInterval: NOTIFICATIONS_REFRESH_MS },
+  );
+
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
     void mutate();
+    if (hasJobs) void schedules.mutate();
     if (event.createdBy !== user.id || toasted.has(event.id)) return;
     toasted.add(event.id);
     // Already looking at it: the page shows the outcome.
@@ -145,7 +216,10 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     else toast.success(content, `${label} finished`);
   });
 
-  const notices = toNotices(data, hasJobs);
+  const notices = withStoppedWebhooks(
+    withScheduleFailures(toNotices(data, hasJobs), schedules.data?.failures),
+    webhooks.data?.webhooks,
+  );
   const isUnread = (notice: Notice) => notice.at > seen;
   const unread = notices.filter(isUnread).length;
 

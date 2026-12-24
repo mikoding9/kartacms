@@ -35,6 +35,8 @@ const COLLECTIONS: Record<string, string> = {
   jobs: "job",
   items: "feature",
   permissions: "permission",
+  webhooks: "webhook",
+  deliveries: "webhook_delivery",
 };
 
 /** A collection whose meaning depends on its parent: a map's teams are who may open it. */

@@ -1646,3 +1646,30 @@ Reason: a published map with fifteen layers is unreadable as one flat list. Deep
 - A layer hidden from the map's owner (D-170) keeps its filter when they save the map. They are told of no filter.
 
 Reason: the usual way around this is a second copy of the layer, with its own styles and permissions to keep in step.
+
+## Decisions from the Milestone 31 plan
+
+<a id="d-176"></a>
+**D-176. A layer can refresh itself on a schedule. Refines [D-051](#d-051), [D-117](#d-117) and [D-169](#d-169).**
+- **An uploaded vector or raster layer** reloads from a web address: every hour, day or week, at a chosen time in UTC, or when someone presses "Reload now". It goes through the replace that a person would do, so the layer keeps its id, styles, permissions and maps, and a published layer is rebuilt.
+- **A registered table** has no address: on the same schedules it is refreshed as the Refresh button does, and rebuilt when published.
+- **karta-app downloads,** through the outbound guard of rule 13 (public addresses only, limits on redirects, time and size), straight into storage as an upload of the layer's team. The worker never fetches an address. Only an admin may set an address on a host that `KARTA_PROXY_ALLOW_PRIVATE` allows.
+- **A header for the source,** such as a token, is stored encrypted, never returned, and forgotten when the address changes.
+- **Nothing new, nothing done:** an unchanged `ETag`, `Last-Modified` or content hash ends the run without a job.
+- Of the files it loaded, the present one and the one before are kept.
+- **It never widens access:** row rules are kept, and a file that would drop one fails. Whoever manages the layer sets the schedule; an API key can start a reload and never sets the address.
+- **A failure** leaves the data as it was and shows on the layer and in the bell of the people who manage it. After 10 failures in a row the schedule stops and says so.
+- One replica runs the schedules at a time; a run missed while karta-app was down happens once, at the next start.
+
+Reason: published data goes stale because reloading it is a chore. The guard and the replace exist already, so this adds a clock, not a second way in.
+
+<a id="d-177"></a>
+**D-177. Webhooks tell other systems what changed.**
+- **Admins** add an address, a name and the events it wants: `layer.created`, `layer.updated`, `layer.data_changed`, `layer.deleted`, `map.created`, `map.updated`, `map.deleted`, `job.failed`. All layers, or chosen ones.
+- **The message** says which event, when, and the id, slug, title and visibility of the thing. It never holds rows, addresses, secrets or people. Several data changes of one layer within a minute are one message.
+- **Written with the change:** the delivery is a row written in the change's own transaction, by triggers on Karta's own tables, so a change made by the worker counts too and none is lost. karta-app sends them, through the outbound guard, without following redirects.
+- **Signed** as the Standard Webhooks specification says (`webhook-id`, `webhook-timestamp`, `webhook-signature`, HMAC-SHA256), with a secret shown once.
+- **Retried** for about a day, waiting longer each time; then the delivery is marked failed. A webhook that has failed for 5 days is turned off, and admins are told. Deliveries are kept for 30 days, each with its answer's status, and can be sent again.
+- Order is not promised; the receiver can use the id and time.
+
+Reason: other systems should not have to ask Karta every minute whether something changed.

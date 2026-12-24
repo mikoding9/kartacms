@@ -25,6 +25,7 @@ import json
 import os
 import secrets
 import shutil
+import subprocess
 import time
 import uuid
 import zipfile
@@ -160,6 +161,7 @@ class Env:
         created_by: str | None = None,
         source_srid: int | None = None,
         keep_row_rules: bool | None = None,
+        refuse_empty: bool | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """A re-ingest job as karta-app records it, run. Returns (job id, result)."""
         payload: dict[str, Any] = {"upload_id": upload_id, "layer_id": layer_id}
@@ -171,6 +173,8 @@ class Env:
             payload["allow_dropped_columns"] = allow
         if keep_row_rules is not None:
             payload["keep_row_rules"] = keep_row_rules
+        if refuse_empty is not None:
+            payload["refuse_empty"] = refuse_empty
         job_id = self.new_job("vector_ingest", payload, upload_id=upload_id)
         self.q(
             "UPDATE karta.jobs SET layer_id = (SELECT id FROM karta.layers WHERE id = %s), "
@@ -1059,6 +1063,40 @@ def test_a_replace_that_must_keep_row_rules(env: Env) -> None:
     _job, result = env.replace(layer_id, upload_id, allow=True, keep_row_rules=True)
     assert (result["reset"], result["removed_permissions"]) == (["time_attribute"], [])
     assert len(team_permissions(env, layer_id)) == 1
+
+
+def test_a_schedule_never_replaces_rows_with_none(env: Env, tmp_path: Path) -> None:
+    """D-176. The planner's estimate is wrong on purpose: only the rows count."""
+    full = points(2)
+    (tmp_path / "full.geojson").write_bytes(full)
+    # Still a table of points, so nothing else about it is wrong.
+    subprocess.run(  # noqa: S603
+        [
+            *("ogr2ogr", "-f", "GPKG", "-nlt", "POINT", "-where", "1 = 0"),
+            *(str(tmp_path / "empty.gpkg"), str(tmp_path / "full.geojson")),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    empty = (tmp_path / "empty.gpkg").read_bytes()
+    before = load_points(env, full)
+    layer_id = str(before["id"])
+    env.q("UPDATE pg_class SET reltuples = 0 WHERE relname = %s", before["source_table"])
+
+    upload_id = env.upload_data(empty, "stops.gpkg")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, upload_id, refuse_empty=True)
+    assert assert_failed(env, upload_id, env.jobs[-1]) == vector_ingest.EMPTY_REFUSED
+    after = env.layer(layer_id)
+    assert (after["source_table"], after["revision"]) == (
+        before["source_table"],
+        before["revision"],
+    )
+
+    # By hand it is what the person asked for, and no rows may follow no rows.
+    env.replace(layer_id, env.upload_data(empty, "stops.gpkg"))
+    env.replace(layer_id, env.upload_data(empty, "stops.gpkg"), refuse_empty=True)
+    env.replace(layer_id, env.upload_data(full, "stops.geojson"), refuse_empty=True)
 
 
 def test_a_geometry_family_change_is_refused(env: Env) -> None:

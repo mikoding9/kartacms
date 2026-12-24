@@ -15,6 +15,9 @@
  * - bounds the whole operation (all hops and the body) by one timeout;
  * - bounds the body, after decompression, by `maxBytes`.
  *
+ * `createDownloader` (D-176) does the same for a file too big for memory: it
+ * hands the body over piece by piece.
+ *
  * Any port is allowed: basemap and tile servers often run on 8080 and the
  * like, and the address checks are what protect internal services.
  *
@@ -31,12 +34,15 @@ import { promises as dnsPromises, type LookupAddress, type LookupOptions } from 
 import http from "node:http";
 import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
-import { Writable } from "node:stream";
+import { pipeline as pipelineTo, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import { type AllowPrivate, isAllowedAddress, isMetadataAddress } from "./addresses.js";
 import { HostLimiter } from "./limiter.js";
 import {
+  type Download,
+  type Downloader,
+  type DownloadInit,
   OutboundError,
   type SafeFetcher,
   type SafeFetchInit,
@@ -131,13 +137,13 @@ function checkedRange(
 // ---------------------------------------------------------------------------
 // URL checks
 
-function hostOf(url: URL): string {
+export function hostOf(url: URL): string {
   const h = url.hostname;
   return h.startsWith("[") && h.endsWith("]") ? h.slice(1, -1) : h;
 }
 
 /** Parses and checks a URL's syntax (not its address). */
-function parseUrl(input: string, base?: URL): URL {
+export function parseUrl(input: string, base?: URL): URL {
   let url: URL;
   try {
     url = base ? new URL(input, base) : new URL(input);
@@ -184,7 +190,7 @@ interface CoreOptions {
   limiter?: HostLimiter | undefined;
 }
 
-const blocked = () =>
+export const blocked = () =>
   new OutboundError("blocked_address", "The host resolves to an address that is not allowed.");
 
 /**
@@ -192,7 +198,7 @@ const blocked = () =>
  * address is allowed. Errors are OutboundErrors; Node hands the same object
  * to the request's error event.
  */
-function guardedLookup(
+export function guardedLookup(
   resolveHost: HostResolver,
   allowed: (address: string, hostname: string) => boolean,
 ): LookupFunction {
@@ -267,19 +273,31 @@ class AgentPool {
   }
 }
 
-function createCore(core: CoreOptions): SafeFetcher {
-  const lookup = guardedLookup(core.resolveHost, core.allowed);
+type Allowed = CoreOptions["allowed"];
 
+interface Core extends SafeFetcher {
+  check(url: string, allowed?: Allowed): Promise<void>;
+  /** `ownAllowed` replaces `allowed` for the address's own origin. */
+  download<T>(
+    url: string,
+    init: DownloadInit,
+    consume: (file: Download) => Promise<T>,
+    ownAllowed?: Allowed,
+  ): Promise<T | null>;
+}
+
+function createCore(core: CoreOptions): Core {
   /** Refuses a literal-IP host before any connection is attempted. */
-  function checkLiteralHost(url: URL): void {
+  function checkLiteralHost(url: URL, allowed: Allowed): void {
     const host = hostOf(url);
-    if (isIP(host) !== 0 && !core.allowed(host, host)) throw blocked();
+    if (isIP(host) !== 0 && !allowed(host, host)) throw blocked();
   }
 
   function sendRequest(
     url: URL,
     headers: Record<string, string>,
     signal: AbortSignal,
+    allowed: Allowed,
   ): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
       const transport = url.protocol === "https:" ? https : http;
@@ -292,7 +310,7 @@ function createCore(core: CoreOptions): SafeFetcher {
             // A fresh socket per request runs `lookup` every time; a pooled
             // agent carries the same `lookup` for every socket it opens.
             agent: core.agents ? core.agents.get(url) : false,
-            lookup,
+            lookup: guardedLookup(core.resolveHost, allowed),
             signal,
             headers,
           },
@@ -305,6 +323,18 @@ function createCore(core: CoreOptions): SafeFetcher {
       req.on("error", reject);
       req.end();
     });
+  }
+
+  /** What undoes the answer's Content-Encoding; undefined for a plain body. */
+  function decoderFor(
+    res: http.IncomingMessage,
+  ): zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | undefined {
+    const encoding = (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+    if (encoding === "gzip" || encoding === "x-gzip") return zlib.createGunzip();
+    if (encoding === "deflate") return zlib.createInflate();
+    if (encoding === "br") return zlib.createBrotliDecompress();
+    if (encoding === "identity" || encoding === "") return undefined;
+    throw new OutboundError("bad_body", "The response has an unsupported content encoding.");
   }
 
   async function readBody(
@@ -326,16 +356,7 @@ function createCore(core: CoreOptions): SafeFetcher {
       },
     });
 
-    const encoding = decode
-      ? (res.headers["content-encoding"] ?? "identity").trim().toLowerCase()
-      : "identity";
-    let decoder: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | undefined;
-    if (encoding === "gzip" || encoding === "x-gzip") decoder = zlib.createGunzip();
-    else if (encoding === "deflate") decoder = zlib.createInflate();
-    else if (encoding === "br") decoder = zlib.createBrotliDecompress();
-    else if (encoding !== "identity" && encoding !== "") {
-      throw new OutboundError("bad_body", "The response has an unsupported content encoding.");
-    }
+    const decoder = decode ? decoderFor(res) : undefined;
 
     try {
       if (decoder) await pipeline(res, decoder, sink, { signal });
@@ -388,6 +409,48 @@ function createCore(core: CoreOptions): SafeFetcher {
     return body.subarray(range.offset, range.offset + range.length);
   }
 
+  /**
+   * Sends the request and follows redirects by hand, checking every hop. The
+   * caller reads the answer, or destroys it.
+   */
+  async function follow(
+    start: URL,
+    request: {
+      headers: Record<string, string>;
+      /** Dropped on another origin: a secret in a header never follows a redirect there. */
+      ownOrigin: Record<string, string>;
+      sameOriginOnly?: boolean | undefined;
+      ownAllowed?: Allowed | undefined;
+    },
+    signal: AbortSignal,
+  ): Promise<{ res: http.IncomingMessage; url: URL }> {
+    let url = start;
+    for (let redirects = 0; ; redirects++) {
+      const own = url.origin === start.origin;
+      const allowed = (own ? request.ownAllowed : undefined) ?? core.allowed;
+      checkLiteralHost(url, allowed);
+      const res = await sendRequest(
+        url,
+        { ...request.headers, ...(own ? request.ownOrigin : {}) },
+        signal,
+        allowed,
+      );
+      const location = res.headers.location;
+      if (!REDIRECT_STATUSES.has(res.statusCode ?? 0) || !location) return { res, url };
+      res.destroy();
+      if (redirects >= core.maxRedirects) {
+        throw new OutboundError("too_many_redirects", `More than ${core.maxRedirects} redirects.`);
+      }
+      url = resolveRedirect(url, location);
+      if (request.sameOriginOnly && url.origin !== start.origin) {
+        throw new OutboundError("bad_url", "A redirect to another server is not allowed here.");
+      }
+    }
+  }
+
+  const badStatus = (status: number) =>
+    new OutboundError("bad_status", `The server answered with status ${status}.`, status);
+
   async function fetchOnce(input: string, init: SafeFetchInit = {}): Promise<SafeResponse> {
     const controller = new AbortController();
     const { signal } = controller;
@@ -399,67 +462,42 @@ function createCore(core: CoreOptions): SafeFetcher {
     let consumed = false;
     let release: (() => void) | undefined;
     try {
-      let url = parseUrl(input);
-      const origin = url.origin;
+      const start = parseUrl(input);
       const extra = checkedHeaders(init.headers);
       const range = checkedRange(init.range);
-      if (core.limiter) release = await core.limiter.acquire(hostOf(url), signal);
+      if (core.limiter) release = await core.limiter.acquire(hostOf(start), signal);
       // The timeout runs from when the request may start, not while queued.
       timer = setTimeout(() => controller.abort(), core.timeoutMs);
-      for (let redirects = 0; ; redirects++) {
-        checkLiteralHost(url);
-        const headers: Record<string, string> = {
-          "user-agent": USER_AGENT,
-          accept: init.accept ?? core.accept ?? "*/*",
-          "accept-encoding": range ? "identity" : "gzip, deflate, br",
-          // A secret in a header never follows a redirect to another origin.
-          ...(url.origin === origin ? extra : {}),
-        };
-        if (range) headers.range = `bytes=${range.offset}-${range.offset + range.length - 1}`;
-        res = await sendRequest(url, headers, signal);
-        const status = res.statusCode ?? 0;
-        const location = res.headers.location;
+      const headers: Record<string, string> = {
+        "user-agent": USER_AGENT,
+        accept: init.accept ?? core.accept ?? "*/*",
+        "accept-encoding": range ? "identity" : "gzip, deflate, br",
+      };
+      if (range) headers.range = `bytes=${range.offset}-${range.offset + range.length - 1}`;
+      const answer = await follow(
+        start,
+        { headers, ownOrigin: extra, sameOriginOnly: init.sameOriginOnly },
+        signal,
+      );
+      res = answer.res;
+      const status = res.statusCode ?? 0;
+      if (status < 200 || status > 299) throw badStatus(status);
 
-        if (REDIRECT_STATUSES.has(status) && location) {
-          res.destroy();
-          res = undefined;
-          if (redirects >= core.maxRedirects) {
-            throw new OutboundError(
-              "too_many_redirects",
-              `More than ${core.maxRedirects} redirects.`,
-            );
-          }
-          url = resolveRedirect(url, location);
-          if (init.sameOriginOnly && url.origin !== origin) {
-            throw new OutboundError("bad_url", "A redirect to another server is not allowed here.");
-          }
-          continue;
-        }
+      const declared = Number(res.headers["content-length"]);
+      if (Number.isFinite(declared) && declared > core.maxBytes) throw tooLarge();
 
-        if (status < 200 || status > 299) {
-          throw new OutboundError(
-            "bad_status",
-            `The server answered with status ${status}.`,
-            status,
-          );
-        }
-
-        const declared = Number(res.headers["content-length"]);
-        if (Number.isFinite(declared) && declared > core.maxBytes) throw tooLarge();
-
-        const encoded = range
-          ? "identity"
-          : (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
-        let body = await readBody(res, signal, !range);
-        consumed = true;
-        if (range) body = rangeBody(res, body, range);
-        return {
-          url: url.href,
-          status,
-          headers: toHeaders(res, encoded !== "identity" && encoded !== ""),
-          body,
-        };
-      }
+      const encoded = range
+        ? "identity"
+        : (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+      let body = await readBody(res, signal, !range);
+      consumed = true;
+      if (range) body = rangeBody(res, body, range);
+      return {
+        url: answer.url.href,
+        status,
+        headers: toHeaders(res, encoded !== "identity" && encoded !== ""),
+        body,
+      };
     } catch (err) {
       throw toOutboundError(err, signal.aborted);
     } finally {
@@ -471,7 +509,125 @@ function createCore(core: CoreOptions): SafeFetcher {
     }
   }
 
+  async function check(input: string, allowed: Allowed = core.allowed): Promise<void> {
+    const url = parseUrl(input);
+    checkLiteralHost(url, allowed);
+    const host = hostOf(url);
+    if (isIP(host) !== 0) return;
+    const found = await core.resolveHost(host).catch(() => []);
+    if (found.length === 0) {
+      throw new OutboundError("network", "The host name could not be resolved.");
+    }
+    if (!found.every((a) => allowed(a.address, host))) throw blocked();
+  }
+
+  const download: Core["download"] = async (input, init, consume, ownAllowed) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const abort = () => controller.abort();
+    if (init.signal?.aborted) abort();
+    init.signal?.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, core.timeoutMs);
+    /** Waits for the server, at most `idleTimeoutMs`; every failure is an OutboundError. */
+    async function hear<T>(wait: Promise<T>): Promise<T> {
+      const idle = setTimeout(abort, init.idleTimeoutMs);
+      try {
+        return await wait;
+      } catch (err) {
+        throw toOutboundError(err, signal.aborted);
+      } finally {
+        clearTimeout(idle);
+      }
+    }
+    let res: http.IncomingMessage | undefined;
+    try {
+      const { etag, lastModified } = init.unlessMatches ?? {};
+      // They say nothing secret, so they go along on every hop.
+      const conditional = checkedHeaders({
+        ...(etag ? { "if-none-match": etag } : {}),
+        ...(lastModified ? { "if-modified-since": lastModified } : {}),
+      });
+      const answer = await hear(
+        follow(
+          parseUrl(input),
+          {
+            headers: {
+              "user-agent": USER_AGENT,
+              accept: "*/*",
+              "accept-encoding": "gzip, deflate, br",
+              ...conditional,
+            },
+            ownOrigin: { ...checkedHeaders(init.headers), ...conditional },
+            ownAllowed,
+          },
+          signal,
+        ),
+      );
+      res = answer.res;
+      const status = res.statusCode ?? 0;
+      if (status === 304 && Object.keys(conditional).length > 0) return null;
+      // Only a whole file: not a part of one (206), nor nothing (204).
+      if (status !== 200) throw badStatus(status);
+      const declared = res.headers["content-length"];
+      if (declared !== undefined && Number(declared) > core.maxBytes) throw tooLarge();
+      if (
+        declared === undefined &&
+        !/(^|,)\s*chunked\s*$/i.test(res.headers["transfer-encoding"] ?? "")
+      ) {
+        // The end of such a body is the end of the connection, however it came about.
+        throw new OutboundError(
+          "bad_body",
+          "The server doesn't say how long the file is, so a download cut short would look complete.",
+        );
+      }
+      const decoder = decoderFor(res);
+      // An error of either side reaches the iterator of the last one.
+      const source = decoder ? pipelineTo(res, decoder, () => {}) : res;
+      const body = async function* (): AsyncGenerator<Uint8Array> {
+        const pieces = source[Symbol.asyncIterator]();
+        let total = 0;
+        // Of waiting for the server: what the reader does meanwhile isn't its fault.
+        // Nor is the time before the first piece, when the file is being made:
+        // `hear` limits that.
+        let waitedMs = 0;
+        for (;;) {
+          const asked = performance.now();
+          const piece = await hear(pieces.next() as Promise<IteratorResult<Buffer>>);
+          if (total > 0) waitedMs += performance.now() - asked;
+          if (piece.done) return;
+          total += piece.value.length;
+          if (total > core.maxBytes) throw tooLarge();
+          const { slowest } = init;
+          if (
+            slowest &&
+            waitedMs > slowest.afterMs &&
+            total < (slowest.bytesPerSecond * waitedMs) / 1000
+          ) {
+            throw new OutboundError(
+              "too_slow",
+              `The server sends the file too slowly: less than ${Math.round(slowest.bytesPerSecond / 1000)} KB a second.`,
+            );
+          }
+          yield piece.value;
+        }
+      };
+      return await consume({
+        url: answer.url.href,
+        headers: toHeaders(res, decoder !== undefined),
+        body: body(),
+      });
+    } finally {
+      clearTimeout(timer);
+      init.signal?.removeEventListener("abort", abort);
+      res?.destroy();
+      // Ends a request that is still waiting for its answer.
+      abort();
+    }
+  };
+
   return {
+    check,
+    download,
     fetch: fetchOnce,
     async fetchJson(url, init) {
       const response = await fetchOnce(url, init);
@@ -486,7 +642,7 @@ function createCore(core: CoreOptions): SafeFetcher {
   };
 }
 
-function defaultResolver(): HostResolver {
+export function defaultResolver(): HostResolver {
   return (hostname) => dnsPromises.lookup(hostname, { all: true });
 }
 
@@ -584,7 +740,49 @@ export function createProxyFetcher(
   return { ...pooled, probe, limiter, close: () => agents.destroy() };
 }
 
-function toOutboundError(err: unknown, aborted: boolean): OutboundError {
+/** Settings of `createDownloader` (D-176). */
+export interface DownloaderOptions {
+  /** The whole download, redirects included, and what the caller does with it meanwhile. */
+  timeoutMs: number;
+  /** Largest file, after decompression. */
+  maxBytes: number;
+  /** Default 5: files are often behind a redirect or two. */
+  maxRedirects?: number | undefined;
+  /** Internal hosts for addresses an admin set (KARTA_PROXY_ALLOW_PRIVATE). */
+  allowPrivate: AllowPrivate;
+}
+
+/**
+ * Fetches files for schedules (D-176), a fresh socket per request. Private
+ * addresses are refused at every hop. Only the origin of an address that an
+ * admin approved on an internal host (`byAdmin`) may be one of the operator's
+ * list: a server that is approved can't lead to another one inside.
+ */
+export function createDownloader(
+  options: DownloaderOptions,
+  internals: SafeFetchInternals = {},
+): Downloader {
+  const anywhere = (address: string): boolean =>
+    isAllowedAddress(address, false) ||
+    (internals.allowAddress?.(address) === true && !isMetadataAddress(address));
+  const core = createCore({
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.maxBytes,
+    maxRedirects: options.maxRedirects ?? 5,
+    accept: undefined,
+    resolveHost: internals.lookup ?? defaultResolver(),
+    allowed: anywhere,
+  });
+  const approved: Allowed = (address, hostname) =>
+    anywhere(address) || options.allowPrivate.allows(hostname, address);
+  return {
+    check: (url, { byAdmin }) => core.check(url, byAdmin ? approved : undefined),
+    download: (url, init, consume) =>
+      core.download(url, init, consume, init.byAdmin ? approved : undefined),
+  };
+}
+
+export function toOutboundError(err: unknown, aborted: boolean): OutboundError {
   if (err instanceof OutboundError) return err;
   // Happy eyeballs may wrap the per-address errors.
   if (err instanceof AggregateError) {

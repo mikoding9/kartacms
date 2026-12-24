@@ -67,6 +67,12 @@ const EXPECTED: Record<string, string> = {
   publishLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   listLayerBuilds: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   listLayerFiles: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  getLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  setLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  deleteLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  runLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Of the layers they manage.
+  listScheduleFailures: "ability_required ability_required 2xx 2xx 2xx 2xx",
   // Not a raster: 409 to those who may ask.
   reprocessRaster:
     "manage_required manage_required layer_not_raster layer_not_found manage_required layer_not_raster",
@@ -191,6 +197,17 @@ const EXPECTED: Record<string, string> = {
   addTeamMember: "admin_required admin_required admin_required admin_required admin_required 2xx",
   removeTeamMember:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listWebhooks: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  createWebhook: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  updateWebhook: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteWebhook: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  rotateWebhookSecret:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  testWebhook: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listWebhookDeliveries:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  resendWebhookDelivery:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
   getCatalogueSettings:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   updateCatalogueSettings:
@@ -281,6 +298,7 @@ const LISTS: Record<
     shows: ["job"],
     titled: true,
   },
+  listScheduleFailures: { queries: [""], all: "", shows: ["layer"], titled: true },
   listExports: {
     queries: ["", "?all=true", "?q=$q"],
     all: "?all=true",
@@ -502,11 +520,20 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       ),
     );
 
+  const newSchedule = (layer: string) =>
+    sql(
+      `insert into karta.layer_schedules
+         (layer_id, url, every, last_run_at, last_ended_at, last_status, last_error)
+       values ($1, $2, 'day', now(), now(), 'failed', $3)`,
+      [layer, `https://data.example/${hide(randomUUID())}.geojson`, hide(`broken ${randomUUID()}`)],
+    );
+
   /** One of everything, that the outsider sees nothing of. */
   async function newThings(): Promise<Things> {
     const title = hide(`secret ${randomUUID()}`);
     const layer = await newLayer(null);
     await sql("update karta.layers set title = $1 where id = $2", [title, layer]);
+    await newSchedule(layer);
     const map = await newMap(null);
     await sql("update karta.maps set title = $1 where id = $2", [title, map]);
     return {
@@ -579,6 +606,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       case "layers": {
         if (!route.path.includes(":id")) return {};
         const id = await newLayer(person);
+        if (route.path.includes("/schedule")) await newSchedule(id);
         const styleId = await idOf(
           "insert into karta.styles (layer_id, name, spec) values ($1, 'Second', '{\"layers\":[]}')",
           [id],
@@ -625,6 +653,21 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         return { id: await newPerson() };
       case "teams":
         return { id: await newTeam(), userId: await newPerson() };
+      case "webhooks": {
+        // There can't be many of them.
+        await sql("delete from karta.webhooks");
+        if (!route.path.includes(":id")) return {};
+        const id = await idOf(
+          `insert into karta.webhooks (name, url, secret_ciphertext, events)
+           values ('Hook', 'https://hooks.example/a', '', '{job.failed}')`,
+        );
+        const deliveryId = await idOf(
+          `insert into karta.webhook_deliveries (webhook_id, event, payload, status, attempts)
+           values ($1, 'job.failed', '{}', 'delivered', 1)`,
+          [id],
+        );
+        return { id, deliveryId };
+      }
       default:
         return { token: "nope" };
     }
@@ -654,6 +697,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateLayer: { title: "New title" },
       refreshLayer: {},
       publishLayer: {},
+      setLayerSchedule: { every: "day", atHour: 3 },
       reprocessRaster: { settings: { kind: "imagery" } },
       createStyle: { name: "Third" },
       updateStyle: { name: "Renamed" },
@@ -698,6 +742,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateUser: { name: "Renamed" },
       createTeam: { name: randomUUID() },
       updateTeam: { description: "Changed" },
+      createWebhook: { name: "Hook", url: "https://hooks.example/b", events: ["map.created"] },
+      updateWebhook: { name: "Renamed" },
       updateCatalogueSettings: { enabled: false },
     };
     if (route.operationId === "setLayerThumbnail" || route.operationId === "setMapThumbnail") {

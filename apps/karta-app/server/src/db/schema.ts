@@ -121,6 +121,30 @@ export const jobStatus = karta.enum("job_status", [
   "cancelled",
 ]);
 
+export const scheduleEvery = karta.enum("schedule_every", ["hour", "day", "week"]);
+export const scheduleStatus = karta.enum("schedule_status", [
+  "running",
+  "ok",
+  "unchanged",
+  "failed",
+  // Its job was cancelled: neither a success nor a failure.
+  "cancelled",
+]);
+export const deliveryStatus = karta.enum("delivery_status", ["pending", "delivered", "failed"]);
+
+/** What a webhook can be told of (D-177). */
+export const WEBHOOK_EVENTS = [
+  "layer.created",
+  "layer.updated",
+  "layer.data_changed",
+  "layer.deleted",
+  "map.created",
+  "map.updated",
+  "map.deleted",
+  "job.failed",
+] as const;
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -579,12 +603,19 @@ export const uploads = karta.table(
     // The team that gets the layers made from it (D-169). Null: for admins only,
     // chosen so by an admin, or the team is gone.
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
+    // The layer whose schedule fetched it (D-176); null: a person uploaded it.
+    // Only these are ever deleted by themselves. No foreign key: it says who
+    // made the file, also when the layer is gone.
+    scheduleLayerId: uuid("schedule_layer_id"),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("uploads_storage_key_key").on(t.storageKey),
     index("uploads_created_at_idx").on(t.createdAt),
     index("uploads_team_id_idx").on(t.teamId),
+    index("uploads_schedule_layer_id_idx")
+      .on(t.scheduleLayerId)
+      .where(sql`${t.scheduleLayerId} is not null`),
   ],
 );
 
@@ -940,5 +971,125 @@ export const auditEvents = karta.table(
     index("audit_events_at_idx").on(t.at),
     index("audit_events_entity_type_at_idx").on(t.entityType, t.at),
     index("audit_events_actor_id_at_idx").on(t.actorId, t.at),
+  ],
+);
+
+// --- Automation --------------------------------------------------------------
+
+/** How a layer keeps its data up to date by itself (D-176). At most one per layer. */
+export const layerSchedules = karta.table(
+  "layer_schedules",
+  {
+    layerId: uuid("layer_id")
+      .primaryKey()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    // Where an uploaded layer's file comes from; null for a registered table,
+    // which is refreshed where it is.
+    url: text("url"),
+    // One request header for the address, its value encrypted (secrets.ts).
+    headerName: text("header_name"),
+    secretCiphertext: bytea("secret_ciphertext"),
+    // An admin set this address on an internal host, which
+    // KARTA_PROXY_ALLOW_PRIVATE allows. False for one that anyone could set.
+    addressByAdmin: boolean("address_by_admin").notNull().default(false),
+    // Null: only when someone asks. Times are UTC; the weekday is ISO's, Monday 1.
+    every: scheduleEvery("every"),
+    atMinute: smallint("at_minute").notNull().default(0),
+    atHour: smallint("at_hour").notNull().default(0),
+    onWeekday: smallint("on_weekday").notNull().default(1),
+    // False: turned off, by a person or after too many failures in a row.
+    enabled: boolean("enabled").notNull().default(true),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    // Someone asked for a run now, which no replica has taken yet.
+    runRequestedAt: timestamp("run_requested_at", { withTimezone: true }),
+    // The run under way; null when there is none. Whoever holds it writes to
+    // this row only while it is still theirs.
+    runId: uuid("run_id"),
+    // When the replica that fetches last said so. An old one is a run that died.
+    runSeenAt: timestamp("run_seen_at", { withTimezone: true }),
+    // When the last run started, and when it ended.
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    lastEndedAt: timestamp("last_ended_at", { withTimezone: true }),
+    lastStatus: scheduleStatus("last_status"),
+    // For people; never holds the address or the header.
+    lastError: text("last_error"),
+    failures: integer("failures").notNull().default(0),
+    // The job a run started: the run's outcome is the job's.
+    jobId: uuid("job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    // Of the last file a run loaded, to skip one that hasn't changed. They count
+    // only while the layer's data comes from that upload: not when its job
+    // failed, nor after someone replaced the data by hand.
+    fileUploadId: uuid("file_upload_id"),
+    etag: text("etag"),
+    lastModified: text("last_modified"),
+    contentSha256: text("content_sha256"),
+    setBy: uuid("set_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("layer_schedules_next_run_at_idx").on(t.nextRunAt).where(sql`${t.enabled}`),
+    check("layer_schedules_at_minute", sql`${t.atMinute} between 0 and 59`),
+    check("layer_schedules_at_hour", sql`${t.atHour} between 0 and 23`),
+    check("layer_schedules_on_weekday", sql`${t.onWeekday} between 1 and 7`),
+    check(
+      "layer_schedules_header",
+      sql`(${t.headerName} is null) = (${t.secretCiphertext} is null) and (${t.headerName} is null or ${t.url} is not null)`,
+    ),
+  ],
+);
+
+/** An address that is told what changed (D-177). */
+export const webhooks = karta.table("webhooks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  // The signing secret, encrypted (secrets.ts); shown once.
+  secretCiphertext: bytea("secret_ciphertext").notNull(),
+  events: text("events").array().$type<WebhookEvent[]>().notNull(),
+  // Only these layers' events; null: every layer's. No foreign key, so that a
+  // chosen layer's own deletion is still told. Map events don't look at it.
+  layerIds: uuid("layer_ids").array(),
+  enabled: boolean("enabled").notNull().default(true),
+  // Since when every delivery has failed; null after one that worked.
+  failingSince: timestamp("failing_since", { withTimezone: true }),
+  // Set when kartaCMS turned it off itself.
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  ...timestamps,
+});
+
+/**
+ * One message to one webhook, written by triggers in the transaction of the
+ * change it tells of. Its id is the message's `webhook-id`.
+ */
+export const webhookDeliveries = karta.table(
+  "webhook_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    webhookId: uuid("webhook_id")
+      .notNull()
+      .references((): AnyPgColumn => webhooks.id, { onDelete: "cascade" }),
+    event: text("event").$type<WebhookEvent | "test">().notNull(),
+    // The layer, map or job it is about; null for a test.
+    subjectId: uuid("subject_id"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: deliveryStatus("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    responseStatus: integer("response_status"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("webhook_deliveries_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("webhook_deliveries_webhook_id_created_at_idx").on(t.webhookId, t.createdAt),
+    index("webhook_deliveries_created_at_idx").on(t.createdAt),
+    // Several data changes of a layer that wait to be told are one message.
+    uniqueIndex("webhook_deliveries_waiting_key")
+      .on(t.webhookId, t.subjectId)
+      .where(
+        sql`${t.event} = 'layer.data_changed' and ${t.status} = 'pending' and ${t.attempts} = 0`,
+      ),
   ],
 );

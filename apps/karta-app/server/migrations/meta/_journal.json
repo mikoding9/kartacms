@@ -239,6 +239,20 @@
       "when": 1798066927121,
       "tag": "0033_map_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798068411506,
+      "tag": "0034_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798068511023,
+      "tag": "0035_webhook_triggers",
+      "breakpoints": true
     }
   ]
 }

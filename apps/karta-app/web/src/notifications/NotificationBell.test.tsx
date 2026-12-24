@@ -97,6 +97,8 @@ describe("NotificationBell (D-145)", () => {
     expect(url.searchParams.get("sort")).toBe("-finished");
     expect(url.searchParams.get("status")).toBe("succeeded,failed");
     expect(url.searchParams.get("mine")).toBeNull();
+    // What schedules did without trouble stays out (D-176).
+    expect(url.searchParams.get("routine")).toBe("false");
 
     const user = userEvent.setup();
     await user.click(bell);
@@ -127,6 +129,7 @@ describe("NotificationBell (D-145)", () => {
     const list = await screen.findByRole("list", { name: "Finished work" });
     expect(within(list).getByRole("link")).toHaveAttribute("href", "/jobs/j1");
     expect(calls.some((call) => call.path === "/api/exports")).toBe(false);
+    expect(calls.some((call) => call.path === "/api/webhooks")).toBe(false);
   });
 
   it("lists other users' own exports, not jobs, and starts with nothing unread", async () => {
@@ -171,6 +174,54 @@ describe("NotificationBell (D-145)", () => {
     expect(screen.getAllByText("Vector ingest finished")).toHaveLength(1);
     expect(screen.queryByText("Vector ingest failed")).toBeNull();
     expect(screen.getByRole("link", { name: "View job" })).toHaveAttribute("href", "/jobs/mine");
+  });
+
+  it("tells of failed schedules once each, and admins of webhooks turned off (D-176, D-177)", async () => {
+    localStorage.setItem(seenKey(ADMIN.id), SEEN);
+    const failure = (id: string, overrides: object) => ({
+      layer: { id, slug: id, title: id },
+      endedAt: "2026-12-21T09:00:00Z",
+      error: "The address answered 404.",
+      failures: 1,
+      stopped: false,
+      jobId: null,
+      ...overrides,
+    });
+    stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": {
+        body: { jobs: [job({ id: "j1", status: "failed", createdBy: null })], total: 1 },
+      },
+      "GET /api/schedules/failures": {
+        body: {
+          failures: [
+            failure("Roads", { jobId: "j1" }),
+            failure("Rivers", { stopped: true, failures: 10 }),
+          ],
+        },
+      },
+      "GET /api/webhooks": {
+        body: {
+          webhooks: [
+            { id: "w1", name: "Portal", stopped: true, stoppedAt: "2026-12-21T11:00:00Z" },
+            { id: "w2", name: "Fine", stopped: false, stoppedAt: null },
+          ],
+        },
+      },
+    });
+    renderBell();
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Notifications, 3 unread" }));
+    const list = await screen.findByRole("list", { name: "Finished work" });
+    expect(
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/settings/webhooks/w1", "/layers/Roads", "/layers/Rivers"]);
+    expect(within(list).getByText("The webhook Portal was turned off")).toBeInTheDocument();
+    expect(within(list).getByText("Scheduled refresh of Roads failed")).toBeInTheDocument();
+    expect(within(list).getByText("The schedule of Rivers stopped")).toBeInTheDocument();
   });
 
   it("does not toast a job whose page is open", async () => {

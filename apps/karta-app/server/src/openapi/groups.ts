@@ -19,6 +19,7 @@ import { layerDocs } from "../routes/layers.js";
 import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
+import { scheduleDocs } from "../routes/schedules.js";
 import { settingsDocs } from "../routes/settings.js";
 import { statsDocs } from "../routes/stats.js";
 import { styleDocs } from "../routes/styles.js";
@@ -27,6 +28,7 @@ import { thumbnailDocs } from "../routes/thumbnails.js";
 import { tileTokenDocs } from "../routes/tile-tokens.js";
 import { uploadDocs } from "../routes/uploads.js";
 import { userDocs } from "../routes/users.js";
+import { webhookDocs } from "../routes/webhooks.js";
 import { VERSION } from "../version.js";
 import { authDocs } from "./auth-docs.js";
 import { buildDocument } from "./document.js";
@@ -147,6 +149,10 @@ export const API_GROUP: DocGroup = {
       description: "Teams, which layer permissions, row rules and map shares are given to.",
     },
     {
+      name: "Webhooks",
+      description: "Addresses that are told what changed, and what was sent to them. Admins only.",
+    },
+    {
       name: "Settings",
       description: "Instance settings, such as the public catalogue. Admins only.",
     },
@@ -160,6 +166,7 @@ export const API_GROUP: DocGroup = {
       ...authDocs,
       ...userDocs,
       ...layerDocs,
+      ...scheduleDocs,
       ...itemDocs,
       ...remoteDocs,
       ...styleDocs,
@@ -173,6 +180,7 @@ export const API_GROUP: DocGroup = {
       ...apiKeyDocs,
       ...tileTokenDocs,
       ...teamDocs,
+      ...webhookDocs,
       ...settingsDocs,
       ...auditDocs,
       ...thumbnailDocs,

@@ -1,18 +1,30 @@
-import { randomUUID } from "node:crypto";
-import { and, count, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  notInArray,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { visibleJobs } from "../jobs/access.js";
-import type { DbOrTx, JobJson, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobJson, JobRow, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import { assertManages, manageRequired } from "../permissions/manage.js";
 import { managesLayerSql, readsLayerSql } from "../permissions/managed.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { createSemaphore } from "../semaphore.js";
-import type { Storage } from "../storage/types.js";
+import { chunked } from "../storage/storage.js";
+import type { Storage, UploadedPart } from "../storage/types.js";
 import {
   assertUpload,
   assertUploadTeam,
@@ -266,7 +278,7 @@ export async function checkSourceSrid(tx: DbOrTx, srid: number): Promise<void> {
 }
 
 /** The jobs that replace or build a layer's data: one at a time per layer (D-116). */
-const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build"];
+export const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build"];
 
 /** `assertManages` for the layer a request's body names: 422 when they can't see it, like checkReplace. */
 async function assertReplaces(
@@ -338,6 +350,87 @@ export async function checkReplace(
   }
 }
 
+/** Marks a stored upload as sent; undefined when it is no longer pending. */
+async function markUploaded(tx: DbOrTx, id: string): Promise<UploadRow | undefined> {
+  const [done] = await tx
+    .update(schema.uploads)
+    .set({ status: "uploaded", multipartUploadId: null, error: null })
+    .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
+    .returning();
+  return done;
+}
+
+/**
+ * Records the job that loads an upload: a raster is inspected and processed by
+ * one job; the worker creates the layer, published, when it completes (D-103,
+ * D-105), or swaps the replaced layer's build (D-116).
+ */
+function recordLoad(
+  tx: DbOrTx,
+  jobs: Pick<JobService, "record">,
+  upload: UploadRow,
+  load: {
+    kind: UploadKind;
+    replace: ReplaceTarget | undefined;
+    keepRowRules: boolean;
+    /** Fail rather than replace rows with none (D-176). */
+    refuseEmpty?: boolean | undefined;
+    sourceSrid: number | undefined;
+    createdBy: string | null;
+  },
+): Promise<JobRow> {
+  const { kind, replace, createdBy } = load;
+  const layerId = replace?.layerId.toLowerCase();
+  const common = { uploadId: upload.id, layerId: layerId ?? null, createdBy };
+  // A replace gives no team anything: the layer has its permissions.
+  const team = !layerId && upload.teamId ? { team_id: upload.teamId } : {};
+  if (kind === "raster") {
+    return jobs.record(tx, {
+      type: "raster_build",
+      payload: layerId
+        ? { upload_id: upload.id, layer_id: layerId }
+        : { upload_id: upload.id, ...team },
+      ...common,
+    });
+  }
+  return jobs.record(tx, {
+    type: "vector_ingest",
+    payload: {
+      upload_id: upload.id,
+      // Optional fields only when given: no nulls, no false (D-117).
+      ...(layerId ? { layer_id: layerId } : team),
+      ...(replace?.sourceTable !== undefined ? { source_table: replace.sourceTable } : {}),
+      ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
+      ...(replace && load.keepRowRules ? { keep_row_rules: true } : {}),
+      ...(replace && load.refuseEmpty ? { refuse_empty: true } : {}),
+      ...(load.sourceSrid !== undefined ? { source_srid: load.sourceSrid } : {}),
+    },
+    ...common,
+  });
+}
+
+/** A file the server fetches itself (D-176). */
+export interface IncomingFile {
+  filename: string;
+  contentType: string;
+  /** Whose upload it is; null: for admins only. */
+  teamId: string | null;
+  /** The layer whose schedule fetches it. */
+  scheduleLayerId: string;
+  /** Throws when the file is cut short: only one read to its end is stored. */
+  body: AsyncIterable<Uint8Array>;
+  /** Of the file the layer has: the same one is not stored again. */
+  knownSha256: string | null;
+}
+
+/** How a file that the server fetched replaces a layer's data. */
+export interface SystemReplace {
+  layerId: string;
+  kind: UploadKind;
+  sourceTable?: string | undefined;
+  sourceSrid?: number | undefined;
+}
+
 /**
  * Every method that takes a person checks what they may do (D-169; see
  * access.ts), for a change inside its transaction.
@@ -365,6 +458,20 @@ export interface UploadService {
     sourceSrid?: number | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string, user: UploadUser): Promise<UploadJson>;
+  /**
+   * Stores a file the server fetches (D-176) as a pending upload that nobody
+   * started, a part at a time, never all of it in memory. Resolves to null, with
+   * nothing kept, when it is the known one.
+   */
+  receive(file: IncomingFile): Promise<{ id: string; sha256: string } | null>;
+  /**
+   * In the caller's transaction, what `complete` with `replace` does for a
+   * person, as the server itself: it locks the layer, and never removes a row
+   * rule or a setting. Enqueue the job after the commit.
+   */
+  recordReplace(tx: DbOrTx, id: string, replace: SystemReplace): Promise<JobRow>;
+  /** Gives up a received upload that no job will read. Never throws. */
+  discard(id: string): Promise<void>;
   /**
    * Aborts uploads still pending `olderThanMs` after their last change (D-155).
    * One that fails is logged and tried again next time. Resolves to how many
@@ -394,6 +501,22 @@ export interface UploadService {
   deleteLateFiles(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /** `delete`, with any failure logged: false when the file was kept. */
   tryDelete(id: string, user: UploadUser): Promise<boolean>;
+  /**
+   * Deletes what the layer's schedule fetched before `currentId`, except the
+   * last file that was loaded before it (D-176): never one that a person
+   * uploaded, nor one that `delete` would keep. A failure is logged and tried
+   * again next time. Resolves to how many it deleted.
+   */
+  tidyScheduled(
+    layerId: string,
+    currentId: string,
+    signal?: AbortSignal | undefined,
+  ): Promise<number>;
+  /**
+   * Deletes what schedules fetched for layers that are gone, or that have no
+   * schedule any more, as `tidyScheduled` does. The file in use stays.
+   */
+  deleteLeftScheduled(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /** An admin sees every upload; anyone else those of their teams. */
   list(filter: UploadFilter, user: UploadUser): Promise<{ uploads: UploadJson[]; total: number }>;
   /** With the jobs and layers of it that the person may see. */
@@ -544,6 +667,18 @@ export function createUploadService(
     return aborted;
   }
 
+  async function discard(id: string): Promise<void> {
+    try {
+      await storageTransaction(async (tx) => {
+        const upload = await lock(tx, id);
+        if (upload.status === "pending") await abortLocked(tx, upload);
+      });
+    } catch (e) {
+      // Still pending: the abandoned-upload pass takes it (D-155).
+      log(`Could not give up upload ${id}; it is tried again later: ${String(e)}`);
+    }
+  }
+
   /** 409 upload_in_use when a layer (other than `exceptLayer`) or an unfinished job needs the file. */
   async function refuseInUse(
     tx: DbOrTx,
@@ -593,13 +728,14 @@ export function createUploadService(
     );
   }
 
-  async function deleteUpload(id: string, user: UploadUser): Promise<void> {
+  /** `user` null: the server itself, tidying up. */
+  async function deleteUpload(id: string, user: UploadUser | null): Promise<void> {
     await storageTransaction(async (tx) => {
-      const rights = await check(tx, id, user, "delete");
+      const rights = user && (await check(tx, id, user, "delete"));
       // The lock holds off whatever would use the file: a layer or a job that
       // references the upload needs a key-share lock on this row.
       const upload = await lock(tx, id);
-      assertUpload(rights, upload, "delete");
+      if (rights) assertUpload(rights, upload, "delete");
       // With the record gone, nothing would find a file that arrives later.
       if (upload.status === "pending") {
         throw new ApiError(
@@ -618,11 +754,29 @@ export function createUploadService(
           "The upload was aborted a moment ago and may still be arriving. Try again in an hour.",
         );
       }
-      await refuseInUse(tx, upload.id, user);
+      await refuseInUse(tx, upload.id, user ?? { id: "", isAdmin: true });
       await tx.delete(schema.uploads).where(eq(schema.uploads.id, upload.id));
       // Last, so a storage failure brings the record back.
       await deleteStored(upload);
     });
+  }
+
+  /** Files that schedules fetched, best effort: how many went. */
+  async function deleteScheduled(
+    files: { id: string }[],
+    signal: AbortSignal | undefined,
+  ): Promise<number> {
+    let count = 0;
+    for (const { id } of files) {
+      if (signal?.aborted) break;
+      try {
+        await deleteUpload(id, null);
+        count++;
+      } catch (e) {
+        log(`Could not delete upload ${id} of a schedule; it is tried again later: ${String(e)}`);
+      }
+    }
+    return count;
   }
 
   function partCountOf(upload: UploadRow): number {
@@ -824,49 +978,18 @@ export function createUploadService(
         }
         // Held before the upload's row is locked.
         const rights = await uploadRights(tx, user);
-        const [done] = await tx
-          .update(schema.uploads)
-          .set({ status: "uploaded", multipartUploadId: null, error: null })
-          .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-          .returning();
+        const done = await markUploaded(tx, id);
         if (!done) return undefined;
         // Still in the team that gets the new layers.
         assertUpload(rights, done, "send");
-        const layerId = replace?.layerId.toLowerCase();
-        // A replace gives no team anything: the layer has its permissions.
-        const team = !layerId && done.teamId ? { team_id: done.teamId } : {};
-        // A raster is inspected and processed by one job; the worker creates
-        // the layer, published, when it completes (D-103, D-105), or swaps
-        // the replaced layer's build (D-116).
-        const job =
-          kind === "raster"
-            ? await jobs.record(tx, {
-                type: "raster_build",
-                payload: layerId
-                  ? { upload_id: id, layer_id: layerId }
-                  : { upload_id: id, ...team },
-                uploadId: id,
-                layerId: layerId ?? null,
-                createdBy: user.id,
-              })
-            : await jobs.record(tx, {
-                type: "vector_ingest",
-                payload: {
-                  upload_id: id,
-                  // Optional fields only when given: no nulls, no false (D-117).
-                  ...(layerId ? { layer_id: layerId } : team),
-                  ...(replace?.sourceTable !== undefined
-                    ? { source_table: replace.sourceTable }
-                    : {}),
-                  ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
-                  // Only an admin removes a row rule (D-169), and not with a key (D-172).
-                  ...(replace && (!isAdmin || user.key) ? { keep_row_rules: true } : {}),
-                  ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
-                },
-                uploadId: id,
-                layerId: layerId ?? null,
-                createdBy: user.id,
-              });
+        const job = await recordLoad(tx, jobs, done, {
+          kind,
+          replace,
+          // Only an admin removes a row rule (D-169), and not with a key (D-172).
+          keepRowRules: !isAdmin || Boolean(user.key),
+          sourceSrid,
+          createdBy: user.id,
+        });
         return { done, job };
       }).catch(async (e: unknown) => {
         // Refused (say, under the layer's lock): the stored file is whole and
@@ -905,6 +1028,98 @@ export function createUploadService(
         return toJson(tx, await abortLocked(tx, upload));
       });
     },
+
+    async receive(file) {
+      const id = randomUUID();
+      const storageKey = `uploads/${id}/${cleanFilename(file.filename)}`;
+      const { contentType } = file;
+      const hash = createHash("sha256");
+      const partSize = partSizeFor(settings.maxBytes, settings.partSize);
+      const insert = (values: { size: number; multipartUploadId?: string }) =>
+        db.insert(schema.uploads).values({
+          id,
+          storageKey,
+          filename: file.filename,
+          contentType,
+          status: "pending",
+          partSize: values.multipartUploadId ? partSize : null,
+          uploadedBy: null,
+          teamId: file.teamId,
+          scheduleLayerId: file.scheduleLayerId,
+          ...values,
+        });
+      let multipartId: string | undefined;
+      let recorded = false;
+      let size = 0;
+      try {
+        const parts: UploadedPart[] = [];
+        const send = async (part: Uint8Array) => {
+          if (multipartId === undefined) {
+            multipartId = await storage.createMultipartUpload(storageKey, { contentType });
+            // Before the parts: if this process dies, the abandoned-upload pass finds them (D-155).
+            await insert({ size: 0, multipartUploadId: multipartId });
+            recorded = true;
+          }
+          parts.push(await storage.uploadPart(storageKey, multipartId, parts.length + 1, part));
+        };
+        // One part is held back: a file that fits in one is sent whole.
+        let held: Uint8Array | undefined;
+        for await (const part of chunked(file.body, partSize)) {
+          if (held) await send(held);
+          hash.update(part);
+          size += part.byteLength;
+          held = part;
+        }
+        if (!held) throw new ApiError(400, "empty_file", "The file is empty.");
+        const sha256 = hash.digest("hex");
+        if (sha256 === file.knownSha256) {
+          if (multipartId !== undefined) {
+            await storage.abortMultipartUpload(storageKey, multipartId);
+            await db.delete(schema.uploads).where(eq(schema.uploads.id, id));
+          }
+          return null;
+        }
+        if (multipartId === undefined) {
+          await insert({ size });
+          recorded = true;
+          await storage.put(storageKey, held, { contentType });
+        } else {
+          await send(held);
+          await storage.completeMultipartUpload(storageKey, multipartId, parts);
+        }
+        const head = await storage.head(storageKey);
+        if (head?.size !== size) {
+          throw new Error(`Storage has ${head?.size ?? "no"} bytes of a file of ${size}.`);
+        }
+        await db
+          .update(schema.uploads)
+          .set({ size, multipartUploadId: null, partSize: null })
+          .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")));
+        return { id, sha256 };
+      } catch (e) {
+        if (recorded) await discard(id);
+        else if (multipartId !== undefined) {
+          await storage.abortMultipartUpload(storageKey, multipartId).catch(() => {});
+        }
+        throw e;
+      }
+    },
+
+    async recordReplace(tx, id, { layerId, kind, sourceTable, sourceSrid }) {
+      await checkReplace(tx, layerId, kind, { lock: true });
+      const done = await markUploaded(tx, id);
+      if (!done) throw notPending(await load(id));
+      return recordLoad(tx, jobs, done, {
+        kind,
+        replace: { layerId, sourceTable },
+        keepRowRules: true,
+        refuseEmpty: true,
+        sourceSrid,
+        createdBy: null,
+      });
+    },
+
+    discard,
 
     async abortAbandoned({ olderThanMs, signal }) {
       const abandoned = and(
@@ -974,7 +1189,7 @@ export function createUploadService(
       return count;
     },
 
-    delete: deleteUpload,
+    delete: (id, user) => deleteUpload(id, user),
 
     async checkUnused(id, exceptLayer, user) {
       const upload = await load(id);
@@ -999,6 +1214,54 @@ export function createUploadService(
         log(`Could not delete upload ${id} with its layer; the file is kept: ${String(e)}`);
         return false;
       }
+    },
+
+    async tidyScheduled(layerId, currentId, signal) {
+      const u = schema.uploads;
+      const older = await db
+        .select({
+          id: u.id,
+          loaded: sql<boolean>`exists (select 1 from ${schema.jobs} j
+            where j.upload_id = ${u}.id and j.status = 'succeeded'
+              and j.type = any(${sql.param(REPLACE_JOB_TYPES)}::text[]))`,
+        })
+        .from(u)
+        .where(
+          and(
+            eq(u.scheduleLayerId, layerId),
+            // A run that has begun since is no concern of this one.
+            sql`${u.createdAt} < (select c.created_at from ${u} c where c.id = ${currentId}::uuid)`,
+            // Those have no file; their own passes see to them.
+            notInArray(u.status, ["pending", "aborted"]),
+          ),
+        )
+        .orderBy(desc(u.createdAt), desc(u.id));
+      const before = older.find((o) => o.loaded)?.id;
+      return deleteScheduled(
+        older.filter((o) => o.id !== before),
+        signal,
+      );
+    },
+
+    async deleteLeftScheduled({ signal } = {}) {
+      const u = schema.uploads;
+      const left = await db
+        .select({ id: u.id })
+        .from(u)
+        .where(
+          and(
+            isNotNull(u.scheduleLayerId),
+            notInArray(u.status, ["pending", "aborted"]),
+            sql`not exists (select 1 from ${schema.layerSchedules} s
+              where s.layer_id = ${u}.schedule_layer_id)`,
+            // The delete looks again; this only spares it the attempt.
+            sql`not exists (select 1 from ${schema.layers} l where l.upload_id = ${u}.id)`,
+            sql`not exists (select 1 from ${schema.jobs} j
+              where j.upload_id = ${u}.id and j.status in ('queued', 'running'))`,
+          ),
+        )
+        .orderBy(u.createdAt);
+      return deleteScheduled(left, signal);
     },
 
     async list(filter, user) {

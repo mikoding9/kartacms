@@ -53,6 +53,7 @@ function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
+    [`GET ${PATH}/schedule`]: { body: { schedule: null } },
     [`GET ${PATH}/edits`]: { body: { edits: [], next: null } },
     [`GET ${PATH}/feature-settings`]: {
       body: {
@@ -500,9 +501,20 @@ describe("LayerDetailPage", () => {
     );
   });
 
+  it("shows the schedule to whoever manages the layer, and not for remote layers (D-176)", async () => {
+    renderDetail();
+    expect(await screen.findByRole("heading", { name: "Refresh on a schedule" })).toBeVisible();
+    cleanup();
+    const remote = { ...layer, sourceType: "remote" as const };
+    const { calls } = renderDetail({ [`GET ${PATH}`]: { body: { layer: remote } } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("heading", { name: "Refresh on a schedule" })).toBeNull();
+    expect(calls.some((call) => call.path.endsWith("/schedule"))).toBe(false);
+  });
+
   it("is read-only for non-admins: overview and styles, no change actions (D-085)", async () => {
     user.canAdminister = false;
-    renderDetail({
+    const { calls } = renderDetail({
       [`GET ${PATH}`]: { body: { layer: { ...layer, ...UNMANAGED, access: "rows" } } },
     });
     await screen.findByRole("heading", { name: "Country borders" });
@@ -511,6 +523,7 @@ describe("LayerDetailPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Rows limited")).toBeInTheDocument();
     expect(await screen.findByTestId("layer-map")).toBeInTheDocument();
+    expect(calls.some((call) => call.path.endsWith("/schedule"))).toBe(false);
     for (const name of ["Refresh", "Rebuild", "Delete", "Save", "Save zoom range"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }

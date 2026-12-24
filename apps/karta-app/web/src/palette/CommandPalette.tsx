@@ -244,6 +244,14 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         needs: "administer",
       },
       {
+        id: "action:new-webhook",
+        group: "Actions",
+        label: "New webhook",
+        keywords: "add create integration",
+        href: "/settings/webhooks?add=1",
+        needs: "administer",
+      },
+      {
         id: "action:theme-light",
         group: "Actions",
         label: "Switch to light theme",

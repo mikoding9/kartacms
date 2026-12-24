@@ -68,6 +68,7 @@ const notUsed = () => Promise.reject(new Error("not used by the fake storage"));
 
 export function fakeStorage(): FakeStorage {
   let n = 0;
+  const sent = new Map<string, Uint8Array[]>();
   const s: FakeStorage = {
     objects: new Map(),
     bodies: new Map(),
@@ -128,12 +129,21 @@ export function fakeStorage(): FakeStorage {
       s.presigned.push({ kind: "part", key, options });
       return `https://storage.test/${key}?uploadId=${uploadId}&partNumber=${partNumber}`;
     },
+    async uploadPart(key, uploadId, partNumber, body) {
+      if (s.multipart.get(uploadId) !== key) throw new Error("NoSuchUpload");
+      const parts = sent.get(uploadId) ?? [];
+      parts[partNumber - 1] = body.slice();
+      sent.set(uploadId, parts);
+      return { partNumber, etag: `part-${partNumber}` };
+    },
     async completeMultipartUpload(key, uploadId, parts) {
       if (s.multipart.get(uploadId) !== key) throw new Error("NoSuchUpload");
       if (parts.some((p) => p.etag === "bad")) throw new Error("InvalidPart");
       s.multipart.delete(uploadId);
       s.completed.push({ key, uploadId, parts });
-      s.objects.set(key, s.completedSize ?? 0);
+      const body = Buffer.concat(sent.get(uploadId) ?? []);
+      if (body.length > 0) s.bodies.set(key, new Uint8Array(body));
+      s.objects.set(key, s.completedSize ?? body.length);
       return { etag: "etag-mp" };
     },
     async abortMultipartUpload(key, uploadId) {

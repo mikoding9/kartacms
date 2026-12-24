@@ -20,6 +20,7 @@ export type OutboundErrorCode =
   | "bad_url" // not http(s), credentials in the URL, unparsable
   | "blocked_address" // resolves to an address that is not allowed
   | "timeout"
+  | "too_slow" // a download below its least speed (D-176)
   | "too_large"
   | "too_many_redirects"
   | "bad_status" // a final status outside 200-299
@@ -78,4 +79,50 @@ export interface SafeFetcher {
   fetch(url: string, init?: SafeFetchInit): Promise<SafeResponse>;
   /** fetch, then JSON.parse of the body as UTF-8; a parse failure is bad_body. */
   fetchJson(url: string, init?: SafeFetchInit): Promise<{ url: string; json: unknown }>;
+}
+
+/** Options of one download (D-176). */
+export interface DownloadInit {
+  /**
+   * An admin approved the address on an internal host, so the operator's list
+   * applies to it: to its own origin only, never to where it redirects.
+   */
+  byAdmin: boolean;
+  /** Checked and dropped on another origin, as in SafeFetchInit. */
+  headers?: Record<string, string> | undefined;
+  /** What the last file came with: an unchanged one is then not sent again. */
+  unlessMatches?: { etag: string | null; lastModified: string | null } | undefined;
+  /** How long the server may say nothing, before its answer or in the middle of the file. */
+  idleTimeoutMs: number;
+  /** The least average speed once the server has been sending for `afterMs`. */
+  slowest?: { bytesPerSecond: number; afterMs: number } | undefined;
+  /** Aborts the download; reported as a timeout. */
+  signal?: AbortSignal | undefined;
+}
+
+/** A file on its way in. */
+export interface Download {
+  /** The URL that answered, after redirects. */
+  url: string;
+  headers: Headers;
+  /**
+   * The file, decompressed. It throws an OutboundError when the file is cut
+   * short, too large or too slow: only a body read to its end is whole.
+   */
+  body: AsyncIterable<Uint8Array>;
+}
+
+export interface Downloader {
+  /** Refuses an address the guard would refuse now, without a request to it. */
+  check(url: string, options: { byAdmin: boolean }): Promise<void>;
+  /**
+   * Hands the file to `consume` as it arrives and resolves to its result; null,
+   * without calling it, when the server says the file hasn't changed. Errors of
+   * `consume` pass through; all others are OutboundErrors.
+   */
+  download<T>(
+    url: string,
+    init: DownloadInit,
+    consume: (file: Download) => Promise<T>,
+  ): Promise<T | null>;
 }

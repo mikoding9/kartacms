@@ -25,13 +25,16 @@ import { JobEventHub } from "../jobs/events.js";
 import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
 import { createMapService } from "../maps/service.js";
+import { parseAllowPrivate } from "../net/addresses.js";
 import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
+import { createDownloader } from "../net/safe-fetch.js";
 import { createPermissionService } from "../permissions/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { createRemoteService } from "../remote/service.js";
 import { apiRoutes } from "../routes/api.js";
 import { pubRoutes } from "../routes/pub.js";
+import { createScheduleService } from "../schedules/service.js";
 import { createSecretBox } from "../secrets.js";
 import { createStatsService } from "../stats/service.js";
 import { createStyleService } from "../styles/service.js";
@@ -39,6 +42,8 @@ import { createTeamService } from "../teams/service.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
 import { createUserService } from "../users/service.js";
+import { createWebhookSender } from "../webhooks/sender.js";
+import { createWebhookService } from "../webhooks/service.js";
 import { noBundledGlyphs, unusedService } from "./catalog.js";
 import { fakeQueue, fakeStorage } from "./fakes.js";
 import type { TestDatabase } from "./pg.js";
@@ -57,6 +62,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const storage = fakeStorage();
   const events = new JobEventHub();
   const jobs = createJobService(db, queue);
+  const uploads = createUploadService(db, storage, jobs, { maxBytes: 1024 ** 3, log: () => {} });
   const maps = createMapService(db);
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
@@ -78,6 +84,10 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       },
     },
   } as unknown as Auth;
+  // Webhooks with a key of their own, and a receiver that takes everything (D-177).
+  const webhookSecrets = createSecretBox({ key: Buffer.alloc(32, 7) });
+  const webhookPoster = { check: async () => {}, post: async () => ({ status: 204 }) };
+  const webhookSender = createWebhookSender(db, { poster: webhookPoster, secrets: webhookSecrets });
   const app = new Hono();
   app.route(
     "/api",
@@ -86,7 +96,15 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       resolveUser: sessionResolver(session, db),
       publicAppUrl: TEST_APP_URL,
       registry,
-      uploads: createUploadService(db, storage, jobs, { maxBytes: 1024 ** 3, log: () => {} }),
+      uploads,
+      schedules: createScheduleService(db, {
+        // Names resolve to a public address; literal ones are judged as they are.
+        downloader: createDownloader(
+          { timeoutMs: 1000, maxBytes: 1024 ** 3, allowPrivate: parseAllowPrivate("10.1.2.3") },
+          { lookup: async () => [{ address: "8.8.8.8", family: 4 }] },
+        ),
+        secrets: createSecretBox({ key: Buffer.alloc(32, 7) }),
+      }),
       jobs,
       events,
       tokens,
@@ -133,6 +151,11 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
       audit: createAuditService(db),
+      webhooks: createWebhookService(db, {
+        secrets: webhookSecrets,
+        poster: webhookPoster,
+        sender: webhookSender,
+      }),
       stats: createStatsService(db),
       log: () => {},
     }),
@@ -157,7 +180,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       },
     }),
   );
-  return { app, queue, storage, events, jobs, registry, permissions, apiKeys, tokens };
+  return { app, queue, storage, events, jobs, uploads, registry, permissions, apiKeys, tokens };
 }
 
 /** An upload table with two points and its layer, as `vector_ingest` makes them (D-049, D-127). */

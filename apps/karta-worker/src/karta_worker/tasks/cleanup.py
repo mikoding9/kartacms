@@ -1,6 +1,6 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
-Decisions D-052, D-081, D-100, D-117, D-123, D-145 and D-157.
+Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157 and D-177.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -45,6 +45,9 @@ for none) and records its own job row of type ``cleanup`` with no layer.
 8. **Old audit events** (D-145): rows of ``karta.audit_events`` older than
    ``KARTA_AUDIT_RETENTION_DAYS`` (365 by default; ``0`` keeps them forever),
    in one statement. Skipped in a scoped run (tests).
+9. **Old webhook deliveries** (D-177): rows of ``karta.webhook_deliveries``
+   made more than 30 days ago, but never one that is still to be sent. Skipped
+   in a scoped run (tests).
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -195,6 +198,13 @@ WHERE NOT EXISTS (
 """
 # The audit log (D-145): karta-app only appends; the worker deletes old rows.
 DELETE_AUDIT_SQL = "DELETE FROM karta.audit_events WHERE at < now() - make_interval(days => %s)"
+# Webhook deliveries (D-177). The worker may read only these two columns. A pending one
+# is locked by changes that add to it, so it is left alone, which also avoids waiting.
+WEBHOOK_DELIVERY_DAYS = 30
+DELETE_DELIVERIES_SQL = """
+DELETE FROM karta.webhook_deliveries
+WHERE status <> 'pending' AND created_at < now() - make_interval(days => %s)
+"""
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """
 NOT EXISTS (
@@ -388,6 +398,7 @@ def cleanup(
         "deleted_asset_files": 0,
         "asset_errors": 0,
         "deleted_audit_events": 0,
+        "deleted_webhook_deliveries": 0,
         "bytes": 0,
     }
 
@@ -469,6 +480,11 @@ def cleanup(
             return {**counts, "complete": False}
         with db.connect() as conn:
             counts["deleted_audit_events"] = delete_old_audit_events(conn, audit_retention_days)
+    if not scoped:
+        if not keep_going():
+            return {**counts, "complete": False}
+        with db.connect() as conn:
+            counts["deleted_webhook_deliveries"] = delete_old_deliveries(conn)
     return {**counts, "complete": True}
 
 
@@ -477,6 +493,14 @@ def delete_old_audit_events(conn: Any, days: int) -> int:
     deleted = conn.execute(DELETE_AUDIT_SQL, (days,)).rowcount
     if deleted:
         log.info("cleanup: deleted %d audit events older than %d days", deleted, days)
+    return deleted
+
+
+def delete_old_deliveries(conn: Any) -> int:
+    """Delete webhook deliveries older than 30 days (D-177); returns how many."""
+    deleted = conn.execute(DELETE_DELIVERIES_SQL, (WEBHOOK_DELIVERY_DAYS,)).rowcount
+    if deleted:
+        log.info("cleanup: deleted %d old webhook deliveries", deleted)
     return deleted
 
 
@@ -799,7 +823,7 @@ def run(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
         "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
         "files (%d bytes, %d storage errors), "
-        "%d retired tables and %d audit events",
+        "%d retired tables, %d audit events and %d webhook deliveries",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
@@ -811,6 +835,7 @@ def run(
         result["thumbnail_errors"] + result["asset_errors"],
         result["dropped_tables"],
         result["deleted_audit_events"],
+        result["deleted_webhook_deliveries"],
     )
     return {"job_id": str(job_id), **result}
 
@@ -849,6 +874,7 @@ __all__ = [
     "cleanup_crons",
     "cleanup_thumbnails",
     "delete_old_audit_events",
+    "delete_old_deliveries",
     "parse_asset_key",
     "parse_build_key",
     "parse_duration",

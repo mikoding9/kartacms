@@ -32,6 +32,7 @@ import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { RemoteService } from "../remote/service.js";
+import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
 import type { StyleService } from "../styles/service.js";
 import type { TeamService } from "../teams/service.js";
@@ -39,6 +40,7 @@ import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
 import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
+import type { WebhookService } from "../webhooks/service.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { auditRoutes } from "./audit.js";
@@ -50,6 +52,7 @@ import { jobRoutes } from "./jobs.js";
 import { layerPresenter, layerReadGuard, layerRightOf, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
+import { scheduleRoutes } from "./schedules.js";
 import { settingsRoutes } from "./settings.js";
 import { statsRoutes } from "./stats.js";
 import { styleRoutes } from "./styles.js";
@@ -58,6 +61,7 @@ import { thumbnailRoutes } from "./thumbnails.js";
 import { mapKeyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
 import { invitationRoutes, meRoutes, passwordResetRoutes, userRoutes } from "./users.js";
+import { webhookRoutes } from "./webhooks.js";
 
 export interface ApiDeps {
   /** better-auth's request handler, mounted on /api/auth/*. */
@@ -102,6 +106,8 @@ export interface ApiDeps {
   exports?: ExportService | undefined;
   /** Remote layers (D-091); without it, none can be added or changed. */
   remote?: RemoteService | undefined;
+  /** Layers' schedules (D-176); without it, their routes answer 503. */
+  schedules?: ScheduleService | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
@@ -127,6 +133,8 @@ export interface ApiDeps {
   thumbnails?: ThumbnailService | undefined;
   /** The audit log (D-145); without it, changes are not recorded and the list is empty. */
   audit?: AuditService | undefined;
+  /** Webhooks (D-177); without it, their routes answer 503. */
+  webhooks?: WebhookService | undefined;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with a session or an API key (D-053, D-172). */
@@ -217,6 +225,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     "/",
     layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote, deps.uploads),
   );
+  api.route("/", scheduleRoutes(deps.schedules));
   api.route("/", styleRoutes(deps.styles, present));
   api.route(
     "/",
@@ -242,6 +251,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   );
   api.route("/", userRoutes(deps.users));
   api.route("/", teamRoutes(deps.teams));
+  api.route("/", webhookRoutes(deps.webhooks));
   api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
   api.route("/", tileTokenRoutes(deps.tokens, deps.now, deps.permissions));

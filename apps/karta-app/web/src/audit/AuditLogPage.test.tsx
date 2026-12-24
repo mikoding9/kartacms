@@ -177,6 +177,9 @@ describe("entityHref", () => {
       "/access/users",
     );
     expect(entityHref({ entityType: "layer", entityId: "l1", action: "delete" })).toBeNull();
+    expect(entityHref({ entityType: "webhook", entityId: "w1", action: "stop" })).toBe(
+      "/settings/webhooks/w1",
+    );
     expect(entityHref({ entityType: "style", entityId: "s1", action: "update" })).toBeNull();
   });
 });

@@ -23,6 +23,7 @@ import {
   LuType,
   LuUserRound,
   LuUsers,
+  LuWebhook,
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
@@ -130,6 +131,13 @@ const NAV: NavSection[] = [
         href: "/settings/catalogue",
         icon: LuCompass,
         isActive: under("/settings/catalogue"),
+        needs: "administer",
+      },
+      {
+        label: "Webhooks",
+        href: "/settings/webhooks",
+        icon: LuWebhook,
+        isActive: under("/settings/webhooks"),
         needs: "administer",
       },
       { label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") },

@@ -565,6 +565,9 @@ ROW_RULES_KEPT = (
 )
 
 
+EMPTY_REFUSED = "The new file has no rows, but this layer's data has some, so the data was kept."
+
+
 def misfit_message(misfit: Misfit) -> str:
     """One message for a refused replace: what is missing and what it affects."""
     parts = []
@@ -891,6 +894,11 @@ class _Ingest:
             return None
         return int(row["reltuples"])
 
+    def _has_rows(self, conn: psycopg.Connection, table: str) -> bool:
+        query = sql.SQL("SELECT EXISTS (SELECT 1 FROM {}) AS found")
+        row = conn.execute(query.format(sql.Identifier(self.schema, table))).fetchone()
+        return bool(row["found"])
+
     def _notify(self, conn: psycopg.Connection, entity: str, entity_id: str, action: str) -> None:
         conn.execute(
             "SELECT pg_notify('karta_catalog', %s)",
@@ -907,6 +915,13 @@ class _Ingest:
                 layer = self._check_layer(self._read_layer(conn, lock=True))
                 old_table = str(layer["source_table"])
                 self._hold_table(conn, table)
+                # Before the geometries are compared: an empty file has none.
+                if (
+                    self.payload.refuse_empty
+                    and not self._has_rows(conn, table)
+                    and self._has_rows(conn, old_table)
+                ):
+                    raise IngestError(EMPTY_REFUSED)
                 if grants.app_role_exists(conn):  # D-050, D-127
                     grants.grant_table_for_editing(conn, self.schema, table)
                 new = conn.execute(
