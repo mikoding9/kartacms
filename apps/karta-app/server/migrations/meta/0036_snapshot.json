@@ -1030,6 +1030,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "after_geometry": {
+          "name": "after_geometry",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source_table": {
           "name": "source_table",
           "type": "text",

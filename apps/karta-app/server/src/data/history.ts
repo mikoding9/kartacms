@@ -211,23 +211,21 @@ function loggedRecord(t: WriteTarget, state: SQL, names: readonly string[]): SQL
 
 /**
  * Whether a state an edit holds is within a rule: judged on the logged values,
- * and for an area on the logged geometry. Only `before` has the table's own;
- * for `after` the GeoJSON is brought to the layer's SRID. Without a geometry an
- * area answers null, as for a row, and null is outside.
+ * and for an area on the geometry as the table held it; the GeoJSON is rounded
+ * and cut at the dateline. Without a geometry an area answers null, as for a
+ * row, and null is outside. So does one in another SRID than the layer has now:
+ * it isn't transformed, which could fail for one shape and with it the page.
  */
 function withinSql(t: WriteTarget, rule: RowRule | null, which: "before" | "after"): SQL {
   if (!rule) return sql`true`;
   const state = which === "before" ? sql`${e.before}` : sql`${e.after}`;
   const names = [...ruleAttributes(rule)];
-  const geometry =
-    which === "before"
-      ? sql`${e.beforeGeometry}::geometry`
-      : sql`case when jsonb_typeof(${state} -> 'geometry') = 'object'
-          then ST_SetSRID(ST_GeomFromGeoJSON(${state} -> 'geometry'), 4326) end`;
+  const geometry = sql`${which === "before" ? e.beforeGeometry : e.afterGeometry}::geometry`;
   const row = sql.join(
     [
       ...names.map((name) => sql`r.${sql.identifier(name)}`),
-      sql`ST_Transform(${geometry}, ${t.src.srid}::integer) as ${sql.identifier(t.src.geometryColumn)}`,
+      sql`case when ST_SRID(${geometry}) = ${t.src.srid}::integer then ${geometry} end
+        as ${sql.identifier(t.src.geometryColumn)}`,
     ],
     sql`, `,
   );
@@ -631,8 +629,9 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         const from = sql`${e}, lateral ${logged} as r`;
         type Written = {
           before: string | null;
-          geometry: string | null;
+          before_geometry: string | null;
           item: string;
+          geometry: string | null;
           in_scope: boolean;
           same: boolean;
         };
@@ -656,7 +655,8 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
               )}
               from prior, ${from}
               where ${e.id} = ${edit.id} and ${where}
-              returning prior.before, prior.geometry, ${itemSql(t, true)}::text as item,
+              returning prior.before, prior.geometry as before_geometry,
+                ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
                 ${inScopeSql(t)} as in_scope, ${ROW_ETAG} = prior.etag as same
             `
                 : // The id is the one it had, also where the table makes them itself.
@@ -668,7 +668,8 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
                 sql`, `,
               )}
               from ${from} where ${e.id} = ${edit.id}
-              returning null::text as before, null::text as geometry, ${itemSql(t, true)}::text as item,
+              returning null::text as before, null::text as before_geometry,
+                ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
                 ${inScopeSql(t)} as in_scope, false as same
             `,
             ),
@@ -688,8 +689,10 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         const done = await tools.finish(tx, t, user, {
           action: row ? "update" : "insert",
           before:
-            written.before === null ? null : { item: written.before, geometry: written.geometry },
-          after: written.item,
+            written.before === null
+              ? null
+              : { item: written.before, geometry: written.before_geometry },
+          after: written,
         });
         return { item: parseItem(written.item), featureId: edit.featureId, leftOut, ...done };
       });

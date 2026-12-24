@@ -160,18 +160,18 @@ export interface WriteTarget {
 }
 
 /** A row as the edit log takes it, straight from PostgreSQL: JavaScript would round big numbers. */
-export interface LoggedRow {
+export type LoggedRow = {
   /** The item's JSON text. */
   item: string;
   /** The geometry as the table holds it, hex EWKB (D-181). */
   geometry: string | null;
-}
+};
 
 /** An edit to log: a null `before` is an insert, a null `after` a delete. */
 export interface LoggedEdit {
   action: "insert" | "update" | "delete";
   before: LoggedRow | null;
-  after: string | null;
+  after: LoggedRow | null;
 }
 
 /** What history.ts uses of this service. */
@@ -464,15 +464,17 @@ export function createFeatureEditService(
     user: EditUser,
     edit: LoggedEdit,
   ): Promise<{ revision: number; job?: JobRow | undefined }> {
-    const geometry = edit.before?.geometry ?? null;
+    const stored = (row: LoggedRow | null) =>
+      row?.geometry ? sql`decode(${row.geometry}::text, 'hex')` : null;
     await tx.insert(schema.featureEdits).values({
       layerId: t.layer.id,
-      featureId: sql`${edit.after ?? edit.before?.item}::jsonb ->> 'id'`,
+      featureId: sql`${(edit.after ?? edit.before)?.item}::jsonb ->> 'id'`,
       action: edit.action,
       userId: user.id,
       before: featureJsonb(edit.before?.item ?? null),
-      after: featureJsonb(edit.after),
-      beforeGeometry: geometry === null ? null : sql`decode(${geometry}::text, 'hex')`,
+      after: featureJsonb(edit.after?.item ?? null),
+      beforeGeometry: stored(edit.before),
+      afterGeometry: stored(edit.after),
       sourceTable: t.layer.sourceTable,
       // Under the layer's lock, so the log's order is the order of the edits; now()
       // is when the transaction began, perhaps before it waited for another edit.
@@ -553,14 +555,15 @@ export function createFeatureEditService(
         const geom = t.layer.geometryColumn as string;
         const columns = [...names.map((n) => sql.identifier(n)), sql.identifier(geom)];
         const values = [...names.map((n) => sql`r.${sql.identifier(n)}`), geometry];
-        let row: { item: string; in_scope: boolean } | undefined;
+        let row: (LoggedRow & { in_scope: boolean }) | undefined;
         try {
           // The id column is left to its default (karta_fid's sequence).
           const result = await tx.transaction((sp) =>
-            sp.execute<{ item: string; in_scope: boolean }>(sql`
+            sp.execute<NonNullable<typeof row>>(sql`
               insert into ${t.table} as t (${sql.join(columns, sql`, `)})
               select ${sql.join(values, sql`, `)} from ${record(t, properties)} as r
-              returning ${itemSql(t, true)}::text as item, ${inScopeSql(t)} as in_scope
+              returning ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
+                ${inScopeSql(t)} as in_scope
             `),
           );
           row = result.rows[0];
@@ -573,7 +576,7 @@ export function createFeatureEditService(
         const done = await finish(tx, t, user, {
           action: "insert",
           before: null,
-          after: row.item,
+          after: row,
         });
         return { item, ...done };
       });
@@ -599,7 +602,7 @@ export function createFeatureEditService(
         const where = sql`t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
           and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}`;
         let row:
-          | { before: string; geometry: string | null; item: string; in_scope: boolean }
+          | (LoggedRow & { before: string; before_geometry: string | null; in_scope: boolean })
           | undefined;
         try {
           const result = await tx.transaction((sp) =>
@@ -611,7 +614,8 @@ export function createFeatureEditService(
               update ${t.table} as t set ${sql.join(sets, sql`, `)}
               from prior, ${record(t, properties)} as r
               where ${where}
-              returning prior.before, prior.geometry, ${itemSql(t, true)}::text as item,
+              returning prior.before, prior.geometry as before_geometry,
+                ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
                 ${inScopeSql(t)} as in_scope
             `),
           );
@@ -624,8 +628,8 @@ export function createFeatureEditService(
         const item = parseItem(row.item);
         const done = await finish(tx, t, user, {
           action: "update",
-          before: { item: row.before, geometry: row.geometry },
-          after: row.item,
+          before: { item: row.before, geometry: row.before_geometry },
+          after: row,
         });
         return { item, ...done };
       });

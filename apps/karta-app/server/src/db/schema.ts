@@ -485,6 +485,8 @@ export const featureEdits = karta.table(
     // What a restore needs beside `before` (D-181). The geometry before the edit as
     // the table held it (EWKB): GeoJSON rounds it, changes its system and drops M.
     beforeGeometry: bytea("before_geometry"),
+    // The same after the edit: an area rule is judged on both.
+    afterGeometry: bytea("after_geometry"),
     // The table that was edited: after a replace the layer has another one, with
     // other features behind the same ids.
     sourceTable: text("source_table"),

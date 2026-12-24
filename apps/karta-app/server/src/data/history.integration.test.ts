@@ -627,17 +627,17 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
       expect(await rowText(table, 1)).toBe(first);
     });
 
-    const area = (x: number): RowRule => ({
+    const area = (x: number, [south, north] = [52, 53], width = 1): RowRule => ({
       op: "intersects",
       geometry: {
         type: "Polygon",
         coordinates: [
           [
-            [x, 52],
-            [x + 1, 52],
-            [x + 1, 53],
-            [x, 53],
-            [x, 52],
+            [x, south as number],
+            [x + width, south as number],
+            [x + width, north as number],
+            [x, north as number],
+            [x, south as number],
           ],
         ],
       },
@@ -671,6 +671,55 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
       }
       expect((await own(id, 2)).body.edits).toEqual([]);
       expect((await own(id, 1)).body.edits).toHaveLength(4);
+    });
+
+    it("judges the exact geometry after an edit, not the rounded one", async () => {
+      const { id } = await schools();
+      // The area ends at 13.4; the feature goes 3 mm past it.
+      await givePermission(testDb, editors.id, id, ["read", "write"], area(12.4));
+      const at = (x: number) => ({ geometry: { type: "Point", coordinates: [x, 52.5] } });
+      await patch(id, 1, at(13.3));
+      await patch(id, 1, { ...at(13.40000004), properties: { name: "outside" } });
+      expect((await send(`/layers/${id}/items/1`, { as: vic })).status).toBe(404);
+      await patch(id, 1, at(13.3));
+      const mine = await own(id, 1);
+      expect(mine.body.edits).toHaveLength(1);
+      expect(JSON.stringify(mine.body)).not.toContain("outside");
+    });
+
+    it("judges a box over the dateline as the table holds it", async () => {
+      const { id, table } = await layer(
+        "name text, geom geometry(Polygon, 3857)",
+        `insert into $T (name, geom)
+           values ('over', ST_MakeEnvelope(20000000, -2000000, 20100000, -1900000, 3857));`,
+      );
+      await givePermission(testDb, editors.id, id, ["read", "write"], area(0, [-20, -15], 3));
+      expect((await send(`/layers/${id}/items/1`, { as: vic })).status).toBe(404);
+      await patch(id, 1, { properties: { name: "hidden" } });
+      // Judged on the state after it alone, as for an added feature.
+      await sql(
+        "update karta.feature_edits set action = 'insert', before = null, before_geometry = null where layer_id = $1",
+        [id],
+      );
+      await sql(
+        `update karta_data.${table} set geom = ST_MakeEnvelope(100000, -2000000, 200000, -1900000, 3857)`,
+      );
+      expect(await own(id, 1)).toMatchObject({ status: 200, body: { edits: [] } });
+    });
+
+    it("hides an edit whose shape is in another coordinate system, and keeps the rest", async () => {
+      const { id } = await schools();
+      await givePermission(testDb, editors.id, id, ["read", "write"], area(13));
+      await patch(id, 1, { properties: { name: "A2" } });
+      await patch(id, 1, { properties: { name: "A3" } });
+      const [, first] = await log(id);
+      // One that PostGIS can't bring to the layer's.
+      await sql(
+        `update karta.feature_edits
+           set after_geometry = ST_AsEWKB(ST_SetSRID(ST_MakePoint(1e30, 1e30), 25833)) where id = $1`,
+        [first.id],
+      );
+      expect((await own(id, 1)).body.edits).toHaveLength(1);
     });
 
     it("tells who may not have edited a gone feature no more than that", async () => {
