@@ -1,0 +1,16 @@
+{
+  // The website on Cloudflare: a Worker that only serves the built files.
+  // Deploy with the commands in README.md.
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "kartacms-site",
+  // The account that holds kartacms.com. An id, not a secret.
+  "account_id": "71808f702a9d7109b83111351deb696c",
+  "compatibility_date": "2026-12-22",
+  "routes": [{ "pattern": "kartacms.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}
