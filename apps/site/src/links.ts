@@ -10,6 +10,16 @@ export const VERSION = root.version;
 export const REPOSITORY = "https://github.com/mikoding9/kartacms";
 export const AT_VERSION = `${REPOSITORY}/blob/v${VERSION}`;
 
+/*
+ * Set `ready` to true when a visitor can sign in to the demo with GitHub and
+ * gets a publisher account for 3 days. Until then the page says "Opening soon"
+ * and nothing links to it.
+ */
+export const demo = {
+  ready: false as boolean,
+  url: "https://demo.kartacms.com/",
+};
+
 export const links = {
   docs: "/docs/",
   concepts: "/docs/concepts/",

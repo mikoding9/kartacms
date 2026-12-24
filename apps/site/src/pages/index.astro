@@ -6,10 +6,11 @@ import Highways from "../art/Highways.astro";
 import Icon from "../art/Icon.astro";
 import Mode from "../art/Mode.astro";
 import Senecio from "../art/Senecio.astro";
+import Ticket from "../art/Ticket.astro";
 import heroTiles from "../assets/hero-tiles.svg?url";
 import ButtonLink from "../components/ButtonLink.astro";
 import Site from "../layouts/Site.astro";
-import { links, VERSION } from "../links";
+import { demo, links, VERSION } from "../links";
 
 // Each step hangs beside a picture drawn in code after a work by Paul Klee.
 const steps = [
@@ -183,8 +184,21 @@ const parts = [
         style it in the browser, and share it as a map or through standard APIs.
       </p>
       <div class="actions">
-        <ButtonLink href={links.getStarted}>Read the documentation</ButtonLink>
-        <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
+        {
+          demo.ready && (
+            <ButtonLink href={demo.url} icon="rocket">
+              Try the demo
+            </ButtonLink>
+          )
+        }
+        <ButtonLink
+          href={links.getStarted}
+          icon="open-book"
+          variant={demo.ready ? "secondary" : "primary"}
+        >
+          Read the documentation
+        </ButtonLink>
+        <ButtonLink href={links.github} icon="github" variant="secondary">View on GitHub</ButtonLink>
       </div>
       <p class="small">
         Version {VERSION}, under AGPL-3.0. Runs on your own server.
@@ -223,6 +237,30 @@ const parts = [
       </div>
       <figcaption>Placeholder. A screenshot of the map editor goes here.</figcaption>
     </figure>
+  </section>
+
+  <section class="band run night" id="demo">
+    <div class="wrap halves">
+      <div>
+        <h2>Try it before you install it</h2>
+        <p class="intro">
+          Sign in to the demo with your GitHub account and work as a publisher for 3 days. Upload a
+          file, style it, and put it on a map. Do not upload anything private.
+        </p>
+        {
+          demo.ready ? (
+            <div class="actions">
+              <ButtonLink href={demo.url} icon="github">
+                Sign in with GitHub
+              </ButtonLink>
+            </div>
+          ) : (
+            <p class="soon">Opening soon at demo.kartacms.com</p>
+          )
+        }
+      </div>
+      <div class="ticket"><Ticket /></div>
+    </div>
   </section>
 
   <section class="band sand">
@@ -315,7 +353,7 @@ const parts = [
           or Hatchet that you already have.
         </p>
         <div class="actions">
-          <ButtonLink href={links.requirements}>See the requirements</ButtonLink>
+          <ButtonLink href={links.requirements} icon="laptop">See the requirements</ButtonLink>
         </div>
         {/* The first commands of the quick start go here, once that page is written and tested. */}
         <p class="terminal">
@@ -369,8 +407,8 @@ const parts = [
         <h2>Help build it</h2>
         <p class="intro">Report a problem, suggest a feature, or send a change.</p>
         <div class="actions">
-          <ButtonLink href={links.contributing}>How to contribute</ButtonLink>
-          <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
+          <ButtonLink href={links.contributing} icon="pencil">How to contribute</ButtonLink>
+          <ButtonLink href={links.github} icon="github" variant="secondary">View on GitHub</ButtonLink>
         </div>
       </div>
       <div class="portrait">
@@ -571,6 +609,21 @@ const parts = [
     margin-top: 12px;
     color: var(--karta-color-text-secondary);
     font-size: 14px;
+  }
+
+  /* The demo */
+  .soon {
+    display: inline-block;
+    margin-top: 24px;
+    padding: 10px 18px;
+    border: 1px dashed var(--karta-color-input-border);
+    border-radius: var(--karta-radius-small);
+    font-weight: 500;
+  }
+  .ticket {
+    width: min(100%, 440px);
+    padding: 12px;
+    justify-self: center;
   }
 
   /* Three ways to serve a layer */
