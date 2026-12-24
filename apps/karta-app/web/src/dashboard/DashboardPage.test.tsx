@@ -243,6 +243,48 @@ describe("DashboardPage (D-145)", () => {
     ).toBeInTheDocument();
   });
 
+  it("warns admins when background work stands still, and says what to check (D-185)", async () => {
+    current.user = ADMIN;
+    const lastRoundAt = "2026-12-22T10:00:00.000Z";
+    stubFetch(adminRoutes({ "GET /api/background": { body: { lastRoundAt, stalled: true } } }));
+    renderAt("/", <DashboardPage />);
+    const title = await screen.findByText("Background work has stopped");
+    const warning = title.closest<HTMLElement>('[role="status"]');
+    expect(warning).toHaveTextContent(/layers don't reload on their schedules/);
+    expect(warning).toHaveTextContent(/KARTA_SERVER_ROLE.*Hatchet/);
+    expect(warning?.querySelector("time")).toHaveAttribute("dateTime", lastRoundAt);
+  });
+
+  it("says so when background work has never run (D-185)", async () => {
+    current.user = ADMIN;
+    stubFetch(
+      adminRoutes({ "GET /api/background": { body: { lastRoundAt: null, stalled: true } } }),
+    );
+    renderAt("/", <DashboardPage />);
+    expect(await screen.findByText("Background work has never started")).toBeInTheDocument();
+    expect(screen.queryByText(/It last ran/)).toBeNull();
+  });
+
+  it("shows no warning while background work runs, and asks only for admins (D-185)", async () => {
+    current.user = ADMIN;
+    const admin = stubFetch(
+      adminRoutes({
+        "GET /api/background": { body: { lastRoundAt: new Date().toISOString(), stalled: false } },
+      }),
+    );
+    const { unmount } = renderAt("/", <DashboardPage />);
+    await screen.findByRole("list", { name: "Figures" });
+    expect(admin.calls.some((call) => call.path === "/api/background")).toBe(true);
+    expect(screen.queryByText(/Background work/)).toBeNull();
+    unmount();
+
+    current.user = PUBLISHER;
+    const publisher = stubFetch(adminRoutes());
+    renderAt("/", <DashboardPage />);
+    await screen.findByRole("list", { name: "Figures" });
+    expect(publisher.calls.some((call) => call.path === "/api/background")).toBe(false);
+  });
+
   it("ticks the checklist from real counts and hides it once dismissed", async () => {
     current.user = ADMIN;
     stubFetch(adminRoutes());

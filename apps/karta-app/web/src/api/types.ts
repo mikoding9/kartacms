@@ -1326,6 +1326,14 @@ export interface ScheduleFailure {
   jobId: string | null;
 }
 
+/** GET /api/background, for admins: whether the background work runs (D-185). */
+export interface BackgroundStatus {
+  /** When it last ran; null when it never has. */
+  lastRoundAt: string | null;
+  /** Nothing has run for more than five minutes. */
+  stalled: boolean;
+}
+
 /** PUT /api/layers/:id/schedule. */
 export interface LayerScheduleInput {
   url?: string;

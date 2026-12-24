@@ -15,6 +15,7 @@ Each part of the system is a **block** in `deploy/compose/`, which can run on it
 | `hatchet.yaml` | Hatchet Lite | 8888 and 7077 on `KARTA_BIND_ADDRESS` |
 | `worker.yaml` | `karta-worker`, the published image | None |
 | `app.yaml` | `karta-app`, the published image: SPA, API and tiles | 3000 (`KARTA_APP_PORT`) on `KARTA_BIND_ADDRESS` |
+| `background.yaml` | `karta-background`: the same image for background work only (D-185), with the app block's settings | None |
 | `caddy.yaml` | Caddy: TLS, the app site, and the storage site for the bundled RustFS | 80 and 443 on `KARTA_PUBLIC_BIND_ADDRESS` |
 | `dev.yaml` | `karta-worker-dev` (the worker's dev target, source mounted, reloads), Mailpit, `sample-data` | Mailpit's 1025 and 8025 on `KARTA_BIND_ADDRESS` |
 
@@ -22,13 +23,14 @@ A **preset** in `deploy/` includes blocks and declares the start-up order betwee
 
 | Preset | Holds | For |
 |---|---|---|
-| `deploy/compose.yaml` | every block but `dev.yaml` | One machine (option A). |
+| `deploy/compose.yaml` | every block but `background.yaml` and `dev.yaml` | One machine (option A). |
 | `deploy/compose.dev.yaml` | PostgreSQL, storage, Hatchet and `dev.yaml` | Development; the `karta-app` dev servers run on the host. |
 | `deploy/compose.utils.yaml` | PostgreSQL and storage | Backing services, when no provider gives them. |
 | `deploy/compose.hatchet.yaml` | Hatchet Lite | Hatchet on its own. |
 | `deploy/compose.storage.yaml` | storage | RustFS on its own. |
 | `deploy/compose.worker.yaml` | `karta-worker` | A worker machine. |
 | `deploy/compose.app.yaml` | `karta-app` | Karta behind a proxy of your own, with `compose.worker.yaml`. |
+| `deploy/compose.background.yaml` | `karta-background` | Background work apart from requests, beside a preset with `karta-app` or on a machine of its own. |
 | `deploy/compose.full.yaml` | `karta-app`, `karta-worker` and Caddy | Karta against PostgreSQL, S3 and Hatchet run elsewhere. |
 
 - **Choosing and combining:** `COMPOSE_FILE` in `.env` lists presets, separated by `:`, so every plain `docker compose` command (and the scripts) acts on that combination; run them from the directory that holds `.env`. For example `deploy/compose.full.yaml:deploy/compose.hatchet.yaml` is Karta and Hatchet Lite against managed PostgreSQL and S3. Two presets that include the same block are fine: Compose reads it once. Combine presets, not blocks: Compose resolves a later file's paths from the first file's directory, so a block named after a preset would mount the wrong paths. Don't pass `--project-directory` either, for the same reason.
@@ -49,7 +51,7 @@ A **preset** in `deploy/` includes blocks and declares the start-up order betwee
 | Container | Notes |
 |---|---|
 | Caddy | TLS with automatic certificates. Two hostnames: one for the app, one for storage. The only ports published beyond localhost (80, 443). |
-| `karta-app` | SPA, API and tiles in one process |
+| `karta-app` | SPA, API, tiles and background work in one process |
 | `karta-worker` | Published image |
 | Hatchet Lite | |
 | PostgreSQL + PostGIS | Two databases: `karta` (schemas `karta` and `karta_data`) and `hatchet`, each with its own roles. Volume. |
@@ -91,7 +93,7 @@ docker compose up -d              # restarts the worker with its token
 - **Single sign-on** (D-137, D-167): `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, all three or none; register `<KARTA_PUBLIC_APP_URL>/api/auth/callback/oidc` as the redirect URI. Optional: `KARTA_OIDC_NAME` (the button), `KARTA_OIDC_SCOPES` (`openid email profile`), `KARTA_OIDC_TRUST_EMAIL` (link by email without `email_verified`, for Entra ID), `KARTA_OIDC_CREATE_USERS` with `KARTA_OIDC_DEFAULT_ROLE` (`publisher`, `editor` or `viewer`), and `KARTA_OIDC_ROLE_CLAIM`, the claim that holds the groups, with one or both of two maps, re-read at each sign-in: `KARTA_OIDC_ROLE_MAP` (`{"group":"editor"}`: `admin`, `publisher`, `editor` or `viewer`, the first match winning) and `KARTA_OIDC_TEAM_MAP` (`{"group":"Team name"}`, every match counting; it adds and removes people only in the teams it names). `karta-app` does not start with another role name, or with `admin` as the default role. `karta-app` reaches the provider's discovery, JWKS and token endpoints itself; the browser reaches its sign-in page. Password sign-in stays, so a provider outage never locks the first admin out. When someone leaves, disable them in Karta too: removing them only at the provider leaves their API keys and open sessions working. `.env.example` has examples for Keycloak, Entra ID and Google.
 - **Client address and rate limits** (D-121): `KARTA_TRUST_PROXY=true` takes the client address from the last `X-Forwarded-For` entry; the app block sets it because Caddy, or a proxy of your own, is in front. Leave it off when `karta-app` is reached directly. Sign-in, the other auth endpoints and forgot password are limited per address, in memory, per replica.
 - **Remote layers and the proxy** (D-091 to D-094): `KARTA_SECRETS_KEY` (32 bytes, base64) encrypts proxy secrets; without it, no secret can be saved. To rotate it, move the old key to `KARTA_SECRETS_PREVIOUS_KEY`, set a new one, then save each secret again. The proxy refuses internal addresses unless the operator lists host names or CIDR ranges in `KARTA_PROXY_ALLOW_PRIVATE`; cloud metadata addresses stay refused. `KARTA_PROXY_TIMEOUT_MS`, `KARTA_PROXY_MAX_BYTES`, `KARTA_PROXY_MAX_IN_FLIGHT`, `KARTA_PROXY_QUEUE` and `KARTA_PROXY_QUEUE_TIMEOUT_MS` set its limits (10 s, 8 MiB, 16 per host, 64 waiting for at most 2 s).
-- **Scheduled refresh** (D-176): `karta-app` downloads the files itself, so it needs a way out to their addresses. `KARTA_SCHEDULE_TIMEOUT_MS` (30 minutes by default) is the longest a download may take, and `KARTA_UPLOAD_MAX_BYTES` the largest file. A header's value needs `KARTA_SECRETS_KEY`, and an address on a private network needs its host in `KARTA_PROXY_ALLOW_PRIVATE`. Of the files it loaded, the present one and the one before are kept. Replicas with the role `tiles` run no schedules.
+- **Scheduled refresh** (D-176): `karta-app` downloads the files itself, so it needs a way out to their addresses. `KARTA_SCHEDULE_TIMEOUT_MS` (30 minutes by default) is the longest a download may take, and `KARTA_UPLOAD_MAX_BYTES` the largest file. A header's value needs `KARTA_SECRETS_KEY`, and an address on a private network needs its host in `KARTA_PROXY_ALLOW_PRIVATE`. Of the files it loaded, the present one and the one before are kept. Only replicas with the role `background` (or `all`) download, so only they need that way out.
 - **Metrics** (D-183): `KARTA_METRICS_TOKEN` (16 characters or more) turns on `GET /api/metrics` for Prometheus on every replica; empty or unset, the route doesn't exist. See [Monitor](../operations.md#monitor).
 - **Release version** (D-110): the root `package.json` `version`. The image copies that file; `GET /api/health` and the OpenAPI documents report it.
 - The admin SPA answers a missing file with 404, never with its `index.html`. Vite's hashed `/assets/*` files are cached for a year; `index.html` is revalidated on every load, so a deploy reaches browsers at once.
@@ -109,7 +111,19 @@ The same images, with some parts on other machines or from a provider (D-144). S
 | Managed PostgreSQL, bundled storage | `deploy/compose.full.yaml:deploy/compose.hatchet.yaml:deploy/compose.storage.yaml` | The provider's PostgreSQL; `KARTA_CADDY_STORAGE=on` |
 | Backing services on their own machine | `deploy/compose.full.yaml` | `deploy/compose.utils.yaml:deploy/compose.hatchet.yaml`, with `KARTA_BIND_ADDRESS` on the private network |
 | More workers | `deploy/compose.yaml` (or any of the above) | `deploy/compose.worker.yaml` on each worker machine, `--scale karta-worker=N` for more per machine |
+| Background work apart from requests | `deploy/compose.yaml:deploy/compose.background.yaml` (or any of the above with it), with `KARTA_SERVER_ROLE=api,tiles` | Or `deploy/compose.background.yaml` on another machine |
 | Your own proxy instead of Caddy | `deploy/compose.worker.yaml:deploy/compose.app.yaml` (plus the services) | Your proxy, in front of `KARTA_APP_PORT` and of the storage |
+
+**Replicas for requests, and for background work** (D-185). By default, one `karta-app` does everything (`KARTA_SERVER_ROLE=all`), and one machine needs no more. With several replicas, split them: one that answers requests can then be stopped or added at any time, because no download runs in it.
+
+1. In `.env`, set `KARTA_SERVER_ROLE=api,tiles` and add `deploy/compose.background.yaml` to `COMPOSE_FILE`. The `karta-background` service sets its own role.
+2. `docker compose up -d`. For more of each: `--scale karta-app=2 --scale karta-background=2`. Each `karta-app` publishes a port, so give a range: `KARTA_APP_PORT=3000-3001`. Caddy finds the replicas by their service name.
+
+- **At least one replica must have the role `background`** (or `all`). Without one, schedules, webhooks and clean-up stand still, and admins see a warning in the panel.
+- Two are enough. When one stops, the other takes over its downloads, which start again from the beginning.
+- `karta-background` doesn't migrate the database: `karta-app` does. In an upgrade, start `karta-app` first.
+- It needs the same `.env` as `karta-app`: PostgreSQL, S3, Hatchet and the secrets. It publishes no port. Its health is on `/api/health` inside the container.
+- `karta-worker` is something else: the Python worker, which loads files and builds tiles. Every setup needs that one too.
 
 **A PostgreSQL someone else runs** needs PostGIS available, and either:
 
@@ -122,7 +136,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 **Hatchet elsewhere:** `HATCHET_CLIENT_TOKEN` from its dashboard, `HATCHET_CLIENT_HOST_PORT` and `HATCHET_CLIENT_SERVER_URL` as its token names them, and `HATCHET_CLIENT_TLS_STRATEGY=tls`. For Hatchet Lite on another machine, `create-token.sh` runs there, and the token goes into each `.env`.
 
-CI checks every preset and the combinations above with `docker compose config`, in the repository and in a deploy bundle (every mounted file present, nothing built in the bundle), and runs the smoke test against a split stack from the bundle: Hatchet Lite and RustFS in one Compose project, a plain PostgreSQL set up by `scripts/db-setup.sh`, and `deploy/compose.full.yaml` in another project, joined only by addresses in the environment.
+CI checks every preset and the combinations above with `docker compose config`, in the repository and in a deploy bundle (every mounted file present, nothing built in the bundle), and runs the smoke test against a split stack from the bundle: Hatchet Lite and RustFS in one Compose project, a plain PostgreSQL set up by `scripts/db-setup.sh`, and `deploy/compose.full.yaml` in another project, joined only by addresses in the environment. Before that, it runs two replicas for requests and two for background work (`scripts/smoke/background-failover.py`): it stops the one that downloads a schedule's file in the middle, and checks that the run ends once, that the data is loaded once, and that requests are answered all along, also without any background replica.
 
 ### Published images
 
@@ -179,7 +193,10 @@ kartaCMS never needs superuser at runtime (D-047).
 
 ## Option B: Kubernetes (a sketch, not shipped)
 
-- An ingress in front of `karta-app`, one deployment with two or more stateless replicas, role flag left at its default.
+- An ingress in front of a `karta-app` deployment with `KARTA_SERVER_ROLE=api,tiles`: two or more replicas without state, which can be scaled by load and moved at any time.
+- A second deployment of the same image with `KARTA_SERVER_ROLE=background`: two replicas, no service and no ingress. The default grace period of 30 seconds is plenty, because a replica that stops hands its downloads back within seconds.
+- Probes on `/api/health` for both (`/pub/health` for replicas with `tiles` alone).
+- Migrations with one deployment only: `KARTA_MIGRATE_ON_START=false` on the background one.
 - `karta-worker` as a deployment scaled by queue length.
 - Hatchet Lite, or the full Hatchet chart for high throughput.
 - PostgreSQL and object storage outside the cluster as managed services, or an operator and RustFS in the cluster.

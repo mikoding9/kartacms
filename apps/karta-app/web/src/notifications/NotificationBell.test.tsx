@@ -7,7 +7,12 @@ import { ADMIN, EDITOR, findToast, PUBLISHER, renderAt, stubFetch } from "../tes
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { resetJobEventsForTests } from "./events.ts";
 import { FakeEventSource, jobEvent, stubEventSource } from "./fakeEventSource.ts";
-import { NotificationBell, resetNotificationsForTests, seenKey } from "./NotificationBell.tsx";
+import {
+  NotificationBell,
+  resetNotificationsForTests,
+  seenKey,
+  withStalledBackground,
+} from "./NotificationBell.tsx";
 
 const SEEN = "2026-12-20T12:00:00.000Z";
 
@@ -130,6 +135,7 @@ describe("NotificationBell (D-145)", () => {
     expect(within(list).getByRole("link")).toHaveAttribute("href", "/jobs/j1");
     expect(calls.some((call) => call.path === "/api/exports")).toBe(false);
     expect(calls.some((call) => call.path === "/api/webhooks")).toBe(false);
+    expect(calls.some((call) => call.path === "/api/background")).toBe(false);
   });
 
   it("lists other users' own exports, not jobs, and starts with nothing unread", async () => {
@@ -222,6 +228,43 @@ describe("NotificationBell (D-145)", () => {
     expect(within(list).getByText("The webhook Portal was turned off")).toBeInTheDocument();
     expect(within(list).getByText("Scheduled refresh of Roads failed")).toBeInTheDocument();
     expect(within(list).getByText("The schedule of Rivers stopped")).toBeInTheDocument();
+  });
+
+  it("tells admins of background work that stands still, as new until read (D-185)", async () => {
+    // Marked read after the last round, and before it counted as stalled.
+    localStorage.setItem(seenKey(ADMIN.id), "2026-12-21T10:03:00.000Z");
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+      "GET /api/background": { body: { lastRoundAt: "2026-12-21T10:00:00.000Z", stalled: true } },
+    });
+    // As in the panel, where the bell is there twice: they share one request.
+    renderAt(
+      "/layers",
+      <RequireSession>
+        <NotificationBell collapsed={false} />
+        <NotificationBell collapsed />
+      </RequireSession>,
+    );
+    const [bell] = await screen.findAllByRole("button", { name: "Notifications, 1 unread" });
+    expect(calls.filter((call) => call.path === "/api/background")).toHaveLength(1);
+    const user = userEvent.setup();
+    await user.click(bell as HTMLElement);
+    const link = await screen.findByRole("link", { name: /Background work has stopped/ });
+    expect(link).toHaveAttribute("href", "/");
+    expect(link.querySelector("time")).toHaveAttribute("dateTime", "2026-12-21T10:05:00.000Z");
+    await user.click(screen.getByRole("button", { name: "Mark all read" }));
+    expect(screen.queryByText("Unread")).toBeNull();
+    expect(screen.getByText("Background work has stopped")).toBeInTheDocument();
+  });
+
+  it("gives background work that never ran no date, and running work no notice (D-185)", async () => {
+    const at = "2026-12-21T10:00:00.000Z";
+    expect(withStalledBackground([], { lastRoundAt: null, stalled: true }, at)).toEqual([
+      expect.objectContaining({ title: "Background work has never started", at, undated: true }),
+    ]);
+    expect(withStalledBackground([], { lastRoundAt: null, stalled: false }, at)).toEqual([]);
+    expect(withStalledBackground([], undefined, at)).toEqual([]);
   });
 
   it("does not toast a job whose page is open", async () => {

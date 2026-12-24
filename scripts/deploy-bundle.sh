@@ -23,9 +23,10 @@ files=(
   LICENSE
   deploy/compose.yaml deploy/compose.full.yaml deploy/compose.utils.yaml
   deploy/compose.hatchet.yaml deploy/compose.storage.yaml
-  deploy/compose.worker.yaml deploy/compose.app.yaml
+  deploy/compose.worker.yaml deploy/compose.app.yaml deploy/compose.background.yaml
   deploy/compose/postgres.yaml deploy/compose/storage.yaml deploy/compose/hatchet.yaml
-  deploy/compose/worker.yaml deploy/compose/app.yaml deploy/compose/caddy.yaml
+  deploy/compose/worker.yaml deploy/compose/app.yaml deploy/compose/background.yaml
+  deploy/compose/caddy.yaml
   deploy/caddy deploy/postgres deploy/rustfs deploy/hatchet
   scripts/backup.sh scripts/restore.sh scripts/backup-lib.sh
   scripts/db-setup.sh scripts/storage-setup.sh
