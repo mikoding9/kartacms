@@ -47,4 +47,4 @@ Follow **Development** in the [`README`](README.md). You need Docker, Node (the 
 
 ## Licence
 
-The server is AGPL-3.0; client SDKs, the JSON Schemas and the types generated from them are MIT. Your contribution is licensed to the project under the [CLA](CLA.md) and released under the licence of the part it changes.
+The server is AGPL-3.0; client SDKs, the JSON Schemas and the types generated from them are MIT; the website's text is CC BY 4.0 and its code examples are MIT. Your contribution is licensed to the project under the [CLA](CLA.md) and released under the licence of the part it changes.

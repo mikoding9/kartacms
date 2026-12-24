@@ -86,4 +86,4 @@ Writing to registered user tables (editing covers only the tables Karta owns in 
 
 ## Licence
 
-Server code is AGPL-3.0. Client SDKs, the JSON Schemas and the types generated from them are MIT. Outside contributors sign a CLA (licence grant).
+Server code is AGPL-3.0. Client SDKs, the JSON Schemas and the types generated from them are MIT. The website's text is CC BY 4.0, its code examples MIT (`apps/site/LICENSE.md`). Outside contributors sign a CLA (licence grant).

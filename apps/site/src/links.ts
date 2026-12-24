@@ -1,24 +1,28 @@
 /*
- * Where the landing page's links go. The roadmap, known limitations and
- * changelog point to the repository on GitHub, at the version in the root
- * package.json, until their pages under /docs/ are written.
+ * Where the landing page's links go. The known limitations point to the
+ * repository on GitHub, at the version in the root package.json, until their
+ * page under /docs/ is written.
  */
 import root from "../../../package.json";
 
 export const VERSION = root.version;
 
-const REPOSITORY = "https://github.com/mikoding9/kartacms";
-const AT_VERSION = `${REPOSITORY}/blob/v${VERSION}`;
+export const REPOSITORY = "https://github.com/mikoding9/kartacms";
+export const AT_VERSION = `${REPOSITORY}/blob/v${VERSION}`;
 
 export const links = {
   docs: "/docs/",
-  guides: "/docs/guides/register-a-postgis-table/",
-  quickStart: "/docs/quick-start/",
+  concepts: "/docs/concepts/",
+  // The quick start, once it is written.
+  getStarted: "/docs/",
   github: REPOSITORY,
-  roadmap: `${AT_VERSION}/docs/roadmap.md`,
+  roadmap: "/docs/project/roadmap/",
   limitations: `${AT_VERSION}/docs/status.md#known-limitations-and-open-items`,
-  changelog: `${AT_VERSION}/CHANGELOG.md`,
-  contributing: `${AT_VERSION}/CONTRIBUTING.md`,
+  changelog: "/docs/project/changelog/",
+  contributing: "/docs/project/contributing/",
+  requirements: "/docs/operate/requirements/",
+  modes: "/docs/concepts/#three-ways-to-serve-a-layer",
   licence: "/docs/project/licence-and-brand/",
+  textLicence: "/docs/project/licence-and-brand/#this-website",
   security: "/docs/project/security/",
 };

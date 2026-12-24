@@ -22,6 +22,7 @@ pnpm --filter @karta/site preview    # serve dist/ locally
 | Path | What it is |
 |---|---|
 | `AGENTS.md` | The brief: the rules, what is decided and what is not |
+| `LICENSE.md` | Which licence covers what: CC BY 4.0 for the text, MIT for the code examples |
 | `astro.config.mjs` | Site address, logo, fonts, sidebar |
 | `src/pages/index.astro` | The landing page |
 | `src/links.ts` | Where the landing page's links go, and the version shown |

@@ -35,7 +35,7 @@ If any person or organisation brings a patent claim alleging that the Project or
 
 ## 5. The project's commitment to you
 
-The Maintainer will make every version of the Project that includes your Contribution available under a licence approved by the Open Source Initiative. On the date of this agreement, that is the GNU Affero General Public License version 3 for the server, and the MIT License for client libraries and schemas.
+The Maintainer will make every version of the Project that includes your Contribution available under a licence approved by the Open Source Initiative. On the date of this agreement, that is the GNU Affero General Public License version 3 for the server, and the MIT License for client libraries and schemas. As an exception, the text of the Project's website may instead be made available under the Creative Commons Attribution 4.0 International licence (CC BY 4.0), which the Open Source Initiative has not approved because it is not a software licence.
 
 The Maintainer may also offer the Project, including your Contribution, under other terms, as section 3 allows. Doing so does not remove the open-source version.
 

@@ -28,7 +28,7 @@ Three kinds of source:
 
 ### Guides
 
-One task per page. Each starts with what the reader needs and ends with how to check that it worked.
+One task per page, in five groups in the sidebar: Add data, Edit data, Make and share maps, People and access, Connect other software. Each page starts with what the reader needs and ends with how to check that it worked.
 
 | Page | Source |
 |---|---|
@@ -36,12 +36,16 @@ One task per page. Each starts with what the reader needs and ends with how to c
 | Upload a file (vector formats, CSV, KML) | `docs/status.md` (M2, M17) |
 | Upload a raster | `docs/status.md` (M12) |
 | Replace a layer's data | `docs/status.md` (M16) |
+| Keep a layer up to date | `docs/status.md` (M31) |
+| Fields and rules | `docs/status.md` (M25, M32, M33) |
+| Load data from a script | Adapted from `docs/automation.md` |
+| Webhooks | Adapted from `docs/webhooks.md` |
 | Style a layer (editor, icons, fonts) | `docs/status.md` (M3) |
 | Build a map and choose a basemap | `docs/status.md` (M4) |
 | Share a map (public, private, with roles, embed) | `docs/status.md` (M5, M22b) |
 | Choose live, cached or published | `docs/architecture/04-tile-request-flow.md`, `docs/status.md` (M6, M7) |
 | Add a remote layer and use the proxy | `docs/status.md` (M10) |
-| Users, roles, permissions and row rules | `docs/status.md` (M8) |
+| People, teams, permissions and row rules | `docs/status.md` (M8, M28a, M28b) |
 | API keys and tile tokens | `docs/status.md` (M5) |
 | Edit features | `docs/status.md` (M20) |
 | Export data | `docs/status.md` (M11) |
@@ -58,6 +62,7 @@ One task per page. Each starts with what the reader needs and ends with how to c
 | Email | `05-deployment.md` (D-120) |
 | Single sign-on with OpenID Connect | `05-deployment.md` (D-137) |
 | Backup, restore and upgrade | Adapted from `docs/operations.md` |
+| Monitoring | Adapted from `docs/operations.md` ("Monitor") |
 | Known limitations | Adapted from `docs/status.md` ("Known limitations and open items") |
 
 ### Reference
@@ -74,14 +79,13 @@ One task per page. Each starts with what the reader needs and ends with how to c
 | Page | Source |
 |---|---|
 | Roadmap | Adapted from `docs/roadmap.md`: what is built, what comes after version 1, what is not planned |
-| Changelog | Generated from `CHANGELOG.md` |
+| Changelog | By hand: a short summary per release, linking to `CHANGELOG.md` |
 | Contributing | Short page linking to `CONTRIBUTING.md` and `CLA.md` in the product repository |
 | Security | Short page linking to `SECURITY.md` |
 | Architecture | Short overview, linking to `docs/architecture/` and the decision log in the product repository. Do not reproduce them |
-| Licence and brand | AGPL-3.0 for the server, MIT for SDKs and schemas, the logo and names are not under either (`docs/brand/README.md`) |
+| Licence and brand | AGPL-3.0 for the server, MIT for SDKs and schemas, CC BY 4.0 for this site's text and MIT for its code examples, the logo and names are not under any of them (`docs/brand/README.md`) |
 
 ## Open points for the owner
 
 - How the API reference is rendered. A community Starlight plugin for OpenAPI documents may fit; check that it exists, is maintained and handles these files before proposing it.
-- Whether the changelog and roadmap are copied at build time from the product repository or kept by hand.
 - Which GIS clients to cover in "Use Karta layers in…".

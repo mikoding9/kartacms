@@ -1,0 +1,22 @@
+---
+/* Starlight's footer, with the licence of the text under it. */
+import Default from "@astrojs/starlight/components/Footer.astro";
+import { links } from "../links";
+---
+
+<Default />
+<p>
+  Text under <a href={links.textLicence}>CC BY 4.0</a>, code examples under MIT.
+</p>
+
+<style>
+  p {
+    margin-top: 1.5rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  a {
+    color: var(--sl-color-text-accent);
+    text-underline-offset: 3px;
+  }
+</style>

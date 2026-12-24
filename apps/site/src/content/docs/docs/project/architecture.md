@@ -18,5 +18,5 @@ They need three other services:
 
 The product repository has the details:
 
-- [Architecture documents](https://github.com/mikoding9/kartacms/blob/v0.2.0/docs/architecture/README.md) describe how the parts work together.
-- The [decision log](https://github.com/mikoding9/kartacms/blob/v0.2.0/docs/decisions/decision-log.md) records each decision and its reason.
+- [Architecture documents](https://github.com/mikoding9/kartacms/blob/release/docs/architecture/README.md) describe how the parts work together.
+- The [decision log](https://github.com/mikoding9/kartacms/blob/release/docs/decisions/decision-log.md) records each decision and its reason.

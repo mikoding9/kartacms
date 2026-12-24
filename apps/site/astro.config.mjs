@@ -37,6 +37,7 @@ export default defineConfig({
           href: "https://github.com/mikoding9/kartacms",
         },
       ],
+      components: { Footer: "./src/components/DocsFooter.astro" },
       expressiveCode: {
         styleOverrides: { borderRadius: "var(--karta-radius-inner)" },
       },
@@ -44,26 +45,50 @@ export default defineConfig({
       sidebar: [
         {
           label: "Start here",
-          items: ["docs", "docs/quick-start", "docs/your-first-map", "docs/concepts"],
+          items: ["docs", "docs/concepts", "docs/quick-start", "docs/your-first-map"],
         },
         {
-          label: "Guides",
+          label: "Add data",
           items: [
             "docs/guides/register-a-postgis-table",
             "docs/guides/upload-a-file",
             "docs/guides/upload-a-raster",
+            "docs/guides/add-a-remote-layer",
             "docs/guides/replace-a-layers-data",
+            "docs/guides/keep-a-layer-up-to-date",
+          ],
+        },
+        {
+          label: "Edit data",
+          items: [
+            "docs/guides/edit-features",
+            "docs/guides/fields-and-rules",
+            "docs/guides/export-data",
+          ],
+        },
+        {
+          label: "Make and share maps",
+          items: [
             "docs/guides/style-a-layer",
             "docs/guides/build-a-map",
             "docs/guides/share-a-map",
-            "docs/guides/choose-how-a-layer-is-served",
-            "docs/guides/add-a-remote-layer",
-            "docs/guides/users-roles-and-permissions",
-            "docs/guides/api-keys-and-tile-tokens",
-            "docs/guides/edit-features",
-            "docs/guides/export-data",
             "docs/guides/public-catalogue",
+            "docs/guides/choose-how-a-layer-is-served",
+          ],
+        },
+        {
+          label: "People and access",
+          items: [
+            "docs/guides/people-teams-and-permissions",
+            "docs/guides/api-keys-and-tile-tokens",
+          ],
+        },
+        {
+          label: "Connect other software",
+          items: [
             "docs/guides/use-layers-in-other-software",
+            "docs/guides/load-data-from-a-script",
+            "docs/guides/webhooks",
           ],
         },
         {
@@ -75,6 +100,7 @@ export default defineConfig({
             "docs/operate/email",
             "docs/operate/single-sign-on",
             "docs/operate/backup-restore-and-upgrade",
+            "docs/operate/monitoring",
             "docs/operate/known-limitations",
           ],
         },
