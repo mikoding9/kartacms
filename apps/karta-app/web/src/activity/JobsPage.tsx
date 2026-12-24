@@ -95,6 +95,19 @@ const COLUMNS: TableColumn<Job>[] = [
     ),
   },
   {
+    id: "subject",
+    header: "Name",
+    meta: { className: "max-w-56 text-neutral-900" },
+    cell: ({ row }) =>
+      row.original.subject ? (
+        <span className="block truncate" title={row.original.subject}>
+          {row.original.subject}
+        </span>
+      ) : (
+        <span className="text-neutral-500">—</span>
+      ),
+  },
+  {
     id: "status",
     header: "Status",
     accessorFn: (job) => job.status,
@@ -232,9 +245,9 @@ export function JobsPage() {
           filters={FILTERS}
           selectable
           bulkActions={(selected, clear) => <JobsBulkActions selected={selected} clear={clear} />}
-          rowLabel={(job) => `${jobTypeLabel(job.type)} ${job.id.slice(0, 8)}`}
-          searchPlaceholder="Search type or error"
-          skeletonColumns={5}
+          rowLabel={(job) => `${jobTypeLabel(job.type)} ${job.subject ?? job.id.slice(0, 8)}`}
+          searchPlaceholder="Search name or error"
+          skeletonColumns={6}
           toolbar={
             <Checkbox
               label="Show maintenance jobs"

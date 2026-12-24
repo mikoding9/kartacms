@@ -22,6 +22,7 @@ import {
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
+import { SecretsKeyHelp } from "./SecretsKeyHelp.tsx";
 import { WebhookDialog, WebhookSecretDialog } from "./webhookDialogs.tsx";
 import {
   DELIVERY_STATUS,
@@ -112,7 +113,10 @@ const FILTERS: TableFilter<Webhook>[] = [
 ];
 
 export function WebhooksPage() {
-  const { data, error, mutate } = useSWR<{ webhooks: Webhook[] }, ApiError>(WEBHOOKS_KEY);
+  const { data, error, mutate } = useSWR<{ webhooks: Webhook[]; canAdd?: boolean }, ApiError>(
+    WEBHOOKS_KEY,
+  );
+  const noKey = data?.canAdd === false;
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const search = useSearch();
@@ -136,12 +140,17 @@ export function WebhooksPage() {
         title="Webhooks"
         description={`Tell other systems when layers and maps change, so they don't have to ask ${APP_NAME}.`}
         actions={
-          <Button variant="primary" onClick={() => setAdding(true)}>
+          <Button variant="primary" disabled={noKey} onClick={() => setAdding(true)}>
             <LuPlus className="size-4" aria-hidden />
             New webhook
           </Button>
         }
       />
+      {noKey && (
+        <div className="mb-4">
+          <SecretsKeyHelp what="Each webhook has a secret that proves its messages are real." />
+        </div>
+      )}
       {stopped.length > 0 && (
         <div className="mb-4">
           <Alert tone="warning">
@@ -168,12 +177,14 @@ export function WebhooksPage() {
           skeletonColumns={4}
           empty={
             <EmptyState title="No webhooks">
-              Add one to send a message to another system when something changes.
+              {noKey
+                ? "You can add one once the server has its key."
+                : "Add one to send a message to another system when something changes."}
             </EmptyState>
           }
         />
       )}
-      {adding && (
+      {adding && !noKey && (
         <WebhookDialog
           webhook={null}
           onClose={() => setAdding(false)}

@@ -8,26 +8,78 @@ import { isPhotoImport } from "../photoImport/notices.ts";
 import { Badge, ProgressBar } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 
-const JOB_TYPE_LABEL: Record<string, string> = {
-  vector_ingest: "Vector ingest",
-  drop_uploaded_table: "Delete uploaded data",
-  noop: "No-op",
-  sprite_build: "Sprite build",
-  glyph_build: "Font build",
-  tile_cache_purge: "Tile-cache purge",
-  vector_tile_build: "Vector tile build",
-  cleanup: "Cleanup",
-  export: "Export",
-  raster_build: "Raster processing",
-  layer_fields: "Field change",
-  layer_create: "Layer creation",
-  attachment_process: "Photo or PDF",
-  attachment_import_read: "Photo import check",
-  attachment_import: "Photo import",
+/** Each job type in plain words (D-198): its name, and how it is told when it ended. */
+const JOB_TYPE: Record<string, { label: string; done: string; failed: string }> = {
+  vector_ingest: { label: "Load data", done: "Data loaded", failed: "Loading data failed" },
+  drop_uploaded_table: {
+    label: "Delete uploaded data",
+    done: "Uploaded data deleted",
+    failed: "Deleting uploaded data failed",
+  },
+  noop: { label: "Test job", done: "Test job finished", failed: "Test job failed" },
+  sprite_build: {
+    label: "Build icon set",
+    done: "Icon set built",
+    failed: "Building the icon set failed",
+  },
+  glyph_build: { label: "Build font", done: "Font built", failed: "Building the font failed" },
+  tile_cache_purge: {
+    label: "Clear cached tiles",
+    done: "Cached tiles cleared",
+    failed: "Clearing cached tiles failed",
+  },
+  vector_tile_build: {
+    label: "Build map tiles",
+    done: "Map tiles built",
+    failed: "Building map tiles failed",
+  },
+  cleanup: {
+    label: "Clean up files",
+    done: "Files cleaned up",
+    failed: "Cleaning up files failed",
+  },
+  export: { label: "Export", done: "Export finished", failed: "Export failed" },
+  raster_build: {
+    label: "Prepare image",
+    done: "Image prepared",
+    failed: "Preparing the image failed",
+  },
+  layer_fields: {
+    label: "Change fields",
+    done: "Fields changed",
+    failed: "Changing the fields failed",
+  },
+  layer_create: {
+    label: "Create layer",
+    done: "Layer created",
+    failed: "Creating the layer failed",
+  },
+  attachment_process: {
+    label: "Process photo or PDF",
+    done: "Photo or PDF processed",
+    failed: "Processing a photo or PDF failed",
+  },
+  attachment_import_read: {
+    label: "Check photo import",
+    done: "Photo import checked",
+    failed: "Checking the photo import failed",
+  },
+  attachment_import: {
+    label: "Import photos",
+    done: "Photos imported",
+    failed: "Importing photos failed",
+  },
 };
 
 export function jobTypeLabel(type: string): string {
-  return JOB_TYPE_LABEL[type] ?? type;
+  return JOB_TYPE[type]?.label ?? type;
+}
+
+/** What to tell of a job that ended: "Data loaded", "Loading data failed". */
+export function jobOutcome(type: string, failed: boolean): string {
+  const known = JOB_TYPE[type];
+  if (!known) return `${type} ${failed ? "failed" : "finished"}`;
+  return failed ? known.failed : known.done;
 }
 
 const JOB_STATUS: Record<
@@ -48,8 +100,8 @@ export const JOB_STATUS_OPTIONS = Object.entries(JOB_STATUS).map(([value, { labe
 }));
 
 /** The job types as filter options, by label. */
-export const JOB_TYPE_OPTIONS = Object.entries(JOB_TYPE_LABEL)
-  .map(([value, label]) => ({ value, label }))
+export const JOB_TYPE_OPTIONS = Object.entries(JOB_TYPE)
+  .map(([value, { label }]) => ({ value, label }))
   .sort((a, b) => a.label.localeCompare(b.label));
 
 export function JobStatusBadge({ status }: { status: JobStatus }) {

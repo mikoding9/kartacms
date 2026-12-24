@@ -14,7 +14,11 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import { rasterStartingStyle, remoteVectorStartingStyle } from "../registry/starting-styles.js";
-import { type SecretBox as SecretBoxImpl, SecretsUnavailable } from "../secrets.js";
+import {
+  SECRETS_KEY_MISSING,
+  type SecretBox as SecretBoxImpl,
+  SecretsUnavailable,
+} from "../secrets.js";
 import {
   cleanRules,
   type RemoteOptions,
@@ -143,12 +147,7 @@ export interface RemoteServiceOptions {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ZOOM = 24;
 
-const keyMissing = () =>
-  new ApiError(
-    409,
-    "secrets_key_missing",
-    "Secrets cannot be stored: the server has no KARTA_SECRETS_KEY.",
-  );
+const keyMissing = () => new ApiError(409, "secrets_key_missing", SECRETS_KEY_MISSING);
 
 /** Whether an error is the secret box's "no key" (src/secrets.ts). */
 const isSecretsUnavailable = (e: unknown) => e instanceof SecretsUnavailable;

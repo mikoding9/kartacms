@@ -508,8 +508,46 @@ function MapMenu({ map, actions }: { map: MapSummary; actions: MapActions }) {
   return <ActionsMenu items={items} label={`More actions for ${map.title}`} />;
 }
 
-/** The map's picture (D-123, D-152), or a drawn placeholder until it is saved once. */
-function MapPicture({ map, className }: { map: MapSummary; className: string }) {
+/** How many layer names the placeholder has room for. */
+const SHOWN_TITLES = 4;
+
+/** The layers' names, top first, where there is no picture to tell maps apart (D-198). */
+function LayerNames({ map }: { map: MapSummary }) {
+  const titles = (map.layerTitles ?? []).slice(0, SHOWN_TITLES);
+  const more = map.layerCount - titles.length;
+  return (
+    <ul
+      aria-label="Layers on this map"
+      className="relative flex w-full flex-col items-start gap-1.5 p-4 pr-14"
+    >
+      {titles.map((title, index) => (
+        <li
+          // biome-ignore lint/suspicious/noArrayIndexKey: titles may repeat, and the list has no state.
+          key={index}
+          className="flex max-w-full items-center gap-1.5 rounded border border-neutral-200 bg-surface px-2 py-1 text-xs text-neutral-700"
+        >
+          <LuLayers aria-hidden className="size-3.5 shrink-0 text-primary-300" />
+          <span className="truncate">{title}</span>
+        </li>
+      ))}
+      {more > 0 && <li className="px-2 text-xs text-neutral-500">and {more} more</li>}
+    </ul>
+  );
+}
+
+/**
+ * The map's picture (D-123, D-152), or a drawn placeholder until it is saved once:
+ * with its layers' names where there is room (`names`).
+ */
+function MapPicture({
+  map,
+  className,
+  names = false,
+}: {
+  map: MapSummary;
+  className: string;
+  names?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   const url = map.panelThumbnailUrl;
   return (
@@ -532,7 +570,11 @@ function MapPicture({ map, className }: { map: MapSummary; className: string }) 
             aria-hidden
             className="absolute inset-0 opacity-60 [background-image:linear-gradient(var(--color-neutral-200)_1px,transparent_1px),linear-gradient(90deg,var(--color-neutral-200)_1px,transparent_1px)] [background-size:24px_24px]"
           />
-          <LuMap aria-hidden className="relative size-9 text-primary-300" />
+          {names && map.layerTitles?.length ? (
+            <LayerNames map={map} />
+          ) : (
+            <LuMap aria-hidden className="relative size-9 text-primary-300" />
+          )}
         </div>
       )}
     </div>
@@ -560,7 +602,7 @@ function Updated({ iso }: { iso: string }) {
 }
 
 const CHIP =
-  "inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700";
+  "inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700";
 
 function MapCard({ map, actions }: { map: MapSummary; actions: MapActions }) {
   const user = useCurrentUser();
@@ -570,7 +612,7 @@ function MapCard({ map, actions }: { map: MapSummary; actions: MapActions }) {
       aria-label={map.title}
       className="group relative flex flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface shadow-xs transition hover:border-neutral-300 hover:shadow-md focus-within:ring-2 focus-within:ring-primary-600 motion-safe:hover:-translate-y-0.5"
     >
-      <MapPicture map={map} className="aspect-[16/10]" />
+      <MapPicture map={map} className="aspect-[16/10]" names />
       <div className="absolute top-2 right-2 z-10">
         <MapMenu map={map} actions={actions} />
       </div>

@@ -14,12 +14,13 @@
  * Table and map are linked: a selected row is outlined on the map and zoomed to,
  * its box at once, then its real geometry from `GET …/items/:fid` (D-129); a
  * hovered row gets a light outline; a feature clicked on the map is selected
- * in the table, without moving the camera. The selected feature shows under the
- * map (FeaturePanel).
+ * in the table, without moving the camera. The selected feature shows under both,
+ * across the page (FeaturePanel), and the page scrolls so that table and map fill
+ * it from the top (D-198).
  *
  * Editing (D-125, D-129), when `layer.canEdit`: Edit in the panel (or E), on a
- * row that is `editable` (D-166), and "Add feature" open the feature form under
- * the map and put the map in edit mode (EditableMap, terra-draw loaded only then). The item being edited is the
+ * row that is `editable` (D-166), and "Add feature" open the feature form in
+ * its place and put the map in edit mode (EditableMap, terra-draw loaded only then). The item being edited is the
  * one fetched when editing began, so a refetch cannot swap it under the form.
  * After a save the rows, the layer and the map's tiles are loaded again, and a
  * note says when the tiles show the change for the mode.
@@ -629,16 +630,25 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
             />
           ) : null
         }
-        className={showMap ? "max-h-[45%] shrink-0" : "h-full"}
+        className="order-2 lg:order-none lg:col-span-full lg:mt-4"
       />
     ) : null;
 
   const splitRef = useRef<HTMLDivElement>(null);
-  const template = showMap
-    ? `${split}% 0.75rem minmax(0, 1fr)`
-    : panel
-      ? "minmax(0, 1fr) 0.75rem 22rem"
-      : "minmax(0, 1fr)";
+  const template = showMap ? `${split}% 0.75rem minmax(0, 1fr)` : "minmax(0, 1fr)";
+
+  // The table and the map fill the page from its top while a feature is open, with the
+  // feature under them. Not for its photos and files: those are in the form itself.
+  const opened = editing
+    ? editing.kind === "item" && editing.toFiles
+      ? null
+      : `edit:${editing.version}`
+    : selected && `${selected.key}:${selected.focus}`;
+  useEffect(() => {
+    if (opened === null) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    splitRef.current?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+  }, [opened]);
 
   return (
     <div className="space-y-4">
@@ -688,12 +698,12 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
       <div
         ref={splitRef}
         data-testid="data-split"
-        className="flex flex-col gap-4 lg:grid lg:h-[calc(100dvh-14.5rem)] lg:min-h-[34rem] lg:gap-0"
+        className="flex scroll-mt-4 flex-col gap-4 lg:grid lg:grid-rows-[max(34rem,calc(100dvh-14.5rem))] lg:gap-0"
         style={{ gridTemplateColumns: template }}
       >
         <section
           aria-labelledby="data-rows-title"
-          className="order-2 flex h-[75vh] min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface lg:order-none lg:h-auto"
+          className="order-3 flex h-[75vh] min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface lg:order-none lg:h-auto"
         >
           <div className="space-y-2 border-b border-neutral-200 p-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -906,85 +916,77 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
           )}
         </section>
 
-        {showMap ? (
-          <SplitHandle split={split} onSplit={setSplit} container={splitRef} />
-        ) : (
-          panel && <div aria-hidden className="hidden lg:block" />
-        )}
+        {showMap && <SplitHandle split={split} onSplit={setSplit} container={splitRef} />}
 
-        {(showMap || panel) && (
-          <div className="order-1 flex min-h-0 min-w-0 flex-col gap-3 lg:order-none">
-            {showMap && (
-              <div className="relative h-72 min-h-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface lg:h-auto lg:min-h-56 lg:flex-1">
-                <Suspense
-                  fallback={
-                    <div className="flex h-full items-center justify-center">
-                      <Spinner label="Loading map" />
-                    </div>
-                  }
-                >
-                  <EditableMap
-                    key={mapVersion}
-                    slug={layer.slug}
-                    highlight={highlight}
-                    hover={hover}
-                    tilesVersion={tilesVersion}
-                    session={session}
-                    onFeatureClick={onFeatureClick}
-                    onViewChange={setView}
-                  />
-                </Suspense>
-              </div>
-            )}
-            {editing && (
-              <section
-                aria-label="Feature"
-                className="min-h-0 overflow-y-auto rounded-lg border border-neutral-200 bg-surface p-4 lg:flex-1"
-              >
-                {editing.kind === "item" && !editItem ? (
-                  editError ? (
-                    <div className="space-y-3">
-                      <Alert title="The feature could not be loaded">{editError.message}</Alert>
-                      <Button onClick={stopEdit}>Close</Button>
-                    </div>
-                  ) : (
-                    <div className="flex justify-center py-6">
-                      <Spinner label="Loading feature" />
-                    </div>
-                  )
-                ) : (
-                  <FeatureForm
-                    key={sessionKey ?? "none"}
-                    layer={layer}
-                    featureId={featureId}
-                    item={editItem}
-                    geometry={geometry}
-                    geometryChanged={geometryChanged}
-                    onSaved={(result) => void onSaved(result)}
-                    onCancel={() => {
-                      if (heldFiles()) setAskCancel(true);
-                      else stopEdit();
-                    }}
-                    onLoadVersion={loadVersion}
-                    files={
-                      hasFiles &&
-                      (editTarget || editing.kind === "new") && (
-                        <FilesEditor
-                          layerId={layer.id}
-                          target={editTarget}
-                          queue={queue}
-                          onReload={() => void reloadFeature(editTarget)}
-                          focusOnOpen={editing.kind === "item" && editing.toFiles === true}
-                        />
-                      )
-                    }
-                  />
-                )}
-              </section>
-            )}
-            {panel}
+        {showMap && (
+          <div className="relative order-1 h-72 min-h-0 min-w-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface lg:order-none lg:h-auto">
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center">
+                  <Spinner label="Loading map" />
+                </div>
+              }
+            >
+              <EditableMap
+                key={mapVersion}
+                slug={layer.slug}
+                highlight={highlight}
+                hover={hover}
+                tilesVersion={tilesVersion}
+                session={session}
+                onFeatureClick={onFeatureClick}
+                onViewChange={setView}
+              />
+            </Suspense>
           </div>
         )}
+        {editing && (
+          <section
+            aria-label="Feature"
+            className="order-2 rounded-lg border border-neutral-200 bg-surface p-4 lg:order-none lg:col-span-full lg:mt-4"
+          >
+            {editing.kind === "item" && !editItem ? (
+              editError ? (
+                <div className="space-y-3">
+                  <Alert title="The feature could not be loaded">{editError.message}</Alert>
+                  <Button onClick={stopEdit}>Close</Button>
+                </div>
+              ) : (
+                <div className="flex justify-center py-6">
+                  <Spinner label="Loading feature" />
+                </div>
+              )
+            ) : (
+              <FeatureForm
+                key={sessionKey ?? "none"}
+                layer={layer}
+                featureId={featureId}
+                item={editItem}
+                geometry={geometry}
+                geometryChanged={geometryChanged}
+                onSaved={(result) => void onSaved(result)}
+                onCancel={() => {
+                  if (heldFiles()) setAskCancel(true);
+                  else stopEdit();
+                }}
+                onLoadVersion={loadVersion}
+                files={
+                  hasFiles &&
+                  (editTarget || editing.kind === "new") && (
+                    <FilesEditor
+                      layerId={layer.id}
+                      target={editTarget}
+                      queue={queue}
+                      onReload={() => void reloadFeature(editTarget)}
+                      focusOnOpen={editing.kind === "item" && editing.toFiles === true}
+                    />
+                  )
+                }
+              />
+            )}
+          </section>
+        )}
+        {panel}
       </div>
 
       <Card title="OGC API Features">

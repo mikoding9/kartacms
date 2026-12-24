@@ -191,6 +191,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     expect(list.map((m) => m.slug)).toEqual(["map", "city-map-2", "city-map"]);
     const first = list.find((m) => m.id === created.id);
     expect(first).toMatchObject({ layerCount: 2, basemapName: "OpenFreeMap Liberty" });
+    expect(first?.layerTitles).toHaveLength(2);
     expect(first).not.toHaveProperty("layers");
 
     const renamed = await maps.update(created.id, {

@@ -634,6 +634,8 @@ export interface Job {
   progress: number;
   layerId: string | null;
   uploadId: string | null;
+  /** In lists: its layer's title, or else its file's name. */
+  subject?: string | null;
   /**
    * For a finished vector ingest: `{ layer_ids, tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
@@ -1005,6 +1007,8 @@ export interface MapTeamChoice {
 
 export type MapSummary = Omit<KartaMap, "layers" | "groups"> & {
   layerCount: number;
+  /** Up to 5, the top one first; without those hidden from the user. */
+  layerTitles?: string[];
   basemapName: string | null;
 };
 
@@ -1202,6 +1206,8 @@ export interface CreatedLink {
 export interface SsoProvider {
   type: "oidc" | "github" | "oauth2";
   name: string;
+  /** Signing in makes an account for someone who has none. */
+  createsAccounts: boolean;
 }
 
 /** GET /api/health: open, no session needed. `email` is true when the server sends email (D-120). */

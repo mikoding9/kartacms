@@ -107,9 +107,10 @@ export function LoginPage() {
       title={forgot && emailEnabled ? "Forgot password" : "Sign in"}
       footer={
         <p className="mt-4 text-center text-xs text-neutral-500">
-          {emailEnabled
-            ? "Accounts are created by an admin."
-            : "Accounts are created by an admin. Forgot your password? Ask an admin for a reset link."}
+          {sso?.createsAccounts
+            ? `New here? Sign in with ${sso.name} to get an account.`
+            : "Accounts are created by an admin."}
+          {!emailEnabled && " Forgot your password? Ask an admin for a reset link."}
         </p>
       }
     >

@@ -176,7 +176,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+        "inline-flex items-center rounded px-2 py-0.5 text-xs font-medium",
         tone === "blue" && "bg-primary-50 text-primary-800 ring-1 ring-primary-200 ring-inset",
         tone === "orange" && "bg-amber-50 text-amber-800 ring-1 ring-amber-200 ring-inset",
         tone === "gray" && "bg-neutral-100 text-neutral-700 ring-1 ring-neutral-200 ring-inset",

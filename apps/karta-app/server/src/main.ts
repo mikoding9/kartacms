@@ -268,7 +268,13 @@ async function main(): Promise<void> {
       // Deleting a person with their data (D-197), through the services above.
       personData: createPersonDataService(db, { registry, maps, uploads, teams, jobs, audit, log }),
       email: mailer !== null,
-      sso: config.sso ? { type: config.sso.type, name: config.sso.name } : undefined,
+      sso: config.sso
+        ? {
+            type: config.sso.type,
+            name: config.sso.name,
+            createsAccounts: config.sso.createUsers,
+          }
+        : undefined,
       // In memory, per replica (D-121); the client address follows KARTA_TRUST_PROXY.
       rateLimits: createRateLimits(),
       clientAddress: clientAddress(config.trustProxy),

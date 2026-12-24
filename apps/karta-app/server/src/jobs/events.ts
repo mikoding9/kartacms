@@ -27,10 +27,15 @@ export type JobEvent = z.infer<typeof JobEventJson> & {
 };
 
 /**
- * One for each photo or PDF (D-186). The feature's form says how each file is
- * doing, so one that went well isn't news, even to the person who added it.
+ * Not news when it went well, even to the person who started it. One
+ * `attachment_process` runs for each photo or PDF (D-186), and the feature's form
+ * says how each file is doing.
  */
-export const QUIET_JOB_TYPE = "attachment_process";
+export const QUIET_JOB_TYPES = [
+  "attachment_process",
+  // The tidying after a layer or a person was deleted, which was itself confirmed (D-198).
+  "drop_uploaded_table",
+] as const;
 /**
  * The look into a zip of photos (D-190). Its preview waits for an answer, so it
  * is news to the person who sent the zip, and to nobody else.
@@ -39,7 +44,7 @@ export const OWN_NEWS_JOB_TYPE = "attachment_import_read";
 
 /**
  * Work that went well and that nobody needs to hear of: what nobody started, such
- * as a schedule's (D-176), and the look at each photo or PDF. `routine=false` of
+ * as a schedule's (D-176), and the quiet types above. `routine=false` of
  * `GET /api/jobs` leaves out the same jobs, in SQL (service.ts). `viewer`: whose
  * news it would be; by default who started the job.
  */
@@ -49,7 +54,7 @@ export const isRoutine = (
 ): boolean =>
   job.status === "succeeded" &&
   (job.createdBy === null ||
-    job.type === QUIET_JOB_TYPE ||
+    (QUIET_JOB_TYPES as readonly string[]).includes(job.type) ||
     (job.type === OWN_NEWS_JOB_TYPE && job.createdBy !== viewer));
 
 /** A payload from the channel, or undefined when it is not one (never thrown). */

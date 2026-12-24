@@ -2402,11 +2402,16 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "createsAccounts": {
+                              "type": "boolean",
+                              "description": "Signing in makes an account for someone who has none."
                             }
                           },
                           "required": [
                             "type",
-                            "name"
+                            "name",
+                            "createsAccounts"
                           ]
                         },
                         {
@@ -2645,7 +2650,7 @@
             "name": "routine",
             "in": "query",
             "required": false,
-            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
+            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), `drop_uploaded_table` (D-198), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
             "schema": {
               "type": "string",
               "enum": [
@@ -2658,7 +2663,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Text to find in the type or the error message, ignoring case.",
+            "description": "Text to find in the type, the error message or `subject`, ignoring case.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -2720,7 +2725,145 @@
                     "jobs": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Job"
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "noop",
+                              "vector_ingest",
+                              "drop_uploaded_table",
+                              "sprite_build",
+                              "glyph_build",
+                              "tile_cache_purge",
+                              "vector_tile_build",
+                              "cleanup",
+                              "export",
+                              "raster_build",
+                              "layer_fields",
+                              "layer_create",
+                              "attachment_process",
+                              "attachment_import_read",
+                              "attachment_import"
+                            ],
+                            "description": "What the job does; the payload schema of the same name is in packages/schemas/jobs."
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "succeeded",
+                              "failed",
+                              "cancelled"
+                            ]
+                          },
+                          "progress": {
+                            "type": "number",
+                            "description": "From 0 to 1."
+                          },
+                          "layerId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "uploadId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "result": {
+                            "description": "What the job produced, by type; null until it ends."
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "startedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "finishedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "createdBy": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The user who started it; null for the system."
+                          },
+                          "subject": {
+                            "description": "What the job is about: the title of its layer, or else the name of its file. Null when it has neither any more, or the caller may not see them.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "status",
+                          "progress",
+                          "layerId",
+                          "uploadId",
+                          "result",
+                          "error",
+                          "attempts",
+                          "createdAt",
+                          "startedAt",
+                          "finishedAt",
+                          "createdBy",
+                          "subject"
+                        ]
                       }
                     },
                     "total": {
@@ -14110,6 +14253,13 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "layerTitles": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The titles of up to 5 of its layers, the top one first, without those the caller may not see."
+                          },
                           "basemapName": {
                             "description": "The basemap the map shows (its own or the default); null for none.",
                             "type": [
@@ -14140,6 +14290,7 @@
                           "canEditWithoutClosed",
                           "canMakePublic",
                           "layerCount",
+                          "layerTitles",
                           "basemapName"
                         ]
                       }
@@ -20829,10 +20980,15 @@
                       "items": {
                         "$ref": "#/components/schemas/Webhook"
                       }
+                    },
+                    "canAdd": {
+                      "type": "boolean",
+                      "description": "False when the server has no `KARTA_SECRETS_KEY`: a webhook can't be added then."
                     }
                   },
                   "required": [
-                    "webhooks"
+                    "webhooks",
+                    "canAdd"
                   ]
                 }
               }

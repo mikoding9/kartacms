@@ -1946,3 +1946,15 @@ Reason: one person can fill the disk for everyone. That matters wherever people 
 - **One request works for about 15 seconds,** then answers that there is more to do. The panel sends it again by itself.
 
 Reason: someone who only tried Karta leaves a team, layers and files that nobody else needs, and deleting them one by one is slow and easy to get wrong. What a shared team has is that team's, so it is never part of this.
+
+<a id="d-198"></a>
+
+**D-198. The UI pass for 0.6.0: calmer shapes, plain words, and names wherever things are listed.** Decided with the owner while looking at the running panel.
+
+- **Corners:** controls 6 px, cards and dialogs 8 px, labels 4 px, from 10 and 16 px and pills. Large radii read as a consumer app. Switches, avatars and dots stay round.
+- **Jobs say what they are about.** `GET /api/jobs` answers `subject`: the title of the job's layer, or else the name of its file. A publisher gets a title only of a layer they manage and a file's name only of their own upload, also when they search. Job types have plain names ("Load data"), and notices say what happened ("Data loaded").
+- **Clean-up after a deletion is no news:** a `drop_uploaded_table` that went well is `routine`. One that failed is still told.
+- **A map without a picture shows its layers' names** (`layerTitles`), without those hidden from the person. Pictures are still taken only at Save ([D-123](#d-123)): the owner didn't want opening a map to write one.
+- **A missing `KARTA_SECRETS_KEY` is told before the form** (`canAdd` of `GET /api/webhooks`), with what to do and a link to the documentation, since an admin may not run the server.
+- **Layer › Data:** the selected feature and its form are under the table and the map, over the whole width, and the page scrolls so that those two fill it from the top. The map keeps its size while someone draws. This replaces the place under the map alone ([D-153](#d-153)).
+- **People:** a row's actions are in one menu, and the status names the sign-in provider. `sso.createsAccounts` of `GET /api/health` lets the sign-in page say how to get an account.

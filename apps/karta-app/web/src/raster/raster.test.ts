@@ -199,7 +199,7 @@ describe("raster processing jobs", () => {
   it("are named and show their step", async () => {
     const { jobTypeLabel } = await import("../activity/shared.tsx");
     const { rasterStep } = await import("../activity/JobDetailPage.tsx");
-    expect(jobTypeLabel("raster_build")).toBe("Raster processing");
+    expect(jobTypeLabel("raster_build")).toBe("Prepare image");
     expect(rasterStep(0)).toBe("Inspecting the raster");
     expect(rasterStep(0.05)).toBe("Writing the Cloud-Optimized GeoTIFF");
     expect(rasterStep(0.4)).toBe("Making the tiles");

@@ -120,7 +120,7 @@ export function KeywordsField({
             {value.map((keyword) => (
               <li
                 key={keyword}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-100 py-0.5 pr-1 pl-2.5 text-xs text-neutral-800"
+                className="inline-flex max-w-full items-center gap-1 rounded bg-neutral-100 py-0.5 pr-1 pl-2 text-xs text-neutral-800"
               >
                 <span className="truncate">{keyword}</span>
                 {!disabled && (
@@ -129,7 +129,7 @@ export function KeywordsField({
                       type="button"
                       aria-label={`Remove ${keyword}`}
                       onClick={() => remove(keyword)}
-                      className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+                      className="rounded p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
                     >
                       <LuX className="size-3" aria-hidden />
                     </BaseButton>

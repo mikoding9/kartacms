@@ -1,5 +1,5 @@
 /**
- * Layer detail › Data: the selected feature, under the map (D-153). Every
+ * Layer detail › Data: the selected feature, under the table and the map (D-153, D-198). Every
  * attribute in full, the geometry's type and size, and its actions: zoom to it,
  * copy it as GeoJSON, and Edit (the feature form, which also deletes). The
  * attributes show from the row at once; the geometry comes with the item.
@@ -132,14 +132,21 @@ export function FeaturePanel({
         </div>
       </header>
       {feature.error && <p className="px-3 pt-2 text-xs text-red-700">{feature.error}</p>}
-      <div className="min-h-0 overflow-y-auto">
+      <div>
         {feature.properties ? (
-          <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 px-3 py-2 text-sm">
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-x-8 px-3 py-2 text-sm">
             {attributes.map((attribute) => {
               const field = fields.find((item) => item.name === attribute.name);
               const shown = showValue(feature.properties?.[attribute.name], field);
               return (
-                <div key={attribute.name} className="contents">
+                <div
+                  key={attribute.name}
+                  className={cx(
+                    "grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4",
+                    // Long text gets the whole width.
+                    (shown.markdown || shown.whole.length > 120) && "col-span-full",
+                  )}
+                >
                   <dt
                     className={cx(
                       "truncate py-1 text-xs leading-5",

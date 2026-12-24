@@ -309,6 +309,19 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       expect((await through(map.id, mine)).read).toBe(false);
     });
 
+    it("list the titles of their layers, without a hidden one (D-198)", async () => {
+      const [mine, theirs] = [await managed(), await layer("public")];
+      await sql("update karta.layers set title = 'Mine' where id = $1", [mine]);
+      await sql("update karta.layers set title = 'Theirs' where id = $1", [theirs]);
+      const map = await mapOf(pat, theirs, mine);
+      const titles = async (who: CurrentUser) =>
+        (await maps.list(actor(who))).find((m) => m.id === map.id)?.layerTitles;
+      expect(await titles(pat)).toEqual(["Mine", "Theirs"]);
+      await sql("update karta.layers set visibility = 'private' where id = $1", [theirs]);
+      expect(await titles(pat)).toEqual(["Mine"]);
+      expect(await titles(boss)).toEqual(["Mine", "Theirs"]);
+    });
+
     it("tell nothing of a hidden layer's filter, nor check or lose it; its group stays the owner's", async () => {
       const [mine, theirs] = [await managed(), await layer("public")];
       await sql("update karta.layers set attributes = $2 where id = $1", [

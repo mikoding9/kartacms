@@ -341,12 +341,12 @@ export function MultiSelectField<V extends string>({
               <Combobox.Chip
                 key={option.value}
                 aria-label={option.label}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-100 py-0.5 pr-1 pl-2.5 text-xs text-neutral-800 outline-none data-highlighted:bg-primary-100 focus-within:bg-primary-100"
+                className="inline-flex max-w-full items-center gap-1 rounded bg-neutral-100 py-0.5 pr-1 pl-2 text-xs text-neutral-800 outline-none data-highlighted:bg-primary-100 focus-within:bg-primary-100"
               >
                 <span className="truncate">{option.label}</span>
                 <Combobox.ChipRemove
                   aria-label={`Remove ${option.label}`}
-                  className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
+                  className="rounded p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
                 >
                   <LuX className="size-3" aria-hidden />
                 </Combobox.ChipRemove>

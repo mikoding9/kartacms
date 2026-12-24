@@ -516,6 +516,10 @@ export const mapDocs: RouteDoc[] = [
             z.strictObject({
               ...mapSummaryFields,
               layerCount: z.number().int(),
+              layerTitles: z.array(z.string()).meta({
+                description:
+                  "The titles of up to 5 of its layers, the top one first, without those the caller may not see.",
+              }),
               basemapName: z.string().nullable().meta({
                 description: "The basemap the map shows (its own or the default); null for none.",
               }),

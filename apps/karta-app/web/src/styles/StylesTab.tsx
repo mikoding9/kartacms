@@ -338,7 +338,7 @@ function StyleTabs({
                 title={style.name}
                 aria-current={current ? "page" : undefined}
                 className={cx(
-                  "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium",
+                  "flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium",
                   "focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600",
                   current
                     ? "border-primary-600 bg-primary-50 text-primary-800"

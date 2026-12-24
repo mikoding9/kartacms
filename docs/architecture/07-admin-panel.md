@@ -204,7 +204,7 @@ Milestone 6 adds cached mode and the tile-cache purge to the admin panel (D-074 
   - **Empty the cache** asks first: "This only frees space. Tiles are drawn again when they are next requested." It sends `DELETE /api/layers/:id/cache`, and the answered job becomes the last purge.
 - **Refresh** on a cached layer says that cached tiles are drawn again when they are next requested, and reloads the cache statistics.
 - **Layers list**: a "Cached" badge beside the title of a cached layer. Live layers have none.
-- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Tile-cache purge". Its job page shows the layer, or "All layers (scheduled sweep)", and "Deleted N tiles".
+- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Clear cached tiles". Its job page shows the layer, or "All layers (scheduled sweep)", and "Deleted N tiles".
 
 ### Milestone 7
 
@@ -222,7 +222,7 @@ Milestone 7 adds published mode to the admin panel: a layer's tiles built into o
 - **Layer overview**: on a published layer, **Refresh** becomes **Rebuild**, which refreshes the columns first (D-132), then publishes again with the current build's maximum zoom and links to the new job. Its note: "Edits made outside Karta, and columns added to the table, show after a rebuild."
 - **Layer overview › Keep up to date** (Milestone 31, D-176; whoever manages the layer, not on remote layers): on the overview, beside Data source, because rasters have no Publishing tab. An uploaded layer takes an address, an optional header, and how often: every hour, day or week, or only when someone asks. Times are in UTC, with the reader's own time beside them. **Reload now**, the next and last run, and why the last one failed; Edit, Turn off and Remove are in its menu. A header's value is never shown again, and is asked for again when the address changes. A registered table has the same without an address: **Refresh on a schedule**.
 - **Layers list**: a "Published" badge, like "Cached".
-- **Activity › Jobs**: the types are labelled "Vector tile build" and "Cleanup". Cleanup is a maintenance job, hidden by default like the purge. A build's job page shows its layer and "Built N features, X MB, zooms a–b"; a cleanup's shows "Deleted N builds and M orphaned files (X MB)".
+- **Activity › Jobs**: the types are labelled "Build map tiles" and "Clean up files". Cleanup is a maintenance job, hidden by default like the purge. A build's job page shows its layer and "Built N features, X MB, zooms a–b"; a cleanup's shows "Deleted N builds and M orphaned files (X MB)".
 
 ### Milestone 8
 

@@ -115,7 +115,7 @@ function make(
     record: record("record", JOB),
     enqueue: record("enqueue", JOB),
     start: record("start", JOB),
-    list: record("listJobs", { jobs: [JOB], total: 1 }),
+    list: record("listJobs", { jobs: [{ ...JOB, subject: null }], total: 1 }),
     get: record("getJob", JOB),
     retry: record("retry", { ...JOB, status: "queued" as const }),
     cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
@@ -558,6 +558,7 @@ describe("job routes", () => {
         "startedAt",
         "finishedAt",
         "createdBy",
+        "subject",
       ].sort(),
     );
     expect(body.total).toBe(1);

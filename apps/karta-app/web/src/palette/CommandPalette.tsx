@@ -366,7 +366,9 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
             items: (admin ? (jobs.data?.jobs ?? []) : []).slice(0, LIMIT).map((job) => ({
               id: `job:${job.id}`,
               group: "Jobs" as const,
-              label: jobTypeLabel(job.type),
+              label: job.subject
+                ? `${jobTypeLabel(job.type)}: ${job.subject}`
+                : jobTypeLabel(job.type),
               hint: job.status,
               href: `/jobs/${job.id}`,
             })),

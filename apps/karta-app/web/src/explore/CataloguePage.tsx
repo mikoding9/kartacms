@@ -440,7 +440,7 @@ function KeywordFilter({
               pressed={active}
               onPressedChange={() => onSelect(active ? null : item.keyword)}
               className={cx(
-                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm backdrop-blur-sm transition-colors",
+                "inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-sm backdrop-blur-sm transition-colors",
                 active
                   ? "border-[#E8C98A] bg-[#E8C98A] text-[#3b2a20]"
                   : "border-white/25 bg-black/25 text-white hover:border-white/50 hover:bg-black/40",
@@ -573,7 +573,7 @@ function Keywords({
             onClick={() => onKeyword(keyword)}
             title={`Show items with the keyword ${keyword}`}
             className={cx(
-              "rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-primary-50 hover:text-primary-800",
+              "rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-primary-50 hover:text-primary-800",
               FOCUS_RING,
             )}
           >
@@ -616,7 +616,7 @@ function CardSkeletons({ view }: { view: ResultsView }) {
             <div key={index} className="flex gap-5 py-4">
               <div className="aspect-[16/10] w-28 shrink-0 rounded-md bg-neutral-100 sm:w-40" />
               <div className="flex-1 space-y-2 pt-1">
-                <div className="h-4 w-20 rounded-full bg-neutral-100" />
+                <div className="h-4 w-20 rounded bg-neutral-100" />
                 <div className="h-5 w-1/2 rounded-md bg-neutral-200" />
                 <div className="h-4 w-3/4 rounded-md bg-neutral-100" />
               </div>
@@ -675,7 +675,7 @@ function EmptyResults({
                   type="button"
                   onClick={() => onKeyword(item.keyword)}
                   className={cx(
-                    "rounded-full border border-neutral-300 px-3 py-1 text-sm text-neutral-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800",
+                    "rounded border border-neutral-300 px-3 py-1 text-sm text-neutral-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800",
                     FOCUS_RING,
                   )}
                 >

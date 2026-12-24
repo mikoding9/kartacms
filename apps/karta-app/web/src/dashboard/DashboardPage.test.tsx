@@ -95,7 +95,7 @@ function adminRoutes(overrides: StubRoutes = {}): StubRoutes {
     "GET /api/layers": { body: { layers: [makeLayer({ title: "Roads" })], total: 1 } },
     "GET /api/jobs": ({ url }) =>
       url.includes("status=failed")
-        ? { body: { jobs: [job()], total: 1 } }
+        ? { body: { jobs: [job({ subject: "Roads 2026" })], total: 1 } }
         : {
             body: {
               jobs: [job({ id: "j2", status: "running", progress: 0.4, error: null })],
@@ -131,6 +131,9 @@ describe("DashboardPage (D-145)", () => {
     expect(await within(attention).findByText("The file has no layers.")).toBeInTheDocument();
     const running = screen.getByRole("region", { name: "Running jobs" });
     expect(await within(running).findByRole("progressbar")).toBeInTheDocument();
+    // By what it is about, or by its type when that is not known.
+    expect(within(attention).getByRole("link", { name: "Roads 2026, Load data" })).toBeVisible();
+    expect(within(running).getByRole("link", { name: "Load data" })).toBeVisible();
     const uploads = screen.getByRole("region", { name: "Recent uploads" });
     expect(await within(uploads).findByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
       "href",

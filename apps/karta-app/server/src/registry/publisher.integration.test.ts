@@ -553,6 +553,58 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
     expect(await said("POST", path, settings)).toBe("202 ok");
   });
 
+  it("names what a job is about only to those who may see it (D-198)", async () => {
+    const other = await addUploadLayer(testDb);
+    await sql("update karta.layers set title = 'Parks' where id = $1", [layer.id]);
+    await sql("update karta.layers set title = 'Secret' where id = $1", [other.id]);
+    const file = async (name: string, by: string) =>
+      (
+        await sql(
+          `insert into karta.uploads (filename, content_type, storage_key, size, status, uploaded_by)
+           values ($1, 'application/geo+json', $2, 1, 'uploaded', $3) returning id`,
+          [name, `uploads/${randomUUID()}`, by],
+        )
+      )[0].id;
+    const job = async (by: string, layerId: string | null, uploadId: string | null) =>
+      (
+        await sql(
+          `insert into karta.jobs (type, status, layer_id, upload_id, payload, created_by)
+           values ('vector_ingest', 'failed', $1, $2, '{}', $3) returning id`,
+          [layerId, uploadId, by],
+        )
+      )[0].id;
+    const jobs = {
+      managed: await job(admin, layer.id, await file("a.geojson", admin)),
+      ownFile: await job(mia, null, await file("mine.geojson", mia)),
+      lostLayer: await job(mia, other.id, null),
+      othersFile: await job(mia, null, await file("theirs.geojson", admin)),
+      nothing: await job(mia, null, null),
+    };
+    const subjects = async (who: string) => {
+      const { body } = await call("GET", "/jobs?limit=200", undefined, who);
+      const byId = new Map(
+        body.jobs.map((j: { id: string; subject: string | null }) => [j.id, j.subject]),
+      );
+      return Object.values(jobs).map((id) => byId.get(id));
+    };
+    expect(await subjects(mia)).toEqual(["Parks", "mine.geojson", null, null, null]);
+    expect(await subjects(admin)).toEqual([
+      "Parks",
+      "mine.geojson",
+      "Secret",
+      "theirs.geojson",
+      null,
+    ]);
+    // Searching finds no name that isn't shown.
+    const found = async (q: string, who: string) =>
+      (await call("GET", `/jobs?q=${q}`, undefined, who)).body.jobs.map(
+        (j: { id: string }) => j.id,
+      );
+    expect(await found("mine.geo", mia)).toEqual([jobs.ownFile]);
+    expect(await found("secret", mia)).toEqual([]);
+    expect(await found("secret", admin)).toEqual([jobs.lostLayer]);
+  });
+
   it("streams the jobs of layers they manage, until they no longer do (D-145)", async () => {
     const other = await addUploadLayer(testDb);
     const event = (id: string, layerId: string, createdBy: string | null) =>

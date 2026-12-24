@@ -170,7 +170,7 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
                 <Link
                   href={`/explore?keyword=${encodeURIComponent(keyword)}`}
                   className={cx(
-                    "inline-block rounded-full border border-neutral-300 px-3 py-0.5 text-sm text-neutral-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800",
+                    "inline-block rounded border border-neutral-300 px-3 py-0.5 text-sm text-neutral-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800",
                     FOCUS_RING,
                   )}
                 >

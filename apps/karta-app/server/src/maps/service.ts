@@ -44,7 +44,20 @@
  *   and deleting a person updates their maps.
  */
 import type { RowRule } from "@karta/job-types/row-rule";
-import { and, asc, desc, eq, inArray, isNotNull, like, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  like,
+  ne,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
@@ -190,7 +203,14 @@ export interface MapJson extends MapSummaryJson {
   groups: schema.MapGroup[];
 }
 
-export type MapListItem = MapSummaryJson & { layerCount: number; basemapName: string | null };
+export type MapListItem = MapSummaryJson & {
+  layerCount: number;
+  /** Up to `LISTED_TITLES`, the top layer first, without those hidden from the actor. */
+  layerTitles: string[];
+  basemapName: string | null;
+};
+
+const LISTED_TITLES = 5;
 
 export interface NewMap {
   title: string;
@@ -1183,6 +1203,18 @@ export function createMapService(
         .select({ mapId: schema.mapLayers.mapId, n: sql<number>`count(*)::int` })
         .from(schema.mapLayers)
         .groupBy(schema.mapLayers.mapId);
+      const titles = await db
+        .select({
+          mapId: schema.mapLayers.mapId,
+          titles: sql<string[]>`(array_agg(${schema.layers.title}
+            order by ${schema.mapLayers.position} desc))[1:${sql.raw(String(LISTED_TITLES))}]`,
+        })
+        .from(schema.mapLayers)
+        .innerJoin(schema.layers, eq(schema.layers.id, schema.mapLayers.layerId))
+        .innerJoin(schema.maps, eq(schema.maps.id, schema.mapLayers.mapId))
+        .where(and(readableBy(actor), not(hiddenFrom(actor))))
+        .groupBy(schema.mapLayers.mapId);
+      const titlesOf = new Map(titles.map((t) => [t.mapId, t.titles]));
       const basemaps = await db
         .select({
           id: schema.basemaps.id,
@@ -1196,6 +1228,7 @@ export function createMapService(
       return rows.map((r) => ({
         ...toSummary(r),
         layerCount: countOf.get(r.id) ?? 0,
+        layerTitles: titlesOf.get(r.id) ?? [],
         basemapName: r.noBasemap
           ? null
           : r.basemapId

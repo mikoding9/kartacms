@@ -82,9 +82,9 @@
   --font-heading:
     "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 
-  /* Controls 10 px, cards and dialogs 16 px. */
-  --radius-md: 0.625rem;
-  --radius-lg: 1rem;
+  /* Controls 6 px, cards and dialogs 8 px (D-198). */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));

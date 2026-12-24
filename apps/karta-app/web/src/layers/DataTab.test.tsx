@@ -409,6 +409,31 @@ describe("DataTab", () => {
     expect(screen.queryByRole("region", { name: "Feature 1" })).toBeNull();
   });
 
+  it("scrolls to the table and map when a feature opens, once for each (D-198)", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      renderTab(() => ({ body: page() }), {
+        routes: { [`GET ${ITEMS}/2`]: { body: { item: item(2) } } },
+      });
+      await screen.findByText("Place 2");
+      const mine = () =>
+        scroll.mock.contexts.filter(
+          (element) => (element as HTMLElement).dataset.testid === "data-split",
+        ).length;
+      expect(mine()).toBe(0);
+      await userEvent.click(screen.getByText("Place 2"));
+      const panel = await screen.findByRole("region", { name: "Feature 2" });
+      // Under both, not beside the map.
+      expect(panel.parentElement).toBe(screen.getByTestId("data-split"));
+      expect(mine()).toBe(1);
+      await userEvent.click(within(panel).getByRole("button", { name: "Close feature" }));
+      expect(mine()).toBe(1);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("outlines a hovered row lightly", async () => {
     renderTab(() => ({ body: page() }));
     await userEvent.hover(await screen.findByText("Place 2"));

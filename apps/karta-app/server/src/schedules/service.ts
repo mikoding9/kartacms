@@ -19,7 +19,7 @@ import { type Downloader, OutboundError } from "../net/types.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
 import { managesLayerSql } from "../permissions/managed.js";
 import { refuseFieldChange } from "../registry/open-jobs.js";
-import { type SecretBox, SecretsUnavailable } from "../secrets.js";
+import { SECRETS_KEY_MISSING, type SecretBox, SecretsUnavailable } from "../secrets.js";
 import { checkReplace } from "../uploads/service.js";
 import { nextRun, type Timing } from "./when.js";
 
@@ -223,11 +223,7 @@ export function createScheduleService(
       return options.secrets.encrypt(value);
     } catch (e) {
       if (!(e instanceof SecretsUnavailable)) throw e;
-      throw new ApiError(
-        409,
-        "secrets_key_missing",
-        "Secrets cannot be stored: the server has no KARTA_SECRETS_KEY.",
-      );
+      throw new ApiError(409, "secrets_key_missing", SECRETS_KEY_MISSING);
     }
   }
 

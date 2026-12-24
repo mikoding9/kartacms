@@ -34,6 +34,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - A schedule that is due starts within 15 seconds; before, it was half a minute. Reload now still starts at once, or within 15 seconds when background work has a replica of its own.
 - **Only the reloads themselves use Hatchet** (D-191). Looking for schedules that are due, and cleaning up uploads, are timers in `karta-app`, so an idle Karta adds no runs to Hatchet for them.
 - A schedule can be changed or turned off while its run still waits to begin; that drops the run.
+- **A calmer panel** (D-198): smaller corners, one menu for a person's actions, and the sign-in provider in People.
+- **Jobs, notifications and the Dashboard name the layer or file** a job is about, and job types have plain names, such as "Load data" instead of "Vector ingest".
+- **In a layer's Data tab, the selected feature and its form are under the table and the map,** over the whole width, so the map keeps its size while you draw.
+- A map without a picture shows the names of its layers.
+- The Webhooks page says what to set when the server has no `KARTA_SECRETS_KEY`.
 
 ### Security
 

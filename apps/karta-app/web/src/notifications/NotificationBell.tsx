@@ -16,7 +16,7 @@ import { useRef, useState } from "react";
 import { LuBell, LuCircleCheck, LuCircleX } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
-import { excerpt, jobTypeLabel } from "../activity/shared.tsx";
+import { excerpt, jobOutcome } from "../activity/shared.tsx";
 import { type ApiError, api } from "../api/client.ts";
 import type {
   BackgroundStatus,
@@ -61,6 +61,8 @@ export function notificationsUrl(hasJobs: boolean): string {
 export interface Notice {
   id: string;
   title: string;
+  /** What it is about, under the title, when the title does not say. */
+  subject?: string | null;
   failed: boolean;
   error: string | null;
   /** When it finished; an export's request time, as exports carry no finish time. */
@@ -87,7 +89,8 @@ export function toNotices(
         ? [
             {
               id: job.id,
-              title: `${jobTypeLabel(job.type)} ${job.status === "failed" ? "failed" : "finished"}`,
+              title: jobOutcome(job.type, job.status === "failed"),
+              subject: job.subject ?? null,
               failed: job.status === "failed",
               error: job.error,
               at: job.finishedAt,
@@ -120,6 +123,8 @@ function photoNotice(job: Job): Partial<Notice> {
   const failed = job.status === "failed" || refused !== null;
   return {
     title: importTitle(job.type, failed, undefined),
+    // The title names the layer.
+    subject: null,
     failed,
     error: refused ?? job.error,
     photos: { type: job.type, layerId: job.layerId },
@@ -332,14 +337,13 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
       return;
     }
     const href = jobHref(event, hasJobs);
-    const label = jobTypeLabel(event.type);
     const content = href ? (
       <Link href={href} className="font-medium underline">
         {event.type === "export" && !hasJobs ? "Open My exports" : "View job"}
       </Link>
     ) : undefined;
-    if (event.status === "failed") toast.error(content, `${label} failed`);
-    else toast.success(content, `${label} finished`);
+    const failed = event.status === "failed";
+    (failed ? toast.error : toast.success)(content, jobOutcome(event.type, failed));
   });
 
   const notices = withStalledBackground(
@@ -452,6 +456,11 @@ function NotificationItem({
       />
       <span className="min-w-0 flex-1">
         <span className="block font-medium text-neutral-900">{title}</span>
+        {notice.subject && (
+          <span className="block truncate text-neutral-700" title={notice.subject}>
+            {notice.subject}
+          </span>
+        )}
         {failed && notice.error && (
           <span className="block truncate text-xs text-red-700">{excerpt(notice.error, 60)}</span>
         )}

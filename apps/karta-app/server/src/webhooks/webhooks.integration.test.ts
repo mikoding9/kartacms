@@ -213,6 +213,8 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
     expect((await ask("POST", "", input, routes({ key: false }))).body.error).toBe(
       "secrets_key_missing",
     );
+    expect((await ask("GET", "", undefined, routes({ key: false }))).body.canAdd).toBe(false);
+    expect((await ask("GET", "")).body.canAdd).toBe(true);
     await sql(
       `insert into karta.webhooks (name, url, secret_ciphertext, events)
        select 'x', 'https://x.example', '', '{job.failed}' from generate_series(1, 50)`,

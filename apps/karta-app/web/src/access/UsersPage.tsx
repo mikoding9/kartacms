@@ -23,12 +23,13 @@ import {
   useUsers,
 } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
-import { useEmailEnabled } from "../api/health.ts";
+import { useEmailEnabled, useSso } from "../api/health.ts";
 import type {
   CreatedLink,
   CreatedUser,
   InviteLink,
   MailDelivery,
+  SsoProvider,
   TeamJson,
   UserJson,
   UserRole,
@@ -39,6 +40,7 @@ import { APP_NAME } from "../brand/name.ts";
 import { formatBytes } from "../fields/bytes.ts";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
+  ActionsMenu,
   Alert,
   Badge,
   Button,
@@ -63,6 +65,16 @@ import { lacksTeam, NO_TEAM_WARNING, ROLE_ORDER, ROLES, RoleBadge, RolePicker } 
 export const TOKEN_NOTE =
   "Changes to roles and teams apply in the panel at once, and reach map tiles within about 5 minutes.";
 
+/** The providers someone has signed in with, by the name the sign-in button has. */
+export function signInProviders(
+  user: Pick<UserJson, "signsInWith">,
+  sso: SsoProvider | null | undefined,
+): string[] {
+  return user.signsInWith
+    .filter((way) => way !== "password")
+    .map((way) => (sso?.type === way ? sso.name : way === "github" ? "GitHub" : "Single sign-on"));
+}
+
 type Action =
   | { kind: "add" }
   | { kind: "access"; user: UserJson }
@@ -80,6 +92,7 @@ export function UsersPage() {
   const users = useUsers();
   const table = useTableView({ sort: "name", filters: ["role", "team", "status"] });
   const emailEnabled = useEmailEnabled();
+  const sso = useSso();
   const teams = useTeams();
   const [action, setAction] = useState<Action | null>(null);
   const search = useSearch();
@@ -187,11 +200,15 @@ export function UsersPage() {
             <Badge tone="red">Disabled</Badge>
           )}
           {user.deletionStarted && <Badge tone="amber">Deletion not finished</Badge>}
-          {user.invitePending ? (
-            <Badge tone="amber">Invite pending</Badge>
-          ) : (
-            !user.hasPassword && <Badge tone="amber">No password yet</Badge>
-          )}
+          {signInProviders(user, sso).map((provider) => (
+            <Badge key={provider}>{provider}</Badge>
+          ))}
+          {user.signsInWith.length === 0 &&
+            (user.invitePending ? (
+              <Badge tone="amber">Invite pending</Badge>
+            ) : (
+              <Badge tone="amber">No password yet</Badge>
+            ))}
         </span>
       ),
     },
@@ -212,60 +229,40 @@ export function UsersPage() {
       enableHiding: false,
       meta: { className: "text-right whitespace-nowrap" },
       cell: ({ row: { original: user } }) => (
-        <span className="inline-flex flex-wrap justify-end gap-1">
-          <Button
-            variant="ghost"
-            aria-label={`Change role and teams of ${user.name}`}
-            onClick={() => {
-              setAction({ kind: "access", user });
-            }}
-          >
-            Role and teams
-          </Button>
-          {user.status === "active" ? (
-            <>
-              <Button
-                variant="ghost"
-                busy={busyId === user.id}
-                aria-label={
-                  user.hasPassword
-                    ? `New reset link for ${user.name}`
-                    : `New invite link for ${user.name}`
-                }
-                onClick={() => void newLink(user)}
-              >
-                {user.hasPassword ? "Reset link" : "Invite link"}
-              </Button>
-              <Button
-                variant="ghost"
-                aria-label={`Disable ${user.name}`}
-                onClick={() => {
-                  setAction({ kind: "disable", user });
-                }}
-              >
-                Disable
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="ghost"
-              busy={busyId === user.id}
-              aria-label={`Enable ${user.name}`}
-              onClick={() => void enable(user)}
-            >
-              Enable
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            aria-label={`Delete ${user.name}`}
-            onClick={() => {
-              setAction({ kind: "delete", user });
-            }}
-          >
-            Delete
-          </Button>
-        </span>
+        <ActionsMenu
+          compact
+          label={`Actions for ${user.name}`}
+          items={[
+            {
+              label: "Role and teams",
+              onSelect: () => setAction({ kind: "access", user }),
+            },
+            ...(user.status === "active"
+              ? [
+                  {
+                    label: user.hasPassword ? "New reset link" : "New invite link",
+                    disabled: busyId === user.id,
+                    onSelect: () => void newLink(user),
+                  },
+                  {
+                    label: "Disable",
+                    onSelect: () => setAction({ kind: "disable", user }),
+                  },
+                ]
+              : [
+                  {
+                    label: "Enable",
+                    disabled: busyId === user.id,
+                    onSelect: () => void enable(user),
+                  },
+                ]),
+            {
+              label: "Delete",
+              danger: true,
+              onSelect: () => setAction({ kind: "delete", user }),
+            },
+          ]}
+        />
       ),
     },
   ];

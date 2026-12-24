@@ -168,11 +168,21 @@ export function DashboardPage() {
   );
 }
 
+/** A job by what it is about, then its type; the type alone when that is not known. */
 function JobLink({ job }: { job: Job }) {
+  const type = jobTypeLabel(job.type);
   return (
-    <Link href={`/jobs/${job.id}`} className={`${LINK} block truncate`}>
-      {jobTypeLabel(job.type)}
-    </Link>
+    <span className="flex min-w-0 items-baseline gap-2">
+      <Link
+        href={`/jobs/${job.id}`}
+        className={`${LINK} truncate`}
+        title={job.subject ?? undefined}
+        aria-label={job.subject ? `${job.subject}, ${type}` : undefined}
+      >
+        {job.subject ?? type}
+      </Link>
+      {job.subject && <span className="shrink-0 text-xs text-neutral-500">{type}</span>}
+    </span>
   );
 }
 

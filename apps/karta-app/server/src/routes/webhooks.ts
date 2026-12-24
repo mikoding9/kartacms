@@ -63,7 +63,9 @@ export function webhookRoutes(webhooks: WebhookService | undefined): Hono<AuthEn
     return parsed.data;
   }
 
-  routes.get("/webhooks", async (c) => c.json({ webhooks: await service().list() }));
+  routes.get("/webhooks", async (c) =>
+    c.json({ webhooks: await service().list(), canAdd: service().canAdd }),
+  );
 
   routes.post("/webhooks", async (c) =>
     c.json(await service().create(await body(c, CreateWebhookBody), c.var.user.id), 201),
@@ -188,7 +190,13 @@ export const webhookDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "All of them, by name.",
-        schema: z.object({ webhooks: z.array(WebhookSchema) }),
+        schema: z.object({
+          webhooks: z.array(WebhookSchema),
+          canAdd: z.boolean().meta({
+            description:
+              "False when the server has no `KARTA_SECRETS_KEY`: a webhook can't be added then.",
+          }),
+        }),
       },
     },
   },
