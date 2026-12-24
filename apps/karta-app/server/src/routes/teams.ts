@@ -101,6 +101,14 @@ const teamFields = {
   canMakePublic: z.boolean().meta({
     description: "Its publishers may make public the layers it manages (D-170).",
   }),
+  personal: z.boolean().meta({
+    description:
+      "Made as one person's own team when they first signed in (D-195). Stays true when they are deleted.",
+  }),
+  personalUserId: Uuid.nullable().meta({
+    description:
+      "Whose own team it is: made together with the account at their first sign-in (D-195). Null for any other team.",
+  }),
   createdAt: Timestamp,
 };
 

@@ -330,6 +330,13 @@
       "when": 1798116728810,
       "tag": "0046_one_account_per_person",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798118117309,
+      "tag": "0047_personal_teams",
+      "breakpoints": true
     }
   ]
 }

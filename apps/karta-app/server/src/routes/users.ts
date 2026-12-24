@@ -212,6 +212,9 @@ export const UserSchema = named(
     email: z.string(),
     role: RoleField,
     teams: TeamsField,
+    personalTeam: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
+      description: "The team made together with their account at their first sign-in (D-195).",
+    }),
     status: z.enum(["active", "disabled"]).meta({
       description: "A disabled user cannot sign in, and their sessions have ended.",
     }),

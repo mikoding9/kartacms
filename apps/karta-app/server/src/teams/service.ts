@@ -30,6 +30,9 @@ export interface TeamJson {
   mapCount: number;
   /** Its publishers may make public the layers the team manages (D-170). */
   canMakePublic: boolean;
+  /** Whose own team it is (D-195); null for any other. */
+  personal: boolean;
+  personalUserId: string | null;
   createdAt: Date;
 }
 
@@ -149,6 +152,8 @@ export function createTeamService(db: Db): TeamService {
         name: t.name,
         description: t.description,
         canMakePublic: t.canMakePublic,
+        personal: t.personal,
+        personalUserId: t.personalUserId,
         createdAt: t.createdAt,
       })
       .from(t)

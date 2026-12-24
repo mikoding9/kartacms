@@ -44,7 +44,7 @@
  *   and deleting a person updates their maps.
  */
 import type { RowRule } from "@karta/job-types/row-rule";
-import { and, asc, desc, eq, inArray, like, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, like, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
@@ -465,6 +465,32 @@ function activeKeys(mapId: SQL | typeof schema.maps.id): SQL<number> {
       and ${schema.apiKeys.revokedAt} is null
       and (${schema.apiKeys.expiresAt} is null or ${schema.apiKeys.expiresAt} > now())
   )`;
+}
+
+/** Other people's personal teams bear their names (D-195), so only admins see those. */
+function visibleTeams(actor: MapActor | undefined): SQL | undefined {
+  if (!actor || actor.isAdmin) return undefined;
+  return or(
+    eq(schema.teams.personal, false),
+    sql`exists (select 1 from ${schema.teamMembers} m
+      where m.team_id = ${schema.teams.id} and m.user_id = ${actor.id})`,
+    // The map is shared with it already: its owner can see and end that.
+    isNotNull(schema.mapTeams.mapId),
+  );
+}
+
+async function maySeeTeam(tx: Tx, teamId: string, actor: MapActor | undefined): Promise<boolean> {
+  if (!actor || actor.isAdmin) return true;
+  const [team] = await tx
+    .select({ personal: schema.teams.personal })
+    .from(schema.teams)
+    .where(eq(schema.teams.id, teamId));
+  if (!team?.personal) return team !== undefined;
+  const [member] = await tx
+    .select({ id: schema.teamMembers.userId })
+    .from(schema.teamMembers)
+    .where(and(eq(schema.teamMembers.teamId, teamId), eq(schema.teamMembers.userId, actor.id)));
+  return member !== undefined;
 }
 
 export function createMapService(db: Db): MapService {
@@ -1340,7 +1366,9 @@ export function createMapService(db: Db): MapService {
         await checkEditable(tx, row, by);
         // Locked, so the team can't be deleted, nor given a permission, before the share is stored.
         const [team] = UUID.test(teamId) ? await lockTeams(tx, [teamId]) : [];
-        if (!team) throw new ApiError(404, "team_not_found", `No team with id ${teamId}.`);
+        if (!team || !(await maySeeTeam(tx, team.id, by))) {
+          throw new ApiError(404, "team_not_found", `No team with id ${teamId}.`);
+        }
         const layers = await namedLayers(tx, id, by);
         const unreadable = new Set(
           await teamUnreadable(
@@ -1421,6 +1449,7 @@ export function createMapService(db: Db): MapService {
           schema.mapTeams,
           and(eq(schema.mapTeams.teamId, schema.teams.id), eq(schema.mapTeams.mapId, id)),
         )
+        .where(visibleTeams(actor))
         .orderBy(asc(schema.teams.name), asc(schema.teams.id));
       const ids = layers.map((l) => l.id);
       return Promise.all(

@@ -898,10 +898,20 @@ export const teams = karta.table(
     description: text("description"),
     // Its publishers may make the layers it manages, and maps of them, public (D-170).
     canMakePublic: boolean("can_make_public").notNull().default(false),
+    /** Made as one person's own (D-195). Stays when they go, so it never passes for a shared one. */
+    personal: boolean("personal").notNull().default(false),
+    // Whose own team it is, made with their account (D-195); null for any other
+    // team, and once that person is deleted without it.
+    personalUserId: uuid("personal_user_id").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
     ...timestamps,
   },
-  // Unique regardless of case, as single sign-on finds teams by name (D-167).
-  (t) => [uniqueIndex("teams_name_key").on(sql`lower(${t.name})`)],
+  (t) => [
+    // Unique regardless of case, as single sign-on finds teams by name (D-167).
+    uniqueIndex("teams_name_key").on(sql`lower(${t.name})`),
+    uniqueIndex("teams_personal_user_id_key").on(t.personalUserId),
+  ],
 );
 
 /** Who is in a team (D-165): at most MAX_TEAMS_PER_USER teams per person, checked by the app. */

@@ -80,7 +80,7 @@ export function createAuth({
     database: drizzleAdapter(authDb.adapter, {
       provider: "pg",
       usePlural: true,
-      // A person and their account are made together, or neither is.
+      // A person, their account and their own team (D-195) are made together, or none is.
       transaction: true,
       schema: {
         users: schema.users,

@@ -15,6 +15,8 @@ const team = (id: string, name: string): TeamJson => ({
   name,
   description: null,
   canMakePublic: false,
+  personal: false,
+  personalUserId: null,
   memberCount: 1,
   layerCount: 0,
   mapCount: 0,
@@ -30,6 +32,7 @@ function makeUser(overrides: Partial<UserJson> = {}): UserJson {
     role: "admin",
     teams: [],
     status: "active",
+    personalTeam: null,
     hasPassword: true,
     invitePending: false,
     createdAt: "2026-12-01T10:00:00Z",
@@ -44,6 +47,7 @@ const VERA = makeUser({
   email: "vera@example.org",
   role: "viewer",
   teams: [{ id: "t-field", name: "Field" }],
+  personalTeam: null,
   hasPassword: false,
   invitePending: true,
 });
@@ -106,6 +110,7 @@ describe("UsersPage", () => {
       email: "nia@example.org",
       role: "viewer",
       teams: [{ id: "t-field", name: "Field" }],
+      personalTeam: null,
       hasPassword: false,
       invitePending: true,
     });
