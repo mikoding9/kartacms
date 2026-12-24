@@ -1057,6 +1057,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
           layerId,
           uploadId: things.upload,
           finishedAt: null,
+          routine: false,
         });
       const stream = async (person: Person) => {
         const controller = new AbortController();
@@ -1089,6 +1090,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         layerId: null,
         uploadId: null,
         finishedAt: null,
+        routine: false,
       });
       expect(found(await outsider.until("id: their-own"))).toEqual([]);
       expect(await manager.until(`id: ${things.job}`)).not.toContain("their-own");

@@ -866,6 +866,34 @@ describe("DataTab", () => {
         expect(await screen.findByText("Broken.")).toBeInTheDocument();
       });
 
+      it("opens at the files from Add photos, and at the top from Edit", async () => {
+        const into = vi.fn();
+        Element.prototype.scrollIntoView = function (this: Element) {
+          into(this.getAttribute("aria-labelledby") && this.querySelector("h3")?.textContent);
+        };
+        try {
+          renderTab(() => ({ body: page() }), {
+            layer: withFiles,
+            routes: routes(() => ({ status: 500 })),
+          });
+          await userEvent.click(await screen.findByText("Place 1"));
+          await userEvent.click(await screen.findByRole("button", { name: "Add photos" }));
+          const add = await screen.findByRole("button", { name: "Add photos or files" });
+          await waitFor(() => expect(add).toHaveFocus());
+          expect(into).toHaveBeenCalledWith("Photos and files");
+
+          await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+          into.mockClear();
+          await userEvent.click(await screen.findByRole("button", { name: "Edit feature 1" }));
+          expect(
+            await screen.findByRole("button", { name: "Add photos or files" }),
+          ).not.toHaveFocus();
+          expect(into).not.toHaveBeenCalledWith("Photos and files");
+        } finally {
+          Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+        }
+      });
+
       it("forgets the files of a new feature that is cancelled", async () => {
         const { calls } = renderTab(() => ({ body: page() }), {
           layer: withFiles,
@@ -875,6 +903,13 @@ describe("DataTab", () => {
         await userEvent.click(screen.getByRole("button", { name: "Add feature" }));
         await userEvent.upload(await screen.findByLabelText("Choose photos and files"), photo);
         await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        const ask = async () =>
+          within(await screen.findByRole("alertdialog", { name: "Discard the new feature?" }));
+        await userEvent.click((await ask()).getByRole("button", { name: "Keep editing" }));
+        expect(await screen.findByText("Sent once the feature is saved")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click((await ask()).getByRole("button", { name: "Discard" }));
+        await waitFor(() => expect(screen.queryByRole("form", { name: "New feature" })).toBeNull());
         const leaving = new Event("beforeunload", { cancelable: true });
         window.dispatchEvent(leaving);
         expect(leaving.defaultPrevented).toBe(false);

@@ -37,6 +37,7 @@ import { NotificationBell } from "../notifications/NotificationBell.tsx";
 import { CommandPalette, PaletteTrigger } from "../palette/CommandPalette.tsx";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
+import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
 import { Decoration } from "./Decoration.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
 
@@ -371,7 +372,7 @@ function SidebarContent({
             disabled={signingOut}
             aria-busy={signingOut || undefined}
             aria-label={collapsed ? "Sign out" : undefined}
-            onClick={handleSignOut}
+            onClick={() => askToLeave(() => void handleSignOut())}
             className={cx(
               "flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-neutral-700",
               collapsed ? "justify-center px-0" : "px-3",

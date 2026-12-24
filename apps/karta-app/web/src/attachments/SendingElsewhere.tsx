@@ -24,9 +24,12 @@ export function SendingElsewhere({
   /** Null while another feature's form is open. */
   onShow: ((target: Target) => void) | null;
 }) {
-  const items = useSyncExternalStore(queue.subscribe, queue.items).filter(
-    (item) => item.target && !sameTarget(item.target, shown),
+  const all = useSyncExternalStore(queue.subscribe, queue.items);
+  // An id of data that is gone may be another feature's now.
+  const replaced = new Set(
+    all.filter((item) => item.dataChanged === "replaced").map((item) => item.target?.data),
   );
+  const items = all.filter((item) => item.target && !sameTarget(item.target, shown));
   const underWay = items.filter((item) => item.status !== "failed").length;
   const failed: { target: Target; items: Sending[] }[] = [];
   for (const item of items) {
@@ -51,9 +54,10 @@ export function SendingElsewhere({
         >
           <p className="min-w-0 flex-1 basis-48">
             {lost.length === 1 ? "1 file was" : `${lost.length} files were`} not added to feature{" "}
-            {target.id}.
+            {target.id}
+            {replaced.has(target.data) ? ", as the layer's data was replaced" : ""}.
           </p>
-          {onShow && (
+          {onShow && !replaced.has(target.data) && (
             <Button className="px-2 py-1 text-xs" onClick={() => onShow(target)}>
               Show feature {target.id}
             </Button>

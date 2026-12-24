@@ -83,7 +83,7 @@ export function AttachmentsSection({ layer }: { layer: Layer }) {
         </div>
         <div>
           <Switch
-            label="Keep attachments private"
+            label="Keep photos and files private"
             checked={isPrivate}
             disabled={busy}
             aria-describedby={privateHelpId}

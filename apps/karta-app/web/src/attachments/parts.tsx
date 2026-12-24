@@ -136,16 +136,35 @@ const STATUS_TEXT: Record<Exclude<Sending["status"], "failed">, string> = {
   finishing: "Almost done",
 };
 
+/** Marks the button that takes its row out of a list, for `focusNextRemove`. */
+export const REMOVES = { "data-removes-row": "" };
+
+/**
+ * Before a row goes: the focus moves to the same button of the next row, or the
+ * previous one, so that it stays where the person is. False: there is no other.
+ */
+export function focusNextRemove(button: HTMLElement): boolean {
+  const row = button.closest("li");
+  for (const other of [row?.nextElementSibling, row?.previousElementSibling]) {
+    const next = other?.querySelector<HTMLElement>("[data-removes-row]");
+    if (next) {
+      next.focus();
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A file on its way: its progress and Cancel, or why it failed. */
 export function SendingRow({
   item,
   queue,
-  onRemoved,
+  onRemove,
 }: {
   item: Sending;
   queue: SendQueue;
-  /** Its buttons are gone: put the focus somewhere. */
-  onRemoved?: () => void;
+  /** Called with the button of a row that is about to go: put the focus elsewhere. */
+  onRemove?: (button: HTMLElement) => void;
 }) {
   const { file, status } = item;
   const failed = status === "failed";
@@ -168,9 +187,10 @@ export function SendingRow({
         <Button
           className="px-2 py-1 text-xs"
           aria-label={`${failed || status === "held" ? "Remove" : "Cancel"} ${file.name}`}
-          onClick={() => {
+          {...REMOVES}
+          onClick={(event) => {
+            onRemove?.(event.currentTarget);
             queue.cancel(item.key);
-            onRemoved?.();
           }}
         >
           {failed || status === "held" ? "Remove" : "Cancel"}
@@ -210,6 +230,7 @@ export function DataChangedAlert({
           ? "Photos and files can't be changed until that ends. Load the feature again then."
           : "It changed since you opened this feature, and its number may be another feature's now."}
       </p>
+      <p>That drops what you typed and didn't save, and the files that aren't sent yet.</p>
       <Button className="mt-2" onClick={onReload}>
         Load the feature again
       </Button>

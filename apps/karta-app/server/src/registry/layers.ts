@@ -646,7 +646,7 @@ async function checkAttachments(
     throw new ApiError(
       409,
       "attachments_not_supported",
-      "Only layers loaded from an upload, with a feature id, can have attachments.",
+      "Only layers loaded from an upload, with a feature id, can have photos and files.",
     );
   }
   if (wanted?.enabled && !current.attachmentsEnabled) {
@@ -660,7 +660,7 @@ async function checkAttachments(
       throw new ApiError(
         409,
         "schedule_set",
-        "This layer reloads its data from an address, which would remove the attachments. Remove the schedule first.",
+        "This layer reloads its data from an address, which would remove the photos and files. Remove the schedule first.",
       );
     }
   }
@@ -670,7 +670,7 @@ async function checkAttachments(
       throw new ApiError(
         409,
         "attachments_exist",
-        "The feature id can't be changed while the layer's features have attachments: they are bound to it.",
+        "The feature id can't be changed while the layer's features have photos and files: they are bound to it.",
         { count },
       );
     }

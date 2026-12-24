@@ -95,7 +95,7 @@ export async function refuseLosing(tx: DbOrTx, layerId: string): Promise<void> {
   const [layer] = await tx.select().from(schema.layers).where(eq(schema.layers.id, layerId));
   const count = layer ? await countLive(tx, layer) : 0;
   if (count === 0) return;
-  const files = count === 1 ? "1 attachment" : `${count} attachments`;
+  const files = count === 1 ? "1 photo or file" : `${count} photos and files`;
   throw new ApiError(
     409,
     "attachments_lost",

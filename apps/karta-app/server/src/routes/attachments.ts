@@ -65,7 +65,7 @@ export function attachmentRoutes(attachments: AttachmentService | undefined): Ho
   routes.onError(apiErrorResponse);
   const service = (): AttachmentService => {
     if (attachments) return attachments;
-    throw new ApiError(503, "unavailable", "Attachments are not served here.");
+    throw new ApiError(503, "unavailable", "Photos and files are not served here.");
   };
   const body = async <T extends z.ZodType>(c: Context, shape: T): Promise<z.infer<T>> => {
     const parsed = shape.safeParse(await c.req.json().catch(() => undefined));

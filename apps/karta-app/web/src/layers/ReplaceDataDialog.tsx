@@ -202,9 +202,13 @@ export function ReplaceDataDialog({
         ...(extensionOf(file.name) === ".zip" ? { kind: layer.kind } : {}),
         ...(vector && table ? { sourceTable: table } : {}),
         ...(vector && allowDropped ? { allowDroppedColumns: true } : {}),
-        ...(dropFiles ? { dropAttachments: true } : {}),
         onAttachmentsLost: (count) =>
           new Promise((resolve) => {
+            // As many as they ticked, or fewer: agreed to already.
+            if (dropFiles && count <= fileCount) {
+              resolve(true);
+              return;
+            }
             const answer = (agreed: boolean) => {
               setState((current) =>
                 current.phase === "uploading" ? { ...current, lost: null } : current,

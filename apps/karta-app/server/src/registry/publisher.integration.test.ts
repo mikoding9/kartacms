@@ -565,6 +565,7 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
         layerId,
         uploadId: null,
         finishedAt: null,
+        routine: false,
       });
     const controller = new AbortController();
     const res = await api.app.request("/api/events", {

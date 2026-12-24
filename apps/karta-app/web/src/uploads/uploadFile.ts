@@ -45,11 +45,10 @@ export interface UploadFileOptions {
   sourceTable?: string;
   /** With `replaceLayerId`, vector only: remove what the new columns no longer fit. */
   allowDroppedColumns?: boolean;
-  /** With `replaceLayerId`: go ahead although the features' photos and files are lost (D-186). */
-  dropAttachments?: boolean;
   /**
-   * Asked when the server refuses because the features have `count` photos and files by
-   * now. True completes the same upload again, agreeing to lose them; false gives up.
+   * With `replaceLayerId`: asked when the server refuses because the features have
+   * `count` photos and files, which are lost (D-186). Agreeing is never sent before the
+   * server has said how many there are now, as some may be added during the upload. True completes the same upload again, agreeing to lose them; false gives up.
    */
   onAttachmentsLost?: (count: number) => Promise<boolean>;
   /** A CSV only: the SRID of its x/y columns; EPSG:4326 when absent (D-119). */
@@ -253,7 +252,6 @@ export async function uploadFile(
     if (options.replaceLayerId) body.replaceLayerId = options.replaceLayerId;
     if (options.sourceTable) body.sourceTable = options.sourceTable;
     if (options.allowDroppedColumns) body.allowDroppedColumns = true;
-    if (options.dropAttachments) body.dropAttachments = true;
     if (options.sourceSrid !== undefined) body.sourceSrid = options.sourceSrid;
     const complete = () =>
       api<CompleteUploadResponse>(`${base}/complete`, { method: "POST", body });

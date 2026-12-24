@@ -552,7 +552,7 @@ EMPTY_REFUSED = "The new file has no rows, but this layer's data has some, so th
 
 def attachments_message(count: int) -> str:
     """A replace nobody agreed to: attachments belong to the old data's features (D-186)."""
-    has = "1 attachment" if count == 1 else f"{count} attachments"
+    has = "1 photo or file" if count == 1 else f"{count} photos and files"
     return (
         f"Features of this layer have {has}, which would be removed with the data, "
         "so the data was kept. To go ahead, replace again and agree to remove them."

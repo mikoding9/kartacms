@@ -25,8 +25,17 @@ export async function fetchList(key: string): Promise<AttachmentList> {
   return { attachments, loadedAt };
 }
 
-/** `deleted`: the deleted ones too, for who may edit the feature. */
-export function useAttachments(layerId: string, target: Target | null, deleted = false) {
+/**
+ * `deleted`: the deleted ones too, for who may edit the feature. `own`: the records of
+ * the files being sent from here, whose end the queue tells; any other pending file is
+ * somebody else's, or another tab's, and is asked for now and then.
+ */
+export function useAttachments(
+  layerId: string,
+  target: Target | null,
+  deleted: boolean,
+  own: ReadonlySet<string | null>,
+) {
   const key = target ? listKey(layerId, target, deleted) : null;
   const [pollMs, setPollMs] = useState(0);
   // SWR doesn't poll while the page is hidden.
@@ -35,12 +44,18 @@ export function useAttachments(layerId: string, target: Target | null, deleted =
     .filter((item) => item.status === "processing" && !item.deletedAt)
     .map((item) => item.id)
     .join();
+  const awaited = (answer.data?.attachments ?? []).some(
+    (item) => item.status === "pending" && !item.deletedAt && !own.has(item.id),
+  );
   useEffect(() => {
-    setPollMs(processing === "" ? 0 : PROCESSING_POLL_MS);
-    if (processing === "") return;
+    if (processing === "") {
+      setPollMs(awaited ? SLOW_POLL_MS : 0);
+      return;
+    }
+    setPollMs(PROCESSING_POLL_MS);
     const timer = setTimeout(() => setPollMs(SLOW_POLL_MS), SLOW_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [processing]);
+  }, [processing, awaited]);
   return { ...answer, key };
 }
 

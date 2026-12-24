@@ -23,14 +23,14 @@ const ListQuery = z.strictObject({
     .transform((v) => v === "true")
     .optional()
     .meta({ description: "`true`: only the jobs the caller started." }),
-  // For the notifications: what schedules do all day isn't news (D-176).
+  // For the notifications: what schedules do all day isn't news (D-176), nor is each photo (D-186).
   routine: z
     .enum(["true", "false"])
     .transform((v) => v === "true")
     .optional()
     .meta({
       description:
-        "`false`: leave out succeeded jobs that nobody started, such as those of a layer's schedule (D-176).",
+        "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), and `attachment_process`, whoever added the photo or PDF (D-186).",
     }),
   q: Search("the type or the error message").optional(),
   sort: sortParam(JOB_SORTS, "-created").optional(),

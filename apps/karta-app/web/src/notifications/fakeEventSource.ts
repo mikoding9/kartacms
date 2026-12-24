@@ -76,5 +76,6 @@ export const jobEvent = (overrides: Record<string, unknown> = {}) => ({
   layerId: null,
   uploadId: null,
   finishedAt: null,
+  routine: false,
   ...overrides,
 });

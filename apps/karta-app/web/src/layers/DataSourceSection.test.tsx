@@ -308,7 +308,11 @@ describe("Replace data dialog", () => {
     const done = { body: { upload: { ...UPLOAD, status: "uploaded" }, job: JOB } };
 
     it("needs a tick that says how many are lost, before the upload", async () => {
-      const { calls } = setup({ [SUMMARY]: { body: { count: 3, bytes: 10 } } }, withFiles);
+      const answers = [{ ...lost, body: { ...lost.body, count: 3 } }, done];
+      const { calls } = setup(
+        { [SUMMARY]: { body: { count: 3, bytes: 10 } }, [COMPLETE]: () => answers.shift() ?? done },
+        withFiles,
+      );
       const dialog = await openDialog();
       const tick = await within(dialog).findByRole("checkbox", {
         name: "Remove 3 photos and files",
@@ -317,12 +321,29 @@ describe("Replace data dialog", () => {
       expect(calls.some((c) => c.method === "POST")).toBe(false);
       await events.click(tick);
       await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
+      // Agreed to only once the server has said how many there are now, without asking again.
       await vi.waitFor(() =>
-        expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({
-          replaceLayerId: layer.id,
-          dropAttachments: true,
-        }),
+        expect(calls.filter((c) => c.path.endsWith("/complete")).map((c) => c.body)).toEqual([
+          { replaceLayerId: layer.id },
+          { replaceLayerId: layer.id, dropAttachments: true },
+        ]),
       );
+    });
+
+    it("asks again when there are more than were ticked by the end of the upload", async () => {
+      const { calls } = setup(
+        { [SUMMARY]: { body: { count: 3, bytes: 10 } }, [COMPLETE]: lost },
+        withFiles,
+      );
+      const dialog = await openDialog();
+      await events.click(
+        await within(dialog).findByRole("checkbox", { name: "Remove 3 photos and files" }),
+      );
+      await pickAndReplace(dialog);
+      expect(await within(dialog).findByText(/4 photos and files by now/)).toBeInTheDocument();
+      expect(calls.filter((c) => c.path.endsWith("/complete")).map((c) => c.body)).toEqual([
+        { replaceLayerId: layer.id },
+      ]);
     });
 
     it("asks again, without sending the file again, when some were added meanwhile", async () => {

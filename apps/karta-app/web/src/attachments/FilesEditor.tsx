@@ -39,8 +39,10 @@ import {
 import { changeLists, useAttachments, withAttachment } from "./list.ts";
 import {
   DataChangedAlert,
+  focusNextRemove,
   nameOf,
   PhotoButton,
+  REMOVES,
   SendingRow,
   startDownload,
   Thumb,
@@ -69,6 +71,7 @@ export function FilesEditor({
   target,
   queue,
   onReload,
+  focusOnOpen = false,
 }: {
   layerId: string;
   /** Null: a feature that isn't saved yet. */
@@ -76,11 +79,14 @@ export function FilesEditor({
   queue: SendQueue;
   /** Loads the layer's data and the feature again. */
   onReload: () => void;
+  /** Opened to add files: the section, far down the form, comes into view with the focus in it. */
+  focusOnOpen?: boolean;
 }) {
   const { mutate } = useSWRConfig();
   const { data: settings } = useSWR<AttachmentSettings, ApiError>(SETTINGS_KEY);
-  const { data, error, key, mutate: reload } = useAttachments(layerId, target, true);
   const sending = useSending(queue, target);
+  const known = new Set(sending.map((item) => item.attachmentId));
+  const { data, error, key, mutate: reload } = useAttachments(layerId, target, true, known);
   const { openPhoto } = useOpenAttachment(key, data);
   const [changed, setChanged] = useState<DataChange | null>(null);
   const [over, setOver] = useState(false);
@@ -88,9 +94,23 @@ export function FilesEditor({
   const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const headingId = useId();
 
-  const known = new Set(sending.map((item) => item.attachmentId));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens.
+  useEffect(() => {
+    if (!focusOnOpen) return;
+    sectionRef.current?.scrollIntoView?.({ block: "start" });
+    addRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const all = data?.attachments.filter((item) => !known.has(item.id)) ?? [];
   const live = all.filter((item) => !item.deletedAt);
   const deleted = all.filter((item) => item.deletedAt);
@@ -108,7 +128,8 @@ export function FilesEditor({
   /** Says why a change was refused; that the data changed has a place of its own. */
   const refuse = (caught: unknown, title?: string) => {
     const change = dataChange(caught);
-    if (change) setChanged(change);
+    // An answer that comes after the form closed (Undo in its toast) has no place here.
+    if (change && mounted.current) setChanged(change);
     else toast.error(messageOf(caught), title);
   };
   const change = (how: (list: Attachment[]) => Attachment[], revalidate = true) => {
@@ -166,8 +187,10 @@ export function FilesEditor({
       void saveOrder(next);
     },
   });
-  // The order names every file, those under way too, which this list doesn't show.
-  const canOrder = ordered.length > 1 && underWay === 0;
+  // The order names every file the server has, those under way too, which this list
+  // doesn't show, and one that arrived but could not be completed.
+  const unfinished = sending.some((item) => item.status === "failed" && item.attachmentId !== null);
+  const canOrder = ordered.length > 1 && underWay === 0 && !unfinished;
 
   // --- Delete and restore.
   async function restore(item: Attachment): Promise<boolean> {
@@ -184,9 +207,13 @@ export function FilesEditor({
     }
   }
 
+  /** The row of this button goes: the focus stays near it. */
+  const leaveRow = (button: HTMLElement) => {
+    if (!focusNextRemove(button)) addRef.current?.focus();
+  };
+
   async function remove(item: Attachment) {
     const refused = item.status === "failed";
-    addRef.current?.focus();
     // Hidden at once.
     const now = new Date().toISOString();
     change(
@@ -216,11 +243,15 @@ export function FilesEditor({
     }
   }
 
+  /** The dialog's focus goes back to its button, unless that went with the file. */
+  const goneForGood = useRef(false);
   async function removeForGood(item: Attachment) {
+    goneForGood.current = false;
     setDeleting(true);
     try {
       await api(`${attachmentPath(layerId, item.id)}?forGood=true`, { method: "DELETE" });
       change((list) => list.filter((other) => other.id !== item.id));
+      goneForGood.current = true;
     } catch (caught) {
       refuse(caught, `${nameOf(item)} could not be deleted`);
     } finally {
@@ -245,6 +276,7 @@ export function FilesEditor({
     : "";
   return (
     <section
+      ref={sectionRef}
       aria-labelledby={headingId}
       onDragOver={(event) => {
         if (!hasFiles(event)) return;
@@ -365,7 +397,11 @@ export function FilesEditor({
                       <IconButton
                         className="p-1"
                         label={`${item.status === "failed" ? "Remove" : "Delete"} ${name}`}
-                        onClick={() => void remove(item)}
+                        {...REMOVES}
+                        onClick={(event) => {
+                          leaveRow(event.currentTarget);
+                          void remove(item);
+                        }}
                       >
                         <LuTrash2 className="size-4" aria-hidden />
                       </IconButton>
@@ -389,7 +425,7 @@ export function FilesEditor({
                         onSaved={(saved) => change(withAttachment(saved))}
                         onRefused={(caught) => {
                           if (!dataChange(caught)) return false;
-                          refuse(caught);
+                          refuse(caught, `The caption of ${name} was not saved`);
                           return true;
                         }}
                       />
@@ -411,21 +447,18 @@ export function FilesEditor({
           className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
         >
           {sending.map((item) => (
-            <SendingRow
-              key={item.key}
-              item={item}
-              queue={queue}
-              onRemoved={() => addRef.current?.focus()}
-            />
+            <SendingRow key={item.key} item={item} queue={queue} onRemove={leaveRow} />
           ))}
         </ul>
       )}
       <p role="status" className="text-xs text-neutral-600 empty:hidden">
         {target && underWay > 0
           ? `Sending ${underWay} ${underWay === 1 ? "file" : "files"}.${ordered.length > 1 ? " The order can be changed after that." : ""}`
-          : processing > 0
-            ? `Processing ${processing} ${processing === 1 ? "file" : "files"}.`
-            : ""}
+          : unfinished && ordered.length > 1
+            ? "The order can be changed once every file is sent or removed."
+            : processing > 0
+              ? `Processing ${processing} ${processing === 1 ? "file" : "files"}.`
+              : ""}
       </p>
 
       <div
@@ -512,7 +545,10 @@ export function FilesEditor({
                   variant="ghost"
                   className="px-2 py-1 text-xs text-red-700"
                   aria-label={`Delete ${nameOf(item)} for good`}
-                  onClick={() => setForGood(item)}
+                  onClick={() => {
+                    goneForGood.current = false;
+                    setForGood(item);
+                  }}
                 >
                   Delete for good
                 </Button>
@@ -528,6 +564,7 @@ export function FilesEditor({
         confirmLabel="Delete for good"
         tone="danger"
         busy={deleting}
+        finalFocus={() => (goneForGood.current ? addRef.current : true)}
         onConfirm={() => forGood && void removeForGood(forGood)}
       >
         The file is removed now and can't be restored.

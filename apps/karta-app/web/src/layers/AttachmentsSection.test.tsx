@@ -32,7 +32,7 @@ function setup(layer: Layer, { count = 0, url = null as string | null, schedules
 }
 
 const ON = "Features can have photos and files";
-const PRIVATE = "Keep attachments private";
+const PRIVATE = "Keep photos and files private";
 const confirm = async (name: string) =>
   userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name }));
 

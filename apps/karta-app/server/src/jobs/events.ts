@@ -20,8 +20,25 @@ const JobEventJson = z.object({
   finishedAt: z.string().nullable(),
 });
 
-/** One job change, as the trigger sends it and `GET /api/events` passes it on. */
-export type JobEvent = z.infer<typeof JobEventJson>;
+/** One job change, as `GET /api/events` passes it on: what the trigger sends, and `routine`. */
+export type JobEvent = z.infer<typeof JobEventJson> & {
+  /** It went well and isn't news (`isRoutine`). */
+  routine: boolean;
+};
+
+/**
+ * One for each photo or PDF (D-186). The feature's form says how each file is
+ * doing, so one that went well isn't news, even to the person who added it.
+ */
+export const QUIET_JOB_TYPE = "attachment_process";
+
+/**
+ * Work that went well and that nobody needs to hear of: what nobody started, such
+ * as a schedule's (D-176), and the look at each photo or PDF. `routine=false` of
+ * `GET /api/jobs` leaves out the same jobs, in SQL (service.ts).
+ */
+export const isRoutine = (job: Pick<JobEvent, "type" | "status" | "createdBy">): boolean =>
+  job.status === "succeeded" && (job.createdBy === null || job.type === QUIET_JOB_TYPE);
 
 /** A payload from the channel, or undefined when it is not one (never thrown). */
 export function parseJobEvent(payload: string | undefined): JobEvent | undefined {
@@ -31,7 +48,8 @@ export function parseJobEvent(payload: string | undefined): JobEvent | undefined
     if (!parsed.success) return undefined;
     // Only the documented keys go on, whatever else the trigger may add later.
     const { id, type, status, progress, createdBy, layerId, uploadId, finishedAt } = parsed.data;
-    return { id, type, status, progress, createdBy, layerId, uploadId, finishedAt };
+    const routine = isRoutine(parsed.data);
+    return { id, type, status, progress, createdBy, layerId, uploadId, finishedAt, routine };
   } catch {
     return undefined;
   }

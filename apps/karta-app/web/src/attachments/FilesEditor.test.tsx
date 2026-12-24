@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubDialog } from "../test/dialog.ts";
-import { createFakeXhr } from "../test/fakeXhr.ts";
+import { createFakeXhr, type FakeXhrReply } from "../test/fakeXhr.ts";
 import { findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { FeatureFiles } from "./FeatureFiles.tsx";
 import { FilesEditor } from "./FilesEditor.tsx";
@@ -22,18 +23,40 @@ const ONE = "/api/layers/l1/attachments";
 const TARGET: Target = { id: 7, data: "d1" };
 const events = userEvent.setup({ applyAccept: false });
 
+function Closable({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      {open && children}
+      <button type="button" onClick={() => setOpen(false)}>
+        Close the form
+      </button>
+    </>
+  );
+}
+
 /** A server that holds `list` and answers with it; changes are the tests' own routes. */
-function setup(list: Attachment[], routes: StubRoutes = {}, target: Target | null = TARGET) {
+function setup(
+  list: Attachment[],
+  routes: StubRoutes = {},
+  target: Target | null = TARGET,
+  put: FakeXhrReply = { hang: true },
+) {
   const server = { list };
   const stub = stubFetch({
     [`GET ${LIST}`]: () => ({ body: { attachments: server.list } }),
     "GET /api/attachments/settings": { body: { maxBytes: 100, perFeature: 3 } },
     ...routes,
   });
-  const xhr = createFakeXhr(() => ({ hang: true }));
+  const xhr = createFakeXhr(() => put);
   const queue = createSendQueue({ layerId: "l1", onSent: () => {}, createXhr: xhr.createXhr });
   const onReload = vi.fn();
-  renderAt("/", <FilesEditor layerId="l1" target={target} queue={queue} onReload={onReload} />);
+  renderAt(
+    "/",
+    <Closable>
+      <FilesEditor layerId="l1" target={target} queue={queue} onReload={onReload} />
+    </Closable>,
+  );
   const sent = (method: string) => stub.calls.filter((call) => call.method === method);
   return { ...stub, server, queue, onReload, sent };
 }
@@ -92,7 +115,8 @@ describe("photos and files in the feature form (D-186)", () => {
     let fail = true;
     const { server, sent } = setup([attachment("a")], {
       [`PATCH ${ONE}/a`]: ({ body }) => {
-        if (fail) return refusal("attachments_off", "Attachments are turned off for this layer.");
+        if (fail)
+          return refusal("attachments_off", "Photos and files are turned off for this layer.");
         const saved = attachment("a", body as Partial<Attachment>);
         server.list = [saved];
         return { body: { attachment: saved } };
@@ -162,6 +186,42 @@ describe("photos and files in the feature form (D-186)", () => {
     expect(screen.queryByText(/Deleted \(/)).toBeNull();
   });
 
+  it("keeps the focus near a file that was deleted or removed: next, else previous, else Add", async () => {
+    const gone = { status: 204 };
+    const { server } = setup(
+      [
+        attachment("a"),
+        attachment("bad", { status: "failed", kind: null, filename: "bad.jpg", error: "No." }),
+        attachment("c"),
+      ],
+      { [`DELETE ${ONE}/a`]: gone, [`DELETE ${ONE}/bad`]: gone, [`DELETE ${ONE}/c`]: gone },
+    );
+    const remove = async (label: string, id: string) => {
+      server.list = server.list.filter((item) => item.id !== id);
+      await events.click(await screen.findByRole("button", { name: label }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: label })).toBeNull());
+    };
+    await remove("Remove bad.jpg", "bad");
+    expect(screen.getByRole("button", { name: "Delete c.jpg" })).toHaveFocus();
+    await remove("Delete c.jpg", "c");
+    expect(screen.getByRole("button", { name: "Delete a.jpg" })).toHaveFocus();
+    await remove("Delete a.jpg", "a");
+    expect(screen.getByRole("button", { name: "Add photos or files" })).toHaveFocus();
+  });
+
+  it("keeps the focus near a file refused before it was sent", async () => {
+    setup([]);
+    await screen.findByText(/up to 100 B/);
+    await events.upload(screen.getByLabelText("Choose photos and files"), [
+      photoFile("x.heic", ""),
+      photoFile("y.heic", ""),
+    ]);
+    await events.click(await screen.findByRole("button", { name: "Remove x.heic" }));
+    expect(screen.getByRole("button", { name: "Remove y.heic" })).toHaveFocus();
+    await events.click(screen.getByRole("button", { name: "Remove y.heic" }));
+    expect(screen.getByRole("button", { name: "Add photos or files" })).toHaveFocus();
+  });
+
   it("shows the file again when it could not be deleted", async () => {
     setup([attachment("a")], { [`DELETE ${ONE}/a`]: "network" });
     await events.click(await screen.findByRole("button", { name: "Delete a.jpg" }));
@@ -186,12 +246,83 @@ describe("photos and files in the feature form (D-186)", () => {
     expect(sent("DELETE")[0]?.url).toContain("forGood=true");
   });
 
+  it("has the focus on Add once a file is deleted for good, and on its button if not", async () => {
+    const gone = attachment("a", { deletedAt: "2026-12-24T12:00:00Z", deletedBy: null });
+    const { server } = setup([gone], {
+      [`DELETE ${ONE}/a`]: () => {
+        server.list = [];
+        return { status: 204 };
+      },
+    });
+    await events.click(await screen.findByRole("button", { name: "Deleted (1)" }));
+    const button = screen.getByRole("button", { name: "Delete a.jpg for good" });
+    await events.click(button);
+    let dialog = await screen.findByRole("alertdialog");
+    await events.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(button).toHaveFocus());
+    await events.click(button);
+    dialog = await screen.findByRole("alertdialog");
+    await events.click(within(dialog).getByRole("button", { name: "Delete for good" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Add photos or files" })).toHaveFocus(),
+    );
+  });
+
+  it("does not order while a file that arrived could not be completed", async () => {
+    const { queue } = setup(
+      [attachment("a"), attachment("b")],
+      {
+        [`POST ${LIST}`]: {
+          status: 201,
+          body: {
+            attachment: attachment("n", { status: "pending" }),
+            upload: { url: "https://s3.test/n", headers: {}, expiresAt: "" },
+          },
+        },
+        [`POST ${ONE}/n/complete`]: { status: 500, body: { error: "x", message: "Broken." } },
+      },
+      TARGET,
+      {},
+    );
+    const down = await screen.findByRole("button", { name: "Move a.jpg down" });
+    expect(down).toBeEnabled();
+    await events.upload(screen.getByLabelText("Choose photos and files"), [photoFile("n.jpg")]);
+    expect(await screen.findByText("Broken.")).toBeInTheDocument();
+    expect(queue.items()[0]?.attachmentId).toBe("n");
+    expect(screen.getByRole("button", { name: "Move a.jpg down" })).toBeDisabled();
+    expect(screen.getByText(/once every file is sent or removed/)).toBeInTheDocument();
+  });
+
+  it("tells of an Undo that is refused after the form closed", async () => {
+    setup([attachment("a")], {
+      [`DELETE ${ONE}/a`]: { status: 204 },
+      [`POST ${ONE}/a/restore`]: refusal("data_replaced", "The data was replaced."),
+    });
+    await events.click(await screen.findByRole("button", { name: "Delete a.jpg" }));
+    await findToast(/a.jpg was deleted/);
+    await events.click(screen.getByRole("button", { name: "Close the form" }));
+    expect(screen.queryByRole("region", { name: "Photos and files" })).toBeNull();
+    await events.click(screen.getByRole("button", { name: "Undo" }));
+    await findToast("a.jpg could not be restored");
+    expect(screen.getByText("The data was replaced.")).toBeInTheDocument();
+  });
+
+  it("asks now and then for a file that somebody else is sending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { server } = setup([attachment("b", { status: "pending", kind: null, small: null })]);
+    expect(await screen.findByText("Being sent")).toBeInTheDocument();
+    server.list = [attachment("b")];
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(await screen.findByRole("button", { name: "Open b.jpg" })).toBeInTheDocument();
+  });
+
   it("offers to load the feature again when the data was replaced", async () => {
     const { onReload } = setup([attachment("a"), attachment("b")], {
       [`PUT ${LIST}/order`]: refusal("data_replaced", "Replaced."),
     });
     await events.click(await screen.findByRole("button", { name: "Move b.jpg up" }));
     expect(await screen.findByText("The layer's data was replaced")).toBeInTheDocument();
+    expect(screen.getByText(/drops what you typed and didn't save/)).toBeInTheDocument();
     await events.click(screen.getByRole("button", { name: "Load the feature again" }));
     expect(onReload).toHaveBeenCalledOnce();
   });
@@ -225,8 +356,16 @@ describe("photos and files in the feature panel", () => {
       "/",
       <FeatureFiles layerId="l1" target={TARGET} queue={queue} canEdit={canEdit} onAdd={onAdd} />,
     );
-    return { ...stub, onAdd };
+    return { ...stub, onAdd, queue };
   }
+
+  it("keeps the focus in the section when a file that was refused is removed", async () => {
+    const { queue } = panel([attachment("a")], true);
+    await screen.findByRole("button", { name: /^Open/ });
+    act(() => queue.add(TARGET, [{ file: photoFile("x.heic", ""), problem: "No." }]));
+    await events.click(await screen.findByRole("button", { name: "Remove x.heic" }));
+    expect(screen.getByRole("button", { name: /^Open/ })).toHaveFocus();
+  });
 
   it("shows a reader the pictures and files, large on request", async () => {
     panel(

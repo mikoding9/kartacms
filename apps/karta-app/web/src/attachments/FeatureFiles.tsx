@@ -4,6 +4,7 @@
  * For who may edit it, files still being sent or refused are here too, since they
  * go on after the form closes.
  */
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { LuDownload, LuImagePlus } from "react-icons/lu";
 import { ApiError } from "../api/client.ts";
 import { formatBytes } from "../fields/bytes.ts";
@@ -28,11 +29,20 @@ export function FeatureFiles({
   /** Opens the form. */
   onAdd: () => void;
 }) {
-  const { data, error, key, mutate } = useAttachments(layerId, target);
   const sending = useSending(queue, target);
+  const known = new Set(sending.map((item) => item.attachmentId));
+  const { data, error, key, mutate } = useAttachments(layerId, target, false, known);
   const { openPhoto, download } = useOpenAttachment(key, data);
 
-  const known = new Set(sending.map((item) => item.attachmentId));
+  // A row that was cancelled or removed took its buttons with it.
+  const sectionRef = useRef<HTMLElement>(null);
+  const [removed, setRemoved] = useState(0);
+  useEffect(() => {
+    if (removed === 0) return;
+    const section = sectionRef.current;
+    (section?.querySelector<HTMLElement>("button") ?? section)?.focus();
+  }, [removed]);
+
   const all = data?.attachments.filter((item) => !known.has(item.id)) ?? [];
   const photos = all.filter(isPhoto);
   const files = all.filter((item) => item.status === "ready" && item.kind === "pdf");
@@ -52,7 +62,7 @@ export function FeatureFiles({
   }
   if ((!data && sending.length === 0) || (empty && !canEdit)) return null;
   return (
-    <Section>
+    <Section ref={sectionRef}>
       {photos.length > 0 && (
         <ul aria-label="Photos" className="flex flex-wrap gap-2">
           {photos.map((photo, index) => (
@@ -100,7 +110,12 @@ export function FeatureFiles({
           className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
         >
           {sending.map((item) => (
-            <SendingRow key={item.key} item={item} queue={queue} />
+            <SendingRow
+              key={item.key}
+              item={item}
+              queue={queue}
+              onRemove={() => setRemoved((count) => count + 1)}
+            />
           ))}
         </ul>
       )}
@@ -121,11 +136,13 @@ export function FeatureFiles({
   );
 }
 
-function Section({ children }: { children: React.ReactNode }) {
+function Section({ ref, children }: { ref?: Ref<HTMLElement>; children: ReactNode }) {
   return (
     <section
+      ref={ref}
+      tabIndex={-1}
       aria-label="Photos and files"
-      className="space-y-2 border-t border-neutral-200 px-3 py-2"
+      className="outline-none space-y-2 border-t border-neutral-200 px-3 py-2"
     >
       {children}
     </section>

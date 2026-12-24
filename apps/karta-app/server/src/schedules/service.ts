@@ -280,8 +280,8 @@ export function createScheduleService(
               409,
               "attachments_on",
               layer.attachmentsEnabled
-                ? "Attachments are turned on for this layer, and a reload would remove them. Turn them off and delete them first."
-                : "This layer's features still have attachments, which a reload would remove. Turn attachments on, and delete them first.",
+                ? "Photos and files are turned on for this layer, and a reload would remove them. Turn them off and delete them first."
+                : "This layer's features still have photos and files, which a reload would remove. Turn photos and files on, and delete them first.",
             );
           }
           const wanted = isUpload ? source(row, input) : undefined;
