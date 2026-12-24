@@ -1,0 +1,68 @@
+---
+import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
+import logoDark from "../../../../docs/brand/svg/karta-logo-on-dark.svg?url";
+import logoLight from "../../../../docs/brand/svg/karta-logo.svg?url";
+import { links } from "../links";
+import ButtonLink from "./ButtonLink.astro";
+---
+
+<header>
+  <div class="wrap inner">
+    <a href="/" class="logo">
+      <img class="light-only" src={logoLight} alt="Karta" width="117" height="36" />
+      <img class="dark-only" src={logoDark} alt="Karta" width="117" height="36" />
+    </a>
+    <nav aria-label="Main">
+      <a href={links.docs}>Docs</a>
+      <a href={links.guides}>Guides</a>
+      <a href={links.roadmap}>Roadmap</a>
+      <a href={links.github}>GitHub</a>
+    </nav>
+    <div class="theme"><ThemeSelect /></div>
+    <ButtonLink href={links.quickStart} size="small">Get started</ButtonLink>
+  </div>
+</header>
+
+<style>
+  header {
+    border-bottom: 1px solid var(--karta-color-border);
+  }
+  .inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 32px;
+    min-height: 76px;
+    padding-block: 12px;
+  }
+  .logo {
+    flex-shrink: 0;
+    margin-right: auto;
+  }
+  nav {
+    display: flex;
+    gap: 32px;
+  }
+  nav a {
+    padding-block: 6px;
+    color: var(--karta-color-text);
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--karta-color-link);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  /* On a phone the menu goes on a second row, and the footer has the theme choice. */
+  @media (max-width: 52rem) {
+    nav {
+      order: 1;
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      gap: 4px 20px;
+    }
+    .theme {
+      display: none;
+    }
+  }
+</style>

@@ -9,6 +9,62 @@ permissions:
   contents: read
 
 jobs:
+  # Which parts a change touches (D-184). The jobs below are skipped through
+  # `if`, not through a `paths` filter on the workflow: a skipped job counts as
+  # passed for a required check, a workflow that never ran leaves it pending.
+  # They compare with 'false', so if this job fails, everything runs.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      product: ${{ steps.diff.outputs.product }}
+      site: ${{ steps.diff.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked out as its merge commit, so its first
+          # parent is the base. A push is compared with what the branch held.
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            git fetch --quiet --depth=1 origin "$BEFORE"
+            base="$BEFORE"
+          fi
+          git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed"
+          cat "$RUNNER_TEMP/changed"
+          product=false
+          site=false
+          if grep -qv '^apps/site/' "$RUNNER_TEMP/changed"; then product=true; fi
+          # The site, the brand files, and what its build and lint read.
+          if grep -qE '^(apps/site/|docs/brand/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|\.node-version|biome\.json|\.github/workflows/ci\.yml)$)' "$RUNNER_TEMP/changed"; then site=true; fi
+          echo "product=$product" | tee -a "$GITHUB_OUTPUT"
+          echo "site=$site" | tee -a "$GITHUB_OUTPUT"
+
+  site:
+    name: Website (lint, build, links)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.site != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci apps/site
+      - run: pnpm site:build
+      - name: Check links and anchors between the built pages
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --include-fragments --no-progress --root-dir ${{ github.workspace }}/apps/site/dist './apps/site/dist/**/*.html'
+          fail: true
+
   docs-links:
     name: Docs links
     runs-on: ubuntu-latest
@@ -17,8 +73,9 @@ jobs:
       - name: Check links and anchors between repository files
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          # Offline: only links inside the repository, including #anchors.
-          args: --offline --include-fragments --no-progress './**/*.md'
+          # Offline: only links inside the repository, including #anchors. The
+          # website's pages link to site addresses; the site job checks those.
+          args: --offline --include-fragments --no-progress --exclude-path 'apps/site/src/content/' './**/*.md'
           fail: true
 
   # D-144, D-147: every Compose preset, and the combinations the docs name,
@@ -26,6 +83,8 @@ jobs:
   # file they mount must exist; the bundle builds nothing.
   compose-presets:
     name: Compose presets and the deploy bundle
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +122,8 @@ jobs:
 
   typescript:
     name: TypeScript (lint, typecheck, test, build)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     env:
       KARTA_POSTGRES_SUPERUSER_PASSWORD: ci-superuser
@@ -109,6 +170,8 @@ jobs:
 
   python:
     name: Python (lint, format, test)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,6 +183,8 @@ jobs:
 
   codegen:
     name: Generated types are up to date
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,6 +201,8 @@ jobs:
 
   ogc-conformance:
     name: OGC API - Tiles and Features conformance (official test suites)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -231,6 +298,8 @@ jobs:
   # the repository, with karta-app and karta-worker built from this commit.
   prod-smoke:
     name: Production stack smoke test (the deploy bundle behind Caddy, then a split stack)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     # The worker image builds GDAL tools from source.
     timeout-minutes: 60
@@ -388,6 +457,8 @@ jobs:
   # so the test proves the signature follows the public URL, not the endpoint.
   storage-smoke:
     name: Storage smoke test (s3mini and obstore against RustFS)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -435,6 +506,8 @@ jobs:
   # tests call the tasks directly). deploy/compose.dev.yaml, the default in .env.example.
   worker-ingest:
     name: Worker ingest tests (GDAL, inside the worker image)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

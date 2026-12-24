@@ -1,0 +1,67 @@
+---
+import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
+import markDark from "../../../../docs/brand/svg/karta-mark-on-dark.svg?url";
+import markLight from "../../../../docs/brand/svg/karta-mark.svg?url";
+import { links } from "../links";
+---
+
+<footer>
+  <div class="wrap inner">
+    <div class="copyright">
+      <img class="light-only" src={markLight} alt="" width="24" height="24" />
+      <img class="dark-only" src={markDark} alt="" width="24" height="24" />
+      <span>Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href={links.docs}>Documentation</a>
+      <a href={links.github}>GitHub</a>
+      <a href={links.licence}>Licence</a>
+      <a href={links.security}>Security</a>
+    </nav>
+    <div class="theme"><ThemeSelect /></div>
+  </div>
+</footer>
+
+<style>
+  footer {
+    border-top: 1px solid var(--karta-color-border);
+    color: var(--karta-color-text-secondary);
+    font-size: 14px;
+  }
+  .inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 24px;
+    padding-block: 32px;
+  }
+  .copyright {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .copyright img {
+    flex-shrink: 0;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+  }
+  nav a {
+    padding-block: 4px;
+    color: inherit;
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--karta-color-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (min-width: 52.01rem) {
+    .theme {
+      display: none;
+    }
+  }
+</style>

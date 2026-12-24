@@ -1,0 +1,65 @@
+# Karta website: brief for coding agents
+
+Read this file first, then `plan/site-map.md` and `plan/landing-page.md`.
+
+## What this is
+
+The public website for Karta, an open-source geospatial CMS for publishing spatial data. One static site that is both the landing page and the documentation. It lives in the kartaCMS repository, at `apps/site` ([D-184](../../docs/decisions/decision-log.md#d-184)). "The product repository" below, and in `plan/`, means this repository. Paths to the product's files are from the repository root. The root `AGENTS.md` describes the product; its rules about the product's code do not concern the site.
+
+The site has two readers:
+
+1. Someone deciding whether Karta fits their need (a GIS team lead, a developer who publishes maps).
+2. Someone installing, operating or using Karta, who needs instructions.
+
+## Decided
+
+- **Stack:** Astro with Starlight. Static output, no server.
+- **Landing page:** a custom Astro page at `/` (`src/pages/index.astro`), not Starlight's `splash` template. It uses the brand directly.
+- **Documentation:** Starlight, under `/docs/`.
+- **Package:** `@karta/site`, in the root pnpm workspace, with the root lockfile and Node version. Run it with `pnpm site:dev` and `pnpm site:build` from the repository root. It is not in the product's images.
+- **Lint:** Biome covers the TypeScript, config and CSS files, and leaves out `plan/`, `src/assets/` and `.astro` files. CI lints and builds the site and checks its links when its files, `docs/brand/` or the root files its build reads change. When the build starts to read another file, add it to the `changes` job in `.github/workflows/ci.yml`.
+- **Fonts:** Plus Jakarta Sans for headings and Inter for body text, self-hosted from npm (`@fontsource-variable`). Never load fonts from a font service.
+- **Themes:** light and dark, using the brand's colour values (see "Brand" below).
+- **No tracking** scripts, cookie banners or third-party embeds without the owner's approval.
+- **Language:** English only for now. Keep the structure ready for Indonesian later (Starlight's i18n), but do not add it yet.
+- **Domain:** `kartacms.com`, registered at Cloudflare. Set it as Astro's `site`. The landing page is `https://kartacms.com/` and the documentation is under `https://kartacms.com/docs/`.
+- **Host:** Cloudflare, as a static site. Do not deploy, connect the domain or change DNS without the owner's go-ahead.
+- **Demo:** planned at `demo.kartacms.com` after 0.5.0. Do not link to it until the owner says it is ready.
+
+## Not decided (ask the owner; do not choose)
+
+- The licence of the documentation text. The product's code is AGPL-3.0 and its SDKs and schemas are MIT; the text of this site has no licence yet.
+- Cloudflare Pages or a Worker with static assets. Check Cloudflare's current guidance for a new static Astro site, and propose one with your reason.
+
+## Rules
+
+1. **Facts come from this repository, at the same commit as the site.** Use the root `README.md`, `docs/status.md`, `docs/architecture/05-deployment.md`, `docs/operations.md`, `CHANGELOG.md` and the OpenAPI documents in `apps/karta-app/server/openapi/`. Do not describe a feature, command, setting or limit that you have not found there. If the site and the product disagree, the product is right. The version shown on the site is read from the root `package.json` (`src/links.ts`): never write it by hand.
+2. **Say what is not there.** Karta is before 1.0.0 and its API is not stable. The site says so plainly. Out of scope for version 1, and never to be implied: serving WMS or WMTS, server-rendered map images, tile grids other than Web Mercator, multi-tenancy, a Helm chart, SLD.
+3. **Names.** Write "Karta", capital K, wherever people read the name. Write "kartaCMS" (exactly so) only in the HTML title and meta description, in licence and legal text, in the link to the repository, and where a reader could not tell what "Karta" refers to. Technical names are never changed: `kartacms` (repository, packages), `karta-app`, `karta-worker`, the `karta` and `karta_data` schemas, `KARTA_*` environment variables.
+4. **Plain language.** Short sentences, common words, one idea per sentence. Explain a technical term the first time it appears. No marketing superlatives ("blazing fast", "powerful", "seamless") and no claims without a source in the product repository. Do not use the em dash.
+5. **No invented material.** No testimonials, user counts, customer logos, benchmarks or comparisons with other products unless the owner supplies them.
+6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up. Do not take any, and do not write demo maps or step-by-step tutorials, until 0.5.0 is released and the owner says the screens have settled. Until they exist, leave a labelled placeholder; do not draw a fake interface.
+7. **Accessibility.** Body text at least 4.5 to 1 against its background, visible keyboard focus, real headings in order, alt text on every image, and links inside running text underlined (the brand's link colour is too close to the text colour to mark a link by colour alone).
+8. **Ask before** adding a dependency beyond Astro, Starlight and their official integrations, and before anything in "Not decided".
+
+## Brand
+
+The brand is in `docs/brand/`, used in place: never copy it here. Read `docs/brand/brand-guidelines.md` before any visual work. The points that matter most here:
+
+- Use the logo files as they are. Do not rebuild the logo from text and shapes, recolour it, or change its tiles.
+- Light backgrounds take the full-colour logo; dark ones take the `-on-dark` files.
+- The mark needs at least 24 px of height. Below that, use `docs/brand/svg/karta-mark-small.svg` or `docs/brand/svg/favicon.svg`.
+- Keep the clear space: a quarter of the mark's height on every side.
+- Colours and their roles are in `docs/brand/tokens/`. Moss `#3F4A2A` is the primary colour in the light theme; in the dark theme the primary is `#A6B276` with Ink text. The full dark palette is in the guidelines under "Dark theme", and `apps/karta-app/web/src/brand/theme.css` shows how the admin panel maps the same values.
+- Ochre, Wheat and Sage are never body text on a light background.
+- Maps shown on the site keep blue `#1463FF` for drawing tools and orange `#FF7A1A` for highlights. The brand's browns and greens disappear on most basemaps.
+
+The website and the admin panel should look like the same product: same colours, same fonts, same corner radii (16 px for cards, 10 to 12 px inside them).
+
+## Where the work stands
+
+- Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), and the documentation skeleton from `plan/site-map.md`.
+- Now: the landing page's wording and layout, the documentation's structure, titles and descriptions, and pages whose facts are stable (what Karta is, concepts, requirements, licence and brand, roadmap, changelog, contributing, security).
+- After 0.5.0: screenshots, tutorials and task guides. Until then keep the labelled placeholders and the "Not written yet" notes. Test every command in a guide against a clean checkout before publishing it.
+
+At each step, report what you checked and what you did not.
