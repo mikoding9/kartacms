@@ -477,6 +477,25 @@ describe("ViewerApp", () => {
     expect(fake.popups).toHaveLength(1);
   });
 
+  it("draws a Markdown field once its popup is open (D-189)", async () => {
+    const fields = [{ name: "about", kind: "text", display: "markdown" }];
+    const [first, ...rest] = STYLE.metadata["karta:layers"];
+    const style = {
+      ...STYLE,
+      metadata: { ...STYLE.metadata, "karta:layers": [{ ...first, fields }, ...rest] },
+    };
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: style } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    map.queryRenderedFeatures.mockReturnValue([
+      { layer: { id: "karta:parks:fill" }, properties: { about: "**old** <i>oak</i>" } },
+    ]);
+    map.fire("click", { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } });
+    const content = (fake.popups[0] as FakePopupT).content;
+    await waitFor(() => expect(content?.querySelector("strong")).toHaveTextContent("old"));
+    expect(content?.textContent).toContain("<i>oak</i>");
+  });
+
   describe("photos and files (D-186)", () => {
     const PHOTO = {
       id: "a1",

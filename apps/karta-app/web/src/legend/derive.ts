@@ -9,7 +9,7 @@
  * - Style layers are user input: nothing here throws, and the rows are capped.
  */
 import type { StyleLayer } from "../api/types.ts";
-import { type FieldView, formatField } from "../fields/format.ts";
+import { type FieldView, formatField, formatLine } from "../fields/format.ts";
 import { bendRamp, type Ramp } from "./ramp.ts";
 import type {
   Legend,
@@ -848,7 +848,7 @@ function build(input: LegendInput): Legend | null {
     if (lead.kind === "classes") {
       const field = fieldOf(lead.input.attribute);
       const text = (value: string | number, bound?: boolean) =>
-        formatField(value, bound ? withoutLabels(field) : field, format).text;
+        formatLine(value, bound ? withoutLabels(field) : field, format);
       const rows = lead.keys.flatMap((key, index) =>
         row(keyOf(key), () => labelOf(key, text), symbolsAt(shapes, index, opacity)),
       );

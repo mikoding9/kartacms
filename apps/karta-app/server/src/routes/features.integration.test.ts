@@ -673,11 +673,12 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
     it("saves them without a new revision, and puts them in the map's style", async () => {
       const before = (await json(await api("GET", `/layers/${ids.places}`))).layer;
       expect(before).toMatchObject({ fields: [], popupTitle: null });
+      const template = "https://example.org/{value}";
       const res = await api("PATCH", `/layers/${ids.places}`, {
         fields: [
           { name: "seen", label: " Last seen ", format: { date: "long" } },
-          { name: "id", format: { thousands: true, suffix: " ha" } },
-          { name: "code", popup: false, display: "link", description: "Code" },
+          { name: "id", format: { thousands: true, suffix: " ha" }, display: "link", template },
+          { name: "code", popup: false, display: "markdown", description: "Code" },
         ],
         popupTitle: "name",
       });
@@ -686,8 +687,8 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       expectDocumented("updateLayer", 200, body);
       const fields = [
         { name: "seen", label: "Last seen", format: { date: "long" } },
-        { name: "id", format: { thousands: true, suffix: " ha" } },
-        { name: "code", popup: false, display: "link", description: "Code" },
+        { name: "id", format: { thousands: true, suffix: " ha" }, display: "link", template },
+        { name: "code", popup: false, display: "markdown", description: "Code" },
       ];
       expect(body.layer).toMatchObject({ fields, popupTitle: "name", revision: before.revision });
 

@@ -50,6 +50,22 @@ describe("the Fields section's model", () => {
     expect(roundTrip(fields)).toEqual(fields);
   });
 
+  it("sends an address only with a link or an image, where the type takes one (D-188)", () => {
+    const template = "https://example.org/{value}";
+    const fields: LayerField[] = [
+      { name: "id", display: "link", template },
+      { name: "name", display: "image", template },
+    ];
+    expect(roundTrip(fields)).toEqual(fields);
+    const rows = (update: object) =>
+      toRows(withFields(fields)).map((row) => (row.name === "name" ? { ...row, ...update } : row));
+    const sent = (update: object) => toFields(rows(update), plain)[1];
+    expect(sent({ display: "markdown" })).toEqual({ name: "name", display: "markdown" });
+    expect(sent({ template: " " })).toEqual({ name: "name", display: "image" });
+    expect(sent({ template: ` ${template} ` })).toEqual(fields[1]);
+    expect(roundTrip([{ name: "id", display: "link" }])).toEqual([]);
+  });
+
   it("keeps the order on screen: rows before a set one go by name, those after are left out", () => {
     const rows = toRows(plain).map((row) =>
       row.name === "name" ? { ...row, label: "Name" } : row,

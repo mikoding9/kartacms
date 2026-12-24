@@ -88,6 +88,42 @@ describe("showValue", () => {
   });
 });
 
+describe("showValue with an address or Markdown (D-188, D-189)", () => {
+  const template = "https://example.org/{value}.jpg";
+
+  it("links the stored value, also under a label or a rounded text", () => {
+    const image = { name: "a", kind: "number", display: "image", template } as const;
+    expect(showValue(12, image)).toMatchObject({
+      text: "12",
+      href: "https://example.org/12.jpg",
+      image: "https://example.org/12.jpg",
+    });
+    const rules = { choices: [{ value: "x", label: "Oak" }] };
+    const labelled = { name: "a", kind: "text", display: "link", rules } as const;
+    expect(showValue("x", { ...labelled, template })).toMatchObject({
+      text: "Oak",
+      stored: "x",
+      href: "https://example.org/x.jpg",
+    });
+    expect(showValue("x", labelled).href).toBeUndefined();
+  });
+
+  it("gives a cell one plain line, and the panel the whole text", () => {
+    const field = { name: "a", kind: "text", display: "markdown" } as const;
+    expect(showValue("# The *oak*\n\nMore", field)).toEqual({
+      text: "The oak",
+      whole: "# The *oak*\n\nMore",
+      stored: undefined,
+      isNull: false,
+      markdown: true,
+    });
+    const long = showValue(`**${"a".repeat(100)}**`, field);
+    expect(long.text).toHaveLength(80);
+    expect(long.stored).toBe("a".repeat(100));
+    expect(showValue(null, field)).toMatchObject({ text: "null", isNull: true });
+  });
+});
+
 describe("attribute pickers", () => {
   it("the rule builder offers labels and stores the column", async () => {
     const onChange = vi.fn();

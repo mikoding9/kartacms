@@ -435,3 +435,43 @@ describe("the fields' rules (D-180)", () => {
     await waitFor(() => expect(screen.getByLabelText("name text")).toHaveFocus());
   });
 });
+
+describe("a Markdown field (D-189)", () => {
+  const text = "# Oak\r\n\r\nOld *tree*";
+  const props = {
+    layer: {
+      ...layer,
+      fields: [{ name: "name", display: "markdown" as const, rules: { required: true as const } }],
+    },
+    item: item({ properties: { ...item().properties, name: text } }),
+  };
+  const box = () => screen.getByRole("textbox", { name: /^name text/ });
+
+  it("is a text box with a preview, and its line breaks survive", async () => {
+    const { calls, onSaved } = renderForm({ [`PATCH ${ITEMS}/7`]: saved() }, props);
+    expect(box().tagName).toBe("TEXTAREA");
+    expect(box()).toHaveValue("# Oak\n\nOld *tree*");
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = screen.getByRole("region", { name: "Preview of name" });
+    expect(await within(preview).findByRole("heading", { name: "Oak" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /^name text/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("status")).toHaveTextContent("No changes to save.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Write" }));
+    await userEvent.type(box(), "{Enter}more");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls[0]?.body).toEqual({ properties: { name: "# Oak\n\nOld *tree*\nmore" } });
+  });
+
+  it("goes back to the text box when a save finds a problem", async () => {
+    renderForm({}, props);
+    await userEvent.clear(box());
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(screen.getByText("Nothing to preview.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(box()).toHaveFocus();
+    expect(box()).toBeInvalid();
+  });
+});

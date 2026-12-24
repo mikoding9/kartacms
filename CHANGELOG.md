@@ -15,11 +15,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Photos and PDFs on features, in the API** (D-186, D-187): turned on for each uploaded layer, added by whoever may edit the feature, and shown to whoever reads it, or only to signed-in people who read the layer. Photos are shown in versions without location or other metadata. New settings: `KARTA_ATTACHMENT_MAX_BYTES` and `KARTA_ATTACHMENTS_PER_FEATURE`. Replacing the data of a layer that has any answers `409 attachments_lost` until the request says `dropAttachments: true`.
 - **Photos and PDFs in the panel and on maps** (D-186): add them to a feature by choosing or dropping files, give them captions and an order, and restore deleted ones for 30 days. Popups, in the map viewer too, show them with a large view. Each uploaded layer has a Photos and files section to turn them on and to keep them private, and replacing its data asks first when any would be lost. New: `GET /api/attachments/settings`.
+- **Addresses made from a value** (D-188): a field shown as a link or an image can have an address such as `https://photos.example.com/{value}.jpg`, so an asset number is enough to show its photo. Works for text and whole numbers. New in a layer's `fields`: `template`.
+- **Markdown fields** (D-189): a text field can be shown with headings, lists, tables and links in popups and the feature panel, and is written with a preview. HTML in it stays text, and pictures become links. New value of `display`: `markdown`.
 - **A role for background work** (D-185): `KARTA_SERVER_ROLE` takes a list, such as `api,tiles`, and has a new value, `background`. Replicas that answer requests can then be stopped and scaled at any time, because no download runs in them. New preset: `deploy/compose.background.yaml`. See [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md#option-a-split-services-elsewhere).
 - **A warning when background work stands still,** for admins, on the Dashboard and in the bell. For Prometheus: `karta_background_last_round_timestamp_seconds`, with an alert in [`docs/operations.md`](docs/operations.md#when-background-work-stands-still). `GET /api/background` says the same.
 
 ### Changed
 
+- Popups cut a long text to about six lines, with "Show more".
 - **Scheduled reloads run in Hatchet** (D-185), one task for each file, and show in its dashboard. When a replica is stopped in the middle of a download, another one starts it again. A download that broke, or whose connection failed, is tried again up to 3 times before the schedule counts a failure.
 - A schedule that is due starts within 15 seconds; before, it was half a minute. Reload now still starts at once, or within 15 seconds when background work has a replica of its own.
 - **Only the reloads themselves use Hatchet** (D-191). Looking for schedules that are due, and cleaning up uploads, are timers in `karta-app`, so an idle Karta adds no runs to Hatchet for them.

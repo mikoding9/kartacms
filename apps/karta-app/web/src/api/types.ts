@@ -52,8 +52,10 @@ export interface LayerField {
   /** False: left out of popups. It is still in tiles, the API and exports. */
   popup?: boolean;
   format?: FieldFormat;
-  /** Text attributes: an http(s) address as a link, or an https one as an image (D-159). */
-  display?: "link" | "image";
+  /** An http(s) address as a link, an https one as an image (D-159), or text as Markdown (D-189). */
+  display?: "link" | "image" | "markdown";
+  /** For a link or an image: the address, with `{value}` where the value goes (D-188). */
+  template?: string;
   /**
    * What the field asks of an edit (D-180). Whoever only reads the layer gets just
    * the choices that have a label.

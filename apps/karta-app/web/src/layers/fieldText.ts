@@ -7,6 +7,7 @@
 import type { Layer } from "../api/types.ts";
 import { choiceLabel, type FieldView, formatField } from "../fields/format.ts";
 import { fieldLabel, fieldViews } from "../fields/layerFields.ts";
+import { markdownLine } from "../fields/markdown.ts";
 import { cut, formatCell, formatNumber, orderColumns, TEXT_LIMIT } from "./items.ts";
 
 /** "Area (area_ha)", or the column's name when it has no label. */
@@ -53,15 +54,17 @@ export interface ShownValue {
   isNull: boolean;
   href?: string | undefined;
   image?: string | undefined;
+  /** `whole` is Markdown, to be drawn (D-189); `text` is its first line, without marks. */
+  markdown?: true | undefined;
 }
 
 /** A value as the Data tab shows it: as before, unless its field has a format, a display or a label for it. */
 export function showValue(value: unknown, field: FieldView | undefined): ShownValue {
   if (value !== null && value !== undefined && typeof value !== "object" && field?.rules) {
     const stored = String(value);
-    const label = choiceLabel(stored, value, field);
-    if (label !== undefined) {
-      return { text: cut(label, TEXT_LIMIT).text, whole: label, stored, isNull: false };
+    if (choiceLabel(stored, value, field) !== undefined) {
+      const { text, href, image } = formatField(value, field);
+      return { text: cut(text, TEXT_LIMIT).text, whole: text, stored, isNull: false, href, image };
     }
   }
   if (value === null || value === undefined || !(field?.format || field?.display)) {
@@ -74,6 +77,16 @@ export function showValue(value: unknown, field: FieldView | undefined): ShownVa
     };
   }
   const formatted = formatField(value, field);
+  if (formatted.markdown) {
+    const line = cut(markdownLine(formatted.text), TEXT_LIMIT);
+    return {
+      text: line.text,
+      whole: formatted.text,
+      stored: line.full,
+      isNull: false,
+      markdown: true,
+    };
+  }
   // Without its own decimals a number is rounded as in any other cell.
   const rounded =
     typeof value === "number" && field.kind === "number" && field.format?.decimals === undefined

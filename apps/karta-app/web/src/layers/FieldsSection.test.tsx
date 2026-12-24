@@ -437,3 +437,69 @@ describe("rules for editing (D-180)", () => {
     await waitFor(() => expect(name.getByLabelText("Choice 2")).toHaveFocus());
   });
 });
+
+describe("addresses and Markdown (D-188, D-189)", () => {
+  const numbered = {
+    attributes: [
+      { name: "photo", type: "integer" },
+      { name: "about", type: "text" },
+      { name: "area", type: "double precision" },
+    ],
+  };
+  const features = [
+    { photo: 12, about: "**Old** oak", area: 1 },
+    { photo: null, about: "x", area: 2 },
+  ];
+  const address = () => screen.getByRole("textbox", { name: "Address" });
+  const type = (text: string) => fireEvent.change(address(), { target: { value: text } });
+
+  it("needs an address for a number, checks it, and previews it with a real row", async () => {
+    const { sent } = await renderSection(numbered, { features });
+    await more("photo");
+    await chooseOption(screen.getByRole("combobox", { name: "Show as" }), "Image");
+    expect(screen.getByText(/everyone who sees the layer sees it/)).toBeInTheDocument();
+
+    await userEvent.click(save());
+    expect(address()).toHaveAccessibleDescription(/A number needs an address/);
+    expect(address()).toBeInvalid();
+    expect(sent()).toEqual([]);
+
+    type("https://{value}/a");
+    expect(address()).toBeValid();
+    fireEvent.blur(address());
+    expect(address()).toHaveAccessibleDescription(/can only stand after the host/);
+
+    type("https://example.org/{value}.jpg");
+    expect(address()).toBeValid();
+    const popup = await preview();
+    expect(popup.querySelector("img")?.getAttribute("src")).toBe("https://example.org/12.jpg");
+    expect(screen.queryByText(/gives no address/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Another feature" }));
+    expect(screen.getByText("This feature's value gives no address: photo.")).toBeInTheDocument();
+
+    await userEvent.click(save());
+    await findToast("Saved.");
+    expect(sent()).toEqual([
+      {
+        fields: [{ name: "photo", display: "image", template: "https://example.org/{value}.jpg" }],
+      },
+    ]);
+  });
+
+  it("draws Markdown in the preview, for text only", async () => {
+    const { sent } = await renderSection(numbered, { features });
+    await more("area");
+    expect(screen.queryByRole("combobox", { name: "Show as" })).toBeNull();
+    await more("about");
+    await chooseOption(screen.getByRole("combobox", { name: "Show as" }), "Markdown");
+    expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
+    await waitFor(async () =>
+      expect((await preview()).querySelector("strong")).toHaveTextContent("Old"),
+    );
+    await userEvent.click(save());
+    await findToast("Saved.");
+    expect(sent()).toEqual([
+      { fields: [{ name: "photo" }, { name: "about", display: "markdown" }] },
+    ]);
+  });
+});

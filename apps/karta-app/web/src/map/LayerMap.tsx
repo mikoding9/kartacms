@@ -70,7 +70,7 @@ import { popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId } from "../attachments/popupFeature.ts";
 import type { Attachment } from "../attachments/types.ts";
 import type { FieldView } from "../fields/format.ts";
-import { popupContent, popupHeading } from "../fields/popup.ts";
+import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
 import { formatValue } from "../raster/raster.ts";
 import { createValueReader } from "../raster/readout.ts";
 import { applyPreview } from "../styles/preview.ts";
@@ -498,17 +498,17 @@ export function LayerMap({
         views,
       );
       const attachments = attachmentsFor(feature);
+      const content = popupContent({
+        ...heading,
+        properties: feature.properties,
+        fields: views,
+        extra: attachments?.element,
+      });
       popup = new Popup({ maxWidth: "320px" })
         .setLngLat(event.lngLat)
-        .setDOMContent(
-          popupContent({
-            ...heading,
-            properties: feature.properties,
-            fields: views,
-            extra: attachments?.element,
-          }),
-        )
+        .setDOMContent(content)
         .addTo(map);
+      startPopup(content, popup);
       attachments?.start(popup);
     });
 

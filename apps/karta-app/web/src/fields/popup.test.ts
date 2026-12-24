@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FieldView } from "./format.ts";
-import { MAX_ROWS, popupContent, popupHeading } from "./popup.ts";
+import { MAX_ROWS, popupContent, popupHeading, startPopup } from "./popup.ts";
 
 const texts = (node: HTMLElement, selector: string) =>
   [...node.querySelectorAll(selector)].map((item) => item.textContent);
@@ -128,5 +129,113 @@ describe("popupHeading", () => {
       expect(popupHeading("Parks", "area", properties, fields)).toEqual({ title: "Parks" });
     }
     expect(popupHeading("Parks", "constructor", {}, fields)).toEqual({ title: "Parks" });
+  });
+});
+
+describe("startPopup", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  /** jsdom has no layout: 20 px a line, one line for each 10 characters, links under each other. */
+  function layOut(lines: number) {
+    const shown = (node: Element) => (node.classList.contains("karta-popup-cut") ? 6 : lines);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(lines * 20);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      return Math.min(shown(this), lines) * 20;
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const links = [...document.querySelectorAll("a")];
+      const at = links.indexOf(this as HTMLAnchorElement);
+      return { bottom: at < 0 ? shown(this) * 20 : (at + 1) * 100 } as DOMRect;
+    });
+  }
+
+  function open(properties: Record<string, unknown>, fields: FieldView[] = []) {
+    const closing: (() => void)[] = [];
+    const popup = {
+      on: (_type: "close", listener: () => void) => closing.push(listener),
+      getLngLat: () => ({ lng: 1, lat: 2 }),
+      setLngLat: vi.fn(),
+    };
+    const content = popupContent({ title: "P", properties, fields });
+    document.body.append(content);
+    startPopup(content, popup);
+    return { content, popup, close: () => closing.forEach((listener) => void listener()) };
+  }
+  const markdown: FieldView[] = [
+    { name: "about", kind: "text", label: "About", display: "markdown" },
+  ];
+
+  it("cuts a long text, with a button that toggles it", () => {
+    layOut(20);
+    const { content, popup } = open({ about: "word ".repeat(100), short: "word" });
+    const cut = content.querySelector(".karta-popup-cut");
+    expect(cut?.textContent).toBe("word ".repeat(100));
+    expect(popup.setLngLat).toHaveBeenCalledTimes(1);
+    const button = screen.getByRole("button", { name: "Show more of about" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Show less of about" })).toBe(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(content.querySelector(".karta-popup-cut")).toBeNull();
+    expect(popup.setLngLat).toHaveBeenCalledTimes(2);
+    fireEvent.click(button);
+    expect(content.querySelector(".karta-popup-cut")).not.toBeNull();
+  });
+
+  it("has no button where the text fits, and leaves short ones alone", () => {
+    layOut(3);
+    const { content, popup } = open({ about: "word ".repeat(30), short: "word" });
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(popup.setLngLat).not.toHaveBeenCalled();
+    expect(content.querySelectorAll("dd")[1]?.outerHTML).toBe("<dd>word</dd>");
+  });
+
+  it("draws Markdown, places the popup again, and keeps what is cut off out of reach", async () => {
+    layOut(20);
+    const { content, popup } = open(
+      { about: "[a](https://example.org/a) [b](https://example.org/b) <b>x</b>" },
+      markdown,
+    );
+    expect(content.textContent).toContain("[a](https://example.org/a)");
+    await waitFor(() => expect(content.querySelectorAll("a")).toHaveLength(2));
+    expect(popup.setLngLat).toHaveBeenCalledTimes(2);
+    expect(content.querySelector("b")).toBeNull();
+    const [first, second] = content.querySelectorAll("a");
+    expect(first).not.toHaveAttribute("inert");
+    expect(second).toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: "Show more of About" }));
+    expect(second).not.toHaveAttribute("inert");
+  });
+
+  it("doesn't touch a popup that is closed", async () => {
+    vi.resetModules();
+    const fresh = await import("./popup.ts");
+    const content = fresh.popupContent({
+      title: "P",
+      properties: { about: "**a**" },
+      fields: markdown,
+    });
+    fresh.startPopup(content)();
+    const other = fresh.popupContent({
+      title: "P",
+      properties: { about: "**a**" },
+      fields: markdown,
+    });
+    fresh.startPopup(other);
+    await waitFor(() => expect(other.querySelector("strong")).not.toBeNull());
+    expect(content.querySelector("strong")).toBeNull();
+    expect(content.textContent).toContain("**a**");
+  });
+
+  it("heads the popup with a Markdown field's first line", () => {
+    expect(popupHeading("Parks", "about", { about: "\n## The **oak**\ntext" }, markdown)).toEqual({
+      title: "The oak",
+      subtitle: "Parks",
+    });
   });
 });

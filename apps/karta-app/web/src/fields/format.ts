@@ -1,6 +1,7 @@
 /**
  * How one attribute's value is shown (D-158, D-159), for the viewer, the admin's
- * maps and the Data tab. No React and no runtime imports: the viewer includes it.
+ * maps and the Data tab. No React and nothing heavy: the viewer includes it. The
+ * Markdown parser is behind showMarkdown (markdown.ts).
  *
  * - Without settings a value shows as stored. Settings that do not suit the
  *   attribute's kind are ignored.
@@ -10,8 +11,10 @@
  * - A `date` never shifts by a time zone and a `timestamp` keeps its own clock; only
  *   `timestamptz` is converted to the reader's zone.
  */
+import { fillTemplate } from "@karta/job-types/address-template";
 import type { AttributeKind } from "@karta/job-types/row-rule";
 import type { LayerField } from "../api/types.ts";
+import { markdownLine } from "./markdown.ts";
 
 export type FieldKind = AttributeKind;
 export type FieldView = { name: string; kind: FieldKind } & Omit<LayerField, "name">;
@@ -25,6 +28,8 @@ export interface Formatted {
   href?: string;
   /** A checked https address to load as an image. */
   image?: string;
+  /** `text` is Markdown (D-189): where it can't be drawn as such, `formatLine` has a line. */
+  markdown?: true;
 }
 
 export interface FormatOptions {
@@ -43,29 +48,65 @@ export function formatField(
   const stored = typeof value === "object" ? JSON.stringify(value) : String(value);
   const plain = { text: stored, isNull: false };
   if (!field || stored.trim() === "") return plain;
-  const { kind, format, display } = field;
+  const { kind, format, display, template } = field;
   const label = choiceLabel(stored, value, field);
-  if (label !== undefined) return { text: label, isNull: false, full: stored };
-  if (kind === "text") {
-    const href = display && webAddress(stored, display === "image");
-    if (!href) return plain;
-    return display === "image" ? { ...plain, href, image: href } : { ...plain, href };
+  if (label !== undefined) {
+    const address = template === undefined ? undefined : addressOf(value, stored, field);
+    return { text: label, isNull: false, full: stored, ...address };
   }
-  if (!format) return plain;
+  if (kind === "text") {
+    return display === "markdown"
+      ? { ...plain, markdown: true }
+      : { ...plain, ...addressOf(value, stored, field) };
+  }
   if (kind === "number") {
+    const address = addressOf(value, stored, field);
+    if (!format) return { ...plain, ...address };
     const number = formatNumber(stored, format, options.locale);
     return {
       ...plain,
       ...number,
+      ...address,
       text: `${format.prefix ?? ""}${number.text}${format.suffix ?? ""}`,
     };
   }
-  if (format.date && (kind === "date" || kind === "timestamp" || kind === "timestamptz")) {
+  if (format?.date && (kind === "date" || kind === "timestamp" || kind === "timestamptz")) {
     const text = formatDate(stored, kind, format.date, options);
     if (text !== null && text !== stored) return { ...plain, text, full: stored };
   }
   return plain;
 }
+
+/** The value in one line, for a title or a legend: Markdown without its marks. */
+export function formatLine(
+  value: unknown,
+  field: FieldView | undefined,
+  options: FormatOptions = {},
+): string {
+  const { text, markdown } = formatField(value, field, options);
+  return markdown ? markdownLine(text) : text;
+}
+
+/** Where a link or an image leads: the value itself, or the template filled with it (D-188). */
+function addressOf(
+  value: unknown,
+  stored: string,
+  { kind, display, template }: FieldView,
+): Pick<Formatted, "href" | "image"> | undefined {
+  if (display !== "link" && display !== "image") return undefined;
+  let address: string | undefined = stored;
+  if (template !== undefined) {
+    const fits = kind === "number" ? isWhole(value, stored) : kind === "text";
+    address = fits ? fillTemplate(template, stored) : undefined;
+  } else if (kind !== "text") return undefined;
+  const href = address && webAddress(address, display === "image");
+  if (!href) return undefined;
+  return display === "image" ? { href, image: href } : { href };
+}
+
+/** Digits only, and not a double that may stand for another number. */
+const isWhole = (value: unknown, stored: string) =>
+  /^-?\d+$/.test(stored) && (typeof value !== "number" || Number.isSafeInteger(value));
 
 /**
  * The label of the choice with this value (D-180), or undefined. A whole number that a
@@ -102,7 +143,7 @@ export function orderFields(names: readonly string[], fields: readonly FieldView
 }
 
 /** The address if it is a full http(s) one (https only for an image), else undefined. */
-function webAddress(text: string, httpsOnly: boolean): string | undefined {
+export function webAddress(text: string, httpsOnly: boolean): string | undefined {
   // `URL` also takes `https:host` and `https:\\host`: ask for the slashes.
   if (!(httpsOnly ? /^\s*https:\/\//i : /^\s*https?:\/\//i).test(text)) return undefined;
   try {

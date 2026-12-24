@@ -1,4 +1,5 @@
 /** A layer's field settings (D-158) beside its attributes, for the admin's screens. */
+import { fittingDisplay } from "@karta/job-types/field-display";
 import { fittingRules } from "@karta/job-types/form-rules";
 import { attributeKind } from "@karta/job-types/row-rule";
 import type { FieldFormat, Layer, LayerField } from "../api/types.ts";
@@ -24,7 +25,7 @@ export function fieldViews(
 }
 
 function fieldView(name: string, type: string, settings: LayerField | undefined): FieldView {
-  const { format, display, rules, ...rest } = settings ?? {};
+  const { format, display, template, rules, ...rest } = settings ?? {};
   const kind: FieldKind = attributeKind(type);
   const fitting = fittingRules(type, rules);
   const isDate = kind === "date" || kind === "timestamp" || kind === "timestamptz";
@@ -36,7 +37,7 @@ function fieldView(name: string, type: string, settings: LayerField | undefined)
     name,
     kind,
     ...(fits.length > 0 && { format: Object.fromEntries(fits) as FieldFormat }),
-    ...(display && kind === "text" && { display }),
+    ...fittingDisplay(type, { display, template }),
     ...(fitting && { rules: fitting }),
   };
 }

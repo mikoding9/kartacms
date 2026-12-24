@@ -226,11 +226,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A download that broke, or whose connection failed, is tried again up to 3 times before it counts as a failure.
 - Admins are warned in the panel, and Prometheus has a metric, when the background work stands still.
 
-**Milestone 37: photos and PDFs on features** (D-186, D-187)
+**Milestone 37: photos and PDFs on features, addresses and Markdown** (D-186 to D-189)
 - The API adds, describes, orders, deletes and restores them on features of uploaded layers; the worker makes the versions that people see.
 - In the panel they are added and changed under the feature form, and shown in the feature's panel. Popups show them on the panel's maps and in the map viewer, with a large view.
 - They follow the layer's access, through maps too, or are only for signed-in people who read the layer.
 - Replacing a layer's data removes them, and asks first. A layer has either attachments or a schedule that loads a file.
+- A field can lead to an address made from its value, as a link or an image, and a text field can be shown as Markdown.
 
 ## Known limitations and open items
 
@@ -297,6 +298,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A colour rule the legend cannot read shows as one neutral swatch, and pictures (raster images, remote WMS and raster layers) have no legend. A category that the style's own filter leaves out still has a row. A legend is the same on every map that uses the style. [D-160, D-161]
 - Sorting an indexed column with few distinct values (true or false, say) still reads every row that shares the value: 0.1 to 0.2 s on a million rows, bounded by `statement_timeout`. Text in a filter chip is trimmed, and "is one of" cannot hold a value with a comma. [D-163, D-164]
 - A row rule's description in words uses column names, not labels, and a field's description in a popup shows only on hover. [D-158]
+- An address template has only the field's own value, and a whole number beyond ±(2^53 − 1) that arrives as a number gets no address. A map popup doesn't show a whole-number primary key, because tiles hold it as the feature id, so an address on that field shows only on the Data tab. [D-188]
 - The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]

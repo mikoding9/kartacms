@@ -5,6 +5,7 @@
  * was moved are left out; those before it are kept, by name only when nothing is
  * set, since dropping one would move it.
  */
+import { type FieldDisplay, isWholeNumber } from "@karta/job-types/field-display";
 import { exactNumber, type FieldRules, ruleApplies } from "@karta/job-types/form-rules";
 import type { FieldFormat, Layer, LayerField } from "../api/types.ts";
 import type { FieldKind, FieldView } from "../fields/format.ts";
@@ -35,7 +36,9 @@ export interface FieldRow {
   prefix: string;
   suffix: string;
   date: DateStyle | "";
-  display: "link" | "image" | "";
+  display: FieldDisplay | "";
+  /** The address for a link or an image (D-188); "" for none. */
+  template: string;
   rules: RulesDraft;
 }
 
@@ -103,7 +106,8 @@ export function toRows(layer: FieldsOf): FieldRow[] {
       prefix: number?.prefix ?? "",
       suffix: number?.suffix ?? "",
       date: (isDateKind(field.kind) ? field.format?.date : undefined) ?? "",
-      display: (field.kind === "text" ? field.display : undefined) ?? "",
+      display: field.display ?? "",
+      template: field.template ?? "",
       // The feature id is never edited, so it has none.
       rules: toRulesDraft(field.name === layer.effectiveFeatureId ? undefined : field.rules),
     };
@@ -205,6 +209,20 @@ export function renameRow(rows: FieldRow[], from: string, to: string): FieldRow[
     : rows.map((row) => (row === old ? renamed : row));
 }
 
+/** Whether the field can be shown as something else than its value. */
+export const takesDisplay = (row: Pick<FieldRow, "kind" | "type">) =>
+  row.kind === "text" || isWholeNumber(row.type);
+
+export const takesAddress = (row: FieldRow) =>
+  takesDisplay(row) && (row.display === "link" || row.display === "image");
+
+/** Right or not: `displayProblem` says. */
+function toDisplay(row: FieldRow): Pick<LayerField, "display" | "template"> {
+  if (!takesDisplay(row) || !row.display) return {};
+  const template = takesAddress(row) ? row.template.trim() : "";
+  return { display: row.display, ...(template && { template }) };
+}
+
 /** A row as the API stores it: only what is set and suits the type. */
 export function toField(row: FieldRow): LayerField {
   const format: FieldFormat = {};
@@ -221,7 +239,7 @@ export function toField(row: FieldRow): LayerField {
     ...(row.description.trim() && { description: row.description.trim() }),
     ...(!row.popup && { popup: false }),
     ...(Object.keys(format).length > 0 && { format }),
-    ...(row.kind === "text" && row.display && { display: row.display }),
+    ...toDisplay(row),
     ...(rules && { rules }),
   };
 }
