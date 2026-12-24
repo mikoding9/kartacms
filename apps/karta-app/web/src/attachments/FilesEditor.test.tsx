@@ -304,7 +304,7 @@ describe("photos and files in the feature form (D-186)", () => {
     expect(screen.queryByRole("region", { name: "Photos and files" })).toBeNull();
     await events.click(screen.getByRole("button", { name: "Undo" }));
     await findToast("a.jpg could not be restored");
-    expect(screen.getByText("The data was replaced.")).toBeInTheDocument();
+    await findToast("The data was replaced.");
   });
 
   it("asks now and then for a file that somebody else is sending", async () => {
