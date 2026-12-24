@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import useSWR from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -661,8 +661,15 @@ describe("DataTab", () => {
       expect(readOnlyReason(none, { abilities: [] }, false)).toMatch(/needs the Editor role/);
       expect(readOnlyReason(none, EDITOR, false)).toMatch(/none of your teams/);
       expect(readOnlyReason({ canEdit: false, editBlock: "not_upload" }, ADMIN, false)).toMatch(
-        /loaded from an upload/,
+        /no features to edit/,
       );
+      const locked = { canEdit: false, editBlock: "locked" as const };
+      expect(readOnlyReason(locked, EDITOR, false)).toMatch(/locked\. An admin can allow them/);
+      expect(readOnlyReason({ ...locked, editBlock: "paused" }, EDITOR, false)).toMatch(
+        /paused\. An admin can see why/,
+      );
+      // Someone who couldn't edit without the lock hears what keeps them from it.
+      expect(readOnlyReason(locked, { abilities: [] }, false)).toMatch(/needs the Editor role/);
       expect(readOnlyReason({ canEdit: true, editBlock: null }, EDITOR, true)).toBeNull();
       expect(readOnlyReason({ canEdit: true, editBlock: null }, EDITOR, undefined)).toBeNull();
     });
@@ -764,7 +771,15 @@ describe("DataTab", () => {
           [`GET ${ITEMS}/2`]: () => ({ body: { item: now() } }),
           [`GET ${ITEMS}/2/edits`]: { body: { edits: [EDIT], next: null } },
           [`GET ${RESTORE}`]: {
-            body: { featureId: "2", action: "update", laterEdits: 0, leftOut: [], etag: "x" },
+            body: {
+              featureId: "2",
+              action: "update",
+              laterEdits: 0,
+              leftOut: [],
+              changedElsewhere: [],
+              onlyElsewhere: false,
+              etag: "x",
+            },
           },
           [`POST ${RESTORE}`]: () => {
             name = "Before";
@@ -824,7 +839,12 @@ describe("DataTab", () => {
     });
 
     describe("with photos and files (D-186)", () => {
-      const withFiles = { ...layer, canEdit: true, attachments: { enabled: true, private: false } };
+      const withFiles = {
+        ...layer,
+        sourceType: "upload" as const,
+        canEdit: true,
+        attachments: { enabled: true, private: false },
+      };
       const FILES = `${ITEMS}/9/attachments`;
       const photo = new File(["x"], "site.jpg", { type: "image/jpeg" });
       const routes = (post: () => { status?: number; body?: unknown }) => ({
@@ -1255,5 +1275,118 @@ describe("the rows that break a rule (D-180)", () => {
     renderTab(() => ({ body: page() }), { layer: { ...ruled, canEdit: false } });
     await screen.findByText("First");
     expect(screen.queryByRole("switch", { name: "Breaks a rule" })).toBeNull();
+  });
+});
+
+describe("a registered table (D-192)", () => {
+  const unlocked: Layer = {
+    ...layer,
+    geometryType: "MultiPoint",
+    canEdit: true,
+    editBlock: null,
+    editing: { add: false, delete: false, shape: true, readOnlyFields: ["tags"] },
+  };
+  const LAYER = `/api/layers/${layer.id}`;
+  const routes = {
+    [`GET ${ITEMS}/1`]: { body: { item: item(1), data: "d1" } },
+    [`GET ${LAYER}`]: { body: { layer: unlocked } },
+  };
+
+  it("offers changing, not adding or deleting, and shows what the table made of it", async () => {
+    const { calls } = renderTab(() => ({ body: page() }), {
+      layer: unlocked,
+      routes: {
+        ...routes,
+        [`PATCH ${ITEMS}/1`]: {
+          body: {
+            item: item(1, { properties: { name: "TRIGGERED", gid: 1, open: true, tags: null } }),
+            revision: 4,
+          },
+        },
+      },
+    });
+    await screen.findByText("Place 1");
+    expect(screen.queryByRole("button", { name: "Add feature" })).toBeNull();
+    await editRow(1);
+    expect(await screen.findByRole("form", { name: "Feature 1" })).toBeInTheDocument();
+    expect(screen.getByTestId("session")).toHaveTextContent("reshape");
+    expect(screen.queryByRole("button", { name: "Delete feature" })).toBeNull();
+    expect(screen.getByLabelText("tags (read-only)")).toHaveAttribute("readonly");
+
+    await userEvent.type(screen.getByLabelText("name text"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const panel = await screen.findByRole("region", { name: "Feature 1" });
+    await waitFor(() => expect(panel).toHaveTextContent("TRIGGERED"));
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      properties: { name: "Place 1!" },
+    });
+  });
+
+  it("doesn't start a new feature from ?draw=1", async () => {
+    stubFetch({ [`GET ${ITEMS}`]: { body: page({ rows: [], next: null }) } });
+    renderAt(
+      `/layers/${layer.id}/data?draw=1`,
+      <CurrentUserProvider user={ADMIN}>
+        <DataTab layer={unlocked} canManage />
+      </CurrentUserProvider>,
+    );
+    expect(await screen.findByText("No rows.")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "New feature" })).toBeNull();
+  });
+
+  it("has no drawing when the shape can't be changed, and says why", async () => {
+    renderTab(() => ({ body: page() }), {
+      layer: {
+        ...unlocked,
+        geometryType: "MultiPointZ",
+        editing: { add: false, delete: false, shape: false, readOnlyFields: [] },
+      },
+      routes,
+    });
+    await screen.findByText("Place 1");
+    await editRow(1);
+    expect(await screen.findByRole("form", { name: "Feature 1" })).toHaveTextContent(
+      "The shape can't be changed here: the shapes have heights, which the map would lose.",
+    );
+    expect(screen.queryByTestId("session")).toBeNull();
+  });
+
+  it.each([
+    ["locked", "changes to this table are locked"],
+    ["paused", "editing this table is paused"],
+  ] as const)("says why when %s, with a way to it for an admin only", async (editBlock, text) => {
+    const target = { ...unlocked, canEdit: false, editBlock, editing: null };
+    renderTab(() => ({ body: page() }), { layer: target, routes });
+    await userEvent.click(await screen.findByText("Place 1"));
+    const panel = await screen.findByRole("region", { name: "Feature 1" });
+    expect(panel).toHaveTextContent(text);
+    expect(within(panel).getByRole("link", { name: "Open Editing" })).toHaveAttribute(
+      "href",
+      `/layers/${layer.id}#editing`,
+    );
+    expect(within(panel).queryByRole("button", { name: /^Edit feature/ })).toBeNull();
+    expect(screen.queryAllByRole("link", { name: "See why" })).toHaveLength(
+      editBlock === "paused" ? 1 : 0,
+    );
+
+    cleanup();
+    renderTab(() => ({ body: page() }), { layer: target, routes, canAdminister: false });
+    await userEvent.click(await screen.findByText("Place 1"));
+    const theirs = await screen.findByRole("region", { name: "Feature 1" });
+    expect(theirs).toHaveTextContent(/An admin can/);
+    expect(within(theirs).queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("link", { name: "See why" })).toBeNull();
+  });
+
+  it("never asks for photos and files, unlocked or not", async () => {
+    const { calls } = renderTab(() => ({ body: page() }), {
+      layer: { ...unlocked, attachments: { enabled: true, private: false } },
+      routes,
+    });
+    await screen.findByText("Place 1");
+    await editRow(1);
+    await screen.findByRole("form", { name: "Feature 1" });
+    expect(screen.queryByText("Photos and files")).toBeNull();
+    expect(calls.some((call) => call.path.includes("attachments"))).toBe(false);
   });
 });

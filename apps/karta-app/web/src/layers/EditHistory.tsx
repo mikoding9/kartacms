@@ -13,6 +13,7 @@ import { formatDateTime } from "../activity/shared.tsx";
 import type { Layer } from "../api/types.ts";
 import { Alert, Badge, Button, IconButton, TableSkeleton } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { EditValue } from "./EditValue.tsx";
 import {
   describeEdit,
   EDIT_ACTION_LABEL,
@@ -25,6 +26,7 @@ import {
 } from "./edits.ts";
 import { RestoreDialog } from "./RestoreDialog.tsx";
 import { Card } from "./shared.tsx";
+import { isRegisteredTable } from "./tableEditing.ts";
 
 export const ACTION_TONE: Record<EditAction, "green" | "blue" | "red"> = {
   insert: "green",
@@ -32,7 +34,12 @@ export const ACTION_TONE: Record<EditAction, "green" | "blue" | "red"> = {
   delete: "red",
 };
 
-export function EditHistory({ layer }: { layer: Pick<Layer, "id" | "canEdit" | "mode"> }) {
+export function EditHistory({
+  layer,
+}: {
+  layer: Pick<Layer, "id" | "canEdit" | "mode" | "kind" | "sourceType">;
+}) {
+  const registered = isRegisteredTable(layer);
   const [restoring, setRestoring] = useState<FeatureEdit | null>(null);
   const { mutate: reload } = useSWRConfig();
   const { data, error, size, setSize, isLoading, isValidating, mutate } =
@@ -49,6 +56,9 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id" | "canEdit" | "
   const edits = data?.flatMap((page) => page.edits) ?? [];
   const last = data?.[data.length - 1];
   const loadingMore = isValidating && data !== undefined && size > data.length;
+
+  // Most registered tables are never edited here; one that was keeps its history when locked.
+  if (registered && edits.length === 0 && !error) return null;
 
   return (
     <Card
@@ -120,6 +130,7 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id" | "canEdit" | "
       )}
       <RestoreDialog
         layerId={layer.id}
+        registered={registered}
         edit={restoring}
         onClose={() => setRestoring(null)}
         onRestored={(result) => {
@@ -222,7 +233,7 @@ export function EditChanges({
             <Fragment key={change.name}>
               <dt className="font-medium text-neutral-900">{label(change.name)}</dt>
               <dd className="break-words text-neutral-700">
-                <Value value={change.before} /> → <Value value={change.after} />
+                <EditValue value={change.before} /> → <EditValue value={change.after} />
               </dd>
             </Fragment>
           ))}
@@ -231,11 +242,4 @@ export function EditChanges({
       {geometryChanged && <p className="text-neutral-700">Geometry changed</p>}
     </div>
   );
-}
-
-function Value({ value }: { value: unknown }) {
-  if (value === null || value === undefined) {
-    return <span className="text-neutral-500 italic">empty</span>;
-  }
-  return <span>{typeof value === "string" ? value : JSON.stringify(value)}</span>;
 }

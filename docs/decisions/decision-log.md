@@ -1850,3 +1850,33 @@ Reason: a description needs a list or a link now and then. HTML from data would 
 - Left out: captions from a table, and matching by the place a photo was taken, where a wrong guess is hard to notice.
 
 Reason: organisations arrive with years of photos in folders. Adding them one by one would mean they never do.
+
+<a id="d-192"></a>
+**D-192. The features of a registered table can be changed, once its owner and an admin allow it. Partly supersedes [D-125](#d-125); refines [D-047](#d-047).**
+- **Two locks.** The database owner grants `UPDATE` on the table to `karta_app`. An admin then unlocks the layer. Karta never grants itself anything, and unlocking is refused without the grant. An installation with one database login may hold that right already: there, only the second lock protects the table, and the dialog says so.
+- **Change only.** Existing rows, their fields and shape. No adding and no deleting: a delete can take linked rows in other tables with it, which no restore brings back, and a new row needs an id and values that Karta may not know of. Those stay with the tools that own the table.
+- **Column by column, as PostgreSQL has it.** An owner can grant `UPDATE (name, status)` and nothing else. Karta offers for editing only the columns it may change; the others show as read-only.
+- **Never changed:** the feature id, primary key columns, generated columns, and `GENERATED ALWAYS` identities. A column that other tables refer to is read-only too, since `ON UPDATE CASCADE` would change them.
+- **Which tables:** plain and partitioned tables with a feature id ([D-089](#d-089): one column, not null, unique). Not views, materialized views or foreign tables, nor tables with rewrite rules or in an inheritance tree. Not a table with row-level security: its policies would hide or drop changes without saying so.
+- **Shapes** can be changed when the column holds points, lines or polygons, single or multi, without heights or measures (Z, M), and has its coordinate system in its type. Otherwise only fields can be changed, because the map editor would lose part of them: it drops the height of a corner it moves. A save sends the shape only when someone changed it, so correcting a field never rewrites the geometry.
+- **Who:** admins unlock and lock. Unlocking gives nobody a right: teams get `write` as on uploaded layers, with row rules ([D-166](#d-166)), and personal keys follow [D-172](#d-172). Locking works at once and keeps the teams' `write` for the next time, without effect meanwhile. The unlock dialog lists the teams that can edit straight away.
+- **Everything else stays as it is:** no change of structure, no file replacement, no attachments (their check is separate from the one for editing), no field rules ([D-180](#d-180)), and OGC API Features is read-only. The table's own constraints apply.
+
+Reason: teams with data in PostGIS want to correct a name or a boundary where they see it. The table is still theirs: they decide twice, and what Karta can do is the least that helps.
+
+<a id="d-193"></a>
+**D-193. An edit of a registered table expects the table to have a life of its own. Refines [D-125](#d-125), [D-126](#d-126), [D-128](#d-128) and [D-181](#d-181).**
+- **Checked before unlocking,** from the system catalogs only: kind, feature id, grants, row-level security, shape type, and triggers on `UPDATE`. What rules a table out is refused with the reason. Triggers are named in the dialog, and the admin confirms having read them, because Karta can't tell what they do.
+- **Checked again** when the layer is refreshed, when its page opens, and the parts that could fail silently (which table it is, row-level security) at every save. When something no longer fits, editing pauses with the reason, and goes on when the cause is gone.
+  - *The table was dropped and made again* (another OID): the layer counts as locked until an admin unlocks it, as it isn't the table they approved.
+  - *A trigger came after the unlock:* editing goes on, and admins see a notice.
+- **Changes made elsewhere** (QGIS, scripts) are found by the etag of the whole row, as today: `412 edit_conflict`.
+- **Triggers are allowed for.** The row is read again after the change, in the same transaction, so the answer, its etag and the log hold what triggers made of it. A trigger that drops the change gives `409 change_refused`, not a conflict. One that raises an error gives its message to people who may edit. One that needs a right Karta lacks says that, not "the worker grants it when it starts".
+- **Linked data:** a value that breaks a foreign key or an exclusion constraint is `400 invalid_value`, naming the field.
+- **A row locked by another program** is waited for 2 seconds, then `409 row_busy`: the layer is locked meanwhile, so others editing it wait too.
+- **Restore puts back only what Karta changed.** On an uploaded layer it writes the whole old row. Here that would undo what others changed since, so it writes only the fields that the edit, and the later Karta edits it undoes, had changed. A field that someone changed outside Karta since is named in the dialog and left out, unless the person ticks it. When the row is gone, restore is refused: Karta adds no rows here.
+- **Copies:** Karta's edit log keeps the old and new state of each changed row, also after the owner deletes the row. The unlock dialog and the docs say so.
+- **Tiles** follow [D-126](#d-126): the revision is bumped, cached tiles are dropped, a published layer is rebuilt. Changes made elsewhere still show after a refresh or the maximum age ([D-042](#d-042)).
+- **The audit log** holds each unlock and lock, with what the admin was shown. Each edit is in `karta.feature_edits`.
+
+Reason: on Karta's own tables nobody else writes and nothing hangs on them. Here both are normal.

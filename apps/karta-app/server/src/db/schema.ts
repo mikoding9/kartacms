@@ -158,6 +158,18 @@ const timestamps = {
     .$onUpdate(() => new Date()),
 };
 
+/** What an admin decided about changing a registered table's features (D-192). */
+export interface TableUnlock {
+  unlocked: boolean;
+  /** When and by whom it was last unlocked. */
+  at: string;
+  by: string | null;
+  /** The table they decided on (`pg_class.oid`): one made again under its name is another. */
+  tableOid: number;
+  /** The triggers they were shown, as keys of what each one says. */
+  triggers: string[];
+}
+
 export const layers = karta.table(
   "layers",
   {
@@ -197,6 +209,9 @@ export const layers = karta.table(
     // ignored. popupTitle: the attribute whose value heads a feature's popup.
     fields: jsonb("fields").$type<LayerField[]>().notNull().default([]),
     popupTitle: text("popup_title"),
+    // A registered table's features can be changed once an admin unlocks them
+    // (D-192). Null: never unlocked.
+    editing: jsonb("editing").$type<TableUnlock>(),
     // Features can have photos and PDFs (D-186). Private: only for signed-in people
     // who read the layer themselves. Neither changes a tile, so no revision bump.
     attachmentsEnabled: boolean("attachments_enabled").notNull().default(false),

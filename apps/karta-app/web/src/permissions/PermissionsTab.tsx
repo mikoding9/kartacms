@@ -10,6 +10,7 @@ import { attributeKind, describeRowRule, type RowRule } from "@karta/job-types/r
 import { lazy, Suspense, useMemo, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 import { useSWRConfig } from "swr";
+import { Link } from "wouter";
 import {
   accessMessage,
   layerPermissionsKey,
@@ -24,6 +25,7 @@ import { APP_NAME } from "../brand/name.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
 import { Card, SelectField } from "../layers/shared.tsx";
+import { editingSectionHref } from "../layers/tableEditing.ts";
 import { createTileTokenSource } from "../map/tileToken.ts";
 import { MapLinks } from "../maps/MapLinks.tsx";
 import {
@@ -65,11 +67,21 @@ export const ROW_RULES_REASON: Record<RowRulesReason, string> = {
 /** `write` on a permission (D-125); absent from older servers. */
 const writeOf = (permission: PermissionJson | undefined): boolean => permission?.write === true;
 
-export const NOT_EDITABLE_NOTE = "Only layers loaded from an upload can be edited.";
-
-/** True when the layer can never be edited as it is (not only while a replace runs). */
-export function editStructurallyBlocked(layer: Pick<Layer, "editBlock">): boolean {
-  return layer.editBlock === "not_upload" || layer.editBlock === "no_feature_id";
+/**
+ * Why no team can be given edit, or null. Not while a replace runs or a registered
+ * table is paused: both pass by themselves.
+ */
+export function editBlockedNote(layer: Pick<Layer, "editBlock">): string | null {
+  switch (layer.editBlock) {
+    case "not_upload":
+      return "Rasters and remote layers have no features to edit.";
+    case "no_feature_id":
+      return "The layer needs a feature id before it can be edited.";
+    case "locked":
+      return "This table is locked. Allow changes first, under Editing on the Overview.";
+    default:
+      return null;
+  }
 }
 
 /** D-096: without the proxy, kartaCMS only decides where the layer is listed. */
@@ -217,9 +229,19 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
             {layer.visibility === "public" && " Any signed-in user may export a public layer."} Edit
             needs read, and is limited to the rows this team reads. Editing also needs the Editor
             role or above.
-            {editStructurallyBlocked(layer) && ` ${NOT_EDITABLE_NOTE}`} Manage lets the team's
-            publishers change the layer: its details, styles, data and publishing. It needs
-            whole-layer read, and changes nothing for the team's editors and viewers.
+            {editBlockedNote(layer) && ` ${editBlockedNote(layer)}`}
+            {layer.editBlock === "locked" && (
+              <>
+                {" "}
+                <Link href={editingSectionHref(layer.id)} className="link-inline">
+                  Open Editing
+                </Link>
+                {". Teams that can edit already keep it for then."}
+              </>
+            )}{" "}
+            Manage lets the team's publishers change the layer: its details, styles, data and
+            publishing. It needs whole-layer read, and changes nothing for the team's editors and
+            viewers.
           </p>
         )}
       </Card>
@@ -249,7 +271,7 @@ const KIND_VERB = { export: "export", write: "edit", manage: "manage" } as const
 /**
  * The team's export (D-099), edit (D-125) or manage (D-169) permission: only with
  * read, saved at once, the others kept as they are. Edit is off for layers that
- * cannot be edited (not from an upload, or without a feature id), manage for a
+ * cannot be edited (a locked table, a raster, or no feature id), manage for a
  * team with a row rule.
  */
 function PermissionToggle({
@@ -275,8 +297,8 @@ function PermissionToggle({
   // A team that already has write keeps the box enabled, so it can be taken away.
   const blocked = checked
     ? null
-    : kind === "write" && editStructurallyBlocked(layer)
-      ? NOT_EDITABLE_NOTE
+    : kind === "write"
+      ? editBlockedNote(layer)
       : kind === "manage" && permission?.rowFilter
         ? MANAGE_NEEDS_WHOLE
         : null;

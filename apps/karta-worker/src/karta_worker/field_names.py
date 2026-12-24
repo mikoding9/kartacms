@@ -55,6 +55,7 @@ FIELD_COLUMNS: dict[tuple[str, str], str] = {
 # was so at the time. Every json and array column of the karta schema, and every
 # text column of `layers` and of a table with a layer_id, is here or above.
 OTHER_COLUMNS: dict[tuple[str, str], str] = {
+    ("layers", "editing"): "an admin's decision on a registered table, which no job renames",
     ("layers", "slug"): "the layer's name in addresses",
     ("layers", "source_schema"): "a schema",
     ("layers", "source_table"): "a table",

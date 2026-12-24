@@ -16,7 +16,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
-import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "../data/editable.js";
+import { EDIT_BLOCK_MESSAGES, featureEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -229,6 +229,7 @@ export function createPermissionService(
             attributes: schema.layers.attributes,
             sourceSchema: schema.layers.sourceSchema,
             sourceTable: schema.layers.sourceTable,
+            editing: schema.layers.editing,
             geometryColumn: schema.layers.geometryColumn,
             srid: schema.layers.srid,
             featureIdColumn: schema.layers.featureIdColumn,
@@ -413,8 +414,24 @@ export function createPermissionService(
           .returning({ id: schema.permissions.id });
         if (!row) throw new Error("The permission was not stored.");
         if (writeAllowed === true) {
-          const block = structuralEditBlock(layer, dataSchema);
-          if (block) throw new ApiError(400, "not_editable", EDIT_BLOCK_MESSAGES.not_upload);
+          const block = featureEditBlock(layer, dataSchema);
+          // A team that has it keeps it while the table is locked, for the next time (D-192).
+          const keeps =
+            block === "locked" &&
+            had !== undefined &&
+            (
+              await tx
+                .select({ id: schema.permissions.id })
+                .from(schema.permissions)
+                .where(
+                  and(
+                    eq(schema.permissions.layerId, layer.id),
+                    eq(schema.permissions.teamId, found.id),
+                    eq(schema.permissions.action, "write"),
+                  ),
+                )
+            ).length > 0;
+          if (block && !keeps) throw new ApiError(400, "not_editable", EDIT_BLOCK_MESSAGES[block]);
         }
         // No rule of their own: the read rule applies to exports and edits (D-099, D-125).
         const besideRead = async (

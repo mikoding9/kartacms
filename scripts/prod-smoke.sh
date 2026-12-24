@@ -12,6 +12,11 @@
 #   SMOKE_TABLE           schema.table of a user table karta_app can read. When set,
 #                         it is registered as a layer, made public, its tiles and style
 #                         are checked, and the layer is deleted again.
+#   SMOKE_TABLE_FIELD     A text column of SMOKE_TABLE that karta_app may UPDATE, in a table
+#                         made for this test. When set, the table is unlocked, the column
+#                         of its first row is changed and restored, adding a feature is
+#                         refused, and the table is locked again (M38). It writes to
+#                         the table: never set it for real data. Unset: skipped.
 #   KARTA_STORAGE_BUCKET  The bucket (default karta).
 #   SMOKE_READY_TIMEOUT   Seconds to wait for {app}/api/health (default 60).
 #   SMOKE_UPLOAD          `single` (default), `multipart`, `both` or `none`: upload
@@ -124,6 +129,7 @@ storage="${2%/}"
 [[ -n "${KARTA_ADMIN_PASSWORD:-}" ]] || die "set KARTA_ADMIN_PASSWORD"
 bucket="${KARTA_STORAGE_BUCKET:-karta}"
 smoke_table="${SMOKE_TABLE:-}"
+smoke_table_field="${SMOKE_TABLE_FIELD:-}"
 smoke_upload="${SMOKE_UPLOAD:-single}"
 job_timeout="${SMOKE_JOB_TIMEOUT:-180}"
 smoke_assets="${SMOKE_ASSETS:-true}"
@@ -492,6 +498,69 @@ if [[ "$signed_in" == true ]]; then
   : >"$body" # the token is no longer needed
 fi
 
+# table_edit_check LAYER FIELD: a registered table is locked until an admin unlocks it;
+# then a value can be changed and restored, but no feature added (M38, D-192, D-193).
+table_edit_check() {
+  local layer="$1" field="$2" code fid etag before edit fingerprint change
+  local items="$app/api/layers/$layer/items"
+  local send=(-b "$jar" -H "Origin: $app" -H 'Content-Type: application/json')
+  change="$(python3 -I -c 'import json, sys; print(json.dumps({"properties": {sys.argv[1]: "changed by the smoke test"}}))' "$field")"
+
+  code="$(req GET "$items?limit=1" -b "$jar")"
+  fid="$(json 'd["rows"][0]["id"]' || true)"
+  etag="$(json 'd["rows"][0]["etag"]' || true)"
+  before="$(json 'd["rows"][0]["properties"][a[0]]' "$field" || true)"
+  code="$(req PATCH "$items/$fid" "${send[@]}" -H "If-Match: \"$etag\"" -d "$change")"
+  if [[ "$code" == 409 && "$(json 'd["error"]' || true)" == not_editable ]]; then
+    ok "table edits: refused while the table is locked"
+  else
+    fail "table edits: a locked table ($(why "$code"))"
+  fi
+
+  code="$(req GET "$app/api/layers/$layer/editing" -b "$jar")"
+  fingerprint="$(json 'd["editing"]["fingerprint"]' || true)"
+  code="$(req PUT "$app/api/layers/$layer/editing" "${send[@]}" -d "{\"unlocked\":true,\"fingerprint\":\"$fingerprint\"}")"
+  if [[ "$code" == 200 ]]; then
+    ok "table edits: unlocked by the admin"
+  else
+    fail "table edits: unlock ($(why "$code"))"
+    return
+  fi
+
+  code="$(req PATCH "$items/$fid" "${send[@]}" -H "If-Match: \"$etag\"" -d "$change")"
+  if [[ "$code" == 200 && "$(json 'd["item"]["properties"][a[0]] == "changed by the smoke test"' "$field" || true)" == true ]]; then
+    ok "table edits: a value changed"
+  else
+    fail "table edits: PATCH ($(why "$code"))"
+  fi
+  code="$(req POST "$items" "${send[@]}" -d '{"properties":{},"geometry":null}')"
+  if [[ "$code" == 409 && "$(json 'd["error"]' || true)" == change_only ]]; then
+    ok "table edits: adding a feature is refused"
+  else
+    fail "table edits: POST ($(why "$code"))"
+  fi
+
+  code="$(req GET "$app/api/layers/$layer/edits?limit=1" -b "$jar")"
+  edit="$(json 'd["edits"][0]["id"]' || true)"
+  code="$(req GET "$app/api/layers/$layer/edits/$edit/restore" -b "$jar")"
+  etag="$(json 'd["etag"]' || true)"
+  code="$(req POST "$app/api/layers/$layer/edits/$edit/restore" "${send[@]}" -H "If-Match: \"$etag\"" -d '{}')"
+  [[ "$code" == 200 ]] || fail "table edits: POST restore ($(why "$code"))"
+  code="$(req GET "$items/$fid" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'str(d["item"]["properties"][a[0]]) == a[1]' "$field" "$before" || true)" == true ]]; then
+    ok "table edits: restored"
+  else
+    fail "table edits: the restored value ($(why "$code"))"
+  fi
+
+  code="$(req PUT "$app/api/layers/$layer/editing" "${send[@]}" -d '{"unlocked":false}')"
+  if [[ "$code" == 200 ]]; then
+    ok "table edits: locked again"
+  else
+    fail "table edits: lock ($(why "$code"))"
+  fi
+}
+
 # --- 4 and 5. A layer from SMOKE_TABLE, end to end ------------------------------------
 if [[ -z "$smoke_table" ]]; then
   info "layer: SMOKE_TABLE not set, layer and tile checks skipped"
@@ -616,6 +685,12 @@ else
       ok "style: /pub/layers/$slug/style.json has source karta:$slug"
     else
       fail "style: /pub/layers/$slug/style.json ($(why "$code"))"
+    fi
+
+    if [[ -n "$smoke_table_field" ]]; then
+      table_edit_check "$layer_id" "$smoke_table_field"
+    else
+      info "table edits: SMOKE_TABLE_FIELD not set, skipped"
     fi
 
     code="$(req DELETE "$app/api/layers/$layer_id" -b "$jar" -H "Origin: $app")"

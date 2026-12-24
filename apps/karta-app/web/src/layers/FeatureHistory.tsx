@@ -21,6 +21,8 @@ import { RestoreDialog } from "./RestoreDialog.tsx";
 
 export interface FeatureHistoryProps {
   layerId: string;
+  /** The layer is a registered table. */
+  registered: boolean;
   featureId: string | number;
   /** How the attributes are named (D-158). */
   fields: readonly FieldView[];
@@ -39,7 +41,7 @@ export function FeatureHistory(props: FeatureHistoryProps) {
   );
 }
 
-function FeatureEdits({ layerId, featureId, fields, onRestored }: FeatureHistoryProps) {
+function FeatureEdits({ layerId, registered, featureId, fields, onRestored }: FeatureHistoryProps) {
   const [restoring, setRestoring] = useState<FeatureEdit | null>(null);
   const { data, error, size, setSize, isValidating, mutate } = useSWRInfinite<
     FeatureEditsPage,
@@ -94,7 +96,9 @@ function FeatureEdits({ layerId, featureId, fields, onRestored }: FeatureHistory
       )}
       <RestoreDialog
         layerId={layerId}
+        registered={registered}
         edit={restoring}
+        label={label}
         onClose={() => setRestoring(null)}
         onRestored={(result) => {
           // A feature that was removed has no panel to show its history in.

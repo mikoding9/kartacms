@@ -50,6 +50,13 @@ export const RESTORE_BLOCK_REASON: Record<RestoreBlock, string> = {
     "The layer's feature id was changed after this edit, so it can't be restored.",
 };
 
+export interface ChangedElsewhere {
+  /** Null for the shape, whose `now` and `restored` are null too. */
+  field: string | null;
+  now: unknown;
+  restored: unknown;
+}
+
 /** `GET /api/layers/:id/edits/:editId/restore`: what a restore would do now. */
 export interface RestorePlan {
   featureId: string;
@@ -58,6 +65,13 @@ export interface RestorePlan {
   leftOut: string[];
   /** Null when the feature is gone. */
   etag: string | null;
+  /**
+   * What someone changed outside Karta since, in a registered table (D-193): it stays
+   * as it is unless named in the restore. Empty for uploaded layers.
+   */
+  changedElsewhere: ChangedElsewhere[];
+  /** Nothing goes back unless a field of `changedElsewhere` is named. */
+  onlyElsewhere: boolean;
 }
 
 /** `POST` to the same path. */

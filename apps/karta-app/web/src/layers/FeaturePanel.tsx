@@ -58,7 +58,7 @@ export function FeaturePanel({
   featureId: string | null;
   canEdit: boolean;
   /** Why it can't be edited, in a line; null when it can. */
-  readOnly: string | null;
+  readOnly: ReactNode;
   onEdit: () => void;
   onZoom: (() => void) | null;
   onClose: () => void;

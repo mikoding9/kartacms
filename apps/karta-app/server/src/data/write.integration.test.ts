@@ -731,7 +731,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
   });
 
   describe("which layers", () => {
-    it("refuses a registered table, and never writes to it", async () => {
+    it("refuses a registered table that nobody unlocked, and never writes to it", async () => {
       const registry = createLayerRegistry(db, {
         dataSchema: "karta_data",
         jobs: createJobService(db, fakeQueue()),
@@ -740,7 +740,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       const view = await json(await send(`/layers/${layer.id}`));
       const rows = (await json(await send(`/layers/${layer.id}/items`))).rows;
       expect(rows).toMatchObject([{ editable: false }]);
-      expect(view.layer).toMatchObject({ canEdit: false, editBlock: "not_upload" });
+      expect(view.layer).toMatchObject({ canEdit: false, editBlock: "locked" });
 
       const res = await send(`/layers/${layer.id}/items`, {
         method: "POST",
@@ -748,8 +748,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       });
       expect(res.status).toBe(409);
       expect(await json(res)).toMatchObject({
-        error: "not_editable",
-        message: "Only layers loaded from an upload can be edited.",
+        error: "change_only",
       });
       const patch = await send(`/layers/${layer.id}/items/1`, {
         method: "PATCH",
@@ -766,7 +765,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       expect(granted.status).toBe(400);
       expect(await json(granted)).toMatchObject({
         error: "not_editable",
-        message: "Only layers loaded from an upload can be edited.",
+        message: "This table is locked. An admin can allow changes to its features.",
       });
     });
 

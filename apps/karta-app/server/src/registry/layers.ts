@@ -9,7 +9,7 @@ import {
 } from "../attachments/data.js";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
-import { type EditBlock, structuralEditBlock } from "../data/editable.js";
+import { type EditBlock, featureEditBlock, structuralEditBlock } from "../data/editable.js";
 import { featureIdOf } from "../data/query.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
@@ -49,6 +49,7 @@ import { listSourceTables, type SourceTable } from "./introspect.js";
 import { refuseFieldChange } from "./open-jobs.js";
 import { jobSettings, type RasterSettingsInput, rasterSettingsProblems } from "./raster.js";
 import { allStartingStyles } from "./starting-styles.js";
+import { checkTables, tableEditBlock } from "./table-check.js";
 
 export type Layer = typeof schema.layers.$inferSelect;
 
@@ -309,9 +310,23 @@ export interface LayerRegistry {
   reprocess(id: string, settings: RasterSettingsInput, actor: Manager | null): Promise<JobRow>;
   /** The files the layer's data came from, newest first (D-116). */
   files(id: string): Promise<LayerFile[]>;
-  /** Why each layer cannot be edited now, by id; null when it can (D-125). */
-  editBlocks(layers: readonly Layer[]): Promise<Map<string, EditBlock | null>>;
+  /** Whether and how each layer can be edited now, by id (D-125, D-192). */
+  editStates(layers: readonly Layer[]): Promise<Map<string, EditState>>;
 }
+
+/** What can be done with a layer's features: all of an upload, less of a registered table (D-192). */
+export interface Editing {
+  add: boolean;
+  delete: boolean;
+  shape: boolean;
+  /** Fields that stay as they are, the feature id included. */
+  readOnlyFields: string[];
+}
+
+/** Why a layer can't be edited now, or how it can. */
+export type EditState = { block: EditBlock; editing: null } | { block: null; editing: Editing };
+
+const WHOLE: Editing = { add: true, delete: true, shape: true, readOnlyFields: [] };
 
 /** The longest file list of a layer. */
 export const FILE_LIST_LIMIT = 50;
@@ -779,11 +794,40 @@ export function createLayerRegistry(
   }
 
   return {
-    async editBlocks(layers) {
-      const result = new Map<string, EditBlock | null>();
-      for (const l of layers) result.set(l.id, structuralEditBlock(l, options.dataSchema));
-      const open = layers.filter((l) => result.get(l.id) === null).map((l) => l.id);
-      for (const id of await layersBeingReplaced(db, open)) result.set(id, "replace_active");
+    async editStates(layers) {
+      const result = new Map<string, EditState>();
+      const open: string[] = [];
+      const unlocked: Layer[] = [];
+      for (const l of layers) {
+        const block = featureEditBlock(l, options.dataSchema);
+        result.set(l.id, block ? { block, editing: null } : { block: null, editing: WHOLE });
+        if (block) continue;
+        if (l.editing) unlocked.push(l);
+        else open.push(l.id);
+      }
+      for (const id of await layersBeingReplaced(db, open)) {
+        result.set(id, { block: "replace_active", editing: null });
+      }
+      // One look at the catalogs for all of them; none when nothing is unlocked.
+      const checks = await checkTables(db, unlocked);
+      for (const l of unlocked) {
+        const check = checks.get(l.id);
+        const block = l.editing ? tableEditBlock(l.editing, check) : "locked";
+        result.set(
+          l.id,
+          block || !check
+            ? { block: block ?? "paused", editing: null }
+            : {
+                block: null,
+                editing: {
+                  add: false,
+                  delete: false,
+                  shape: check.shape === null,
+                  readOnlyFields: check.fields.filter((f) => f.reason).map((f) => f.name),
+                },
+              },
+        );
+      }
       return result;
     },
 

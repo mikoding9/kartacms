@@ -1,13 +1,20 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Layer } from "../api/types.ts";
 import { renderAt, stubFetch } from "../test/utils.tsx";
 import { EditHistory } from "./EditHistory.tsx";
 import { describeEdit, type FeatureEdit } from "./edits.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const LAYER = { id: "l1", canEdit: true, mode: "live" as const };
+const LAYER: Pick<Layer, "id" | "canEdit" | "mode" | "kind" | "sourceType"> = {
+  id: "l1",
+  canEdit: true,
+  mode: "live",
+  kind: "vector",
+  sourceType: "upload",
+};
 const PATH = "/api/layers/l1/edits";
 
 const point = (x: number, y: number) => ({ type: "Point", coordinates: [x, y] });
@@ -138,7 +145,15 @@ describe("Edit history", () => {
 
   describe("restore (D-181)", () => {
     const RESTORE = "/api/layers/l1/edits/e1/restore";
-    const PLAN = { featureId: "7", action: "update", laterEdits: 2, leftOut: ["area"], etag: "t1" };
+    const PLAN = {
+      featureId: "7",
+      action: "update",
+      laterEdits: 2,
+      leftOut: ["area"],
+      changedElsewhere: [],
+      onlyElsewhere: false,
+      etag: "t1",
+    };
     const open = async (name = "Changed feature 7") => {
       const row = await (await card()).findByRole("row", { name });
       await userEvent.click(within(row).getByRole("button", { name: "Restore" }));
@@ -171,7 +186,15 @@ describe("Edit history", () => {
       const path = "/api/layers/l1/edits/e3/restore";
       const stub = renderHistory({
         [`GET ${path}`]: {
-          body: { featureId: "9", action: "insert", laterEdits: 0, leftOut: [], etag: null },
+          body: {
+            featureId: "9",
+            action: "insert",
+            laterEdits: 0,
+            leftOut: [],
+            changedElsewhere: [],
+            onlyElsewhere: false,
+            etag: null,
+          },
         },
         [`POST ${path}`]: { body: { item: null, revision: 5, leftOut: [] } },
       });
@@ -187,7 +210,15 @@ describe("Edit history", () => {
     it("says that undoing an addition removes the feature", async () => {
       renderHistory({
         "GET /api/layers/l1/edits/e2/restore": {
-          body: { featureId: "8", action: "delete", laterEdits: 1, leftOut: [], etag: "t" },
+          body: {
+            featureId: "8",
+            action: "delete",
+            laterEdits: 1,
+            leftOut: [],
+            changedElsewhere: [],
+            onlyElsewhere: false,
+            etag: "t",
+          },
         },
       });
       const dialog = await open("Added feature 8");
@@ -252,6 +283,106 @@ describe("Edit history", () => {
       expect(
         screen.getByText("This edit was made before edits could be restored."),
       ).toBeInTheDocument();
+    });
+
+    describe("in a registered table (D-193)", () => {
+      const TABLE = { sourceType: "postgis_table" as const };
+      const elsewhere = [
+        { field: "name", now: "QGIS", restored: "Old" },
+        { field: "note", now: null, restored: "x" },
+        { field: null, now: null, restored: null },
+      ];
+      const done = { body: { item: null, revision: 5, leftOut: [] } };
+
+      it("leaves what changed elsewhere, unless it is ticked", async () => {
+        const stub = renderHistory(
+          {
+            [`GET ${RESTORE}`]: { body: { ...PLAN, changedElsewhere: elsewhere } },
+            [`POST ${RESTORE}`]: done,
+          },
+          TABLE,
+        );
+        let dialog = await open();
+        const boxes = await dialog.findAllByRole("checkbox");
+        expect(boxes).toHaveLength(3);
+        for (const box of boxes) expect(box).not.toBeChecked();
+        expect(dialog.getByRole("group")).toHaveTextContent("QGIS → Old");
+        expect(dialog.getByRole("group")).toHaveTextContent("empty → x");
+        expect(dialog.getByText(/The rest of the feature stays as it is/)).toBeInTheDocument();
+
+        // A tick doesn't outlive the dialog.
+        await userEvent.click(dialog.getByRole("checkbox", { name: "name" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+        dialog = await open();
+        expect(await dialog.findByRole("checkbox", { name: "name" })).not.toBeChecked();
+
+        await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+        expect(await screen.findByText("Restored.")).toBeInTheDocument();
+        expect(stub.calls.find((call) => call.method === "POST")?.body).toBeUndefined();
+      });
+
+      it("puts back the fields and the shape that are ticked", async () => {
+        const stub = renderHistory(
+          {
+            [`GET ${RESTORE}`]: { body: { ...PLAN, changedElsewhere: elsewhere } },
+            [`POST ${RESTORE}`]: done,
+          },
+          TABLE,
+        );
+        const dialog = await open();
+        await userEvent.click(await dialog.findByRole("checkbox", { name: "name" }));
+        await userEvent.click(dialog.getByRole("checkbox", { name: "Shape" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+        expect(await screen.findByText("Restored.")).toBeInTheDocument();
+        expect(stub.calls.find((call) => call.method === "POST")?.body).toEqual({
+          overwrite: { fields: ["name"], shape: true },
+        });
+      });
+
+      it("asks for each tick again once the feature changed", async () => {
+        let plans = 0;
+        renderHistory(
+          {
+            [`GET ${RESTORE}`]: () => {
+              plans += 1;
+              return { body: { ...PLAN, etag: `t${plans}`, changedElsewhere: elsewhere } };
+            },
+            [`POST ${RESTORE}`]: {
+              status: 412,
+              body: { error: "edit_conflict", message: "Changed.", current: null },
+            },
+          },
+          TABLE,
+        );
+        const dialog = await open();
+        await userEvent.click(await dialog.findByRole("checkbox", { name: "name" }));
+        await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+        expect(await dialog.findByText(/Someone changed this feature/)).toBeInTheDocument();
+        expect(dialog.getByRole("checkbox", { name: "name" })).not.toBeChecked();
+      });
+
+      it("says when the feature is gone", async () => {
+        renderHistory(
+          {
+            [`GET ${RESTORE}`]: { body: PLAN },
+            [`POST ${RESTORE}`]: {
+              status: 409,
+              body: { error: "feature_gone", message: "Gone." },
+            },
+          },
+          TABLE,
+        );
+        const dialog = await open();
+        await userEvent.click(await dialog.findByRole("button", { name: "Restore" }));
+        expect(await dialog.findByText(/isn't in the table any more/)).toBeInTheDocument();
+      });
+
+      it("shows no history card for a table that was never edited here", async () => {
+        const stub = renderHistory({ [`GET ${PATH}`]: { body: { edits: [], next: null } } }, TABLE);
+        await vi.waitFor(() => expect(stub.calls.length).toBeGreaterThan(0));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(screen.queryByRole("region", { name: "Edit history" })).toBeNull();
+      });
     });
 
     it("isn't offered to who can't edit the layer", async () => {

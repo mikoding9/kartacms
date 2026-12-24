@@ -384,13 +384,22 @@ A feature's record can hold what was seen there (D-186, D-187), and its fields c
 3. Address templates for link and image fields, and Markdown in text fields.
 4. Many photos at once, from a zip.
 
+## Milestone 38: correcting data in registered tables
+
+A name or a boundary can be corrected where people see it, also in a table that belongs to someone else (D-192, D-193).
+
+1. What a table allows, read from PostgreSQL's catalogs.
+2. The unlock by an admin, beside the owner's grant.
+3. Changing existing features, where triggers and other programs have their say, and a restore that leaves their changes alone.
+4. The screens for both.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
 
 ## After version 1
 
-- Writing to registered user tables, where the database owner grants it per table.
+- Adding and deleting rows in registered user tables, if people ask for it.
 - SLD import and export.
 - Uploaded fonts together with vector basemaps (a glyph endpoint that falls back to the basemap provider).
 - A Helm chart.

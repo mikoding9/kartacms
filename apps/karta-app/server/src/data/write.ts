@@ -19,11 +19,16 @@
  * rows exist for the caller, the write rule which of those they may edit. A
  * row outside the read rule is answered exactly as one that is gone.
  *
+ * A registered table that an admin unlocked (D-192, D-193) takes the same steps,
+ * for changes only, but another way through step 3: its triggers have a say and
+ * other programs write to it, so the row is locked, changed and read again.
+ *
  * After commit, a cached layer's purge or a published layer's rebuild is
  * enqueued (D-126). The edit log and restoring from it are in history.ts.
  */
 import type { RowRule } from "@karta/job-types/row-rule";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { DatabaseError } from "pg";
 import { hideWithFeature, itemToken } from "../attachments/data.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
@@ -42,6 +47,7 @@ import {
   recordBuild,
   recordPurge,
 } from "../registry/layers.js";
+import { checkTables, type TableCheck, tableEditBlock } from "../registry/table-check.js";
 import { type LayerAccess, teamsAccess } from "../tiles/access.js";
 import {
   checkGeoJson,
@@ -51,7 +57,7 @@ import {
   invalidGeometry,
   invalidValue,
 } from "./edit-input.js";
-import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "./editable.js";
+import { EDIT_BLOCK_MESSAGES, featureEditBlock, isRegisteredTable } from "./editable.js";
 import {
   brokenTestsSql,
   changedSql,
@@ -210,6 +216,50 @@ function assertAllowed(row: { in_scope: boolean; broken: number[] }, tests: Rule
   if (row.broken.length > 0) throw rulesBroken(tests.filter((_, i) => row.broken.includes(i)));
 }
 
+/**
+ * How long a change waits for a row or table of the user's that another program
+ * holds (D-193), and for the layer, which another save may hold while it waits so.
+ */
+const LOCK_WAIT = "2s";
+
+const rowBusy = () =>
+  new ApiError(
+    409,
+    "row_busy",
+    "Another program is changing this feature right now. Try again in a moment.",
+  );
+
+const layerBusy = () =>
+  new ApiError(
+    409,
+    "row_busy",
+    "Someone else's change to this layer is still being saved. Try again in a moment.",
+  );
+
+/** The table's own logic said no (D-193): a trigger, a constraint elsewhere, a missing right. */
+const changeRefused = (reason: string) =>
+  new ApiError(409, "change_refused", `The table refused the change: ${reason}`, { reason });
+
+const readOnlyField = (name: string | null) =>
+  new ApiError(
+    400,
+    "read_only_field",
+    name === null
+      ? "The shape can't be changed in this table."
+      : `${name} can't be changed in this table.`,
+    { attribute: name ?? "" },
+  );
+
+/**
+ * The table an edit was made in, as the log names it. A registered table that is
+ * dropped and made again keeps its name, not its number, and its rows are others.
+ */
+export function editedTable(layer: Pick<LayerRow, "sourceTable" | "sourceType" | "editing">) {
+  return layer.sourceType === "postgis_table" && layer.editing
+    ? `${layer.sourceTable}@${layer.editing.tableOid}`
+    : layer.sourceTable;
+}
+
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type LayerRow = typeof schema.layers.$inferSelect;
 
@@ -223,6 +273,14 @@ export interface WriteTarget {
   readRule: RowRule | null;
   /** Which rows the caller may edit; null for all they read. */
   writeRule: RowRule | null;
+  /** What a registered table allows (D-192); null for a table of kartaCMS's own. */
+  check: TableCheck | null;
+}
+
+/** A row of the user's before and after a change, with whether it is still within the rules. */
+export interface ChangedRow {
+  before: LoggedRow;
+  after: LoggedRow & { in_scope: boolean };
 }
 
 /** A row as the edit log takes it, straight from PostgreSQL: JavaScript would round big numbers. */
@@ -242,7 +300,22 @@ export interface LoggedEdit {
 
 /** What history.ts uses of this service. */
 export interface EditTools {
-  target(tx: Tx, user: EditUser, layerId: string, use?: TargetUse): Promise<WriteTarget>;
+  target(
+    tx: Tx,
+    user: EditUser,
+    layerId: string,
+    use?: TargetUse,
+    registered?: RegisteredUse,
+  ): Promise<WriteTarget>;
+  /** Changes one row of a registered table; see `changeRegistered`. */
+  changeRegistered(
+    tx: Tx,
+    t: WriteTarget,
+    key: string,
+    etag: string,
+    values: { columns: readonly { name: string; value: SQL }[]; from: SQL },
+    properties: Record<string, unknown>,
+  ): Promise<ChangedRow>;
   write<T extends { revision: number; job?: JobRow | undefined }>(
     work: (tx: Tx) => Promise<T>,
   ): Promise<Omit<T, "job">>;
@@ -252,7 +325,7 @@ export interface EditTools {
     user: EditUser,
     edit: LoggedEdit,
   ): Promise<{ revision: number; job?: JobRow | undefined }>;
-  refusal(e: unknown, t: WriteTarget, properties: Record<string, unknown>): Promise<never>;
+  refusal(tx: Tx, e: unknown, t: WriteTarget, properties: Record<string, unknown>): Promise<never>;
 }
 
 /**
@@ -261,6 +334,13 @@ export interface EditTools {
  * `read` the history, also while the data is being replaced.
  */
 export type TargetUse = "write" | "preview" | "read";
+
+/**
+ * What the caller would do to a registered table (D-192). Only a `change` of a
+ * row is ever let in; what doesn't say so is refused, as for a layer that can't
+ * be edited, so nothing that hangs off a feature opens with the unlock.
+ */
+export type RegisteredUse = "change" | "add_or_delete" | "none";
 
 /** The item JSON of the row `t`: id, properties, WGS84 geometry, etag, editable. */
 export function itemSql(
@@ -273,6 +353,29 @@ export function itemSql(
     'geometry', ${geometrySql(target.src, { srid: 4326, latLon: false })},
     'etag', ${ROW_ETAG},
     'editable', ${editableSql(scope, target.layer)})`;
+}
+
+/**
+ * These properties of a JSON object as a row of the table: read only the columns
+ * named. In a registered table the others are those of any row it has, since an
+ * empty one would be refused by a domain that takes no null. The columns' types
+ * aren't written out: PostgreSQL would ask for a right on their schemas.
+ *
+ * With `key`, that row is the one being edited. A save needs it: of a value made
+ * of several parts, PostgreSQL takes the parts the object lacks from there, and
+ * they must not be another feature's.
+ */
+export function recordSql(t: WriteTarget, json: SQL, names: readonly string[], key?: string): SQL {
+  if (!t.check) return sql`jsonb_populate_record(null::${t.table}, ${json})`;
+  // A name that the object lacks is null, never what that other row has.
+  const nulls = JSON.stringify(Object.fromEntries(names.map((name) => [name, null])));
+  const base =
+    key === undefined
+      ? sql`limit 1`
+      : sql`where any_row.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}`;
+  return sql`jsonb_populate_record(
+    (select (any_row.*)::${t.table} from ${t.table} as any_row ${base}),
+    ${nulls}::jsonb || ${json})`;
 }
 
 /** A rule as a condition on `t`; `true` without one. */
@@ -371,17 +474,125 @@ export function createFeatureEditService(
 ): FeatureEditService {
   const log = options.log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
 
+  /**
+   * Checks at every use that a registered table is the one an admin unlocked
+   * and still allows changes (D-193). Reading it first takes the lock that every
+   * reader has: until this transaction ends nobody drops it, or turns on
+   * row-level security, which would drop changes without a word.
+   */
+  async function checkRegistered(tx: Tx, layer: LayerRow, src: Source): Promise<TableCheck> {
+    const paused = () => new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES.paused);
+    await tx.execute(sql`select set_config('lock_timeout', ${LOCK_WAIT}, true)`);
+    try {
+      await tx.transaction((sp) => sp.execute(sql`select from ${src.table} limit 0`));
+    } catch (e) {
+      const code = pgError(e)?.code;
+      if (code === "55P03") throw rowBusy();
+      // No such table or schema any more, or no right to read it.
+      if (code === "42P01" || code === "3F000" || code === "42501") throw paused();
+      throw e;
+    }
+    const check = (await checkTables(tx, [layer])).get(layer.id);
+    const block = layer.editing ? tableEditBlock(layer.editing, check) : "locked";
+    if (block === "paused" || !check) throw paused();
+    if (block) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
+    return check;
+  }
+
+  /**
+   * Changes one row of a registered table (D-193), where triggers have their say
+   * and others write too. The row is locked and compared first, and read again
+   * at the end: what the triggers made of it is what the caller gets, what is
+   * logged and what the rules are held against.
+   */
+  async function changeRegistered(
+    tx: Tx,
+    t: WriteTarget,
+    key: string,
+    etag: string,
+    { columns, from }: { columns: readonly { name: string; value: SQL }[]; from: SQL },
+    properties: Record<string, unknown>,
+  ): Promise<ChangedRow> {
+    const byId = sql`t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}`;
+    const now = sql`${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
+      ${ROW_ETAG} as etag, ${inScopeSql(t)} as in_scope`;
+    type Now = LoggedRow & { etag: string; in_scope: boolean };
+    const row = (values: SQL[]) => sql`row(${sql.join(values, sql`, `)})::text`;
+    let changed: { prior: Now; after: Now } | undefined;
+    try {
+      changed = await tx.transaction(async (sp) => {
+        // As text, like the etag: not every type can be compared.
+        const locked = await sp.execute<Now & { differs: boolean }>(sql`
+          select ${now},
+            ${row(columns.map((c) => sql`t.${sql.identifier(c.name)}`))}
+              <> ${row(columns.map((c) => c.value))} as differs
+          from ${t.table} t, ${from}
+          -- Only a row they may change is waited for: how long would tell of any other.
+          where ${byId} and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}
+          for no key update of t
+        `);
+        const prior = locked.rows[0];
+        if (!prior || prior.etag !== etag || !prior.in_scope) return undefined;
+        const written = await sp.execute(sql`
+          update ${t.table} as t
+          set ${sql.join(
+            columns.map((c) => sql`${sql.identifier(c.name)} = ${c.value}`),
+            sql`, `,
+          )}
+          from ${from} where ${byId}
+        `);
+        if (written.rowCount === 0) {
+          // suppress_redundant_updates_trigger() and the like: there was nothing to change.
+          if (!prior.differs) return { prior, after: prior };
+          throw changeRefused("a trigger dropped it.");
+        }
+        // What waits for the commit speaks now, while its refusal can still be told.
+        await sp.execute(sql`set constraints all immediate`);
+        const again = await sp.execute<Now>(sql`select ${now} from ${t.table} t where ${byId}`);
+        const after = again.rows[0];
+        if (!after) throw changeRefused("a trigger removed the feature.");
+        if (prior.differs && after.etag === prior.etag) {
+          throw changeRefused("a trigger put the old values back.");
+        }
+        return { prior, after };
+      });
+    } catch (e) {
+      return refusal(tx, e, t, properties, key);
+    }
+    if (!changed) throw await noMatch(tx, t, key);
+    if (!changed.after.in_scope) throw outOfScope();
+    // The rest waits for kartaCMS's own rows, as any other edit.
+    await tx.execute(sql`set local lock_timeout to default`);
+    return { before: changed.prior, after: changed.after };
+  }
+
   /** Locks the layer and settles who may write what (D-125); throws the refusals. */
   async function target(
     tx: Tx,
     user: EditUser,
     layerId: string,
     use: TargetUse = "write",
+    registered: RegisteredUse = "none",
   ): Promise<WriteTarget> {
     const found = tx.select().from(schema.layers).where(eq(schema.layers.id, layerId));
-    const [layer] = UUID.test(layerId)
-      ? await (use === "write" ? found.for("no key update") : found)
-      : [];
+    const lock = async () => {
+      // A save of a registered table may wait for another program, and those behind it
+      // for the layer: not for long, as each holds a connection.
+      await tx.execute(sql`select set_config('lock_timeout', ${LOCK_WAIT}, true)
+        from ${schema.layers} where id = ${layerId} and source_type = 'postgis_table'`);
+      try {
+        return await tx.transaction((sp) =>
+          sp.select().from(schema.layers).where(eq(schema.layers.id, layerId)).for("no key update"),
+        );
+      } catch (e) {
+        if (pgError(e)?.code !== "55P03") throw e;
+        // Only who reads the layer is told that it is there.
+        const [seen] = await found;
+        const reads = seen && (await layerRights(tx, user, seen, log)).read.read;
+        throw reads ? layerBusy() : layerNotFound(layerId);
+      }
+    };
+    const [layer] = UUID.test(layerId) ? await (use === "write" ? lock() : found) : [];
     if (!layer) throw layerNotFound(layerId);
     const { read, write } = await layerRights(tx, user, layer, log);
     // Unknown and unreadable look the same (D-085).
@@ -389,7 +600,18 @@ export function createFeatureEditService(
     if (!write.read) {
       throw new ApiError(403, "write_required", "You do not have permission to edit this layer.");
     }
-    const block = structuralEditBlock(layer, options.dataSchema);
+    const isRegistered = isRegisteredTable(layer, options.dataSchema);
+    if (isRegistered && registered === "add_or_delete") {
+      throw new ApiError(
+        409,
+        "change_only",
+        "Features of a registered table can be changed, not added or deleted.",
+      );
+    }
+    if (isRegistered && registered === "none") {
+      throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES.not_upload);
+    }
+    const block = featureEditBlock(layer, options.dataSchema);
     if (block) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
     if (use !== "read" && (await layersBeingReplaced(tx, [layer.id])).size > 0) {
       throw new ApiError(409, "replace_active", EDIT_BLOCK_MESSAGES.replace_active);
@@ -397,7 +619,9 @@ export function createFeatureEditService(
     const id = featureIdInfo(layer);
     if (!id) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES.no_feature_id);
     const src = source(layer);
+    const check = isRegistered ? await checkRegistered(tx, layer, src) : null;
     return {
+      check,
       layer,
       src,
       table: src.table,
@@ -453,8 +677,8 @@ export function createFeatureEditService(
   }
 
   /** The record of the properties, coerced by PostgreSQL to the table's column types. */
-  function record(t: WriteTarget, properties: Record<string, unknown>): SQL {
-    return sql`jsonb_populate_record(null::${t.table}, ${JSON.stringify(properties)}::jsonb)`;
+  function record(t: WriteTarget, properties: Record<string, unknown>, key?: string): SQL {
+    return recordSql(t, sql`${JSON.stringify(properties)}::jsonb`, Object.keys(properties), key);
   }
 
   /**
@@ -462,12 +686,15 @@ export function createFeatureEditService(
    * data exception does not say which column; each property is tried alone.
    */
   async function refusal(
+    tx: Tx,
     e: unknown,
     t: WriteTarget,
     properties: Record<string, unknown>,
+    key?: string,
   ): Promise<never> {
     const err = pgError(e);
     if (!err?.code) throw e;
+    if (t.check) throw (await registeredRefusal(tx, err, t, properties, key)) ?? e;
     const attribute = (name: string | undefined) =>
       name ? t.layer.attributes.find((a) => a.name === name) : undefined;
     if (err.code === "23502") {
@@ -504,22 +731,98 @@ export function createFeatureEditService(
       );
     }
     if (err.code.startsWith("22")) {
-      for (const [name, value] of Object.entries(properties)) {
-        const attr = attribute(name);
-        if (!attr) continue;
-        try {
-          await db.execute(
-            sql`select (${record(t, { [name]: value })}).${sql.identifier(name)} as v`,
-          );
-        } catch (probe) {
-          const code = pgError(probe)?.code;
-          if (code?.startsWith("22")) throw invalidValue(attr, code);
-          throw probe;
-        }
-      }
-      throw new ApiError(400, "invalid_value", err.message, { attribute: "" });
+      throw (
+        (await misfit(tx, t, properties)) ??
+        new ApiError(400, "invalid_value", err.message, { attribute: "" })
+      );
     }
     throw e;
+  }
+
+  /**
+   * The same for a registered table, whose triggers may raise anything, about
+   * any table: only what is said of a value the caller sent is an invalid value.
+   */
+  async function registeredRefusal(
+    tx: Tx,
+    err: DatabaseError,
+    t: WriteTarget,
+    properties: Record<string, unknown>,
+    key?: string,
+  ): Promise<ApiError | undefined> {
+    const code = err.code ?? "";
+    if (code === "55P03") return rowBusy();
+    if (code === "57014") return changeRefused("it took too long.");
+    // Not the table's word: a lost connection, a deadlock (tried again), no space, a bug.
+    if (/^(08|40|53|57|58|XX)/.test(code)) return undefined;
+    const reason = [err.message, err.hint].filter(Boolean).join(" ").slice(0, 500);
+    if (code === "42501")
+      return changeRefused(`it needs a right that Karta doesn't have (${reason}).`);
+    // What a partition says is said of the table.
+    const own = t.check?.tables.has(`${err.schema}.${err.table}`) === true;
+    const sent = (name: string | undefined) =>
+      name !== undefined && Object.hasOwn(properties, name);
+    const invalid = (name: string, message: string) =>
+      new ApiError(400, "invalid_value", message, { attribute: name });
+    if (code === "23502" && own && err.column === t.src.geometryColumn) {
+      return invalidGeometry("This layer needs a geometry: it cannot be empty.");
+    }
+    if (code === "23502" && sent(err.column)) {
+      return invalid(err.column as string, `${err.column} cannot be empty.`);
+    }
+    // Key (owner_id)=(9) is not present in table "owners".
+    const keys = /^Key \((.+?)\)=/.exec(err.detail ?? "")?.[1]?.split(", ") ?? [];
+    const linked = keys.map((k) => k.replace(/^"(.*)"$/, "$1")).find(sent);
+    if (linked !== undefined && code === "23503") {
+      return invalid(linked, `${linked} must be a value that the linked table has.`);
+    }
+    if (linked !== undefined && code === "23505") {
+      return invalid(linked, `${linked} must be unique: another feature has this value.`);
+    }
+    if (linked !== undefined && code === "23P01") {
+      return invalid(linked, `${linked} conflicts with another feature (${err.constraint}).`);
+    }
+    if (code === "23514" && own) {
+      return invalid(
+        "",
+        `The values break the table's check ${err.constraint ?? ""}.`.replace(" .", "."),
+      );
+    }
+    // 23502 and 23514 without a table: a domain's.
+    if (code.startsWith("22") || code === "23502" || code === "23514") {
+      const bad = await misfit(tx, t, properties, key);
+      if (bad) return bad;
+    }
+    return changeRefused(reason);
+  }
+
+  /** The first of these values that its column doesn't take: PostgreSQL doesn't say which. */
+  async function misfit(
+    tx: Tx,
+    t: WriteTarget,
+    properties: Record<string, unknown>,
+    key?: string,
+  ): Promise<ApiError | undefined> {
+    for (const [name, value] of Object.entries(properties)) {
+      const attr = t.layer.attributes.find((a) => a.name === name);
+      if (!attr) continue;
+      try {
+        // Not on a connection of its own: this one holds the layer's lock, and those
+        // who wait for it could hold all the others.
+        await tx.transaction((sp) =>
+          sp.execute(
+            sql`select r.${sql.identifier(name)} as v from ${record(t, { [name]: value }, key)} as r`,
+          ),
+        );
+      } catch (probe) {
+        const code = pgError(probe)?.code;
+        // The check of a domain, or its not null.
+        if (code?.startsWith("22") || code === "23514" || code === "23502")
+          return invalidValue(attr, code);
+        throw probe;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -562,7 +865,7 @@ export function createFeatureEditService(
       after: featureJsonb(edit.after?.item ?? null),
       beforeGeometry: stored(edit.before),
       afterGeometry: stored(edit.after),
-      sourceTable: t.layer.sourceTable,
+      sourceTable: editedTable(t.layer),
       // Under the layer's lock, so the log's order is the order of the edits; now()
       // is when the transaction began, perhaps before it waited for another edit.
       createdAt: sql`clock_timestamp()`,
@@ -622,11 +925,50 @@ export function createFeatureEditService(
     return result;
   }
 
+  /** An update of a registered table's row (D-192): only columns that it lets Karta change. */
+  async function updateRegistered(
+    tx: Tx,
+    t: WriteTarget,
+    check: TableCheck,
+    user: EditUser,
+    key: string,
+    etag: string,
+    input: EditInput,
+  ) {
+    const properties = input.properties ?? {};
+    for (const name of Object.keys(properties)) {
+      if (check.fields.find((f) => f.name === name)?.reason !== null) throw readOnlyField(name);
+    }
+    const columns = Object.keys(properties).map((name) => ({
+      name,
+      value: sql`r.${sql.identifier(name)}`,
+    }));
+    if ("geometry" in input) {
+      if (check.shape !== null) throw readOnlyField(null);
+      const value = await geometryValue(tx, t, input.geometry);
+      columns.push({ name: t.src.geometryColumn, value: sql`${value}` });
+    }
+    if (columns.length === 0) {
+      throw new ApiError(400, "invalid_body", "Send properties, a geometry, or both.");
+    }
+    const from = sql`${record(t, properties, key)} as r`;
+    const { before, after } = await changeRegistered(
+      tx,
+      t,
+      key,
+      etag,
+      { columns, from },
+      properties,
+    );
+    const done = await finish(tx, t, user, { action: "update", before, after });
+    return { item: parseItem(after.item), ...itemToken(t.layer), ...done };
+  }
+
   return {
     target,
 
     scope(user, layer, catalog) {
-      if (structuralEditBlock(layer, options.dataSchema) || !featureIdInfo(layer)) return false;
+      if (featureEditBlock(layer, options.dataSchema)) return false;
       if (user.isAdmin) return true;
       if (!can(user, "edit_features")) return false;
       const write = teamsAccess(
@@ -657,7 +999,7 @@ export function createFeatureEditService(
     async insert(user, layerId, input) {
       const sent = input.properties ?? {};
       return write(async (tx) => {
-        const t = await target(tx, user, layerId);
+        const t = await target(tx, user, layerId, "write", "add_or_delete");
         checkProperties(sent, t.layer, t.id.column);
         const ruled = ruledFields(t.layer, t.id.column);
         const tests = ruleTests(t.layer, ruled);
@@ -680,7 +1022,7 @@ export function createFeatureEditService(
           );
           row = result.rows[0];
         } catch (e) {
-          return refusal(e, t, properties);
+          return refusal(tx, e, t, properties);
         }
         if (!row) throw new Error("The insert returned no row.");
         assertAllowed(row, tests);
@@ -697,10 +1039,11 @@ export function createFeatureEditService(
     async update(user, layerId, fid, etag, input) {
       const properties = input.properties ?? {};
       return write(async (tx) => {
-        const t = await target(tx, user, layerId);
+        const t = await target(tx, user, layerId, "write", "change");
         if (etag === undefined) throw etagRequired();
         checkProperties(properties, t.layer, t.id.column);
         const key = keyOf(t, fid);
+        if (t.check) return updateRegistered(tx, t, t.check, user, key, etag, input);
         const sets = Object.keys(properties).map(
           (n) => sql`${sql.identifier(n)} = r.${sql.identifier(n)}`,
         );
@@ -750,7 +1093,7 @@ export function createFeatureEditService(
           );
           row = result.rows[0];
         } catch (e) {
-          return refusal(e, t, properties);
+          return refusal(tx, e, t, properties);
         }
         if (!row) throw await noMatch(tx, t, key);
         assertAllowed(row, tests);
@@ -766,7 +1109,7 @@ export function createFeatureEditService(
 
     async remove(user, layerId, fid, etag) {
       return write(async (tx) => {
-        const t = await target(tx, user, layerId);
+        const t = await target(tx, user, layerId, "write", "add_or_delete");
         if (etag === undefined) throw etagRequired();
         const key = keyOf(t, fid);
         const result = await tx.execute<{ item: string; geometry: string | null }>(sql`
@@ -781,6 +1124,10 @@ export function createFeatureEditService(
       });
     },
 
-    ...createEditHistory(db, { target, write, finish, refusal }, options.dataSchema),
+    ...createEditHistory(
+      db,
+      { target, write, finish, refusal, changeRegistered },
+      options.dataSchema,
+    ),
   };
 }

@@ -6541,6 +6541,232 @@
         ]
       }
     },
+    "/layers/{id}/editing": {
+      "get": {
+        "operationId": "getLayerEditing",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "See whether a registered table can be edited",
+        "description": "What the table allows, read from PostgreSQL's catalogs now: which fields can be changed and why the others can't, the triggers that would run, and what the database owner has to grant (D-192, D-193).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state and the findings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "editing": {
+                      "$ref": "#/components/schemas/TableEditing"
+                    }
+                  },
+                  "required": [
+                    "editing"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`not_registered`: The layer isn't a registered table.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "setLayerEditing",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Allow or lock editing of a registered table",
+        "description": "Unlocked, people whose team has `write` on the layer can change its existing features, never add or delete any (D-192). The database owner must have granted `UPDATE` first. Locking works at once and keeps the teams' `write` for the next time.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unlocked": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "fingerprint": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "`fingerprint` of the answer the admin read."
+                      }
+                    },
+                    "required": [
+                      "unlocked",
+                      "fingerprint"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unlocked": {
+                        "type": "boolean",
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "unlocked"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The state now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "editing": {
+                      "$ref": "#/components/schemas/TableEditing"
+                    }
+                  },
+                  "required": [
+                    "editing"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.\n\n`not_registered`: The layer isn't a registered table.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`table_busy`: Another program holds the table. Locking never waits for it.\n\n`cannot_unlock`: `problems` says what rules the table out.\n\n`findings_changed`: The table, or the teams that could edit it, changed since the admin read the findings: another fingerprint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/layers/{id}/edits": {
       "get": {
         "operationId": "listLayerEdits",
@@ -6925,6 +7151,33 @@
                       },
                       "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold."
                     },
+                    "changedElsewhere": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "description": "Null for the shape.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "now": {},
+                          "restored": {}
+                        },
+                        "required": [
+                          "field",
+                          "now",
+                          "restored"
+                        ]
+                      },
+                      "description": "In a registered table (D-193): what someone changed outside Karta since. It stays as it is unless the restore's `overwrite` names it. Empty for uploaded layers."
+                    },
+                    "onlyElsewhere": {
+                      "type": "boolean",
+                      "description": "Nothing would go back unless `overwrite` names some of `changedElsewhere`: a restore without it is refused."
+                    },
                     "etag": {
                       "description": "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",
                       "type": [
@@ -6938,6 +7191,8 @@
                     "action",
                     "laterEdits",
                     "leftOut",
+                    "changedElsewhere",
+                    "onlyElsewhere",
                     "etag"
                   ]
                 }
@@ -6975,7 +7230,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7032,6 +7287,40 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "overwrite": {
+                    "description": "What of the plan's `changedElsewhere` goes back all the same; the rest stays as it is.",
+                    "type": "object",
+                    "properties": {
+                      "fields": {
+                        "maxItems": 5000,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "shape": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "fields",
+                      "shape"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The feature as it is now and the layer's new revision.",
@@ -7126,7 +7415,7 @@
             }
           },
           "400": {
-            "description": "`invalid_value`: The table refuses a value (another feature has it and it must be unique, or a field left out cannot be empty); `attribute` names it.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.\n\n`read_only_field`: The table doesn't let Karta change this field; `attribute` names it, empty for the shape.\n\n`invalid_value`: The table refuses a value (another feature has it and it must be unique, or a field left out cannot be empty); `attribute` names it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7166,7 +7455,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9019,7 +9308,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9317,7 +9606,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.\n\n`invalid_value`: PostgreSQL refused a value for its column (type, empty, length, uniqueness); `attribute` names it.\n\n`invalid_geometry`: The geometry is not valid GeoJSON, is outside WGS84's range, is of another family than the layer's, is missing where the layer needs one, or PostGIS finds it invalid; `reason` says which.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.\n\n`invalid_value`: PostgreSQL refused a value for its column (type, empty, length, uniqueness); `attribute` names it.\n\n`invalid_geometry`: The geometry is not valid GeoJSON, is outside WGS84's range, is of another family than the layer's, is missing where the layer needs one, or PostGIS finds it invalid; `reason` says which.\n\n`read_only_field`: The table doesn't let Karta change this field; `attribute` names it, empty for the shape.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9357,7 +9646,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9496,7 +9785,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23008,14 +23297,50 @@
                 "enum": [
                   "not_upload",
                   "no_feature_id",
-                  "replace_active"
+                  "replace_active",
+                  "locked",
+                  "paused"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why the layer cannot be edited now: `not_upload` (a registered table, a remote or raster layer), `no_feature_id`, or `replace_active` (its data is being replaced). Null when it can."
+            "description": "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). Null when it can."
+          },
+          "editing": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "add": {
+                    "type": "boolean"
+                  },
+                  "delete": {
+                    "type": "boolean"
+                  },
+                  "shape": {
+                    "type": "boolean"
+                  },
+                  "readOnlyFields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "add",
+                  "delete",
+                  "shape",
+                  "readOnlyFields"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What can be done with the layer's features (D-192): in a registered table they can be changed, not added or deleted, and some fields or the shape may be read-only. Null with an `editBlock`."
           },
           "canManage": {
             "type": "boolean",
@@ -23093,6 +23418,7 @@
           "canExport",
           "canEdit",
           "editBlock",
+          "editing",
           "canManage",
           "canMakePublic",
           "managedBy",
@@ -24494,6 +24820,262 @@
           "updatedAt"
         ],
         "description": "One of a layer's styles: the MapLibre style layers that draw it (D-062)."
+      },
+      "TableEditing": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "locked",
+              "unlocked",
+              "paused"
+            ],
+            "description": "`paused`: unlocked, but `problems` says why nothing can be changed now."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "table_missing",
+                    "not_a_table",
+                    "inherited",
+                    "has_rules",
+                    "row_security",
+                    "columns_changed",
+                    "no_feature_id",
+                    "no_grant",
+                    "nothing_to_change"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "description": "What rules the table out; empty when it can be unlocked."
+          },
+          "tableReplaced": {
+            "type": "boolean",
+            "description": "The table was dropped and made again since it was unlocked, so it is locked again."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "editable": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "missing",
+                        "feature_id",
+                        "primary_key",
+                        "generated",
+                        "identity",
+                        "referenced",
+                        "no_grant"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Why it stays as it is: not in the table any more, the feature id, part of the primary key, filled by PostgreSQL, referred to by another table, or not granted."
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "editable",
+                "reason"
+              ]
+            }
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "editable": {
+                "type": "boolean"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "missing",
+                      "feature_id",
+                      "primary_key",
+                      "generated",
+                      "identity",
+                      "referenced",
+                      "no_grant",
+                      "mixed_shapes",
+                      "has_z",
+                      "has_m",
+                      "no_srid"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "As for a field, or what the map editor can't keep: mixed or curved shapes, heights, measures, or a column without a coordinate system."
+              }
+            },
+            "required": [
+              "editable",
+              "reason"
+            ]
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "table": {
+                  "type": "string"
+                },
+                "function": {
+                  "type": "string"
+                },
+                "definition": {
+                  "type": "string"
+                },
+                "isNew": {
+                  "type": "boolean",
+                  "description": "It came, or changed, after the unlock."
+                }
+              },
+              "required": [
+                "name",
+                "table",
+                "function",
+                "definition",
+                "isNew"
+              ]
+            },
+            "description": "The triggers that run when a feature is changed."
+          },
+          "sharedLogin": {
+            "type": "boolean",
+            "description": "Karta's database login owns the table, so only this lock protects it."
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "table": {
+                "type": "string"
+              },
+              "columns": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "columns"
+            ],
+            "description": "What the database owner runs to allow changes, in SQL."
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rows": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "rows"
+              ]
+            },
+            "description": "Teams that can edit once it is unlocked; `rows`: within a row rule."
+          },
+          "unlockedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "Of these findings, for the unlock."
+          }
+        },
+        "required": [
+          "state",
+          "problems",
+          "tableReplaced",
+          "fields",
+          "shape",
+          "triggers",
+          "sharedLogin",
+          "grants",
+          "teams",
+          "unlockedAt",
+          "unlockedBy",
+          "fingerprint"
+        ],
+        "description": "Whether the features of a registered table can be changed, and what the table allows (D-192)."
       },
       "Team": {
         "type": "object",

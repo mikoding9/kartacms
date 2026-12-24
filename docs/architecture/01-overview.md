@@ -72,7 +72,7 @@ In version 1:
 
 Out of version 1:
 
-- Writing to user tables. Feature editing covers only the tables loaded from uploads (D-125).
+- Adding or deleting rows in user tables. Their existing features can be changed where the database owner and an admin allow it (D-192).
 - Serving WMS and WMTS, and server-rendered map images. Clients that need WMS can run GeoServer or QGIS Server on the same database.
 - Tiles in grids other than Web Mercator
 - Multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is supported (D-137); several providers or social logins are not.

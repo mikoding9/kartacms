@@ -52,6 +52,7 @@ import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
 import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
 import { EditHistory } from "./EditHistory.tsx";
+import { EditingSection } from "./EditingSection.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { FieldsSection, hasOwnFields } from "./FieldsSection.tsx";
 import { useFieldChanges, useFollowFieldChanges } from "./fieldChanges.ts";
@@ -61,6 +62,7 @@ import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
 import { isRemote } from "./remote.ts";
 import { ScheduleSection } from "./ScheduleSection.tsx";
 import { isSchedulable } from "./schedule.ts";
+import { isRegisteredTable } from "./tableEditing.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -359,6 +361,9 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           )}
         </div>
         <div className="space-y-6">
+          {canAdminister && isRegisteredTable(layer) && (
+            <EditingSection key={`editing-${layer.id}`} layer={layer} />
+          )}
           {canManage && isReplaceable(layer) && (
             <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
           )}
@@ -389,8 +394,8 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           <FieldsSection key={`fields-${layer.id}`} layer={layer} />
         </div>
       )}
-      {canManage && isReplaceable(layer) && hasFeatures(layer) && (
-        <div className="mt-6">
+      {canManage && (isReplaceable(layer) || isRegisteredTable(layer)) && hasFeatures(layer) && (
+        <div className="mt-6 empty:hidden">
           <EditHistory key={`edits-${layer.id}`} layer={layer} />
         </div>
       )}

@@ -51,6 +51,10 @@ describe("Photos and files on the overview (D-186)", () => {
     expect(canHaveAttachments(upload(false, false, { effectiveFeatureId: null }))).toBe(false);
     expect(canHaveAttachments(upload(false, false, { kind: "raster" }))).toBe(false);
     expect(canHaveAttachments(makeLayer({ effectiveFeatureId: "id" }))).toBe(false);
+    // Nor a registered table that can be edited (D-192).
+    expect(
+      canHaveAttachments(makeLayer({ effectiveFeatureId: "id", editBlock: null, canEdit: true })),
+    ).toBe(false);
   });
 
   it("turns on after saying that a replace removes them", async () => {

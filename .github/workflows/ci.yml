@@ -359,12 +359,13 @@ jobs:
           INSERT INTO public.ci_points VALUES (1, 'a', 'SRID=4326;POINT(10 50)'), (2, 'b', 'SRID=4326;POINT(-70 -20)');
           ANALYZE public.ci_points;
           GRANT USAGE ON SCHEMA public TO karta_app;
-          GRANT SELECT ON public.ci_points TO karta_app;
+          GRANT SELECT, UPDATE (name) ON public.ci_points TO karta_app;
           SQL
       - name: Smoke test through Caddy
         run: '"$GITHUB_WORKSPACE/scripts/prod-smoke.sh" http://app.localhost http://storage.localhost'
         env:
           SMOKE_TABLE: public.ci_points
+          SMOKE_TABLE_FIELD: name
           SMOKE_UPLOAD: both
           # The stubs listen on all addresses so the container can reach them.
           SMOKE_REMOTE_BIND: 0.0.0.0
@@ -425,7 +426,7 @@ jobs:
           CREATE TABLE public.ci_points (id integer PRIMARY KEY, name text, geom geometry(Point, 4326) NOT NULL);
           INSERT INTO public.ci_points VALUES (1, 'a', 'SRID=4326;POINT(10 50)'), (2, 'b', 'SRID=4326;POINT(-70 -20)');
           GRANT USAGE ON SCHEMA public TO karta_app;
-          GRANT SELECT ON public.ci_points TO karta_app;
+          GRANT SELECT, UPDATE (name) ON public.ci_points TO karta_app;
           SQL
           set -a && . ./.env && set +a
           export COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
@@ -452,6 +453,7 @@ jobs:
         run: '"$GITHUB_WORKSPACE/scripts/prod-smoke.sh" http://app.localhost http://storage.localhost'
         env:
           SMOKE_TABLE: public.ci_points
+          SMOKE_TABLE_FIELD: name
           SMOKE_UPLOAD: single
           SMOKE_REMOTE_HOST: ""
       - name: Split stack logs

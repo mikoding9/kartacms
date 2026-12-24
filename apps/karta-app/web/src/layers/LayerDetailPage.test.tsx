@@ -51,12 +51,28 @@ function section(name: string): HTMLElement {
   return screen.getByRole("region", { name });
 }
 
+const EDITING = {
+  state: "locked",
+  problems: [],
+  tableReplaced: false,
+  fields: [],
+  shape: { editable: true, reason: null },
+  triggers: [],
+  sharedLogin: false,
+  grants: { table: "", columns: "" },
+  teams: [],
+  unlockedAt: null,
+  unlockedBy: null,
+  fingerprint: "f",
+};
+
 function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
     [`GET ${PATH}/schedule`]: { body: { schedule: null } },
     [`GET ${PATH}/edits`]: { body: { edits: [], next: null } },
+    [`GET ${PATH}/editing`]: { body: { editing: EDITING } },
     [`GET ${PATH}/feature-settings`]: {
       body: {
         featureIdColumn: null,
@@ -103,6 +119,32 @@ describe("LayerDetailPage", () => {
       `${window.location.origin}/pub/layers/country-borders/style.json`,
     );
     expect(links.getByText(/need a token/)).toBeInTheDocument();
+  });
+
+  it("has Editing for admins on a registered table, and follows what it finds (D-192)", async () => {
+    let paused = false;
+    const problems = [{ code: "has_rules", message: "The table has rewrite rules." }];
+    const editing = { ...EDITING, state: "paused", problems };
+    const { calls } = renderDetail({
+      [`GET ${PATH}`]: () => ({
+        body: { layer: { ...layer, editBlock: paused ? "paused" : null } },
+      }),
+      [`GET ${PATH}/editing`]: () => {
+        paused = true;
+        return { body: { editing } };
+      },
+    });
+    expect(await screen.findByText("The table has rewrite rules.")).toBeInTheDocument();
+    // The layer said it could be edited: it is loaded again, once.
+    await waitFor(() => expect(calls.filter((call) => call.path === PATH)).toHaveLength(2));
+    expect(screen.queryByRole("region", { name: "Photos and files" })).toBeNull();
+
+    cleanup();
+    user.canAdminister = false;
+    const theirs = renderDetail();
+    await screen.findByTestId("layer-map");
+    expect(screen.queryByRole("region", { name: "Editing" })).toBeNull();
+    expect(theirs.calls.some((call) => call.path.endsWith("/editing"))).toBe(false);
   });
 
   it("has a Data tab for feature layers and the feature settings for admins", async () => {
