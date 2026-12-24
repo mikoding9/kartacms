@@ -1,7 +1,7 @@
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_MARKDOWN, markdownLine, showMarkdown } from "./markdown.ts";
-import { renderMarkdown } from "./markdownNodes.ts";
+import { eased, isTangled, renderMarkdown } from "./markdownNodes.ts";
 
 function html(source: string): string {
   const element = document.createElement("div");
@@ -11,7 +11,7 @@ function html(source: string): string {
   return element.innerHTML;
 }
 const link = (href: string, text: string) =>
-  `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  `<a href="${href}" target="_blank" rel="noopener noreferrer" title="${href}">${text}</a>`;
 
 describe("renderMarkdown", () => {
   it("draws the usual marks", () => {
@@ -36,11 +36,13 @@ describe("renderMarkdown", () => {
   });
 
   it("opens web links in a new tab, by reference and bare ones too", () => {
-    expect(html('[a](https://example.org/x "T")')).toBe(
-      '<p><a href="https://example.org/x" target="_blank" rel="noopener noreferrer" title="T">a</a></p>',
+    // The title is the real address, never the author's.
+    expect(html('[a](https://example.org/x "https://bank.example/")')).toBe(
+      `<p>${link("https://example.org/x", "a")}</p>`,
     );
     expect(html("[a][r] [r]\n\n[r]: http://example.org/1\n[r]: http://example.org/2")).toBe(
-      `<p>${link("http://example.org/1", "a")} ${link("http://example.org/1", "r")}</p>`,
+      `<p>${link("http://example.org/1", "a")} ${link("http://example.org/1", "r")}</p>` +
+        "<p>[r]: http://example.org/2</p>",
     );
     expect(html("see https://example.org/a, www.example.org")).toBe(
       `<p>see ${link("https://example.org/a", "https://example.org/a")}, ${link("http://www.example.org/", "www.example.org")}</p>`,
@@ -76,7 +78,7 @@ describe("renderMarkdown", () => {
     const element = document.createElement("div");
     element.append(renderMarkdown(`[a](https://example.org/ '"><script>x</script>')`) ?? "");
     expect(element.querySelector("script")).toBeNull();
-    expect(element.querySelector("a")?.title).toBe('"><script>x</script>');
+    expect(element.querySelector("a")?.title).toBe("https://example.org/");
   });
 
   it("makes a picture a link, never an image", () => {
@@ -139,6 +141,17 @@ describe("renderMarkdown", () => {
       `[a]: http://a.example/${"x".repeat(9000)}\n\n${long("[a] ")}`,
     ],
     ["HTML", long("<a ")],
+    ["HTML comments", long("[a]<!--")],
+    ["pictures in pictures", `${"![".repeat(3300)}${"](a)".repeat(3300)}`],
+    ["backslashes before a table's line", `${"\\".repeat(10_000)}${"|-|".repeat(3300)}`],
+    ["backticks in many lines", long("a---\n` \\~~*`    ")],
+    [
+      "code that never ends",
+      `${"``\\".repeat(900)}${"&a;# |-|".repeat(900)}${"](🌳|-|word ".repeat(900)}`,
+    ],
+    ["lists in lists", long("\n- - ")],
+    ["one kind of mark after another", long("*_")],
+    ["those in a line of marks", `${"*".repeat(1e4)}${long("***~~~~~~~")}`],
   ])("takes no seconds for %s", (_name, text) => {
     const source = text.slice(0, MAX_MARKDOWN);
     const element = document.createElement("div");
@@ -147,6 +160,79 @@ describe("renderMarkdown", () => {
     if (nodes) element.append(nodes);
     // Far more than it takes, for a busy machine.
     expect(performance.now() - started).toBeLessThan(2500);
+  });
+});
+
+describe("what the parser is slow with", () => {
+  it.each([
+    ["words, then runs of stars", `${"a".repeat(10_000)}${`${"*".repeat(40)} `.repeat(243)}`],
+    ["runs, then no word", `${"*".repeat(40)} `.repeat(487)],
+    ["runs just short enough", `${"a".repeat(10_000)}${"****** ".repeat(1400)}`],
+    ["spaces before no quote", " ".repeat(MAX_MARKDOWN)],
+    ["nine quotes on each line", `${"> ".repeat(9)}\n`.repeat(1000)],
+    ["digits", "1".repeat(MAX_MARKDOWN)],
+    ["addresses just short enough", `${"http://".repeat(285)} `.repeat(10)],
+    ["one word of addresses", "www.http://".repeat(1800)],
+    ["marks and spaces", `${"* ".repeat(9999)}a`],
+    ["tildes", `${"~".repeat(19_998)}a~`],
+  ])("is found quickly in %s", (_name, source) => {
+    const started = performance.now();
+    isTangled(source);
+    expect(eased(source)).toHaveLength(source.length);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it.each([
+    ["nested pictures", `${"![".repeat(3300)}${"](a)".repeat(3300)}`],
+    ["over 1,000 links", "[a](b)".repeat(1001)],
+    ["backslashes", `${"\\".repeat(10_000)}${"|-|".repeat(3300)}`],
+    ["ten quotes in one another", "> ".repeat(10)],
+  ])("is left alone for %s", (_name, source) => {
+    expect(isTangled(source)).toBe(true);
+    expect(renderMarkdown(source)).toBeNull();
+  });
+
+  it("doesn't stop the rest from being drawn", () => {
+    const line = "_".repeat(60);
+    expect(html(`**Signed:** ${line}\n\n*b*`)).toBe(
+      `<p><strong>Signed:</strong> ${line}</p><p><em>b</em></p>`,
+    );
+    expect(html(`Signed: \\${line}`)).toBe(`<p>Signed: ${line}</p>`);
+    expect(html(`\`a ${line}\``)).toBe(`<p><code>a ${line}</code></p>`);
+    expect(html(line)).toBe("<hr>");
+    expect(html("~~~~~~~~ js\na\n~~~~~~~~")).toBe("<pre><code>a</code></pre>");
+    const address = `https://example.org/www.a/${"x".repeat(3000)}/${line}`;
+    expect(html(`**a** ${address}`)).toBe(`<p><strong>a</strong> ${address}</p>`);
+    expect(html(`[a](${address})`)).toBe(`<p>${link(address, "a")}</p>`);
+    const comments = "<!-- x --> ".repeat(60).trim();
+    expect(html(`*b* ${comments}`)).toContain("<em>b</em> &lt;!-- x --&gt;");
+    // Characters that stand in for others can't be told apart from the text's own.
+    expect(renderMarkdown("\uE101 *a*")).toBeNull();
+  });
+
+  it("draws a long and busy text all the same", () => {
+    const element = document.createElement("div");
+    element.append(renderMarkdown("[a](https://example.org/)\n".repeat(500)) ?? "");
+    expect(element.querySelectorAll("a")).toHaveLength(500);
+    const rows = "| **Oak** | [a](https://example.org/) | - |\n".repeat(400);
+    element.replaceChildren(renderMarkdown(`|a|b|c|\n|-|-|-|\n${rows}`) ?? "");
+    expect(element.querySelectorAll("td strong")).toHaveLength(400);
+  });
+});
+
+describe("a text that would vanish", () => {
+  it("shows a definition that nothing uses", () => {
+    expect(html("[Source]: https://a.example/report")).toBe(
+      "<p>[Source]: https://a.example/report</p>",
+    );
+    expect(html("# A\n\n[Note]: ok")).toBe("<h4>A</h4><p>[Note]: ok</p>");
+  });
+
+  it("stays as it is when nothing else would show", () => {
+    for (const source of ["#", "- ", "[](https://example.org/)", "```\n```"]) {
+      expect(renderMarkdown(source)).toBeNull();
+    }
+    expect(html("***")).toBe("<hr>");
   });
 });
 

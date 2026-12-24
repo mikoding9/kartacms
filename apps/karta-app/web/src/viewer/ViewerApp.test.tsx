@@ -665,6 +665,29 @@ describe("ViewerApp", () => {
       },
     });
 
+    it("shows a Markdown field's hit as one line without marks (D-189)", async () => {
+      const fields = [{ name: "name", kind: "text", label: "Name", display: "markdown" }];
+      const all = routes();
+      const style = structuredClone(SEARCHABLE);
+      Object.assign(style.metadata["karta:layers"][0] as object, { fields });
+      const found = structuredClone(all["GET /pub/maps/city/search"].body);
+      Object.assign(found.results[0] as object, { value: "## The **Mauerpark**\n\ntext" });
+      const { fetch } = fakeFetch({
+        ...all,
+        "GET /pub/maps/city/style.json": { status: 200, body: style },
+        "GET /pub/maps/city/search": { status: 200, body: found },
+      });
+      render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
+      await createdMap();
+      const box = screen.getByRole("combobox", { name: "Search features and places" });
+      await userEvent.type(box, "Mauer");
+      const list = await screen.findByRole("listbox", { name: "Search results" });
+      const [first] = within(list).getAllByRole("option");
+      expect(first?.textContent).toBe("The MauerparkParks · Name");
+      fireEvent.mouseDown(first as HTMLElement);
+      expect(box).toHaveValue("The Mauerpark");
+    });
+
     it("finds features with the map token and places, then shows the pick", async () => {
       const { fetch, calls } = fakeFetch(routes());
       render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);

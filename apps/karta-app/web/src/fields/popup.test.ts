@@ -187,6 +187,36 @@ describe("startPopup", () => {
     expect(content.querySelector(".karta-popup-cut")).not.toBeNull();
   });
 
+  it("looks again when the size changes, as when a font arrives, until it is closed", () => {
+    const watched: { changed: () => void; stop: ReturnType<typeof vi.fn> }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect = vi.fn();
+        constructor(changed: () => void) {
+          watched.push({ changed, stop: this.disconnect });
+        }
+        observe() {}
+      },
+    );
+    layOut(6);
+    const { content, popup, close } = open({ about: "word ".repeat(30) });
+    // Free to grow, or its size would never tell.
+    expect(content.querySelector(".karta-popup-cut")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+
+    vi.restoreAllMocks();
+    layOut(7);
+    watched[0]?.changed();
+    expect(content.querySelector(".karta-popup-cut")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Show more of about" })).toBeInTheDocument();
+    watched[0]?.changed();
+    expect(popup.setLngLat).toHaveBeenCalledTimes(1);
+    close();
+    expect(watched[0]?.stop).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it("has no button where the text fits, and leaves short ones alone", () => {
     layOut(3);
     const { content, popup } = open({ about: "word ".repeat(30), short: "word" });

@@ -4,6 +4,7 @@
  */
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { LuImageDown, LuMapPin, LuRuler, LuSearch, LuSquareDashed, LuX } from "react-icons/lu";
+import { formatLine } from "../fields/format.ts";
 import type { MeasureMode } from "./measure.ts";
 import {
   type FeatureHit,
@@ -19,11 +20,15 @@ export const SEARCH_DEBOUNCE_MS = 300;
 
 type Status = "idle" | "searching" | "done" | "failed";
 
-/** The found attribute as the map's popups name it (D-158). */
-const attributeLabel = (meta: ViewerMeta, hit: FeatureHit) =>
+/** The found attribute's settings on the map (D-158). */
+const fieldOf = (meta: ViewerMeta, hit: FeatureHit) =>
   meta.layers
     .find((layer) => layer.layerId === hit.layerId)
-    ?.fields.find((field) => field.name === hit.attribute)?.label || hit.attribute;
+    ?.fields.find((field) => field.name === hit.attribute);
+
+/** What was found, in a line, as the map's popups show it. */
+const hitText = (meta: ViewerMeta, hit: SearchHit) =>
+  hit.kind === "feature" ? formatLine(hit.value, fieldOf(meta, hit)) : hit.label;
 
 export function SearchBox({
   meta,
@@ -83,7 +88,7 @@ export function SearchBox({
 
   const pick = (hit: SearchHit) => {
     setOpen(false);
-    setQ(hit.kind === "feature" ? hit.value : hit.label);
+    setQ(hitText(meta, hit));
     onPick(hit);
   };
 
@@ -182,12 +187,10 @@ export function SearchBox({
                   <LuSearch className="mt-0.5 size-3.5 shrink-0 text-neutral-500" aria-hidden />
                 )}
                 <span className="min-w-0">
-                  <span className="block truncate text-neutral-900">
-                    {hit.kind === "feature" ? hit.value : hit.label}
-                  </span>
+                  <span className="block truncate text-neutral-900">{hitText(meta, hit)}</span>
                   <span className="block truncate text-xs text-neutral-500">
                     {hit.kind === "feature"
-                      ? `${hit.layerTitle} · ${attributeLabel(meta, hit)}`
+                      ? `${hit.layerTitle} · ${fieldOf(meta, hit)?.label || hit.attribute}`
                       : "Place"}
                   </span>
                 </span>

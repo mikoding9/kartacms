@@ -21,22 +21,68 @@ import { webAddress } from "./format.ts";
 const MAX_DEPTH = 24;
 
 /**
- * What takes the parser seconds or all of its stack: quotes and lists in one another
- * on one line, very long runs of marks, and very long bare addresses. Nobody writes
- * these, nor as many lines or marks as below in a text of this length.
+ * What takes the parser long, or all of its stack: quotes and lists in one another on
+ * one line, and more of these than anybody writes in a text of this length.
  */
-const TANGLED = [
-  /^(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t])){10}/m,
-  /([*_~])\1{40}[^\n]*[^*_~\s]|[^*_~\s][^\n]*([*_~])\2{40}/,
-  /(?:https?:\/\/|www\.)\S{2000}/i,
+const NESTED = /^(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t])){10}/m;
+const LIMITS: [RegExp, number][] = [
+  [/\r\n?|\n/g, 2500],
+  [/^[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])/gm, 500],
+  [/([*_~])\1*/g, 2000],
+  [/`+/g, 400],
+  [/\[/g, 1100],
+  [/!\[/g, 300],
+  [/\]\(/g, 1000],
+  [/\\/g, 1000],
+  [/</g, 1000],
 ];
-const MAX_LINES = 4000;
-const MAX_MARKS = 2500;
 
-const isTangled = (source: string) =>
-  TANGLED.some((pattern) => pattern.test(source)) ||
-  (source.match(/\r\n?|\n/g)?.length ?? 0) > MAX_LINES ||
-  (source.match(/[*_~]+/g)?.length ?? 0) > MAX_MARKS;
+/** Whether the parser would hold the page up. Each check reads the text once. */
+export function isTangled(source: string): boolean {
+  return (
+    NESTED.test(source) || LIMITS.some(([what, most]) => (source.match(what)?.length ?? 0) > most)
+  );
+}
+
+/** Longer runs of a mark are a line to write on, not Markdown. */
+const LONG_RUN = /(\\?)[*_~]{7,}/g;
+/** Bare addresses in longer words stay text: the parser looks for their end again and again. */
+const LONG_WORD = 2000;
+/** Comments and the like: the parser reads to the end of the text for each. */
+const MAX_COMMENTS = 50;
+const STAND_INS: Record<string, string> = {
+  "*": "\uE100",
+  _: "\uE101",
+  "~": "\uE102",
+  ":": "\uE103",
+  ".": "\uE104",
+  "<": "\uE105",
+};
+const ORIGINALS = new Map(Object.entries(STAND_INS).map(([char, other]) => [other, char]));
+const standIns = (text: string) => text.replace(/[*_~:.<]/g, (char) => STAND_INS[char] ?? char);
+
+/**
+ * The text with other characters in place of what the parser is slow with, each as
+ * long as its original, so that positions hold; `restored` puts them back.
+ */
+export function eased(source: string): string {
+  const comments = source.match(/<[!?]/g)?.length ?? 0;
+  return (comments > MAX_COMMENTS ? source.replace(/<(?=[!?])/g, standIns) : source)
+    .replace(/[^\r\n]+/g, (line) =>
+      // A line of one mark alone is a rule or a fence, and one may name the fence's language.
+      /^\s*([*_~])(?:\s*\1)*\s*$|^\s*~+[^~]*$/.test(line)
+        ? line
+        : line.replace(LONG_RUN, (run, slash: string) =>
+            slash ? run.slice(0, 2) + standIns(run.slice(2)) : standIns(run),
+          ),
+    )
+    .replace(/\S+/g, (word) =>
+      word.length < LONG_WORD ? word : word.replace(/:(?=\/\/)|(?<=www)\./gi, standIns),
+    );
+}
+
+const restored = (text: string) =>
+  text.replace(/[\uE100-\uE105]/g, (char) => ORIGINALS.get(char) ?? char);
 
 const OPTIONS = {
   extensions: [gfmTable(), gfmStrikethrough(), gfmAutolinkLiteral()],
@@ -50,6 +96,8 @@ const OPTIONS = {
 interface Context {
   source: string;
   definitions: Map<string, Definition>;
+  /** Those that a link or a picture uses: the others are shown. */
+  used: Set<Definition>;
   /** Checked addresses: many links can share one long definition. */
   addresses: Map<string, string | undefined>;
   depth: number;
@@ -61,24 +109,31 @@ interface Context {
 export function renderMarkdown(text: string): DocumentFragment | null {
   // The parser drops a byte order mark, and would count without it.
   const source = text.replace(/^\uFEFF/, "");
-  if (isTangled(source)) return null;
-  const tree = fromMarkdown(source, OPTIONS);
+  // With stand-ins of its own, they could not be told apart.
+  if (isTangled(source) || /[\uE100-\uE105]/.test(source)) return null;
+  const tree = fromMarkdown(eased(source), OPTIONS);
   const root = document.createDocumentFragment();
   const definitions = new Map<string, Definition>();
+  const references: string[] = [];
   const waiting: Nodes[] = [tree];
   for (let node = waiting.pop(); node; node = waiting.pop()) {
     // From the last to the first, so that the first of a name wins.
     if (node.type === "definition") definitions.set(node.identifier, node);
+    if (node.type === "linkReference" || node.type === "imageReference") {
+      references.push(node.identifier);
+    }
     if ("children" in node) for (const child of node.children) waiting.push(child);
   }
   addChildren(root, tree, {
     source,
     definitions,
+    used: new Set(references.flatMap((name) => definitions.get(name) ?? [])),
     addresses: new Map(),
     depth: 0,
     inLink: false,
   });
-  return root;
+  // Only marks, such as "#": better those than nothing.
+  return root.textContent?.trim() || root.querySelector("hr") ? root : null;
 }
 
 function addChildren(parent: Node, node: Parents, context: Context) {
@@ -91,7 +146,7 @@ function addChildren(parent: Node, node: Parents, context: Context) {
 function draw(node: Nodes, context: Context): Node {
   switch (node.type) {
     case "text":
-      return document.createTextNode(node.value);
+      return document.createTextNode(restored(node.value));
     case "paragraph":
       return withChildren("p", node, context);
     case "heading":
@@ -118,10 +173,10 @@ function draw(node: Nodes, context: Context): Node {
     case "listItem":
       return withChildren("li", node, context);
     case "inlineCode":
-      return withText("code", node.value);
+      return withText("code", restored(node.value));
     case "code": {
       const block = document.createElement("pre");
-      block.append(withText("code", node.value));
+      block.append(withText("code", restored(node.value)));
       return block;
     }
     case "break":
@@ -131,21 +186,26 @@ function draw(node: Nodes, context: Context): Node {
     case "table":
       return drawTable(node, context);
     case "link":
-      return drawLink(node, node.url, node.title, context);
+      return drawLink(node, node.url, context);
     case "linkReference": {
       const target = context.definitions.get(node.identifier);
       if (!target) return sourceOf(node, context);
-      return drawLink(node, target.url, target.title, context);
+      return drawLink(node, target.url, context);
     }
     case "image":
-      return drawPicture(node.alt, node.url, node.title, context);
+      return drawPicture(node.alt, node.url, context);
     case "imageReference": {
       const target = context.definitions.get(node.identifier);
       if (!target) return sourceOf(node, context);
-      return drawPicture(node.alt, target.url, target.title, context);
+      return drawPicture(node.alt, target.url, context);
     }
-    case "definition":
-      return document.createDocumentFragment();
+    case "definition": {
+      if (context.used.has(node)) return document.createDocumentFragment();
+      // "[Note]: ok" is one too, and nobody should miss it.
+      const line = document.createElement("p");
+      line.append(sourceOf(node, context));
+      return line;
+    }
     default:
       // HTML too: its source is its value.
       return sourceOf(node, context);
@@ -168,46 +228,40 @@ function withChildren(tag: keyof HTMLElementTagNameMap, node: Parents, context: 
 function sourceOf(node: Nodes, { source }: Context): Text {
   const from = node.position?.start.offset;
   const to = node.position?.end.offset;
-  const own = "value" in node ? node.value : "";
+  const own = "value" in node ? restored(node.value) : "";
   return document.createTextNode(
     from === undefined || to === undefined ? own : source.slice(from, to),
   );
 }
 
-function anchor(url: string, title: string | null | undefined, context: Context) {
+/**
+ * The author's own title is left out: it could name another address than the real one,
+ * which stands there instead.
+ */
+function anchor(url: string, context: Context) {
   const { addresses } = context;
-  if (!addresses.has(url)) addresses.set(url, webAddress(url, false));
+  if (!addresses.has(url)) addresses.set(url, webAddress(restored(url), false));
   const href = addresses.get(url);
   if (!href || context.inLink) return undefined;
   const link = document.createElement("a");
   link.href = href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  if (title) link.title = title;
+  link.title = href;
   return link;
 }
 
 /** A link, or only what it says when its address isn't a web one. */
-function drawLink(
-  node: Parents,
-  url: string,
-  title: string | null | undefined,
-  context: Context,
-): Node {
-  const link = anchor(url, title, context);
+function drawLink(node: Parents, url: string, context: Context): Node {
+  const link = anchor(url, context);
   const into = link ?? document.createDocumentFragment();
   addChildren(into, node, link ? { ...context, inLink: true } : context);
   return into;
 }
 
-function drawPicture(
-  alt: string | null | undefined,
-  url: string,
-  title: string | null | undefined,
-  context: Context,
-): Node {
-  const text = alt?.trim() || "Picture";
-  const link = anchor(url, title, context);
+function drawPicture(alt: string | null | undefined, url: string, context: Context): Node {
+  const text = restored(alt?.trim() || "Picture");
+  const link = anchor(url, context);
   if (!link) return document.createTextNode(text);
   link.textContent = text;
   return link;

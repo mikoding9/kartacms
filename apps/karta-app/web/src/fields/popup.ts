@@ -136,6 +136,7 @@ export function startPopup(content: HTMLElement, popup?: OpenPopup): () => void 
   let cut = false;
   for (const long of content.querySelectorAll<HTMLElement>(".karta-popup-long")) {
     const measure = cutLong(long, place);
+    stops.push(watchSize(long, () => measure() && place()));
     if (long.classList.contains("karta-markdown")) {
       stops.push(
         showMarkdown(long, long.textContent ?? "", () => {
@@ -154,7 +155,18 @@ export function startPopup(content: HTMLElement, popup?: OpenPopup): () => void 
   return stop;
 }
 
-/** Cuts a text that is too long. Answers how to look again after its content changed. */
+/** Calls back when the size changes, as when a font arrives after the first look. */
+function watchSize(node: HTMLElement, changed: () => void): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const observer = new ResizeObserver(changed);
+  observer.observe(node);
+  return () => observer.disconnect();
+}
+
+/**
+ * Cuts a text that is too long. Answers how to look again after its content or size
+ * changed, which says whether it was cut only now.
+ */
 function cutLong(long: HTMLElement, place: () => void): () => boolean {
   let open = false;
   const button = element("button", "karta-popup-toggle", "");
@@ -162,9 +174,12 @@ function cutLong(long: HTMLElement, place: () => void): () => boolean {
   button.hidden = true;
   long.after(button);
 
+  let wasCut = false;
   const update = () => {
     long.classList.toggle("karta-popup-cut", !open);
     const isCut = !open && long.scrollHeight > long.clientHeight + 1;
+    // Without the class it grows with its content, which is what tells of a change.
+    if (!isCut) long.classList.remove("karta-popup-cut");
     if (!open) {
       long.scrollTop = 0;
       button.hidden = !isCut;
@@ -177,7 +192,9 @@ function cutLong(long: HTMLElement, place: () => void): () => boolean {
     for (const item of long.querySelectorAll("a, pre, .karta-markdown-table")) {
       item.toggleAttribute("inert", isCut && item.getBoundingClientRect().bottom > bottom + 1);
     }
-    return isCut;
+    const isNew = isCut && !wasCut;
+    wasCut = isCut;
+    return isNew;
   };
   button.addEventListener("click", () => {
     open = !open;
