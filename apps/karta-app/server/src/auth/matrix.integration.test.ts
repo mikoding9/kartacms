@@ -108,6 +108,9 @@ const EXPECTED: Record<string, string> = {
   createLayerItem: "write_required write_required 2xx layer_not_found 2xx 2xx",
   updateLayerItem: "write_required write_required 2xx layer_not_found 2xx 2xx",
   deleteLayerItem: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  listLayerItemEdits: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  getLayerEditRestore: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  restoreLayerEdit: "write_required write_required 2xx layer_not_found 2xx 2xx",
   estimateExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
   createExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
   // Not a raster.
@@ -611,7 +614,24 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
           "insert into karta.styles (layer_id, name, spec) values ($1, 'Second', '{\"layers\":[]}')",
           [id],
         );
-        return { id, styleId, name: "name", teamId: readers.id, fid: "1" };
+        const editId = route.path.includes("/edits")
+          ? await idOf(
+              `insert into karta.feature_edits
+                 (layer_id, feature_id, action, before, after, before_geometry, source_table)
+               select id, '1', 'update', $2, $2, ST_AsEWKB('SRID=4326;POINT(1 2)'::geometry), source_table
+               from karta.layers where id = $1`,
+              [
+                id,
+                JSON.stringify({
+                  type: "Feature",
+                  id: 1,
+                  properties: { karta_fid: 1, name: "Before", region: "West" },
+                  geometry: { type: "Point", coordinates: [1, 2] },
+                }),
+              ],
+            )
+          : "";
+        return { id, styleId, name: "name", teamId: readers.id, fid: "1", editId };
       }
       case "maps":
         return route.path.includes(":id") ? { id: await newMap(person), teamId: readers.id } : {};
@@ -791,7 +811,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       headers.set("origin", TEST_APP_URL);
       if (person) headers.set("x-test-user", people[person]);
     }
-    if (route.operationId === "updateLayerItem" || route.operationId === "deleteLayerItem") {
+    if (["updateLayerItem", "deleteLayerItem", "restoreLayerEdit"].includes(route.operationId)) {
       const res = await api.app.request(`/api/layers/${p.id}/items/${p.fid}`, {
         headers: { "x-test-user": people.admin },
       });

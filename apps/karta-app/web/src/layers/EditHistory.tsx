@@ -1,14 +1,17 @@
 /**
  * Layer detail › Overview › Edit history (managers, D-128): every saved feature
  * edit, newest first, each expandable to the attributes it changed and whether
- * the geometry changed. Paged by cursor with "Load more".
+ * the geometry changed. Paged by cursor with "Load more". Restore puts the
+ * feature back to how it was before an edit (D-181), for who may edit the layer.
  */
 import { Fragment, useState } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
+import { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { formatDateTime } from "../activity/shared.tsx";
 import type { Layer } from "../api/types.ts";
 import { Alert, Badge, Button, IconButton, TableSkeleton } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import {
   describeEdit,
   EDIT_ACTION_LABEL,
@@ -16,16 +19,21 @@ import {
   editsUrl,
   type FeatureEdit,
   type FeatureEditsPage,
+  RESTORE_BLOCK_REASON,
+  restoredMessage,
 } from "./edits.ts";
+import { RestoreDialog } from "./RestoreDialog.tsx";
 import { Card } from "./shared.tsx";
 
-const ACTION_TONE: Record<EditAction, "green" | "blue" | "red"> = {
+export const ACTION_TONE: Record<EditAction, "green" | "blue" | "red"> = {
   insert: "green",
   update: "blue",
   delete: "red",
 };
 
-export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
+export function EditHistory({ layer }: { layer: Pick<Layer, "id" | "canEdit" | "mode"> }) {
+  const [restoring, setRestoring] = useState<FeatureEdit | null>(null);
+  const { mutate: reload } = useSWRConfig();
   const { data, error, size, setSize, isLoading, isValidating, mutate } =
     useSWRInfinite<FeatureEditsPage>(
       (index, previous: FeatureEditsPage | null) => {
@@ -33,7 +41,8 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
         if (!previous?.next) return null;
         return editsUrl(layer.id, previous.next);
       },
-      { revalidateFirstPage: false, revalidateOnFocus: false },
+      // The first page is asked for again when the card opens: edits are made elsewhere.
+      { revalidateOnFocus: false },
     );
 
   const edits = data?.flatMap((page) => page.edits) ?? [];
@@ -53,7 +62,7 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
       }
     >
       {isLoading && !data ? (
-        <TableSkeleton label="Loading edit history" columns={4} framed={false} />
+        <TableSkeleton label="Loading edit history" columns={5} framed={false} />
       ) : error && !data ? (
         <Alert title="The edit history could not be loaded">{error.message}</Alert>
       ) : edits.length === 0 ? (
@@ -76,14 +85,25 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Action
                 </th>
-                <th scope="col" className="py-2 font-medium">
+                <th scope="col" className="py-2 pr-3 font-medium">
                   Feature
+                </th>
+                <th scope="col" className="py-2">
+                  <span className="sr-only">Restore</span>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
               {edits.map((edit) => (
-                <EditRow key={edit.id} edit={edit} />
+                <EditRow
+                  key={edit.id}
+                  edit={edit}
+                  onRestore={
+                    layer.canEdit && edit.restoreBlock === null
+                      ? () => setRestoring(edit)
+                      : undefined
+                  }
+                />
               ))}
             </tbody>
           </table>
@@ -97,11 +117,21 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
           )}
         </>
       )}
+      <RestoreDialog
+        layerId={layer.id}
+        edit={restoring}
+        onClose={() => setRestoring(null)}
+        onRestored={(result) => {
+          toast.success(restoredMessage(result, layer.mode));
+          void mutate();
+          void reload(`/api/layers/${encodeURIComponent(layer.id)}`);
+        }}
+      />
     </Card>
   );
 }
 
-function EditRow({ edit }: { edit: FeatureEdit }) {
+function EditRow({ edit, onRestore }: { edit: FeatureEdit; onRestore: (() => void) | undefined }) {
   const [open, setOpen] = useState(false);
   const label = EDIT_ACTION_LABEL[edit.action] ?? edit.action;
   const detailsId = `edit-${edit.id}`;
@@ -136,13 +166,23 @@ function EditRow({ edit }: { edit: FeatureEdit }) {
         <td className="py-2 pr-3">
           <Badge tone={ACTION_TONE[edit.action] ?? "gray"}>{label}</Badge>
         </td>
-        <td className="py-2 font-mono text-xs text-neutral-700">{edit.featureId}</td>
+        <td className="py-2 pr-3 font-mono text-xs text-neutral-700">{edit.featureId}</td>
+        <td className="py-1 text-right">
+          {onRestore && (
+            <Button variant="ghost" className="px-2! py-1!" onClick={onRestore}>
+              Restore
+            </Button>
+          )}
+        </td>
       </tr>
       {open && (
         <tr id={detailsId}>
           <td />
-          <td colSpan={4} className="pb-3">
+          <td colSpan={5} className="space-y-2 pb-3">
             <EditChanges edit={edit} />
+            {edit.restoreBlock && (
+              <p className="text-xs text-neutral-500">{RESTORE_BLOCK_REASON[edit.restoreBlock]}</p>
+            )}
           </td>
         </tr>
       )}
@@ -150,7 +190,14 @@ function EditRow({ edit }: { edit: FeatureEdit }) {
   );
 }
 
-function EditChanges({ edit }: { edit: FeatureEdit }) {
+export function EditChanges({
+  edit,
+  label = (name) => name,
+}: {
+  edit: FeatureEdit;
+  /** How an attribute is named; as it is by default. */
+  label?: (name: string) => string;
+}) {
   const { attributes, geometryChanged } = describeEdit(edit);
   if (attributes.length === 0 && !geometryChanged) {
     return <p className="text-sm text-neutral-600">No values changed.</p>;
@@ -161,7 +208,7 @@ function EditChanges({ edit }: { edit: FeatureEdit }) {
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
           {attributes.map((change) => (
             <Fragment key={change.name}>
-              <dt className="font-medium text-neutral-900">{change.name}</dt>
+              <dt className="font-medium text-neutral-900">{label(change.name)}</dt>
               <dd className="break-words text-neutral-700">
                 <Value value={change.before} /> → <Value value={change.after} />
               </dd>

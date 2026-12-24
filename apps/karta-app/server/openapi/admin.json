@@ -4621,6 +4621,22 @@
                               }
                             ],
                             "description": "Null for a delete."
+                          },
+                          "restoreBlock": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "edit_too_old",
+                                  "data_replaced",
+                                  "feature_id_changed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null when the feature can be put back to how it was before this edit (D-181). Otherwise why not: the edit was made before edits could be restored, the layer's data was replaced since, or its feature id column changed."
                           }
                         },
                         "required": [
@@ -4630,7 +4646,8 @@
                           "user",
                           "createdAt",
                           "before",
-                          "after"
+                          "after",
+                          "restoreBlock"
                         ]
                       }
                     },
@@ -4682,6 +4699,346 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/edits/{editId}/restore": {
+      "get": {
+        "operationId": "getLayerEditRestore",
+        "tags": [
+          "Items"
+        ],
+        "summary": "See what a restore would do",
+        "description": "What putting the feature back to its state before the edit would do now (D-181), and the etag to send with it. Changes nothing.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "editId",
+            "in": "path",
+            "required": true,
+            "description": "The edit's id, from the history.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What would happen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "featureId": {
+                      "type": "string",
+                      "description": "The feature id, as text."
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "update",
+                        "insert",
+                        "delete"
+                      ],
+                      "description": "`update` changes the feature, `insert` brings a deleted one back with its id, `delete` removes one that the edit had added."
+                    },
+                    "laterEdits": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Later edits of the feature that the caller can see, undone with this one."
+                    },
+                    "leftOut": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold."
+                    },
+                    "etag": {
+                      "description": "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "featureId",
+                    "action",
+                    "laterEdits",
+                    "leftOut",
+                    "etag"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`edit_not_found`: No such edit in this layer's history (it may be past `KARTA_EDIT_HISTORY_DAYS`), or one with values the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`edit_conflict`: The feature is not as the caller saw it. `current` holds it as it is now, or null when it is gone or outside the caller's row rule. Under a row rule, a feature that is gone can be brought back only by whoever deleted it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "restoreLayerEdit",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Restore a feature",
+        "description": "Puts the feature back to its state before the edit (D-181): its values and exact geometry; a deleted feature comes back with its id, an added one is removed. Fields added to the layer since keep their value. Send the feature's etag in `If-Match`, or `If-None-Match: *` when it is gone. A restore is an edit like any other, so it can be restored too. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "editId",
+            "in": "path",
+            "required": true,
+            "description": "The edit's id, from the history.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The feature as it is now and the layer's new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "description": "The feature id.",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            },
+                            "properties": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {},
+                              "description": "The registered attributes, without the geometry column."
+                            },
+                            "geometry": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "GeoJSON geometry in WGS84; null when the feature has none."
+                            },
+                            "etag": {
+                              "type": "string",
+                              "description": "A hash of the whole row, for `If-Match`."
+                            },
+                            "editable": {
+                              "type": "boolean",
+                              "description": "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit."
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "properties",
+                            "geometry",
+                            "etag",
+                            "editable"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null when the feature was removed."
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The layer's revision after the edit."
+                    },
+                    "leftOut": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold."
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "revision",
+                    "leftOut"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_value`: The table refuses a value (another feature has it and it must be unique, or a field left out cannot be empty); `attribute` names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).\n\n`out_of_scope`: The earlier values are outside the rows the caller may edit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`edit_not_found`: No such edit in this layer's history (it may be past `KARTA_EDIT_HISTORY_DAYS`), or one with values the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`edit_conflict`: The feature is not as the caller saw it. `current` holds it as it is now, or null when it is gone or outside the caller's row rule. Under a row rule, a feature that is gone can be brought back only by whoever deleted it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`etag_required`: Neither `If-Match` nor `If-None-Match: *`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6400,6 +6757,318 @@
           },
           "428": {
             "description": "`etag_required`: No `If-Match` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/items/{fid}/edits": {
+      "get": {
+        "operationId": "listLayerItemEdits",
+        "tags": [
+          "Items"
+        ],
+        "summary": "List a feature's edits",
+        "description": "One feature's edits, newest first, for whoever may edit it (D-181). Only edits made since the layer's data was last replaced, only the fields the layer has now, and, under a row rule, only edits whose values before and after are within it.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Edits per page, 1 to 100; 50 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "`next` of an earlier page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of edits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "edits": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "featureId": {
+                            "type": "string",
+                            "description": "The feature id, as text."
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "insert",
+                              "update",
+                              "delete"
+                            ]
+                          },
+                          "user": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Who saved it; null once that user is deleted."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "before": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "Feature"
+                                  },
+                                  "id": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  },
+                                  "properties": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "geometry": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "id",
+                                  "properties",
+                                  "geometry"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null for an insert."
+                          },
+                          "after": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "Feature"
+                                  },
+                                  "id": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  },
+                                  "properties": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "geometry": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "id",
+                                  "properties",
+                                  "geometry"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null for a delete."
+                          },
+                          "restoreBlock": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "edit_too_old",
+                                  "data_replaced",
+                                  "feature_id_changed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null when the feature can be put back to how it was before this edit (D-181). Otherwise why not: the edit was made before edits could be restored, the layer's data was replaced since, or its feature id column changed."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "featureId",
+                          "action",
+                          "user",
+                          "createdAt",
+                          "before",
+                          "after",
+                          "restoreBlock"
+                        ]
+                      }
+                    },
+                    "next": {
+                      "description": "The cursor of the next page.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "edits",
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown parameter or a limit out of range.\n\n`invalid_cursor`: The cursor is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: No feature with this id now or in the history, or one outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.",
             "content": {
               "application/json": {
                 "schema": {

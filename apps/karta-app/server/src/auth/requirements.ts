@@ -104,6 +104,10 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PATCH", "/layers/:id/items/:fid", user, "write"],
   ["DELETE", "/layers/:id/items/:fid", user, "write"],
   ["GET", "/layers/:id/edits", manage, "read"],
+  // One feature's history, and restoring from it, for whoever may edit it (D-181).
+  ["GET", "/layers/:id/items/:fid/edits", user, "read"],
+  ["GET", "/layers/:id/edits/:editId/restore", user, "read"],
+  ["POST", "/layers/:id/edits/:editId/restore", user, "write"],
 
   // Exports (D-099, D-100): the service checks the layer, and whose an export is.
   ["POST", "/layers/:id/exports", user, "write"],

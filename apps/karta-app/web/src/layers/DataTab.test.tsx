@@ -30,7 +30,7 @@ vi.mock("../map/EditableMap.tsx", () => ({
       key: string;
       draw: boolean;
       geometry: unknown;
-      onChange: (geometry: unknown) => void;
+      onChange: (geometry: unknown, changed: boolean) => void;
     } | null;
   }) => (
     <div>
@@ -51,8 +51,11 @@ vi.mock("../map/EditableMap.tsx", () => ({
       {session && (
         <div data-testid="session">
           session {session.key} {session.draw ? "draw" : "reshape"}
-          <button type="button" onClick={() => session.onChange(MOVED)}>
+          <button type="button" onClick={() => session.onChange(MOVED, true)}>
             Fake draw
+          </button>
+          <button type="button" onClick={() => session.onChange(session.geometry, false)}>
+            Fake undo
           </button>
         </div>
       )}
@@ -704,6 +707,10 @@ describe("DataTab", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Fake draw" }));
       expect(within(form).getByText("Geometry changed")).toBeInTheDocument();
+      // All undone is no change; and then changed after all.
+      await userEvent.click(screen.getByRole("button", { name: "Fake undo" }));
+      expect(within(form).queryByText("Geometry changed")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Fake draw" }));
       const before = calls.filter((call) => call.path === ITEMS).length;
       await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
@@ -721,6 +728,64 @@ describe("DataTab", () => {
       );
       // The saved feature stays selected, with its new geometry.
       expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 9,9,9,9 geometry Point");
+    });
+
+    it("shows the feature's own history and restores from it (D-181)", async () => {
+      let name = "Place 2";
+      const feature = (value: string) => ({
+        type: "Feature",
+        id: 2,
+        properties: { name: value },
+        geometry: null,
+      });
+      const EDIT = {
+        id: "e1",
+        featureId: "2",
+        action: "update",
+        user: { id: "u1", name: "Ada" },
+        createdAt: "2026-12-20T10:00:00Z",
+        before: feature("Before"),
+        after: feature("Place 2"),
+        restoreBlock: null,
+      };
+      const RESTORE = `/api/layers/${layer.id}/edits/e1/restore`;
+      const now = () => item(2, { properties: { name, gid: 2, open: true, tags: null } });
+      const { calls } = renderTab(() => ({ body: page() }), {
+        layer: editable,
+        canAdminister: false,
+        routes: {
+          [`GET ${ITEMS}/2`]: () => ({ body: { item: now() } }),
+          [`GET ${ITEMS}/2/edits`]: { body: { edits: [EDIT], next: null } },
+          [`GET ${RESTORE}`]: {
+            body: { featureId: "2", action: "update", laterEdits: 0, leftOut: [], etag: "x" },
+          },
+          [`POST ${RESTORE}`]: () => {
+            name = "Before";
+            return { body: { item: now(), revision: 5, leftOut: [] } };
+          },
+          [`GET /api/layers/${layer.id}`]: { body: { layer: editable } },
+        },
+      });
+      await userEvent.click(await screen.findByText("Place 2"));
+      const panel = within(await screen.findByRole("region", { name: "Feature 2" }));
+      const toggle = await panel.findByRole("button", { name: "History" });
+      expect(calls.some((call) => call.path.endsWith("/edits"))).toBe(false);
+      await userEvent.click(toggle);
+      const list = await panel.findByRole("list", { name: "Edits of this feature" });
+      expect(list).toHaveTextContent("Ada");
+      expect(list).toHaveTextContent("Before → Place 2");
+      await userEvent.click(within(list).getByRole("button", { name: /^Restore to before/ }));
+      const dialog = within(await screen.findByRole("alertdialog"));
+      await dialog.findByText(/gets the values and shape/);
+      await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+      expect(await screen.findByText("Restored.")).toBeInTheDocument();
+      expect(screen.getByTestId("tiles")).toHaveTextContent("tiles 1");
+      // The panel's own value, above the history.
+      await waitFor(() =>
+        expect(
+          panel.getAllByText("name", { selector: "dt" })[0]?.nextElementSibling,
+        ).toHaveTextContent(/^Before$/),
+      );
     });
 
     it("adds a feature: drawing starts at once, POST with the geometry", async () => {

@@ -255,7 +255,9 @@ describe("FeatureForm", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "Delete feature" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Feature 7 is removed from the layer. This cannot be undone.");
+    expect(dialog).toHaveTextContent(
+      "Feature 7 is removed from the layer. Whoever manages the layer can bring it back from the edit history.",
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete feature" }));
     await waitFor(() =>
       expect(onSaved).toHaveBeenCalledWith({ action: "delete", revision: 10, item: null }),

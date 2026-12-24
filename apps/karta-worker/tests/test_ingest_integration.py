@@ -23,6 +23,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -419,7 +420,7 @@ def test_geopackage_with_two_layers(env: Env) -> None:
     assert set(result) == {"layer_ids", "tables"}
     assert len(result["tables"]) == 2  # the attribute table "notes" is skipped
     rivers, parks = sorted(result["tables"], key=lambda t: not t.startswith("rivers_"))
-    assert rivers.startswith("rivers_") and len(rivers) == len("rivers_") + 4
+    assert rivers.startswith("rivers_") and len(rivers) == len("rivers_") + 12
     assert parks.startswith("parks_area_")
     assert_table_shape(env, rivers, "MultiLineString", 32748)  # source SRID kept
     assert_table_shape(env, parks, "MultiPolygon", 4326)
@@ -587,6 +588,7 @@ def test_same_job_gets_the_same_table_name(env: Env) -> None:
     env.q("UPDATE karta.uploads SET status = 'uploaded', error = NULL WHERE id = %s", upload_id)
     second = env.ingest(upload_id, job_id)
     assert second["tables"] == [vector_ingest.table_name("districts", job_id, 0)]
+    assert re.fullmatch(r"districts_[0-9a-f]{12}", second["tables"][0])
 
 
 def test_cancelled_before_start_does_nothing(env: Env) -> None:

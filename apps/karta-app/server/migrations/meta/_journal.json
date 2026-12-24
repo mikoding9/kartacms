@@ -253,6 +253,13 @@
       "when": 1798068511023,
       "tag": "0035_webhook_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798070749730,
+      "tag": "0036_edit_restore",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,7 @@ Flow (M2 contract):
 4. Detect the vector tables with ``ogrinfo -json``, through ``/vsis3/`` (or
    ``/vsizip//vsis3/``), with only the allowed driver and the hardening in
    :mod:`karta_worker.gdal`.
-5. Load each table with ``ogr2ogr`` into ``<data schema>.<clean name>_<4 hex>``.
+5. Load each table with ``ogr2ogr`` into ``<data schema>.<clean name>_<12 hex>``.
 6. One transaction (D-049): grants, ``karta.register_layer`` per table, upload
    ``done``, job ``succeeded``. If the job was cancelled meanwhile, it rolls back.
 
@@ -145,7 +145,7 @@ class Stopped(Exception):
 
 
 def clean_name(text: str) -> str:
-    """A table-name base: lower-case ``[a-z0-9_]``, starts with a letter, at most 58 chars."""
+    """A table-name base: lower-case ``[a-z0-9_]``, starts with a letter, at most 50 chars."""
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c)).lower()
     text = re.sub(r"[^a-z0-9]+", "_", text).strip("_")
@@ -153,8 +153,8 @@ def clean_name(text: str) -> str:
         text = "layer"
     elif not text[0].isalpha():
         text = f"layer_{text}"
-    # 58 + "_" + 4 hex = 63, PostgreSQL's identifier limit.
-    return text[:58].rstrip("_")
+    # 50 + "_" + 12 hex = 63, PostgreSQL's identifier limit.
+    return text[:50].rstrip("_")
 
 
 def readable_title(text: str) -> str:
@@ -166,9 +166,15 @@ def readable_title(text: str) -> str:
 
 
 def table_suffix(job_id: str, index: int, attempt: int = 0) -> str:
-    """4 hex characters, the same for every retry of the job (contract)."""
+    """12 hex characters, the same for every retry of the job (contract).
+
+    Long enough that the name of a dropped table never comes back: the edit
+    history knows the data an edit was made in by its table's name (D-181). A
+    name from before, with 4, can't come back either: its fifth character from
+    the end is ``_``, which no hex suffix has there.
+    """
     key = f"{job_id}/{index}" if attempt == 0 else f"{job_id}/{index}/{attempt}"
-    return hashlib.sha256(key.encode()).hexdigest()[:4]
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
 def table_name(base: str, job_id: str, index: int, attempt: int = 0) -> str:

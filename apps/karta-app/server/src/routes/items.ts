@@ -6,6 +6,7 @@ import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { CRS84, type ParsedCrs, parseCrs } from "../data/crs.js";
 import { decodeCursor } from "../data/cursor.js";
 import { parseIfMatch } from "../data/edit-input.js";
+import type { SeenFeature } from "../data/history.js";
 import { containsRule, equalityRule, ParamError } from "../data/params.js";
 import { type EditScope, type FeatureQuery, featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
@@ -61,6 +62,16 @@ const PatchBody = z
   .refine((b) => b.properties !== undefined || b.geometry !== undefined, {
     message: "Send properties, a geometry, or both.",
   });
+
+/**
+ * The feature as the caller saw it, for a restore: its etag in `If-Match`, or
+ * `If-None-Match: *` when it was gone. Undefined without either.
+ */
+function seenFeature(c: Context): SeenFeature {
+  const etag = parseIfMatch(c.req.header("if-match"));
+  if (etag !== undefined) return { etag };
+  return c.req.header("if-none-match")?.trim() === "*" ? "gone" : undefined;
+}
 
 const EditsQuery = z.strictObject({
   limit: z.coerce
@@ -329,18 +340,41 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     return c.json(result);
   });
 
-  // The edit log (D-128), for whoever manages the layer (D-169).
-  routes.get("/layers/:id/edits", async (c) => {
+  const editPage = (c: Context) => {
     const query = EditsQuery.safeParse(c.req.query());
     if (!query.success) {
-      return c.json({ error: "invalid_query", message: z.prettifyError(query.error) }, 400);
+      throw new ApiError(400, "invalid_query", z.prettifyError(query.error));
     }
-    return c.json(
-      await editing().edits(c.req.param("id"), {
-        limit: query.data.limit ?? EDITS_DEFAULT_LIMIT,
-        cursor: query.data.cursor,
-      }),
+    return { limit: query.data.limit ?? EDITS_DEFAULT_LIMIT, cursor: query.data.cursor };
+  };
+
+  // The edit log (D-128), for whoever manages the layer (D-169).
+  routes.get("/layers/:id/edits", async (c) =>
+    c.json(await editing().edits(c.req.param("id"), editPage(c))),
+  );
+
+  // One feature's own, for whoever may edit it (D-181); the service checks.
+  routes.get("/layers/:id/items/:fid/edits", async (c) =>
+    c.json(
+      await editing().itemEdits(c.var.user, c.req.param("id"), c.req.param("fid"), editPage(c)),
+    ),
+  );
+
+  routes.get("/layers/:id/edits/:editId/restore", async (c) =>
+    c.json(await editing().restorePlan(c.var.user, c.req.param("id"), c.req.param("editId"))),
+  );
+
+  routes.post("/layers/:id/edits/:editId/restore", async (c) => {
+    const editId = c.req.param("editId");
+    const { featureId, ...result } = await editing().restore(
+      c.var.user,
+      c.req.param("id"),
+      editId,
+      seenFeature(c),
     );
+    // In the audit log it is the feature that was restored, and from which edit.
+    c.set("audit", { entityType: "feature", entityId: featureId, details: { edit: editId } });
+    return c.json(result);
   });
 
   return routes;
@@ -409,6 +443,7 @@ const Editable = z.boolean().meta({
     "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit.",
 });
 
+const EDIT_PARAMS = { id: "The layer's id.", editId: "The edit's id, from the history." };
 const ITEM_PARAMS = { id: "The layer's id.", fid: "The feature id." };
 
 /** One feature for editing (`Item`, D-125). */
@@ -448,6 +483,22 @@ const EditSchema = z.strictObject({
   createdAt: Timestamp,
   before: LoggedFeatureSchema.nullable().meta({ description: "Null for an insert." }),
   after: LoggedFeatureSchema.nullable().meta({ description: "Null for a delete." }),
+  restoreBlock: z.enum(["edit_too_old", "data_replaced", "feature_id_changed"]).nullable().meta({
+    description:
+      "Null when the feature can be put back to how it was before this edit (D-181). Otherwise why not: the edit was made before edits could be restored, the layer's data was replaced since, or its feature id column changed.",
+  }),
+});
+
+const ItemEditSchema = EditSchema.extend({
+  user: z
+    .strictObject({ id: Uuid, name: z.string() })
+    .nullable()
+    .meta({ description: "Who saved it; null once that user is deleted." }),
+});
+
+const LeftOut = z.array(z.string()).meta({
+  description:
+    "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold.",
 });
 
 const AFTER_EDIT =
@@ -494,6 +545,45 @@ const matchErrors: ErrorDoc[] = [
     when: "The feature changed since the etag was read, or is gone. `current` holds it as it is now, or null when it is gone or outside the caller's row rule.",
   },
   { status: 428, code: "etag_required", when: "No `If-Match` header." },
+];
+
+const restoreErrors: ErrorDoc[] = [
+  {
+    status: 403,
+    code: "row_not_editable",
+    when: "The caller reads the feature, but may not edit it (D-166).",
+  },
+  {
+    status: 404,
+    code: "edit_not_found",
+    when: "No such edit in this layer's history (it may be past `KARTA_EDIT_HISTORY_DAYS`), or one with values the caller cannot read.",
+  },
+  {
+    status: 409,
+    code: "data_replaced",
+    when: "The layer's data was replaced after the edit (`restoreBlock` says so).",
+  },
+  { status: 409, code: "edit_too_old", when: "The edit was made before edits could be restored." },
+  {
+    status: 409,
+    code: "feature_id_changed",
+    when: "The layer's feature id column was changed after the edit.",
+  },
+  {
+    status: 409,
+    code: "srid_changed",
+    when: "The layer's coordinate system was changed after the edit.",
+  },
+  {
+    status: 409,
+    code: "nothing_to_restore",
+    when: "The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+  },
+  {
+    status: 412,
+    code: "edit_conflict",
+    when: "The feature is not as the caller saw it. `current` holds it as it is now, or null when it is gone or outside the caller's row rule. Under a row rule, a feature that is gone can be brought back only by whoever deleted it.",
+  },
 ];
 
 const valueErrors: ErrorDoc[] = [
@@ -715,6 +805,117 @@ export const itemDocs: RouteDoc[] = [
       { status: 400, code: "invalid_query", when: "An unknown parameter or a limit out of range." },
       { status: 400, code: "invalid_cursor", when: "The cursor is not valid." },
       { status: 404, code: "layer_not_found", when: "No such layer." },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/items/:fid/edits",
+    operationId: "listLayerItemEdits",
+    tag: "Items",
+    summary: "List a feature's edits",
+    description:
+      "One feature's edits, newest first, for whoever may edit it (D-181). Only edits made since the layer's data was last replaced, only the fields the layer has now, and, under a row rule, only edits whose values before and after are within it.",
+    auth: "user",
+    internal: true,
+    params: ITEM_PARAMS,
+    query: EditsQuery,
+    responses: {
+      200: {
+        description: "A page of edits.",
+        schema: z.strictObject({
+          edits: z.array(ItemEditSchema),
+          next: z.string().nullable().meta({ description: "The cursor of the next page." }),
+        }),
+      },
+    },
+    errors: [
+      { status: 400, code: "invalid_query", when: "An unknown parameter or a limit out of range." },
+      { status: 400, code: "invalid_cursor", when: "The cursor is not valid." },
+      ...writeErrors.filter((e) => !["invalid_body", "replace_active"].includes(e.code)),
+      {
+        status: 403,
+        code: "row_not_editable",
+        when: "The caller reads the feature, but may not edit it (D-166).",
+      },
+      {
+        status: 404,
+        code: "item_not_found",
+        when: "No feature with this id now or in the history, or one outside the caller's row rule.",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/edits/:editId/restore",
+    operationId: "getLayerEditRestore",
+    tag: "Items",
+    summary: "See what a restore would do",
+    description:
+      "What putting the feature back to its state before the edit would do now (D-181), and the etag to send with it. Changes nothing.",
+    auth: "user",
+    internal: true,
+    params: EDIT_PARAMS,
+    responses: {
+      200: {
+        description: "What would happen.",
+        schema: z.strictObject({
+          featureId: z.string().meta({ description: "The feature id, as text." }),
+          action: z.enum(["update", "insert", "delete"]).meta({
+            description:
+              "`update` changes the feature, `insert` brings a deleted one back with its id, `delete` removes one that the edit had added.",
+          }),
+          laterEdits: z.number().int().meta({
+            description:
+              "Later edits of the feature that the caller can see, undone with this one.",
+          }),
+          leftOut: LeftOut,
+          etag: z.string().nullable().meta({
+            description:
+              "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",
+          }),
+        }),
+      },
+    },
+    errors: [...writeErrors.filter((e) => e.code !== "invalid_body"), ...restoreErrors],
+  },
+  {
+    method: "post",
+    path: "/layers/:id/edits/:editId/restore",
+    operationId: "restoreLayerEdit",
+    tag: "Items",
+    summary: "Restore a feature",
+    description: `Puts the feature back to its state before the edit (D-181): its values and exact geometry; a deleted feature comes back with its id, an added one is removed. Fields added to the layer since keep their value. Send the feature's etag in \`If-Match\`, or \`If-None-Match: *\` when it is gone. A restore is an edit like any other, so it can be restored too. ${AFTER_EDIT}`,
+    auth: "user",
+    internal: true,
+    params: EDIT_PARAMS,
+    responses: {
+      200: {
+        description: "The feature as it is now and the layer's new revision.",
+        schema: z.strictObject({
+          item: ItemSchema.nullable().meta({ description: "Null when the feature was removed." }),
+          revision: z.number().int().meta({ description: "The layer's revision after the edit." }),
+          leftOut: LeftOut,
+        }),
+      },
+    },
+    errors: [
+      ...writeErrors.filter((e) => e.code !== "invalid_body"),
+      ...restoreErrors,
+      {
+        status: 400,
+        code: "invalid_value",
+        when: "The table refuses a value (another feature has it and it must be unique, or a field left out cannot be empty); `attribute` names it.",
+      },
+      {
+        status: 403,
+        code: "out_of_scope",
+        when: "The earlier values are outside the rows the caller may edit.",
+      },
+      {
+        status: 428,
+        code: "etag_required",
+        when: "Neither `If-Match` nor `If-None-Match: *`.",
+      },
     ],
   },
 ];

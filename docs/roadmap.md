@@ -335,6 +335,14 @@ Published data stays fresh without anyone reloading it, and other systems hear o
 1. A schedule per layer: reload from an address, or refresh a registered table.
 2. Webhooks with signed messages, retries and a list of deliveries.
 
+## Milestone 34: restore a feature, undo while drawing
+
+A mistake in one feature is easy to put right (D-181).
+
+1. Restore from the edit history, and a history per feature.
+2. How long the history is kept.
+3. Undo and redo while drawing.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

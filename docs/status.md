@@ -199,6 +199,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - An uploaded layer reloads from a web address on a schedule or on request; a registered table is refreshed on the same schedules. karta-app downloads through the outbound guard and runs the usual replace.
 - Webhooks tell other systems of changed layers and maps and of failed jobs, signed and retried. [`webhooks.md`](webhooks.md)
 
+**Milestone 34: restore a feature, undo while drawing** (D-181)
+- Each edit in the history can be undone, for a changed, added or deleted feature. A restore is an ordinary edit: it needs `write`, follows row rules and stands in the history itself.
+- A feature's own history is in its panel. `KARTA_EDIT_HISTORY_DAYS` says how long the history is kept.
+- Undo and redo step through a shape's points before it is saved.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -211,7 +216,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - In a large published point layer, a low zoom's tiles hold only some of the points, and a map filter picks from those. Zoom in to see all that match. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
-- Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. The edit log is never pruned. [D-125, D-126, D-128]
+- Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. An edit from before the data was replaced can't be restored, because its feature belongs to the old file. [D-125, D-126, D-128, D-181]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]

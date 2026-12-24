@@ -384,7 +384,7 @@ Reason: the logic existed only in TypeScript. Reimplementing it in Python would 
 - Only the allowed GDAL drivers may open an upload. VRT and other drivers that can reference other files or URLs are refused, network access is off for these runs, and each run has a timeout.
 - A file with several vector tables becomes one layer per table, from one job.
 - The source SRID is kept; the tile engine transforms the tile envelope. A table without a CRS fails the job with a clear error, except GeoJSON, which is WGS84 by definition.
-- Tables in `karta_data` are named from the cleaned file or table name plus a short suffix, for example `rivers_3f9a`.
+- Tables in `karta_data` are named from the cleaned file or table name plus a suffix of 12 hex characters, for example `rivers_3f9a51c07be2`. No name is used twice, so the edit history can tell a table by it ([D-181](#d-181)).
 
 Reason: GDAL opens almost anything, including formats that read other local files or fetch URLs. Users who query the database directly should still recognise the tables.
 
@@ -1673,3 +1673,14 @@ Reason: published data goes stale because reloading it is a chore. The guard and
 - Order is not promised; the receiver can use the id and time.
 
 Reason: other systems should not have to ask Karta every minute whether something changed.
+
+## Decisions from the Milestone 34 plan
+
+<a id="d-181"></a>
+**D-181. One feature can be put back to how it was. Refines [D-128](#d-128).**
+- From the edit history, each edit offers "Restore": the feature gets the values and shape it had before that edit; a deleted feature comes back with its id. Later edits of that feature are undone with it, and the dialog says how many.
+- **A restore is an edit:** it needs the `write` permission, follows row rules and the etag check, bumps the revision and stands in the history itself. A field that has gone since is left out, and said so. The rules of D-180 are not applied to a restore.
+- A feature's own history is in its panel, for whoever may edit it. The layer's whole history stays with those who manage it.
+- **Kept for** `KARTA_EDIT_HISTORY_DAYS`, 365 by default, 0 for ever.
+- There are no versions of a whole dataset, and no branches: replacing a file has the earlier files for that.
+- **While drawing,** undo and redo (Ctrl or ⌘ + Z, with Shift to redo, and buttons) step through the shape's points before it is saved.

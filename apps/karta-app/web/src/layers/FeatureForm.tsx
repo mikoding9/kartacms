@@ -276,7 +276,8 @@ export function FeatureForm({
         busy={deleting}
         onConfirm={() => void remove()}
       >
-        Feature {item?.id} is removed from the layer. This cannot be undone.
+        Feature {item?.id} is removed from the layer. Whoever manages the layer can bring it back
+        from the edit history.
       </ConfirmDialog>
     </form>
   );

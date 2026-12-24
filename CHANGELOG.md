@@ -12,10 +12,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Filters per map** (D-175): a map can show only some rows of a layer. This is for display, not a permission. Layers of `PUT /api/maps/{id}` take `filter`, and the map's search follows it.
 - **Layers that keep themselves up to date** (D-176): an uploaded layer reloads from a web address every hour, day or week, or when you press Reload now. It keeps its styles, permissions and maps, and nothing happens when the file hasn't changed. A registered table is refreshed on the same schedules. Failures show on the layer and in the bell. New setting: `KARTA_SCHEDULE_TIMEOUT_MS`.
 - **Webhooks** (D-177): admins can have Karta tell another system when a layer or map changes or a job fails, with signed messages that are sent again when they fail. See [`docs/webhooks.md`](docs/webhooks.md).
+- **Restore one feature** (D-181): each edit in a layer's history can be undone, which also brings back a deleted feature. A feature has its own history in its panel. Edits made before this version can't be restored. The history is kept for `KARTA_EDIT_HISTORY_DAYS`, 365 by default.
+- **Undo and redo while drawing** (D-181), with buttons and with Ctrl or ⌘ + Z.
 - `GET /api/jobs?routine=false` leaves out successful jobs that nobody started.
 
 ### Fixed
 
+- **Drawing beside the tools:** clicks on the map to the right of the drawing tools were lost.
 - **Published point layers keep their points when zoomed out.** A build dropped most points below its maximum zoom, however few there were: of 60 points, 6 were left at zoom 11. Now points are dropped only where a tile would be too large. Rebuild published point layers to get them back (Layer › Publishing › Rebuild). Files of large point layers get bigger: about three times, in a test with a million points.
 
 ## [0.4.0] - 2026-12-24
