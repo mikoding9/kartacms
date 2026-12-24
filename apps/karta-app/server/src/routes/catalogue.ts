@@ -17,6 +17,12 @@ import { named, Timestamp } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import type { Storage } from "../storage/types.js";
 
+/** PostgreSQL has no NUL in text, and answers one with an error. */
+const searchText = z
+  .string()
+  .max(200)
+  .refine((text) => !text.includes("\0"), "This text holds a NUL character.");
+
 export interface CatalogueRouteDeps {
   catalogue?: Pick<CatalogueService, "search" | "layer" | "thumbnailType"> | undefined;
   settings?: Pick<SettingsService, "catalogue"> | undefined;
@@ -30,11 +36,11 @@ export interface CatalogueRouteDeps {
 const MAX_OFFSET = 100_000;
 
 const CatalogueQuery = z.strictObject({
-  q: z.string().max(200).optional().meta({
+  q: searchText.optional().meta({
     description: "Words to find in the title, description or keywords, ignoring case.",
   }),
   type: z.enum(["map", "layer"]).optional().meta({ description: "Only maps, or only layers." }),
-  keyword: z.string().max(200).optional().meta({
+  keyword: searchText.optional().meta({
     description: "Only items with this keyword, ignoring case.",
   }),
   sort: z.enum(["updated", "title"]).optional().meta({

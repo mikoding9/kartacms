@@ -8,6 +8,7 @@ import { Fragment, useState } from "react";
 import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
+import { keyHint } from "../access/keys.tsx";
 import { formatDateTime } from "../activity/shared.tsx";
 import type { Layer } from "../api/types.ts";
 import { Alert, Badge, Button, IconButton, TableSkeleton } from "../ui/index.tsx";
@@ -161,6 +162,17 @@ function EditRow({ edit, onRestore }: { edit: FeatureEdit; onRestore: (() => voi
             <span title={edit.user.email}>{edit.user.name || edit.user.email}</span>
           ) : (
             <span className="text-neutral-500">Deleted user</span>
+          )}
+          {edit.key && (
+            <span className="block text-xs text-neutral-500">
+              with key “{edit.key.name}”
+              {edit.key.prefix && (
+                <>
+                  {" "}
+                  <span className="font-mono">{keyHint({ prefix: edit.key.prefix })}</span>
+                </>
+              )}
+            </span>
           )}
         </td>
         <td className="py-2 pr-3">

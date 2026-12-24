@@ -190,6 +190,8 @@ describe("viewer pages (D-124)", () => {
       head: '<title>Map</title>\n    <meta name="robots" content="noindex" />',
     });
     expect((await pages(true)("/m/")).status).toBe(404);
+    // A NUL, which PostgreSQL refuses in text.
+    expect((await pages(true)("/m/%00parks")).status).toBe(404);
   });
 
   it("answers 404 for /explore pages while the catalogue is off", async () => {

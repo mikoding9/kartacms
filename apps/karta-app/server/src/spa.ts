@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
 import { injectHead, type ViewerPageResolver } from "./catalogue/pages.js";
+import { pagePolicy } from "./csp.js";
 
 /** Vite's hashed build output: the name changes whenever the content does. */
 const HASHED_ASSETS = "/assets/";
@@ -19,14 +20,14 @@ const VIEWER_PREFIX = "/m/";
 const EXPLORE = "/explore";
 
 /**
- * Framing (D-073): only the viewer may be embedded by other sites; the admin
- * SPA never, which guards against clickjacking. No other CSP yet.
+ * The security headers of a page (D-182). Only the viewer may be embedded by
+ * other sites; the admin SPA never, which guards against clickjacking (D-073).
  */
-export const VIEWER_FRAMING = { "Content-Security-Policy": "frame-ancestors *" };
-export const ADMIN_FRAMING = {
-  "Content-Security-Policy": "frame-ancestors 'none'",
+const viewerHeaders = (html: string) => ({ "Content-Security-Policy": pagePolicy(html, "*") });
+const adminHeaders = (html: string) => ({
+  "Content-Security-Policy": pagePolicy(html, "'none'"),
   "X-Frame-Options": "DENY",
-};
+});
 
 function setHeaders(c: Context, headers: Record<string, string>): void {
   for (const [name, value] of Object.entries(headers)) c.header(name, value);
@@ -61,6 +62,9 @@ export function mountSpa(
   const indexHtml = readFileSync(indexFile, "utf8");
   const viewerFile = join(webDist, "viewer.html");
   const viewerHtml = existsSync(viewerFile) ? readFileSync(viewerFile, "utf8") : undefined;
+  // Worked out once, from the files as built: the head tags added later hold no script.
+  const adminPage = adminHeaders(indexHtml);
+  const viewerPage = viewerHeaders(viewerHtml ?? "");
   app.use(
     "*",
     serveStatic({
@@ -70,8 +74,8 @@ export function mountSpa(
           path.includes(HASHED_ASSETS) && !path.endsWith("index.html") && !path.endsWith(".html");
         c.header("Cache-Control", hashed ? IMMUTABLE : REVALIDATE);
         // The HTML pages themselves, when asked for by name or as "/".
-        if (path.endsWith("viewer.html")) setHeaders(c, VIEWER_FRAMING);
-        else if (path.endsWith(".html")) setHeaders(c, ADMIN_FRAMING);
+        if (path.endsWith("viewer.html")) setHeaders(c, viewerPage);
+        else if (path.endsWith(".html")) setHeaders(c, adminPage);
       },
     }),
   );
@@ -90,7 +94,7 @@ export function mountSpa(
   app.get("*", (c) => {
     if (looksLikeFile(c.req.path)) return c.text("Not found", 404);
     c.header("Cache-Control", REVALIDATE);
-    setHeaders(c, ADMIN_FRAMING);
+    setHeaders(c, adminPage);
     return c.html(indexHtml);
   });
 
@@ -99,7 +103,7 @@ export function mountSpa(
       return c.text("The map viewer is not built here.", 404);
     }
     c.header("Cache-Control", REVALIDATE);
-    setHeaders(c, VIEWER_FRAMING);
+    setHeaders(c, viewerPage);
     if (!pages) return c.html(viewerHtml, status);
     const page = await pages(c.req.path);
     // /m and /m/ stay 404 whatever the page says.

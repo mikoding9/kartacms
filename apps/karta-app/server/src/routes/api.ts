@@ -17,6 +17,7 @@ import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
 import type { ThumbnailService } from "../catalogue/thumbnails.js";
+import { guardHtml } from "../csp.js";
 import type { DataService } from "../data/service.js";
 import type { FeatureEditService } from "../data/write.js";
 import { apiErrorResponse } from "../errors.js";
@@ -180,7 +181,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       await next();
     });
   }
-  api.on(["GET", "POST"], "/auth/*", (c) => deps.authHandler(c.req.raw));
+  api.on(["GET", "POST"], "/auth/*", async (c) => guardHtml(await deps.authHandler(c.req.raw)));
   // A map key has no user: its exchange comes before the guards (D-072).
   api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
   // Invite and reset links: the user has no session yet (D-082).

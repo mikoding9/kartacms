@@ -78,6 +78,18 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, KARTA_AUTH_SECRET: "short" })).toThrow(/KARTA_AUTH_SECRET/);
   });
 
+  it("takes a metrics token of 16 characters or more, and never quotes a refused one (D-183)", () => {
+    expect(loadConfig(base).metricsToken).toBeUndefined();
+    expect(loadConfig({ ...base, KARTA_METRICS_TOKEN: "" }).metricsToken).toBeUndefined();
+    const shortest = "m".repeat(16);
+    expect(loadConfig({ ...base, KARTA_METRICS_TOKEN: shortest }).metricsToken).toBe(shortest);
+    for (const token of [shortest.slice(1), "a token with spaces in it"]) {
+      const run = () => loadConfig({ ...base, KARTA_METRICS_TOKEN: token });
+      expect(run).toThrow(/KARTA_METRICS_TOKEN/);
+      expect(run).not.toThrow(token);
+    }
+  });
+
   it("refuses a missing public storage URL", () => {
     const { KARTA_PUBLIC_STORAGE_URL: _, ...rest } = base;
     expect(() => loadConfig(rest)).toThrow(/KARTA_PUBLIC_STORAGE_URL/);

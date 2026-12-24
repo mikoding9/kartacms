@@ -27,6 +27,11 @@ export interface FeatureEdit {
   action: EditAction;
   /** Null once the user is deleted; their edits stay. */
   user: { id: string; name: string /** Only in the layer's history. */; email?: string } | null;
+  /**
+   * The API key it was saved with, as it was then: kept when the key is gone, null
+   * for a session. The prefix is only in the layer's history.
+   */
+  key: { name: string; prefix?: string } | null;
   createdAt: string;
   /** Null for an insert. */
   before: EditFeature | null;

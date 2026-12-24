@@ -136,7 +136,11 @@ export function proxyCacheControl(upstream: string | null, publicRead: boolean):
 
 function baseHeaders(publicRead: boolean, extraVary: string[] = []): Record<string, string> {
   const vary = [...(publicRead ? [] : ["Authorization"]), ...extraVary];
-  return vary.length ? { Vary: vary.join(", ") } : {};
+  return {
+    // Someone else's bytes from our own origin, which the pages' policy trusts for scripts (D-182).
+    "X-Content-Type-Options": "nosniff",
+    ...(vary.length ? { Vary: vary.join(", ") } : {}),
+  };
 }
 
 /** The empty answer for a tile upstream does not have: 204 vector, 404 raster. */

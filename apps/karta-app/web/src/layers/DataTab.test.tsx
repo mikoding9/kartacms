@@ -749,6 +749,7 @@ describe("DataTab", () => {
         featureId: "2",
         action: "update",
         user: { id: "u1", name: "Ada" },
+        key: { name: "Nightly" },
         createdAt: "2026-12-20T10:00:00Z",
         before: feature("Before"),
         after: feature("Place 2"),
@@ -779,6 +780,7 @@ describe("DataTab", () => {
       await userEvent.click(toggle);
       const list = await panel.findByRole("list", { name: "Edits of this feature" });
       expect(list).toHaveTextContent("Ada");
+      expect(list).toHaveTextContent("with key “Nightly”");
       expect(list).toHaveTextContent("Before → Place 2");
       await userEvent.click(within(list).getByRole("button", { name: /^Restore to before/ }));
       const dialog = within(await screen.findByRole("alertdialog"));

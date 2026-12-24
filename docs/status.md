@@ -209,6 +209,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A feature's own history is in its panel. `KARTA_EDIT_HISTORY_DAYS` says how long the history is kept.
 - Undo and redo step through a shape's points before it is saved.
 
+**Milestone 35: hardening** (D-182, D-183)
+- Every page has a Content Security Policy: scripts only from Karta itself, and no page but the map viewer can be framed. Pictures, tiles and files may still come from any http(s) address.
+- `GET /api/metrics` for Prometheus, once `KARTA_METRICS_TOKEN` is set. `docs/operations.md` has alerts to start from.
+- More changes are tried again after a database deadlock.
+- The edit history names the API key an edit was made with.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -300,7 +306,6 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Security hardening
 
-- No Content Security Policy on the app site; MapLibre needs workers and `blob:` URLs, which a policy must allow. [`deploy/caddy/Caddyfile:36`; `docs/architecture/05-deployment.md:45`; `SECURITY.md`]
 - Single sign-on (D-137, D-167): one provider; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it.
 - Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]

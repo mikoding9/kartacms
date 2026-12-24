@@ -102,7 +102,9 @@ export function injectHead(html: string, head: string): string {
 function segment(text: string | undefined): string | undefined {
   if (!text) return undefined;
   try {
-    return decodeURIComponent(text);
+    const name = decodeURIComponent(text);
+    // PostgreSQL has no NUL in text, so nothing is called that.
+    return name.includes("\0") ? undefined : name;
   } catch {
     return undefined;
   }

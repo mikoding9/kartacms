@@ -1,0 +1,125 @@
+/**
+ * `GET /api/metrics` (D-183), in Prometheus form, for whoever has
+ * KARTA_METRICS_TOKEN. No label holds a name, an address or a key: only route
+ * patterns, methods, statuses and fixed words, so the number of series is bounded.
+ */
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Context, MiddlewareHandler } from "hono";
+import type { CatalogCache } from "../catalog/cache.js";
+import type { ServerRole } from "../config.js";
+import type { Db } from "../db/client.js";
+import { errorJson } from "../errors.js";
+import { VERSION } from "../version.js";
+import { createSourceReader, databaseSources } from "./database.js";
+import { createProcessMetrics } from "./process.js";
+import { type CountTile, createRequestMetrics } from "./requests.js";
+import { type Family, METRICS_TYPE, metricsText } from "./text.js";
+
+export interface Metrics {
+  /** Counts and times every request; mounted before everything else. */
+  middleware: MiddlewareHandler;
+  /** For the tile routes. */
+  countTile: CountTile;
+  handler: (c: Context) => Promise<Response>;
+}
+
+export interface MetricsOptions {
+  token: string;
+  role: ServerRole;
+  db: Db;
+  catalog: Pick<CatalogCache, "ageMs" | "listening">;
+  log: (message: string) => void;
+}
+
+/** Digests, so that neither the time nor the length tells how close a guess is. */
+const digest = (text: string) => createHash("sha256").update(text).digest();
+
+/** Whether the request carries the token as a bearer token, in constant time. */
+export function bearerMatches(expected: Buffer, authorization: string | undefined): boolean {
+  const given = /^bearer +(\S+)$/i.exec(authorization?.trim() ?? "")?.[1];
+  return timingSafeEqual(expected, digest(given ?? "")) && given !== undefined;
+}
+
+export function createMetrics(options: MetricsOptions): Metrics {
+  const { role, db, catalog } = options;
+  const expected = digest(options.token);
+  const requests = createRequestMetrics();
+  const process = createProcessMetrics();
+  // The replicas with /api run the jobs, schedules and webhooks; a tiles replica
+  // leaves their numbers to them, and its pool to the tiles.
+  const readDatabase =
+    role === "tiles"
+      ? async () => []
+      : createSourceReader(databaseSources(db), { log: options.log });
+
+  function own(): Family[] {
+    const pool = db.$client;
+    const families: Family[] = [
+      {
+        name: "karta_build_info",
+        help: "The version and role of this replica; always 1.",
+        type: "gauge",
+        samples: [{ labels: { version: VERSION, role }, value: 1 }],
+      },
+      {
+        name: "karta_db_pool_connections",
+        help: "Connections of this replica's pool, by state.",
+        type: "gauge",
+        samples: [
+          { labels: { state: "used" }, value: pool.totalCount - pool.idleCount },
+          { labels: { state: "idle" }, value: pool.idleCount },
+        ],
+      },
+      {
+        name: "karta_db_pool_max_connections",
+        help: "The most connections the pool opens.",
+        type: "gauge",
+        samples: [{ value: pool.options.max }],
+      },
+      {
+        name: "karta_db_pool_waiting",
+        help: "Queries waiting for a connection.",
+        type: "gauge",
+        samples: [{ value: pool.waitingCount }],
+      },
+    ];
+    // An api replica keeps no catalogue: it loads one when asked, so its age says nothing.
+    if (role !== "api") {
+      const age = catalog.ageMs();
+      families.push(
+        {
+          name: "karta_catalog_age_seconds",
+          help: "Time since the catalogue in memory was read. It is read again when a request finds it older than KARTA_CATALOG_TTL_SECONDS.",
+          type: "gauge",
+          samples: age === undefined ? [] : [{ value: age / 1000 }],
+        },
+        {
+          name: "karta_catalog_listening",
+          help: "Whether the connection that tells of changes to the catalogue is up.",
+          type: "gauge",
+          samples: [{ value: catalog.listening ? 1 : 0 }],
+        },
+      );
+    }
+    return families;
+  }
+
+  return {
+    middleware: requests.middleware,
+    countTile: requests.countTile,
+    async handler(c) {
+      c.header("Cache-Control", "no-store");
+      if (!bearerMatches(expected, c.req.header("authorization"))) {
+        c.header("WWW-Authenticate", "Bearer");
+        return c.json(
+          errorJson("invalid_token", "Send KARTA_METRICS_TOKEN as a bearer token."),
+          401,
+        );
+      }
+      // Read before the queries below, which use the pool themselves.
+      const families = [...own(), ...requests.families(), ...process()];
+      families.push(...(await readDatabase()));
+      return c.body(metricsText(families), 200, { "Content-Type": METRICS_TYPE });
+    },
+  };
+}

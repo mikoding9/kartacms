@@ -18,6 +18,7 @@ import { InvitePage } from "./auth/InvitePage.tsx";
 import { LoginPage } from "./auth/LoginPage.tsx";
 import { RequireSession } from "./auth/RequireSession.tsx";
 import { DashboardPage } from "./dashboard/DashboardPage.tsx";
+import { zodWithoutEval } from "./docs/zodWithoutEval.ts";
 import { MyExportsPage } from "./exports/MyExportsPage.tsx";
 import { FilesIndex } from "./files/FilesTabs.tsx";
 import { AddLayerPage } from "./layers/AddLayerPage.tsx";
@@ -35,7 +36,10 @@ import { ThemeSync } from "./theme/theme.ts";
 import { Spinner } from "./ui/index.tsx";
 
 /** The API reference brings Scalar; it loads only when someone opens it (D-108). */
-const ApiReferencePage = lazy(() => import("./docs/ApiReferencePage.tsx"));
+const ApiReferencePage = lazy(() => {
+  zodWithoutEval();
+  return import("./docs/ApiReferencePage.tsx");
+});
 
 /**
  * Routes of the admin panel (docs/architecture/07-admin-panel.md). Admin-only

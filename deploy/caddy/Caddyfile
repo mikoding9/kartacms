@@ -33,7 +33,7 @@
 			header Content-Type application/x-protobuf*
 		}
 	}
-	# No Content-Security-Policy yet: MapLibre needs workers and blob: URLs.
+	# karta-app sends the Content-Security-Policy itself (D-182).
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin

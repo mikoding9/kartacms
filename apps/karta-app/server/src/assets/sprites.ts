@@ -8,6 +8,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { type JobJson, type JobRow, type JobService, jobToJson } from "../jobs/service.js";
@@ -246,7 +247,7 @@ export function createSpriteSetService(
       const id = before.id;
       let build: JobRow | undefined;
       try {
-        build = await db.transaction(async (tx) => {
+        build = await transact(db, async (tx) => {
           // The slug stays: styles refer to it.
           await tx
             .update(schema.spriteSets)
@@ -291,7 +292,7 @@ export function createSpriteSetService(
         );
       }
       // Its icons go with it (cascade). Stored files are left for the cleanup task (rule 7).
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         await tx.delete(schema.spriteSets).where(eq(schema.spriteSets.id, id));
         await notifyCatalog(tx, { entity: "sprite_set", id, action: "delete" });
       });
@@ -362,7 +363,7 @@ export function createSpriteSetService(
       );
       let result: { icons: IconRow[]; job: JobRow };
       try {
-        result = await db.transaction(async (tx) => {
+        result = await transact(db, async (tx) => {
           const icons = await tx
             .insert(schema.icons)
             .values(
@@ -404,7 +405,7 @@ export function createSpriteSetService(
       if (!UUID.test(iconId)) throw iconNotFound(iconId);
       let result: { icon: IconRow; job: JobRow };
       try {
-        result = await db.transaction(async (tx) => {
+        result = await transact(db, async (tx) => {
           const [icon] = await tx
             .update(schema.icons)
             .set({ name, updatedAt: new Date() })

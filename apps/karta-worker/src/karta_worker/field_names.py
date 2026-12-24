@@ -68,6 +68,8 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("layers", "contact"): "text for people",
     ("layers", "thumbnail_type"): "a media type",
     ("feature_edits", "source_table"): "a table",
+    ("feature_edits", "key_name"): "an API key",
+    ("feature_edits", "key_prefix"): "an API key",
     ("layer_schedules", "url"): "a web address",
     ("layer_schedules", "header_name"): "a request header",
     ("layer_schedules", "etag"): "an answer's header",

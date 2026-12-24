@@ -527,7 +527,25 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
     expect(refused.body.error).toBe("key_read_only");
     const done = await send(path, { method: "POST", key: await keyOf("write"), headers });
     expect(done).toMatchObject({ status: 200, body: { item: { properties: { name: "A" } } } });
-    expect((await log(id))[0].user.name).toBe("Vic");
+    const [restored, edited] = await log(id);
+    expect(restored.user.name).toBe("Vic");
+    // The log names the key (D-173), a session's edit none.
+    expect(restored.key).toEqual({
+      name: "write",
+      prefix: expect.stringMatching(/^[a-z2-7]{10}$/),
+    });
+    expect(edited.key).toBeNull();
+    // Who only edits sees names here, neither an address nor a key's prefix.
+    const own = await send(`/layers/${id}/items/1/edits`, { as: vic });
+    expectDocumented("listLayerItemEdits", 200, own.body);
+    expect(own.body.edits[0]).toMatchObject({
+      user: { id: vic.id, name: "Vic" },
+      key: { name: "write" },
+    });
+    expect(own.body.edits[0].key).toEqual({ name: "write" });
+    // And keeps the name when the key is gone.
+    await sql("delete from karta.api_keys");
+    expect((await log(id))[0].key.name).toBe("write");
   });
 
   it("purges or rebuilds as any edit does", async () => {

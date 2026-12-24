@@ -223,6 +223,12 @@ const EXPECTED: Record<string, string> = {
   listAuditEvents: "admin_required admin_required admin_required admin_required admin_required 2xx",
 };
 
+/**
+ * All of `/api` but the metrics, which are mounted before it and take a token of
+ * their own instead of a person (D-183): `metrics/metrics.test.ts`.
+ */
+const ROUTES = API_GROUP.routes.filter((r) => r.operationId !== "metrics");
+
 /** Routes that ask for no session: the same for everyone, signed out too. */
 const PUBLIC: Record<string, number> = {
   apiHealth: 200,
@@ -346,7 +352,7 @@ const TILES = "https://tiles.example/{z}/{x}/{y}.png";
 
 describe("the table", () => {
   it("has a row for every operation, and no other", () => {
-    const operations = API_GROUP.routes.map((r) => r.operationId).sort();
+    const operations = ROUTES.map((r) => r.operationId).sort();
     expect([...Object.keys(EXPECTED), ...Object.keys(PUBLIC)].sort()).toEqual(operations);
     for (const [id, row] of Object.entries(EXPECTED)) {
       expect(row, id).toMatch(/^([a-z0-9_]+ ){5}[a-z0-9_]+$/);
@@ -358,9 +364,9 @@ describe("the table", () => {
   });
 
   it("looks into every list that the outsider gets", () => {
-    const lists = API_GROUP.routes
-      .map((r) => r.operationId)
-      .filter((id) => id.startsWith("list") && EXPECTED[id]?.split(" ")[3] === "2xx");
+    const lists = ROUTES.map((r) => r.operationId).filter(
+      (id) => id.startsWith("list") && EXPECTED[id]?.split(" ")[3] === "2xx",
+    );
     expect([...Object.keys(LISTS), ...SHARED_LISTS].sort()).toEqual(lists.sort());
   });
 });
@@ -866,7 +872,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     return person ? code : String(res.status);
   }
 
-  for (const route of API_GROUP.routes) {
+  for (const route of ROUTES) {
     const row = EXPECTED[route.operationId];
     const open = PUBLIC[route.operationId];
     it(`${route.method.toUpperCase()} ${route.path}`, async () => {
@@ -891,7 +897,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
 
   for (const [operationId, row] of Object.entries(OWN)) {
     it(`${operationId}, of their own`, async () => {
-      const route = API_GROUP.routes.find((r) => r.operationId === operationId);
+      const route = ROUTES.find((r) => r.operationId === operationId);
       if (!route) throw new Error(`no route ${operationId}`);
       const got: string[] = [];
       for (const person of PEOPLE) got.push(await call(route, person, true));
@@ -900,7 +906,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
   }
 
   describe.each(ACCESS)("with a %s key (D-172)", (access) => {
-    for (const route of API_GROUP.routes) {
+    for (const route of ROUTES) {
       it(`${route.method.toUpperCase()} ${route.path}`, async () => {
         if (PUBLIC[route.operationId] !== undefined) {
           const res = await api.app.request(`/api${route.path.replace(":token", "nope")}`, {
@@ -927,7 +933,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
 
     for (const [operationId, row] of Object.entries(OWN)) {
       it(`${operationId}, of their own`, async () => {
-        const route = API_GROUP.routes.find((r) => r.operationId === operationId);
+        const route = ROUTES.find((r) => r.operationId === operationId);
         if (!route) throw new Error(`no route ${operationId}`);
         const got: string[] = [];
         for (const person of PEOPLE) got.push(await call(route, person, true, access));
@@ -964,7 +970,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
   describe("what the outsider's answers hold", () => {
     for (const [operationId, { queries, all, shows, titled }] of Object.entries(LISTS)) {
       it(`${operationId}: nothing of others, which an admin finds there`, async () => {
-        const route = API_GROUP.routes.find((r) => r.operationId === operationId);
+        const route = ROUTES.find((r) => r.operationId === operationId);
         const totals: number[] = [];
         for (const query of queries) {
           const { text } = await ask("get", `${route?.path}${query}`, "outsider");

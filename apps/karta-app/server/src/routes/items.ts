@@ -480,6 +480,10 @@ const EditSchema = z.strictObject({
     .strictObject({ id: Uuid, name: z.string(), email: z.string() })
     .nullable()
     .meta({ description: "Who saved it; null once that user is deleted." }),
+  key: z.strictObject({ name: z.string(), prefix: z.string() }).nullable().meta({
+    description:
+      "The API key it was saved with, by its name and prefix then (D-173); kept when the key is gone. Null for a session.",
+  }),
   createdAt: Timestamp,
   before: LoggedFeatureSchema.nullable().meta({ description: "Null for an insert." }),
   after: LoggedFeatureSchema.nullable().meta({ description: "Null for a delete." }),
@@ -494,6 +498,9 @@ const ItemEditSchema = EditSchema.extend({
     .strictObject({ id: Uuid, name: z.string() })
     .nullable()
     .meta({ description: "Who saved it; null once that user is deleted." }),
+  key: z.strictObject({ name: z.string() }).nullable().meta({
+    description: "The API key it was saved with, by its name then. Null for a session.",
+  }),
 });
 
 const LeftOut = z.array(z.string()).meta({

@@ -62,6 +62,8 @@ export interface EditJson {
   featureId: string;
   action: "insert" | "update" | "delete";
   user: { id: string; name: string; email: string } | null;
+  /** The API key it was made with, by its name and prefix then; null for a session. */
+  key: { name: string; prefix: string } | null;
   createdAt: string;
   before: LoggedFeature | null;
   after: LoggedFeature | null;
@@ -75,9 +77,10 @@ export interface EditJson {
  */
 export type RestoreBlock = "edit_too_old" | "data_replaced" | "feature_id_changed";
 
-/** An edit in a feature's own history: who made it is a name, without the address. */
-export type FeatureEditJson = Omit<EditJson, "user"> & {
+/** An edit in a feature's own history: who and which key are names, without address or prefix. */
+export type FeatureEditJson = Omit<EditJson, "user" | "key"> & {
   user: { id: string; name: string } | null;
+  key: { name: string } | null;
 };
 
 export interface EditPage {
@@ -286,6 +289,8 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         userId: schema.users.id,
         userName: schema.users.name,
         userEmail: schema.users.email,
+        keyName: e.keyName,
+        keyPrefix: e.keyPrefix,
       })
       .from(e)
       .leftJoin(schema.users, eq(schema.users.id, e.userId))
@@ -304,6 +309,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
             r.userId !== null && r.userName !== null && r.userEmail !== null
               ? { id: r.userId, name: r.userName, email: r.userEmail }
               : null,
+          key: r.keyPrefix !== null ? { name: r.keyName ?? "", prefix: r.keyPrefix } : null,
           createdAt: r.createdAt.toISOString(),
           before: (r.before ?? null) as LoggedFeature | null,
           after: (r.after ?? null) as LoggedFeature | null,
@@ -540,9 +546,10 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
             };
           return {
             next: result.next,
-            edits: result.edits.map(({ user: by, ...edit }) => ({
+            edits: result.edits.map(({ user: by, key, ...edit }) => ({
               ...edit,
               user: by && { id: by.id, name: by.name },
+              key: key && { name: key.name },
               before: shown(edit.before),
               after: shown(edit.after),
             })),

@@ -24,6 +24,7 @@ function edit(overrides: Partial<FeatureEdit>): FeatureEdit {
     featureId: "7",
     action: "update",
     user: { id: "u1", name: "Ada Admin", email: "ada@example.org" },
+    key: null,
     createdAt: "2026-12-20T10:00:00Z",
     before: feature(7, { name: "Old", population: 10 }),
     after: feature(7, { name: "New", population: 10 }),
@@ -63,6 +64,16 @@ function renderHistory(routes = {}, layer: Partial<typeof LAYER> = {}) {
 const card = async () => within(await screen.findByRole("region", { name: "Edit history" }));
 
 describe("Edit history", () => {
+  it("names the API key beside the person, only where there was one", async () => {
+    const keyed = edit({ key: { name: "Nightly", prefix: "abcdefghij" } });
+    renderHistory({ [`GET ${PATH}`]: { body: { edits: [keyed, FIRST[1]], next: null } } });
+    const history = await card();
+    const row = await history.findByRole("row", { name: "Changed feature 7" });
+    expect(within(row).getByText("Ada Admin")).toBeInTheDocument();
+    expect(row).toHaveTextContent("with key “Nightly” karta_abcdefghij_…");
+    expect(history.getByRole("row", { name: "Added feature 8" })).not.toHaveTextContent("key");
+  });
+
   it("lists edits with time, user, action and feature id", async () => {
     renderHistory();
     const history = await card();

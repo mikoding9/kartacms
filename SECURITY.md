@@ -32,6 +32,6 @@ Anything that breaks the guarantees kartaCMS makes, for example:
 - Problems that need the operator to have weakened a protection on purpose, such as listing a host in `KARTA_PROXY_ALLOW_PRIVATE` and then reaching it.
 - Anything an admin can do: admins are trusted with the whole instance.
 - Denial of service by sheer volume against a deployment without rate limiting in front of it (kartaCMS limits only sign-in, the auth endpoints and forgot password; D-121).
-- Missing hardening headers without a demonstrated attack (there is no Content Security Policy yet; see `docs/architecture/05-deployment.md`).
+- Missing hardening headers without a demonstrated attack (for the Content Security Policy, see `docs/architecture/05-deployment.md`).
 
 Thank you for helping keep kartaCMS and its users safe.
