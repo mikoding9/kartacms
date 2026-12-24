@@ -27,6 +27,7 @@ const layer = {
     { name: "tags", type: "text[]" },
   ],
 };
+const TEMPLATE = "https://photos.example.com/{value}.jpg";
 const raster = { ...layer, kind: "raster" as const, sourceType: "upload" as const };
 const remote = { ...layer, sourceType: "remote" as const };
 const Body = z.strictObject({
@@ -41,6 +42,7 @@ describe("field settings (D-158)", () => {
         { name: "area", format: { decimals: 0, thousands: true, prefix: "~", suffix: " ha" } },
         { name: "seen", format: { date: "iso" } },
         { name: "name", display: "image" },
+        { name: "id", display: "image", template: TEMPLATE },
         { name: "tags", label: "Tags", popup: false },
       ]),
     ).toBeUndefined();
@@ -55,6 +57,11 @@ describe("field settings (D-158)", () => {
     [[{ name: "id", format: { date: "iso" } }], "id", "for dates and timestamps"],
     [[{ name: "seen", format: { suffix: "x" } }], "seen", "for numbers"],
     [[{ name: "tags", display: "link" }], "tags", "only text can"],
+    [[{ name: "id", display: "link" }], "id", "needs an address"],
+    [[{ name: "id", display: "markdown" }], "id", "only text can"],
+    [[{ name: "area", display: "link", template: TEMPLATE }], "area", "only text can"],
+    [[{ name: "name", template: TEMPLATE }], "name", "Only a link or an image"],
+    [[{ name: "name", display: "link", template: "https://{value}/" }], "name", "after the host"],
   ])("refuses %j", (fields, attribute, message) => {
     const problem = fieldsProblem(layer, fields);
     expect(problem?.attribute).toBe(attribute);
@@ -95,7 +102,8 @@ describe("field settings (D-158)", () => {
     [{ format: { decimals: 1.5 } }, "decimals must be a whole number"],
     [{ format: { decimals: 11 } }, "decimals must be a whole number"],
     [{ format: { date: "full" } }, "date must be short"],
-    [{ display: "video" }, "display must be link or image"],
+    [{ template: "x".repeat(501) }, "template must be 1 to 500"],
+    [{ display: "video" }, "display must be link, image or markdown"],
     [{ colour: "red" }, "colour"],
     [{ format: { colour: "red" } }, "colour"],
   ])("names the attribute of a shape error: %j", (settings, message) => {
@@ -133,6 +141,20 @@ describe("field settings (D-158)", () => {
     ]);
     expect(popupTitleOf({ ...layer, popupTitle: "gone" })).toBeNull();
     expect(popupTitleOf({ ...layer, popupTitle: "name" })).toBe("name");
+  });
+
+  it("views templates and Markdown while they suit the type, and readers get them too", () => {
+    const fields: LayerField[] = [
+      { name: "id", display: "link", template: TEMPLATE },
+      { name: "name", display: "markdown" },
+      { name: "area", display: "link", template: TEMPLATE },
+    ];
+    expect(fieldViews({ ...layer, fields })).toEqual([
+      { ...fields[0], kind: "number" },
+      { ...fields[1], kind: "text" },
+      { name: "area", kind: "number" },
+    ]);
+    expect(readersFields(fields)).toEqual(fields);
   });
 
   it("orders attributes for the catalogue: configured first, then table order", () => {

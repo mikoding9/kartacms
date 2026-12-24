@@ -1,0 +1,128 @@
+/* A Markdown field (markdown.ts), in popups and in the panel. */
+.karta-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+}
+
+/* Until it is drawn, and when it can't be: as it was written. */
+.karta-markdown-plain {
+  white-space: pre-wrap;
+}
+
+.karta-markdown > :first-child,
+.karta-markdown :is(blockquote, li) > :first-child {
+  margin-top: 0;
+}
+
+.karta-markdown > :last-child,
+.karta-markdown :is(blockquote, li) > :last-child {
+  margin-bottom: 0;
+}
+
+.karta-markdown :is(p, ul, ol, blockquote, pre, .karta-markdown-table) {
+  margin: 0.5em 0;
+}
+
+.karta-markdown :is(h4, h5, h6) {
+  margin: 0.75em 0 0.25em;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.karta-markdown h4 {
+  font-size: 1.125em;
+}
+
+.karta-markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+
+.karta-markdown ul {
+  list-style: disc;
+}
+
+.karta-markdown ol {
+  list-style: decimal;
+}
+
+.karta-markdown :is(ul, ol):not(.karta-markdown-loose) > li > :is(p, ul, ol) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.karta-markdown blockquote {
+  padding-left: 0.75em;
+  border-left: 3px solid var(--color-neutral-300);
+  color: var(--color-neutral-600);
+}
+
+.karta-markdown hr {
+  margin: 0.75em 0;
+  border: 0;
+  border-top: 1px solid var(--color-neutral-300);
+}
+
+.karta-markdown strong {
+  font-weight: 600;
+}
+
+.karta-markdown em {
+  font-style: italic;
+}
+
+.karta-markdown a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+
+.karta-markdown a:focus-visible {
+  border-radius: 0.125rem;
+  outline: 2px solid var(--color-primary-600);
+}
+
+.karta-markdown code {
+  padding: 0.1em 0.25em;
+  border-radius: 0.25rem;
+  background: var(--color-neutral-100);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.9em;
+}
+
+/* Wide tables and code scroll by themselves. */
+.karta-markdown :is(pre, .karta-markdown-table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.karta-markdown pre {
+  padding: 0.5em 0.75em;
+  border-radius: 0.25rem;
+  background: var(--color-neutral-100);
+}
+
+.karta-markdown pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.karta-markdown table {
+  border-collapse: collapse;
+}
+
+.karta-markdown :is(th, td) {
+  min-width: 3rem;
+  padding: 0.25em 0.5em;
+  border: 1px solid var(--color-neutral-200);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.karta-markdown th {
+  background: var(--color-neutral-50);
+  font-weight: 600;
+}

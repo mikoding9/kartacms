@@ -21,8 +21,18 @@ import type {
   Layer,
   LayerAttribute,
 } from "../api/types.ts";
-import { fieldLabel } from "../fields/layerFields.ts";
-import { Alert, Button, Checkbox, ConfirmDialog, Input, Select } from "../ui/index.tsx";
+import { fieldLabel, fieldViews } from "../fields/layerFields.ts";
+import { MarkdownText } from "../fields/MarkdownText.tsx";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Input,
+  Select,
+  Toggle,
+  ToggleGroup,
+} from "../ui/index.tsx";
 import { FieldName } from "./FieldName.tsx";
 import { useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes } from "./fieldText.ts";
@@ -87,6 +97,9 @@ export function FeatureForm({
   const editable = attributes.filter((attribute) => attribute.name !== featureId);
   // The form is mounted again for another item (its key), so the first values hold.
   const rules = layerRules(layer, featureId);
+  const markdown = new Set(
+    fieldViews(layer).flatMap(({ name, display }) => (display === "markdown" ? [name] : [])),
+  );
   // The defaults this form opened with and shows, as the rules hold them.
   const [defaults] = useState(
     () => new Map([...rules].map(([name, own]) => [name, own.default] as const)),
@@ -291,6 +304,8 @@ export function FeatureForm({
                 attribute={attribute}
                 input={fieldInput(attribute)}
                 rules={rules.get(attribute.name)}
+                markdown={markdown.has(attribute.name)}
+                refusals={refusals}
                 was={initial[attribute.name]?.empty === false ? initial[attribute.name]?.text : ""}
                 field={draft[attribute.name] ?? { text: "", empty: true }}
                 error={fieldErrors[attribute.name]}
@@ -409,6 +424,8 @@ function AttributeField({
   attribute,
   input,
   rules,
+  markdown,
+  refusals,
   was = "",
   field,
   error,
@@ -418,6 +435,10 @@ function AttributeField({
   attribute: LayerAttribute;
   input: FieldInput;
   rules: FieldRules | undefined;
+  /** Shown as Markdown (D-189): written in a text box, with a preview. */
+  markdown: boolean;
+  /** Counts the refused saves: each shows the text box again when it has a problem. */
+  refusals: number;
   /** The value when the form opened: it stays in a list it isn't part of. */
   was?: string | undefined;
   field: FieldDraft;
@@ -478,6 +499,17 @@ function AttributeField({
         {...common}
         render={<textarea rows={2} />}
         className="font-mono"
+        value={shown}
+        placeholder={field.empty ? "Empty" : undefined}
+        onChange={(event) => type(event.target.value)}
+      />
+    );
+  } else if (markdown) {
+    control = (
+      <MarkdownInput
+        {...common}
+        label={fieldLabel(layer, attribute.name)}
+        refusals={refusals}
         value={shown}
         placeholder={field.empty ? "Empty" : undefined}
         onChange={(event) => type(event.target.value)}
@@ -544,6 +576,64 @@ function AttributeField({
         <p id={errorId} className="text-xs text-red-600">
           {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** A text box for Markdown with Write and Preview; no rich editor (D-189). */
+function MarkdownInput({
+  label,
+  refusals,
+  value,
+  ...textarea
+}: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & {
+  label: string;
+  refusals: number;
+  value: string;
+}) {
+  const [preview, setPreview] = useState(false);
+  // A refused save goes to the first field with a problem, which must be there for it.
+  const [seen, setSeen] = useState(refusals);
+  if (seen !== refusals) {
+    setSeen(refusals);
+    if (textarea["aria-invalid"]) setPreview(false);
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <ToggleGroup
+        aria-label={`${label}: write or preview`}
+        value={[preview ? "preview" : "write"]}
+        onValueChange={([next]) => {
+          if (next) setPreview(next === "preview");
+        }}
+      >
+        <Toggle value="write" className="py-0.5 text-xs">
+          Write
+        </Toggle>
+        <Toggle value="preview" className="py-0.5 text-xs">
+          Preview
+        </Toggle>
+      </ToggleGroup>
+      {/* Kept while the preview shows, with its undo history. */}
+      <Input
+        {...(textarea as React.ComponentProps<typeof Input>)}
+        render={<textarea rows={5} />}
+        hidden={preview}
+        className="field-sizing-content max-h-80 min-h-28 w-full resize-y"
+        value={value}
+      />
+      {preview && (
+        <section
+          aria-label={`Preview of ${label}`}
+          className="max-h-80 min-h-28 w-full overflow-y-auto rounded-md border border-neutral-200 p-3 text-sm text-neutral-900"
+        >
+          {value.trim() ? (
+            <MarkdownText text={value} />
+          ) : (
+            <p className="text-neutral-500">Nothing to preview.</p>
+          )}
+        </section>
       )}
     </div>
   );

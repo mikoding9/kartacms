@@ -3,6 +3,8 @@
  * Presentation only. A stored entry that no longer fits is ignored where it is
  * read, never refused: its column may come back with a later Refresh.
  */
+import { TEMPLATE_LIMITS } from "@karta/job-types/address-template";
+import { displayProblem, fittingDisplay } from "@karta/job-types/field-display";
 import { fittingRules, labelledChoices, rulesProblem } from "@karta/job-types/form-rules";
 import { type AttributeKind, attributeKind } from "@karta/job-types/row-rule";
 import { z } from "zod";
@@ -89,9 +91,16 @@ const settingsShape = {
   }),
   format: FormatSchema.optional(),
   display: z
-    .enum(["link", "image"], "display must be link or image.")
+    .enum(["link", "image", "markdown"], "display must be link, image or markdown.")
     .optional()
-    .meta({ description: "Text attributes: show an address as a link or an image (D-159)." }),
+    .meta({
+      description:
+        "`link` and `image`: text that holds an address (D-159), or text and whole numbers with a `template`. `markdown`: text, whose HTML is shown as text (D-189).",
+    }),
+  template: text("template", TEMPLATE_LIMITS.length).optional().meta({
+    description:
+      "With `display` link or image: the address, with `{value}` after the host where the field's value goes, such as `https://photos.example.com/{value}.jpg` (D-188). At most 5 times; https only for an image. Whoever sees the layer sees it, so it must not hold a secret.",
+  }),
   rules: RulesSchema.optional(),
 };
 
@@ -166,7 +175,7 @@ export function fieldsProblem(
   if (!isCacheable(layer)) return { message: NOT_VECTOR };
   const kinds = settable(layer);
   const seen = new Set<string>();
-  for (const { name, format, display, rules } of fields) {
+  for (const { name, format, display, template, rules } of fields) {
     const refuse = (why: string): FieldsProblem => ({
       message: `“${name}” ${why}`,
       attribute: name,
@@ -183,11 +192,8 @@ export function fieldsProblem(
         );
       }
     }
-    if (display && kind !== "text") {
-      return refuse(
-        `cannot be shown as ${display === "link" ? "a link" : "an image"}: only text can.`,
-      );
-    }
+    const shown = displayProblem(typeOf(layer, name), { display, template });
+    if (shown) return { message: `“${name}”: ${shown}`, attribute: name };
     if (rules && Object.keys(rules).length > 0) {
       if (layer.sourceType !== "upload") {
         return refuse("cannot have rules: only an uploaded layer's features can be edited.");
@@ -249,24 +255,26 @@ export function fieldsBodyProblem(
  */
 export function fieldViews(layer: FieldsLayer & Pick<Layer, "fields">): FieldView[] {
   const kinds = settable(layer);
-  return layer.fields.flatMap(({ name, format, display, rules, ...rest }): FieldView[] => {
-    const kind = kinds.get(name);
-    if (!kind) return [];
-    const fits = Object.entries(format ?? {}).filter(([key]) =>
-      formatApplies(key as keyof FieldFormat, kind),
-    );
-    const labels = labelledChoices(fittingRules(typeOf(layer, name), rules));
-    return [
-      {
-        name,
-        kind,
-        ...rest,
-        ...(fits.length > 0 ? { format: Object.fromEntries(fits) as FieldFormat } : {}),
-        ...(display && kind === "text" ? { display } : {}),
-        ...(labels ? { rules: labels } : {}),
-      },
-    ];
-  });
+  return layer.fields.flatMap(
+    ({ name, format, display, template, rules, ...rest }): FieldView[] => {
+      const kind = kinds.get(name);
+      if (!kind) return [];
+      const fits = Object.entries(format ?? {}).filter(([key]) =>
+        formatApplies(key as keyof FieldFormat, kind),
+      );
+      const labels = labelledChoices(fittingRules(typeOf(layer, name), rules));
+      return [
+        {
+          name,
+          kind,
+          ...rest,
+          ...(fits.length > 0 ? { format: Object.fromEntries(fits) as FieldFormat } : {}),
+          ...fittingDisplay(typeOf(layer, name), { display, template }),
+          ...(labels ? { rules: labels } : {}),
+        },
+      ];
+    },
+  );
 }
 
 /** The stored settings for a caller who only reads the layer: of the rules, the choices' labels. */

@@ -377,7 +377,7 @@ Replicas that answer requests can come and go, because nothing long runs in them
 
 ## Milestone 37: attachments, pictures by address and Markdown
 
-A feature's record can hold what was seen there (D-186, D-187; the rest is decided with its step).
+A feature's record can hold what was seen there (D-186, D-187), and its fields can show pictures by address and Markdown (D-188, D-189). Adding many photos at once is decided with its step.
 
 1. Photos and PDFs on the features of uploaded layers: data and files.
 2. Their screens: in the feature form, in popups, and in the layer's settings.

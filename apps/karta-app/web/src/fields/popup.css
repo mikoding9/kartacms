@@ -34,6 +34,8 @@
 }
 
 .karta-popup dd {
+  /* A wide table or line of code scrolls in it, and leaves the labels their room. */
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -50,4 +52,32 @@
   height: 8rem;
   object-fit: contain;
   object-position: left;
+}
+
+/* A long text, cut to six lines until "Show more" (popup.ts). */
+.karta-popup-cut {
+  max-height: 8.4em;
+  overflow: hidden;
+}
+
+.karta-popup button.karta-popup-toggle {
+  display: block;
+  margin: 0.125rem 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.karta-popup button.karta-popup-toggle:focus-visible {
+  border-radius: 0.125rem;
+  outline: 2px solid var(--color-primary-600);
+}
+
+.karta-popup button.karta-popup-toggle[hidden] {
+  display: none;
 }

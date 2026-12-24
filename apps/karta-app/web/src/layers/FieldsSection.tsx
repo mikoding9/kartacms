@@ -13,6 +13,8 @@
  * (fieldChanges.ts, FieldDialogs.tsx). Unsaved settings stay through one, under the
  * field's new name; Save waits for it.
  */
+import { TEMPLATE_LIMITS, templateProblem } from "@karta/job-types/address-template";
+import { displayProblem } from "@karta/job-types/field-display";
 import { rulesProblem } from "@karta/job-types/form-rules";
 import {
   type FormEvent,
@@ -39,7 +41,7 @@ import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { ItemPage, Layer, LayerUpdate } from "../api/types.ts";
 import { type FieldKind, formatField } from "../fields/format.ts";
-import { popupContent, popupHeading } from "../fields/popup.ts";
+import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
 import {
   ActionsMenu,
   Alert,
@@ -80,6 +82,9 @@ import {
   reconcile,
   redraft,
   renameRow,
+  takesAddress,
+  takesDisplay,
+  toField,
   toFields,
   toRows,
   toRules,
@@ -122,6 +127,13 @@ interface FieldMenu {
   onRemove: (name: string) => void;
 }
 
+interface FieldsError {
+  message: string;
+  attribute?: string;
+  /** It is about the row's address, and stands there. */
+  onAddress?: boolean;
+}
+
 type FieldDialog = { kind: "add" } | { kind: "rename" | "remove"; name: string };
 
 const nameOf = (row: FieldRow) => row.label.trim() || row.name;
@@ -135,7 +147,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; attribute?: string } | null>(null);
+  const [error, setError] = useState<FieldsError | null>(null);
 
   const saved = useMemo(() => toRows(layer), [layer]);
   const rows = useMemo(() => (draft ? reconcile(draft, layer) : saved), [draft, layer, saved]);
@@ -273,18 +285,24 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   }
 
   /** Brings the row into the list, with everything it holds. */
-  function showProblem(name: string, message: string) {
+  function showProblem(name: string, message: string, onAddress = false) {
     setQuery("");
     toggleOpen(name, true);
-    setError({ message, attribute: name });
+    setError({ message, attribute: name, onAddress });
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
     // While a field changes, the names here can be the ones from before.
     if (!dirty || busy || changing) return;
-    for (const { name, rules } of changes.fields ?? []) {
-      const type = rows.find((row) => row.name === name)?.type;
+    for (const { name, rules, ...field } of changes.fields ?? []) {
+      const row = rows.find((item) => item.name === name);
+      const type = row?.type;
+      const refused = type && displayProblem(type, field);
+      if (refused) {
+        showProblem(name, refused, takesAddress(row));
+        return;
+      }
       const problem = rules && type && rulesProblem(type, rules);
       if (!problem) continue;
       showProblem(name, problem.charAt(0).toUpperCase() + problem.slice(1));
@@ -459,7 +477,14 @@ export function FieldsSection({ layer }: { layer: Layer }) {
                       canMove={!text}
                       hasRules={takesRules && row.name !== layer.effectiveFeatureId}
                       open={open.has(row.name)}
-                      error={error?.attribute === row.name ? error.message : undefined}
+                      error={
+                        error?.attribute === row.name && !error.onAddress
+                          ? error.message
+                          : undefined
+                      }
+                      addressError={
+                        error?.attribute === row.name && error.onAddress ? error.message : undefined
+                      }
                       draggable={reorder.isArmed(row.name)}
                       dragging={reorder.isDragging(row.name)}
                       dropTarget={reorder.isDropTarget(row.name)}
@@ -554,6 +579,7 @@ const Row = memo(function Row({
   hasRules,
   open,
   error,
+  addressError,
   draggable,
   dragging,
   dropTarget,
@@ -570,6 +596,8 @@ const Row = memo(function Row({
   hasRules: boolean;
   open: boolean;
   error: string | undefined;
+  /** What a save found wrong with the address of a link or an image. */
+  addressError: string | undefined;
   draggable: boolean;
   dragging: boolean;
   dropTarget: boolean;
@@ -718,6 +746,13 @@ const Row = memo(function Row({
             onChange={(event) => onChange(name, { description: event.target.value })}
           />
           <FormatFields row={row} onChange={(update) => onChange(name, update)} />
+          {takesDisplay(row) && (
+            <DisplayFields
+              row={row}
+              error={addressError}
+              onChange={(update) => onChange(name, update)}
+            />
+          )}
           {hasRules && <RulesFields row={row} onChange={(rules) => onChange(name, { rules })} />}
           {index > 0 && canMove && (
             <Button className="px-2 py-1 text-xs" onClick={() => reorder.current.move(name, 0)}>
@@ -822,33 +857,94 @@ function FormatFields({
       />
     );
   }
-  if (row.kind === "text") {
-    return (
+  return null;
+}
+
+/** As a link, an image or Markdown, and the address the first two lead to (D-188, D-189). */
+function DisplayFields({
+  row,
+  error,
+  onChange,
+}: {
+  row: FieldRow;
+  error: string | undefined;
+  onChange: (update: Partial<FieldRow>) => void;
+}) {
+  // A half-typed address is not wrong yet.
+  const [left, setLeft] = useState(false);
+  const isText = row.kind === "text";
+  const template = row.template.trim();
+  const { display } = row;
+  const problem =
+    left && template && (display === "link" || display === "image")
+      ? templateProblem(template, display)
+      : undefined;
+  return (
+    <div className="space-y-3">
       <SelectField
         label="Show as"
         className="max-w-sm"
-        value={row.display}
+        value={display}
         options={[
-          { value: "", label: "Text" },
+          { value: "", label: isText ? "Text" : "Number" },
           { value: "link", label: "Link" },
           { value: "image", label: "Image" },
+          ...(isText ? [{ value: "markdown", label: "Markdown" }] : []),
         ]}
         description={
-          row.display === "link"
+          display === "link"
             ? "Web addresses (http or https) can be clicked. Anything else stays text."
-            : row.display === "image"
+            : display === "image"
               ? "Images (https addresses only) load in this preview, and when a popup or the feature panel opens. The image's server can see who looks."
-              : undefined
+              : display === "markdown"
+                ? "Headings, lists, tables and links are drawn. HTML stays text, and a picture becomes a link."
+                : undefined
         }
         onChange={(event) => onChange({ display: event.target.value as FieldRow["display"] })}
       />
-    );
-  }
-  return null;
+      {takesAddress(row) && (
+        <TextField
+          label="Address"
+          type="text"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          required={!isText}
+          maxLength={TEMPLATE_LIMITS.length}
+          placeholder={
+            display === "image"
+              ? "https://photos.example.com/{value}.jpg"
+              : "https://example.com/assets/{value}"
+          }
+          description={
+            <>
+              {isText
+                ? "Leave empty when the field holds the whole address. Otherwise, write {value} where the field's value goes."
+                : "Write {value} where the number goes."}{" "}
+              Don't put a secret key in it: everyone who sees the layer sees it.
+            </>
+          }
+          error={error ?? problem}
+          value={row.template}
+          onBlur={() => setLeft(true)}
+          onChange={(event) => onChange({ template: event.target.value })}
+        />
+      )}
+    </div>
+  );
 }
 
 const filled = (properties: Record<string, unknown>) =>
   Object.values(properties).filter((value) => value !== null && value !== "").length;
+
+/** Whether a row with an address that is right gets none from this feature. */
+function givesNoAddress(row: FieldRow, properties: Record<string, unknown>): boolean {
+  const { display, template } = toField(row);
+  if (!row.popup || !display || !template) return false;
+  if (displayProblem(row.type, { display, template })) return false;
+  return !formatField(properties[row.name], { name: row.name, kind: row.kind, display, template })
+    .href;
+}
 
 /** The popup as readers will see it, for a real feature of the layer. */
 function PopupPreview({
@@ -876,8 +972,11 @@ function PopupPreview({
     if (!element || !properties) return;
     const fields = toViews(rows);
     const heading = popupHeading(layer.title, title, properties, fields);
-    element.replaceChildren(popupContent({ ...heading, properties, fields }));
+    const content = popupContent({ ...heading, properties, fields });
+    element.replaceChildren(content);
+    return startPopup(content);
   }, [properties, rows, title, layer.title]);
+  const withoutAddress = properties ? rows.filter((row) => givesNoAddress(row, properties)) : [];
 
   return (
     <section aria-label="Popup preview" className="rounded-md bg-neutral-100 p-3">
@@ -907,6 +1006,11 @@ function PopupPreview({
           data-testid="popup-preview"
           className="max-w-80 rounded-md bg-surface p-3 text-neutral-900 shadow-md"
         />
+      )}
+      {withoutAddress.length > 0 && (
+        <p role="status" className="mt-2 text-xs text-neutral-600">
+          This feature's value gives no address: {withoutAddress.map(nameOf).join(", ")}.
+        </p>
       )}
     </section>
   );

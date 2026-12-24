@@ -60,8 +60,10 @@ export interface LayerField {
   /** False: left out of popups. It is still in tiles, the API and exports. */
   popup?: boolean | undefined;
   format?: FieldFormat | undefined;
-  /** Text attributes: show an http(s) address as a link, or an https one as an image (D-159). */
-  display?: "link" | "image" | undefined;
+  /** An http(s) address as a link, an https one as an image (D-159), or text as Markdown (D-189). */
+  display?: "link" | "image" | "markdown" | undefined;
+  /** For a link or an image: the address, with `{value}` where the value goes (D-188). */
+  template?: string | undefined;
   /** What the field asks of an edit (D-180); not a database constraint. */
   rules?: FieldRules | undefined;
 }

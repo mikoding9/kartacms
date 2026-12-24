@@ -9,7 +9,9 @@
     ".": "./src/index.ts",
     "./row-rule": "./src/row-rule.ts",
     "./map-filter": "./src/map-filter.ts",
-    "./form-rules": "./src/form-rules.ts"
+    "./form-rules": "./src/form-rules.ts",
+    "./address-template": "./src/address-template.ts",
+    "./field-display": "./src/field-display.ts"
   },
   "scripts": {
     "codegen": "node scripts/generate.mjs",

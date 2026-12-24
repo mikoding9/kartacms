@@ -38,6 +38,20 @@ describe("fieldViews", () => {
     ]);
   });
 
+  it("keeps a template and Markdown only where they suit the type (D-188, D-189)", () => {
+    const template = "https://example.org/{value}";
+    const fields = [
+      { name: "id", display: "link" as const, template },
+      { name: "name", display: "markdown" as const },
+      { name: "opened", display: "link" as const, template },
+    ];
+    expect(fieldViews({ ...layer, fields })).toEqual([
+      { name: "id", kind: "number", display: "link", template },
+      { name: "name", kind: "text", display: "markdown" },
+      { name: "opened", kind: "timestamptz" },
+    ]);
+  });
+
   it("copes with a layer without settings", () => {
     const { geometryColumn, attributes } = layer;
     expect(fieldViews({ geometryColumn, attributes }).map((view) => view.name)).toEqual([

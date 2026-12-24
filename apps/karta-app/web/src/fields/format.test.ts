@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FieldFormat } from "../api/types.ts";
-import { type FieldView, formatField, orderFields } from "./format.ts";
+import { type FieldView, formatField, formatLine, orderFields } from "./format.ts";
 
 const EN = { locale: "en-US", timeZone: "UTC" };
 const number = (format?: FieldFormat): FieldView => ({
@@ -242,5 +242,83 @@ describe("the labels of choices (D-180)", () => {
   it("are not guessed for a number that lost digits on its way", () => {
     expect(formatField(2 ** 53, field("number", "9007199254740992")).text).not.toBe("Good");
     expect(formatField("9007199254740993", field("number", "9007199254740993")).text).toBe("Good");
+  });
+});
+
+describe("address templates (D-188)", () => {
+  const field = (kind: "text" | "number", more: Partial<FieldView> = {}): FieldView => ({
+    name: "f",
+    kind,
+    display: "link",
+    template: "https://example.org/a/{value}?v={value}",
+    ...more,
+  });
+
+  it("lead to the value's own place, and the text stays the value", () => {
+    expect(formatField("Oak/1 ?#", field("text"))).toEqual({
+      text: "Oak/1 ?#",
+      isNull: false,
+      href: "https://example.org/a/Oak%2F1%20%3F%23?v=Oak%2F1%20%3F%23",
+    });
+    const image = field("text", { display: "image", template: "https://example.org/{value}.jpg" });
+    expect(formatField("7", image)).toMatchObject({
+      href: "https://example.org/7.jpg",
+      image: "https://example.org/7.jpg",
+    });
+    // The value is never the whole address then.
+    expect(formatField("https://evil.example", image).image).toBe(
+      "https://example.org/https%3A%2F%2Fevil.example.jpg",
+    );
+  });
+
+  it("use the stored number, while a format or a label shows it otherwise", () => {
+    const formatted = field("number", { format: { thousands: true, prefix: "No. " } });
+    expect(formatField(12345, formatted, EN)).toEqual({
+      text: "No. 12,345",
+      isNull: false,
+      href: "https://example.org/a/12345?v=12345",
+    });
+    const labelled = field("text", { rules: { choices: [{ value: "a", label: "Good" }] } });
+    expect(formatField("a", labelled)).toEqual({
+      text: "Good",
+      full: "a",
+      isNull: false,
+      href: "https://example.org/a/a?v=a",
+    });
+    const { template: _none, ...own } = labelled;
+    expect(formatField("a", own)).toEqual({ text: "Good", full: "a", isNull: false });
+  });
+
+  it("need a whole number that lost no digits", () => {
+    const href = (value: unknown) => formatField(value, field("number")).href;
+    expect(href(-5)).toBe("https://example.org/a/-5?v=-5");
+    expect(href("9007199254740993")).toContain("/9007199254740993?");
+    expect(href(2 ** 53 - 1)).toContain("/9007199254740991?");
+    for (const value of [2 ** 53, 1e21, 1.5, "1.0", "1e3", "NaN", ""]) {
+      expect(href(value)).toBeUndefined();
+    }
+  });
+
+  it("are nothing for other kinds, or without a value or a usable template", () => {
+    const { template: _none, ...bare } = field("number");
+    expect(formatField(5, bare)).toEqual({ text: "5", isNull: false });
+    expect(formatField("..", field("text"))).toEqual({ text: "..", isNull: false });
+    expect(formatField("2026-12-24", { ...field("text"), kind: "date" }).href).toBeUndefined();
+    for (const template of ["https://{value}/", "http://example.org/{value}"]) {
+      expect(formatField("a", field("text", { display: "image", template })).href).toBeUndefined();
+    }
+  });
+});
+
+describe("Markdown (D-189)", () => {
+  it("is the stored text, and one line without marks where only that fits", () => {
+    const field: FieldView = { name: "f", kind: "text", display: "markdown" };
+    expect(formatField("# A\n\n*b*", field)).toEqual({
+      text: "# A\n\n*b*",
+      isNull: false,
+      markdown: true,
+    });
+    expect(formatLine("# A\n\n*b*", field)).toBe("A");
+    expect(formatLine("# A", text())).toBe("# A");
   });
 });

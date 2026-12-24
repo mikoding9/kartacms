@@ -29,7 +29,7 @@ import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
 import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
-import { popupContent, popupHeading } from "../fields/popup.ts";
+import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
 import { inlineSymbols } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
 import { LegendView, Swatch } from "../legend/Legend.tsx";
@@ -395,12 +395,17 @@ function ViewerMap({
       if (!feature) return;
       const layer = layerOfStyleLayer(latest.current.meta.layers, feature.layer.id);
       const attachments = attachmentsRef.current(layer, featureId(layer?.attachments, feature));
+      const content = featurePopup(
+        layer,
+        layer?.title ?? "Feature",
+        feature.properties,
+        attachments,
+      );
       popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
         .setLngLat(event.lngLat)
-        .setDOMContent(
-          featurePopup(layer, layer?.title ?? "Feature", feature.properties, attachments),
-        )
+        .setDOMContent(content)
         .addTo(map);
+      startPopup(content, popupRef.current);
       attachments?.start(popupRef.current);
     });
 
@@ -517,6 +522,7 @@ function ViewerMap({
       .setLngLat(target.point)
       .setDOMContent(content)
       .addTo(map);
+    startPopup(content, popupRef.current);
     attachments?.start(popupRef.current);
   };
 

@@ -477,6 +477,25 @@ describe("ViewerApp", () => {
     expect(fake.popups).toHaveLength(1);
   });
 
+  it("draws a Markdown field once its popup is open (D-189)", async () => {
+    const fields = [{ name: "about", kind: "text", display: "markdown" }];
+    const [first, ...rest] = STYLE.metadata["karta:layers"];
+    const style = {
+      ...STYLE,
+      metadata: { ...STYLE.metadata, "karta:layers": [{ ...first, fields }, ...rest] },
+    };
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: style } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    map.queryRenderedFeatures.mockReturnValue([
+      { layer: { id: "karta:parks:fill" }, properties: { about: "**old** <i>oak</i>" } },
+    ]);
+    map.fire("click", { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } });
+    const content = (fake.popups[0] as FakePopupT).content;
+    await waitFor(() => expect(content?.querySelector("strong")).toHaveTextContent("old"));
+    expect(content?.textContent).toContain("<i>oak</i>");
+  });
+
   describe("photos and files (D-186)", () => {
     const PHOTO = {
       id: "a1",
@@ -644,6 +663,39 @@ describe("ViewerApp", () => {
         status: 200,
         body: { type: "Feature", properties: { name: "Mauerpark", area_ha: 8 } },
       },
+    });
+
+    it("shows a Markdown field's hit as one line without marks (D-189)", async () => {
+      const fields = [{ name: "name", kind: "text", label: "Name", display: "markdown" }];
+      const all = routes();
+      const style = structuredClone(SEARCHABLE);
+      Object.assign(style.metadata["karta:layers"][0] as object, { fields });
+      const found = structuredClone(all["GET /pub/maps/city/search"].body);
+      Object.assign(found.results[0] as object, { value: "## The **Mauerpark**\n\ntext" });
+      const { fetch, calls } = fakeFetch({
+        ...all,
+        "GET /pub/maps/city/style.json": { status: 200, body: style },
+        "GET /pub/maps/city/search": { status: 200, body: found },
+      });
+      render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
+      await createdMap();
+      const box = screen.getByRole("combobox", { name: "Search features and places" });
+      await userEvent.type(box, "Mauer");
+      const list = await screen.findByRole("listbox", { name: "Search results" });
+      const [first] = within(list).getAllByRole("option");
+      expect(first?.textContent).toBe("The MauerparkParks · Name");
+      fireEvent.mouseDown(first as HTMLElement);
+      expect(box).toHaveValue("The Mauerpark");
+
+      // The shown text isn't searched for, since the stored one differs: the hits stay.
+      const searches = () => calls.filter((c) => c.url.startsWith("/pub/maps/city/search")).length;
+      const before = searches();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(searches()).toBe(before);
+      fireEvent.keyDown(box, { key: "ArrowDown" });
+      expect(screen.getAllByRole("option")).toHaveLength(2);
+      await userEvent.type(box, "s");
+      await waitFor(() => expect(searches()).toBe(before + 1));
     });
 
     it("finds features with the map token and places, then shows the pick", async () => {

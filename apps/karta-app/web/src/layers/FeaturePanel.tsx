@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { LuCopy, LuPencil, LuX, LuZoomIn } from "react-icons/lu";
 import type { Geometry, ItemRow, LayerAttribute } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
+import { MarkdownText } from "../fields/MarkdownText.tsx";
 import { formatMeasure, measure } from "../map/measure.ts";
 import { IconButton, Spinner } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
@@ -151,12 +152,19 @@ export function FeaturePanel({
                   </dt>
                   <dd
                     className={cx(
-                      "py-1 break-all whitespace-pre-wrap",
+                      "min-w-0 py-1",
+                      !shown.markdown && "break-all whitespace-pre-wrap",
                       shown.isNull ? "text-neutral-400 italic" : "text-neutral-900",
                     )}
-                    title={shown.stored !== shown.whole ? shown.stored : undefined}
+                    title={
+                      shown.markdown || shown.stored === shown.whole ? undefined : shown.stored
+                    }
                   >
-                    <PanelValue key={shown.href} value={shown} />
+                    {shown.markdown ? (
+                      <MarkdownText text={shown.whole} />
+                    ) : (
+                      <PanelValue key={shown.href} value={shown} />
+                    )}
                   </dd>
                 </div>
               );

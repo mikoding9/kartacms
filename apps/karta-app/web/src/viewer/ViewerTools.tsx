@@ -4,6 +4,7 @@
  */
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { LuImageDown, LuMapPin, LuRuler, LuSearch, LuSquareDashed, LuX } from "react-icons/lu";
+import { formatLine } from "../fields/format.ts";
 import type { MeasureMode } from "./measure.ts";
 import {
   type FeatureHit,
@@ -19,11 +20,15 @@ export const SEARCH_DEBOUNCE_MS = 300;
 
 type Status = "idle" | "searching" | "done" | "failed";
 
-/** The found attribute as the map's popups name it (D-158). */
-const attributeLabel = (meta: ViewerMeta, hit: FeatureHit) =>
+/** The found attribute's settings on the map (D-158). */
+const fieldOf = (meta: ViewerMeta, hit: FeatureHit) =>
   meta.layers
     .find((layer) => layer.layerId === hit.layerId)
-    ?.fields.find((field) => field.name === hit.attribute)?.label || hit.attribute;
+    ?.fields.find((field) => field.name === hit.attribute);
+
+/** What was found, in a line, as the map's popups show it. */
+const hitText = (meta: ViewerMeta, hit: SearchHit) =>
+  hit.kind === "feature" ? formatLine(hit.value, fieldOf(meta, hit)) : hit.label;
 
 export function SearchBox({
   meta,
@@ -43,12 +48,18 @@ export function SearchBox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const request = useRef(0);
+  /** What a pick wrote: shown as people read it, which a search might not find. */
+  const picked = useRef<string | null>(null);
   const latest = useRef({ getToken, fetchImpl, meta });
   latest.current = { getToken, fetchImpl, meta };
 
   useEffect(() => {
     const text = q.trim();
     const n = ++request.current;
+    if (q === picked.current) {
+      setStatus("done");
+      return;
+    }
     if (text.length < MIN_QUERY) {
       setHits([]);
       setStatus("idle");
@@ -83,7 +94,8 @@ export function SearchBox({
 
   const pick = (hit: SearchHit) => {
     setOpen(false);
-    setQ(hit.kind === "feature" ? hit.value : hit.label);
+    picked.current = hitText(meta, hit);
+    setQ(picked.current);
     onPick(hit);
   };
 
@@ -102,7 +114,10 @@ export function SearchBox({
       }
     } else if (event.key === "Escape") {
       if (open) setOpen(false);
-      else setQ("");
+      else {
+        picked.current = null;
+        setQ("");
+      }
     }
   };
 
@@ -130,6 +145,7 @@ export function SearchBox({
           placeholder={placeholder}
           value={q}
           onChange={(event) => {
+            picked.current = null;
             setQ(event.target.value);
             setOpen(true);
           }}
@@ -182,12 +198,10 @@ export function SearchBox({
                   <LuSearch className="mt-0.5 size-3.5 shrink-0 text-neutral-500" aria-hidden />
                 )}
                 <span className="min-w-0">
-                  <span className="block truncate text-neutral-900">
-                    {hit.kind === "feature" ? hit.value : hit.label}
-                  </span>
+                  <span className="block truncate text-neutral-900">{hitText(meta, hit)}</span>
                   <span className="block truncate text-xs text-neutral-500">
                     {hit.kind === "feature"
-                      ? `${hit.layerTitle} · ${attributeLabel(meta, hit)}`
+                      ? `${hit.layerTitle} · ${fieldOf(meta, hit)?.label || hit.attribute}`
                       : "Place"}
                   </span>
                 </span>

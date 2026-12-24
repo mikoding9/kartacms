@@ -3611,12 +3611,19 @@
                           "description": "Only the keys that suit the attribute's type."
                         },
                         "display": {
-                          "description": "Text attributes: show an address as a link or an image (D-159).",
+                          "description": "`link` and `image`: text that holds an address (D-159), or text and whole numbers with a `template`. `markdown`: text, whose HTML is shown as text (D-189).",
                           "type": "string",
                           "enum": [
                             "link",
-                            "image"
+                            "image",
+                            "markdown"
                           ]
+                        },
+                        "template": {
+                          "description": "With `display` link or image: the address, with `{value}` after the host where the field's value goes, such as `https://photos.example.com/{value}.jpg` (D-188). At most 5 times; https only for an image. Whoever sees the layer sees it, so it must not hold a secret.",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
                         },
                         "rules": {
                           "type": "object",
@@ -21441,12 +21448,19 @@
             "description": "Only the keys that suit the attribute's type."
           },
           "display": {
-            "description": "Text attributes: show an address as a link or an image (D-159).",
+            "description": "`link` and `image`: text that holds an address (D-159), or text and whole numbers with a `template`. `markdown`: text, whose HTML is shown as text (D-189).",
             "type": "string",
             "enum": [
               "link",
-              "image"
+              "image",
+              "markdown"
             ]
+          },
+          "template": {
+            "description": "With `display` link or image: the address, with `{value}` after the host where the field's value goes, such as `https://photos.example.com/{value}.jpg` (D-188). At most 5 times; https only for an image. Whoever sees the layer sees it, so it must not hold a secret.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "rules": {
             "type": "object",

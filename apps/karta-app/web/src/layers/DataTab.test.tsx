@@ -1038,6 +1038,18 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
     expect(within(panel).getByText("https://example.org/a.jpg")).toBeInTheDocument();
   });
 
+  it("draws Markdown in the feature panel, and gives the cell its first line (D-189)", async () => {
+    const properties = { gid: 1, name: "## The **oak**\n\n- old" };
+    renderTab(() => ({ body: page({ rows: [row(1, { properties })], next: null }) }), {
+      layer: { ...labelled, fields: [{ name: "name", display: "markdown" }] },
+      routes: { [`GET ${ITEMS}/1`]: { body: { item: item(1, { properties }) } } },
+    });
+    await userEvent.click(await screen.findByText("The oak"));
+    const panel = await screen.findByRole("region", { name: "Feature 1" });
+    expect(await within(panel).findByRole("heading", { name: "The oak" })).toBeInTheDocument();
+    expect(within(panel).getByRole("listitem")).toHaveTextContent("old");
+  });
+
   it("tells two columns with the same label apart in the menus", async () => {
     const fields = [
       { name: "site", label: "Address" },
