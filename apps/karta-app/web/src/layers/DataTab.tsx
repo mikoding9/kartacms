@@ -95,6 +95,7 @@ import { FilterBar } from "./FilterBar.tsx";
 import { useFieldChanges, useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes, distinctLabel } from "./fieldText.ts";
 import { type Filters, filterRule, NO_FILTERS, renameInFilters, withoutChip } from "./filters.ts";
+import { layerRules } from "./formRules.ts";
 import {
   countUrl,
   formatElapsed,
@@ -212,6 +213,17 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const rule = useMemo(() => filterRule(applied, filterable).rule, [applied, filterable]);
 
   const bbox = showMap && inView ? view : null;
+
+  // The rows that break a field's rule (D-180), for whoever may edit them.
+  const [wantsBroken, setWantsBroken] = useState(false);
+  const hasRules = useMemo(
+    () => layer.canEdit === true && layerRules(layer, layer.effectiveFeatureId ?? null).size > 0,
+    [layer],
+  );
+  const broken = hasRules && wantsBroken;
+  const { data: brokenCount } = useSWR<ItemCount, ApiError>(
+    broken ? countUrl(layer.id, { rule, bbox, broken }) : null,
+  );
   const {
     data: pages,
     error,
@@ -222,8 +234,10 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     mutate: reloadRows,
   } = useSWRInfinite<ItemPage, ApiError>(
     (index, previous: ItemPage | null) => {
-      if (index === 0) return itemsUrl(layer.id, { rule, bbox, sort });
-      return previous?.next ? itemsUrl(layer.id, { rule, bbox, sort }, previous.next) : null;
+      if (index === 0) return itemsUrl(layer.id, { rule, bbox, sort, broken });
+      return previous?.next
+        ? itemsUrl(layer.id, { rule, bbox, sort, broken }, previous.next)
+        : null;
     },
     { keepPreviousData: true, revalidateFirstPage: false },
   );
@@ -437,7 +451,11 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     } else {
       setSelected(null);
     }
-    await Promise.all([reloadRows(), mutate(`/api/layers/${encodeURIComponent(layer.id)}`)]);
+    await Promise.all([
+      reloadRows(),
+      mutate(`/api/layers/${encodeURIComponent(layer.id)}`),
+      broken && mutate(countUrl(layer.id, { rule, bbox, broken })),
+    ]);
   };
 
   const loadVersion = (item: Item) => {
@@ -446,7 +464,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     setEditing({ kind: "item", id: item.id, item, version: versionRef.current });
   };
 
-  const filtered = rule !== null || bbox !== null;
+  const filtered = rule !== null || bbox !== null || broken;
   const hideable = columns.filter((column) => column.name !== featureId);
   const panel =
     selected && !editing ? (
@@ -537,15 +555,15 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                     Add feature
                   </Button>
                 )}
-                <CountRows layerId={layer.id} query={{ rule, bbox }} />
+                <CountRows layerId={layer.id} query={{ rule, bbox, broken }} />
                 {layerExportable(layer, canManage) && (
                   <ExportButton
                     layer={layer}
                     filters={applied}
-                    // The map view's box is not exported (D-153), so then the export
-                    // holds more than the rows shown.
+                    // The map view's box and "Breaks a rule" are not exported (D-153), so
+                    // then the export holds more than the rows shown.
                     label={
-                      !bbox
+                      !bbox && !broken
                         ? "Export these rows"
                         : rule
                           ? "Export filtered rows"
@@ -565,6 +583,20 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                 onRemove={removeFilter}
               />
               <div className="flex flex-wrap items-center gap-2">
+                {hasRules && (
+                  <span className="flex items-center gap-1.5">
+                    <Switch
+                      checked={broken}
+                      onCheckedChange={setWantsBroken}
+                      label={<span className="text-sm font-normal">Breaks a rule</span>}
+                    />
+                    <span role="status" className="text-sm text-neutral-600">
+                      {broken &&
+                        brokenCount &&
+                        `${brokenCount.count.toLocaleString()} ${brokenCount.count === 1 ? "row" : "rows"}`}
+                    </span>
+                  </span>
+                )}
                 <Switch
                   checked={inView && showMap}
                   onCheckedChange={setInView}
@@ -665,13 +697,17 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                   onLoadMore={loadMore}
                   empty={
                     pages !== undefined && rows.length === 0
-                      ? bbox
-                        ? "No rows in the map view."
-                        : rule
-                          ? "No rows match the filters."
-                          : canEdit && drawModes(family).length > 0
-                            ? "No rows yet. Use Add feature to draw the first one."
-                            : "No rows."
+                      ? broken
+                        ? rule || bbox
+                          ? "None of these rows breaks a rule."
+                          : "No row breaks a rule."
+                        : bbox
+                          ? "No rows in the map view."
+                          : rule
+                            ? "No rows match the filters."
+                            : canEdit && drawModes(family).length > 0
+                              ? "No rows yet. Use Add feature to draw the first one."
+                              : "No rows."
                       : null
                   }
                 />

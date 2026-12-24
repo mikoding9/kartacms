@@ -572,3 +572,17 @@ describe("legend settings and colours", () => {
     }
   });
 });
+
+describe("the labels of choices (D-180)", () => {
+  it("name the values of a category, not the ends of a class", () => {
+    const fields: FieldView[] = [
+      { name: "n", kind: "number", rules: { choices: [{ value: 1, label: "Low" }] } },
+    ];
+    const rowsOf = (color: unknown[]) => {
+      const block = derive([circle(color)], { fields })?.blocks[0];
+      return block?.kind === "rows" ? block.rows.map((row) => row.label) : null;
+    };
+    expect(rowsOf(["match", get("n"), 1, "red", 2, "blue", "grey"])).toEqual(["Low", "2", "Other"]);
+    expect(rowsOf(["step", get("n"), "red", 1, "blue"])?.join()).not.toContain("Low");
+  });
+});

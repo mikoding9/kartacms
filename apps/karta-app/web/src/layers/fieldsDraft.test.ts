@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { LayerField } from "../api/types.ts";
 import { makeLayer } from "../test/utils.tsx";
-import { moveRow, reconcile, renameRow, toFields, toRows } from "./fieldsDraft.ts";
+import {
+  moveRow,
+  reconcile,
+  renameRow,
+  toFields,
+  toRows,
+  toRules,
+  toRulesDraft,
+} from "./fieldsDraft.ts";
+import { pastedChoices } from "./RulesFields.tsx";
 
 const attributes = [
   { name: "id", type: "integer" },
@@ -115,5 +124,56 @@ describe("the Fields section's model", () => {
     const draft = toRows(plain).filter((row) => row.name !== "area");
     const now = withFields([{ name: "area", label: "Area" }]);
     expect(reconcile(draft, now).find((row) => row.name === "area")?.label).toBe("Area");
+  });
+});
+
+describe("rules (D-180)", () => {
+  const rulesOf = (field: LayerField) => roundTrip([field])[0]?.rules;
+
+  it("come back as they are stored", () => {
+    for (const field of [
+      { name: "id", rules: { min: -5, max: 5, default: 1 } },
+      {
+        name: "name",
+        rules: { required: true, choices: [{ value: "a", label: "A" }, { value: "b" }] },
+      },
+      { name: "name", rules: { maxLength: 5, default: "x" } },
+      { name: "opened", rules: { min: "2020-01-01" } },
+    ] as LayerField[]) {
+      expect(rulesOf(field)).toEqual(field.rules);
+    }
+  });
+
+  it("leave out what doesn't suit the type, and all of them for the feature id", () => {
+    expect(rulesOf({ name: "id", label: "Id", rules: { maxLength: 5 } })).toBeUndefined();
+    const layer = { ...withFields([{ name: "id", rules: { min: 1 } }]), effectiveFeatureId: "id" };
+    expect(toFields(toRows(layer), layer)).toEqual([]);
+  });
+
+  it("drop empty lines of the list, and keep what can't be read for the check", () => {
+    const draft = toRulesDraft();
+    expect(
+      toRules("number", {
+        ...draft,
+        choices: [
+          { value: " 1.0 ", label: " One " },
+          { value: "", label: " " },
+        ],
+      }),
+    ).toEqual({ choices: [{ value: 1, label: "One" }] });
+    expect(toRules("number", { ...draft, min: "x" })).toEqual({ min: "x" });
+    // More digits than a double keeps.
+    const big = "9007199254740993";
+    expect(toRules("number", { ...draft, max: big })).toEqual({ max: big });
+    expect(toRules("boolean", { ...draft, default: "false" })).toEqual({ default: false });
+    expect(toRules("text", { ...draft, min: "1", maxLength: " " })).toBeUndefined();
+  });
+
+  it("reads a pasted list, with labels after a tab", () => {
+    expect(pastedChoices("a\tFirst\r\n\n b \nc\t")).toEqual([
+      { value: "a", label: "First" },
+      { value: "b", label: "" },
+      { value: "c", label: "" },
+    ]);
   });
 });

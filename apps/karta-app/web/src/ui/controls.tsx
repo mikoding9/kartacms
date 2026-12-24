@@ -58,6 +58,7 @@ type AriaProps = {
   "aria-label"?: string | undefined;
   "aria-labelledby"?: string | undefined;
   "aria-describedby"?: string | undefined;
+  "aria-required"?: boolean | undefined;
 };
 
 // ---------------------------------------------------------------------------

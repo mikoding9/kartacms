@@ -27,6 +27,7 @@ import {
   LayerFieldJson,
   LayerFieldSchema,
   popupTitleProblem,
+  readersFields,
 } from "../registry/fields.js";
 import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { uploadChanged } from "../registry/layers.js";
@@ -323,6 +324,8 @@ export function layerPresenter(
       const mine = access?.get(l.id);
       return {
         ...layerJson(l),
+        // The rules are for whoever edits or sets them (D-180).
+        ...(mine && !mine.write && !mine.manage ? { fields: readersFields(l.fields) } : {}),
         // The extent covers every row: not for a caller under a row rule (D-113).
         ...(mine?.read === "rows" ? { extent: null } : {}),
         ...(uploads && !(l.uploadId && uploads.has(l.uploadId)) ? { uploadId: null } : {}),
@@ -1089,7 +1092,7 @@ export const layerDocs: RouteDoc[] = [
       "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
       "- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.",
       "- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.",
-      "- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.",
+      "- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.",
       "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
       "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
     ].join("\n"),
@@ -1136,7 +1139,7 @@ export const layerDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_fields",
-        when: "An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.",
+        when: "An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; `rules` that don't suit it, contradict each other, or are for the feature id or a layer that isn't from an upload (D-180); or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.",
       },
       {
         status: 400,

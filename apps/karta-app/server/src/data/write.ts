@@ -11,7 +11,8 @@
  *    refusals are told apart from the values'.
  * 3. One DML statement on the table: identifiers quoted, values bound and
  *    coerced by PostgreSQL through `jsonb_populate_record`, the etag and both
- *    row rules in its WHERE, the write rule on the new row in its RETURNING.
+ *    row rules in its WHERE, the write rule on the new row in its RETURNING,
+ *    and beside it which of the fields' rules the new row breaks (D-180).
  * 4. The edit log row, the revision bump and the catalog NOTIFY.
  *
  * Two rules, each the union of the teams' (D-166): the read rule says which
@@ -50,6 +51,15 @@ import {
   invalidValue,
 } from "./edit-input.js";
 import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "./editable.js";
+import {
+  brokenTestsSql,
+  changedSql,
+  type RuleTest,
+  ruledFields,
+  rulesBroken,
+  ruleTests,
+  withDefaults,
+} from "./form-rules.js";
 import { createEditHistory, type EditHistory } from "./history.js";
 import {
   type EditScope,
@@ -183,6 +193,12 @@ export const outOfScope = () =>
 
 export const notEditable = () =>
   new ApiError(403, "row_not_editable", "You can read this feature but not edit it.");
+
+/** The refusals of a new row: outside the caller's rows first, so its rules say nothing of it. */
+function assertAllowed(row: { in_scope: boolean; broken: number[] }, tests: RuleTest[]): void {
+  if (!row.in_scope) throw outOfScope();
+  if (row.broken.length > 0) throw rulesBroken(tests.filter((_, i) => row.broken.includes(i)));
+}
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type LayerRow = typeof schema.layers.$inferSelect;
@@ -603,16 +619,19 @@ export function createFeatureEditService(
     },
 
     async insert(user, layerId, input) {
-      const properties = input.properties ?? {};
+      const sent = input.properties ?? {};
       return write(async (tx) => {
         const t = await target(tx, user, layerId);
-        checkProperties(properties, t.layer, t.id.column);
+        checkProperties(sent, t.layer, t.id.column);
+        const ruled = ruledFields(t.layer, t.id.column);
+        const tests = ruleTests(t.layer, ruled);
+        const properties = withDefaults(ruled, sent);
         const geometry = await geometryValue(tx, t, input.geometry ?? null);
         const names = Object.keys(properties);
         const geom = t.layer.geometryColumn as string;
         const columns = [...names.map((n) => sql.identifier(n)), sql.identifier(geom)];
         const values = [...names.map((n) => sql`r.${sql.identifier(n)}`), geometry];
-        let row: (LoggedRow & { in_scope: boolean }) | undefined;
+        let row: (LoggedRow & { in_scope: boolean; broken: number[] }) | undefined;
         try {
           // The id column is left to its default (karta_fid's sequence).
           const result = await tx.transaction((sp) =>
@@ -620,7 +639,7 @@ export function createFeatureEditService(
               insert into ${t.table} as t (${sql.join(columns, sql`, `)})
               select ${sql.join(values, sql`, `)} from ${record(t, properties)} as r
               returning ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
-                ${inScopeSql(t)} as in_scope
+                ${inScopeSql(t)} as in_scope, ${brokenTestsSql(tests)} as broken
             `),
           );
           row = result.rows[0];
@@ -628,7 +647,7 @@ export function createFeatureEditService(
           return refusal(e, t, properties);
         }
         if (!row) throw new Error("The insert returned no row.");
-        if (!row.in_scope) throw outOfScope();
+        assertAllowed(row, tests);
         const item = parseItem(row.item);
         const done = await finish(tx, t, user, {
           action: "insert",
@@ -658,14 +677,31 @@ export function createFeatureEditService(
         }
         const where = sql`t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
           and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}`;
+        // Only what changes is asked: an old value that breaks a newer rule stays (D-180).
+        const ruled = ruledFields(t.layer, t.id.column).filter((field) =>
+          Object.hasOwn(properties, field.attribute.name),
+        );
+        const tests = ruleTests(t.layer, ruled);
+        const old = (i: number) => sql.identifier(`old_${i}`);
+        const olds = ruled.map(
+          (field, i) => sql`, t.${sql.identifier(field.attribute.name)} as ${old(i)}`,
+        );
+        const changed = ({ field }: RuleTest) =>
+          changedSql(field.attribute, sql`prior.${old(ruled.indexOf(field))}`);
         let row:
-          | (LoggedRow & { before: string; before_geometry: string | null; in_scope: boolean })
+          | (LoggedRow & {
+              before: string;
+              before_geometry: string | null;
+              in_scope: boolean;
+              broken: number[];
+            })
           | undefined;
         try {
           const result = await tx.transaction((sp) =>
             sp.execute<NonNullable<typeof row>>(sql`
               with prior as (
                 select ${itemSql(t, true)}::text as before, ${storedGeometrySql(t.src)} as geometry
+                  ${sql.join(olds)}
                 from ${t.table} t where ${where}
               )
               update ${t.table} as t set ${sql.join(sets, sql`, `)}
@@ -673,7 +709,7 @@ export function createFeatureEditService(
               where ${where}
               returning prior.before, prior.geometry as before_geometry,
                 ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry,
-                ${inScopeSql(t)} as in_scope
+                ${inScopeSql(t)} as in_scope, ${brokenTestsSql(tests, changed)} as broken
             `),
           );
           row = result.rows[0];
@@ -681,7 +717,7 @@ export function createFeatureEditService(
           return refusal(e, t, properties);
         }
         if (!row) throw await noMatch(tx, t, key);
-        if (!row.in_scope) throw outOfScope();
+        assertAllowed(row, tests);
         const item = parseItem(row.item);
         const done = await finish(tx, t, user, {
           action: "update",

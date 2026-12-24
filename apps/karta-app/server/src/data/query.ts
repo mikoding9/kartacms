@@ -23,6 +23,7 @@ import type { FilterNode } from "../filters/types.js";
 import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
 import type { ParsedCrs } from "./crs.js";
 import { type Cursor, MAX_KEY_LENGTH, type SortCursor } from "./cursor.js";
+import { breaksRuleSql } from "./form-rules.js";
 import { bboxSql } from "./geometry-sql.js";
 import { ParamError } from "./params.js";
 import { ownCast, type Sort, sortText } from "./sort.js";
@@ -39,6 +40,8 @@ export interface FeatureQuery {
   filters: FilterNode[];
   /** 2D; a 6-number bbox is reduced by the route. */
   bbox?: { box: [number, number, number, number]; crs: ParsedCrs };
+  /** Item API only: just the rows that break a rule of their fields (D-180). */
+  broken?: boolean;
   /** Already clamped. */
   limit: number;
   cursor?: Cursor;
@@ -181,6 +184,7 @@ function conditions(q: FeatureQuery, src: Source): SQL[] {
   if (q.rowFilter) where.push(compileRowRule(q.rowFilter, q.layer));
   for (const filter of q.filters) where.push(compileFilter(filter, q.layer));
   if (q.bbox) where.push(bboxSql(src, q.bbox));
+  if (q.broken) where.push(breaksRuleSql(q.layer, featureIdOf(q.layer)));
   return where;
 }
 

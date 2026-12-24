@@ -5,11 +5,22 @@
  * was moved are left out; those before it are kept, by name only when nothing is
  * set, since dropping one would move it.
  */
+import { exactNumber, type FieldRules, ruleApplies } from "@karta/job-types/form-rules";
 import type { FieldFormat, Layer, LayerField } from "../api/types.ts";
 import type { FieldKind, FieldView } from "../fields/format.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 
 export type DateStyle = NonNullable<FieldFormat["date"]>;
+
+/** A field's rules (D-180) as they are typed: numbers and dates as text, "" for none. */
+export interface RulesDraft {
+  required: boolean;
+  choices: { value: string; label: string }[];
+  min: string;
+  max: string;
+  maxLength: string;
+  default: string;
+}
 
 export interface FieldRow {
   name: string;
@@ -25,9 +36,52 @@ export interface FieldRow {
   suffix: string;
   date: DateStyle | "";
   display: "link" | "image" | "";
+  rules: RulesDraft;
 }
 
-type FieldsOf = Pick<Layer, "attributes" | "fields" | "geometryColumn">;
+type FieldsOf = Pick<Layer, "attributes" | "fields" | "geometryColumn"> &
+  Partial<Pick<Layer, "effectiveFeatureId">>;
+
+const textOf = (value: string | number | boolean | undefined) =>
+  value === undefined ? "" : String(value);
+
+export const toRulesDraft = (rules: FieldRules = {}): RulesDraft => ({
+  required: rules.required === true,
+  choices: (rules.choices ?? []).map(({ value, label }) => ({
+    value: String(value),
+    label: label ?? "",
+  })),
+  min: textOf(rules.min),
+  max: textOf(rules.max),
+  maxLength: textOf(rules.maxLength),
+  default: textOf(rules.default),
+});
+
+/** The rules as the API stores them, right or not (`rulesProblem` says); undefined for none. */
+export function toRules(kind: FieldKind, draft: RulesDraft): FieldRules | undefined {
+  const value = (text: string) => (kind === "number" ? exactNumber(text) : text.trim());
+  const has = (rule: keyof FieldRules, text: string) =>
+    ruleApplies(kind, rule) && text.trim() !== "";
+  const choices = ruleApplies(kind, "choices")
+    ? draft.choices
+        .filter((choice) => choice.value.trim() !== "" || choice.label.trim() !== "")
+        .map((choice) => ({
+          value: value(choice.value),
+          ...(choice.label.trim() && { label: choice.label.trim() }),
+        }))
+    : [];
+  const rules: FieldRules = {
+    ...(draft.required && { required: true as const }),
+    ...(choices.length > 0 && { choices }),
+    ...(has("min", draft.min) && { min: value(draft.min) }),
+    ...(has("max", draft.max) && { max: value(draft.max) }),
+    ...(has("maxLength", draft.maxLength) && { maxLength: Number(draft.maxLength) }),
+    ...(has("default", draft.default) && {
+      default: kind === "boolean" ? draft.default === "true" : value(draft.default),
+    }),
+  };
+  return Object.keys(rules).length > 0 ? rules : undefined;
+}
 
 export const isDateKind = (kind: FieldKind) =>
   kind === "date" || kind === "timestamp" || kind === "timestamptz";
@@ -50,6 +104,8 @@ export function toRows(layer: FieldsOf): FieldRow[] {
       suffix: number?.suffix ?? "",
       date: (isDateKind(field.kind) ? field.format?.date : undefined) ?? "",
       display: (field.kind === "text" ? field.display : undefined) ?? "",
+      // The feature id is never edited, so it has none.
+      rules: toRulesDraft(field.name === layer.effectiveFeatureId ? undefined : field.rules),
     };
   });
 }
@@ -98,6 +154,7 @@ export function toField(row: FieldRow): LayerField {
     if (row.prefix.trim() !== "") format.prefix = row.prefix;
     if (row.suffix.trim() !== "") format.suffix = row.suffix;
   } else if (isDateKind(row.kind) && row.date) format.date = row.date;
+  const rules = toRules(row.kind, row.rules);
   return {
     name: row.name,
     ...(row.label.trim() && { label: row.label.trim() }),
@@ -105,6 +162,7 @@ export function toField(row: FieldRow): LayerField {
     ...(!row.popup && { popup: false }),
     ...(Object.keys(format).length > 0 && { format }),
     ...(row.kind === "text" && row.display && { display: row.display }),
+    ...(rules && { rules }),
   };
 }
 

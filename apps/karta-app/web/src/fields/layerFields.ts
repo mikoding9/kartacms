@@ -1,11 +1,12 @@
 /** A layer's field settings (D-158) beside its attributes, for the admin's screens. */
+import { fittingRules } from "@karta/job-types/form-rules";
 import { attributeKind } from "@karta/job-types/row-rule";
 import type { FieldFormat, Layer, LayerField } from "../api/types.ts";
 import { type FieldKind, type FieldView, orderFields } from "./format.ts";
 
 /**
  * One view per attribute except the geometry, in display order. Settings of an
- * attribute that is gone are left out, and so are a format and a display that do
+ * attribute that is gone are left out, and so are a format, a display and rules that do
  * not suit the attribute's type now, as in the server's `fieldViews`.
  */
 export function fieldViews(
@@ -15,15 +16,17 @@ export function fieldViews(
   const views = new Map<string, FieldView>();
   for (const { name, type } of layer.attributes) {
     if (name === layer.geometryColumn) continue;
-    views.set(name, fieldView(name, attributeKind(type), settings.get(name)));
+    views.set(name, fieldView(name, type, settings.get(name)));
   }
   // Settings order, then table order.
   const configured = [...settings.keys()].flatMap((name) => views.get(name) ?? []);
   return orderFields([...views.keys()], configured).flatMap((name) => views.get(name) ?? []);
 }
 
-function fieldView(name: string, kind: FieldKind, settings: LayerField | undefined): FieldView {
-  const { format, display, ...rest } = settings ?? {};
+function fieldView(name: string, type: string, settings: LayerField | undefined): FieldView {
+  const { format, display, rules, ...rest } = settings ?? {};
+  const kind: FieldKind = attributeKind(type);
+  const fitting = fittingRules(type, rules);
   const isDate = kind === "date" || kind === "timestamp" || kind === "timestamptz";
   const fits = Object.entries(format ?? {}).filter(([key]) =>
     key === "date" ? isDate : kind === "number",
@@ -34,6 +37,7 @@ function fieldView(name: string, kind: FieldKind, settings: LayerField | undefin
     kind,
     ...(fits.length > 0 && { format: Object.fromEntries(fits) as FieldFormat }),
     ...(display && kind === "text" && { display }),
+    ...(fitting && { rules: fitting }),
   };
 }
 

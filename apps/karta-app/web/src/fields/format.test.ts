@@ -221,3 +221,26 @@ describe("orderFields", () => {
     expect(orderFields(["b", "a"], [])).toEqual(["b", "a"]);
   });
 });
+
+describe("the labels of choices (D-180)", () => {
+  const field = (kind: "text" | "number", value: string | number): FieldView => ({
+    name: "f",
+    kind,
+    format: { suffix: " ha" },
+    rules: { choices: [{ value, label: "Good" }, { value: "2" }] },
+  });
+
+  it("stand in for the value, which stays in the tooltip", () => {
+    const good = { text: "Good", isNull: false, full: "a" };
+    expect(formatField("a", field("text", "a"))).toEqual(good);
+    expect(formatField("A", field("text", "a")).text).toBe("A");
+    expect(formatField(1.5, field("number", "1.50")).text).toBe("Good");
+    expect(formatField("-1.5", field("number", 1.5)).text).toBe("-1.5 ha");
+    expect(formatField(2, field("number", 1)).text).toBe("2 ha");
+  });
+
+  it("are not guessed for a number that lost digits on its way", () => {
+    expect(formatField(2 ** 53, field("number", "9007199254740992")).text).not.toBe("Good");
+    expect(formatField("9007199254740993", field("number", "9007199254740993")).text).toBe("Good");
+  });
+});

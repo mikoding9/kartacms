@@ -304,3 +304,109 @@ describe("FeatureForm with field settings (D-158)", () => {
     expect(calls[0]?.body).toEqual({ properties: { rating: 3 } });
   });
 });
+
+describe("the fields' rules (D-180)", () => {
+  const ruled = {
+    ...layer,
+    fields: [
+      { name: "name", label: "Name", rules: { required: true as const, maxLength: 6 } },
+      { name: "capacity", rules: { min: 1, max: 20, default: 10 } },
+      {
+        name: "rating",
+        rules: {
+          choices: [
+            { value: "4.50", label: "Good" },
+            { value: 2, label: "Poor" },
+          ],
+        },
+      },
+    ],
+  };
+  const saveIt = () => userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  it("starts a new feature with the defaults, and checks every field", async () => {
+    const { calls, onSaved } = renderForm(
+      { [`POST ${ITEMS}`]: saved() },
+      { layer: ruled, item: null },
+    );
+    const name = screen.getByLabelText(/^Name text/);
+    expect(name).toBeRequired();
+    expect(name).toHaveAccessibleDescription("At most 6 characters.");
+    const capacity = screen.getByLabelText("capacity integer");
+    expect(capacity).toHaveValue(10);
+    expect(capacity).toHaveAccessibleDescription("From 1 to 20.");
+    await userEvent.clear(capacity);
+    await userEvent.type(capacity, "21");
+    await saveIt();
+    expect(calls).toHaveLength(0);
+    expect(name).toHaveAccessibleDescription("At most 6 characters. Enter a value.");
+    expect(capacity).toHaveAccessibleDescription("From 1 to 20. Must be 20 or less.");
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.type(name, "Depot");
+    await userEvent.clear(capacity);
+    await userEvent.type(capacity, "10");
+    await saveIt();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls[0]?.body).toEqual({
+      properties: { name: "Depot", capacity: 10 },
+      geometry: point,
+    });
+  });
+
+  it("sends null where a default was emptied", async () => {
+    const { calls } = renderForm({ [`POST ${ITEMS}`]: saved() }, { layer: ruled, item: null });
+    await userEvent.type(screen.getByLabelText(/^Name text/), "Depot");
+    await userEvent.click(screen.getByRole("checkbox", { name: "capacity is empty" }));
+    await saveIt();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toMatchObject({ properties: { name: "Depot", capacity: null } });
+  });
+
+  it("offers choices as a list by label, and checks only what changed", async () => {
+    const { calls } = renderForm(
+      { [`PATCH ${ITEMS}/7`]: saved() },
+      { layer: ruled, item: item({ properties: { ...item().properties, capacity: 99 } }) },
+    );
+    const rating = screen.getByRole("combobox", { name: /^rating/ });
+    // 4.5 is the 4.50 of the list.
+    expect(rating).toHaveTextContent("Good");
+    await chooseOption(rating, "Poor");
+    await saveIt();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({ properties: { rating: 2 } });
+  });
+
+  it("keeps a value that isn't in the list, and can go back to it", async () => {
+    renderForm(
+      {},
+      { layer: ruled, item: item({ properties: { ...item().properties, rating: 3 } }) },
+    );
+    const rating = screen.getByRole("combobox", { name: /^rating/ });
+    expect(rating).toHaveTextContent("3 (not in the list)");
+    await chooseOption(rating, "Poor");
+    await chooseOption(rating, "3 (not in the list)");
+    await saveIt();
+    expect(await screen.findByText("No changes to save.")).toBeInTheDocument();
+  });
+
+  it("puts the server's problems at their fields, all at once", async () => {
+    renderForm({
+      [`PATCH ${ITEMS}/7`]: {
+        status: 422,
+        body: {
+          error: "rules_broken",
+          message: "“name”: Must be at most 3 characters. “capacity”: Must be 5 or less.",
+          problems: [
+            { field: "name", rule: "maxLength", message: "Must be at most 3 characters." },
+            { field: "capacity", rule: "max", message: "Must be 5 or less." },
+          ],
+        },
+      },
+    });
+    await userEvent.type(screen.getByLabelText("name text"), "s");
+    await saveIt();
+    expect(await screen.findByText("Must be at most 3 characters.")).toBeInTheDocument();
+    expect(screen.getByLabelText("capacity integer")).toBeInvalid();
+    await waitFor(() => expect(screen.getByLabelText("name text")).toHaveFocus());
+  });
+});

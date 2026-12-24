@@ -3259,7 +3259,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -3477,6 +3477,66 @@
                             "link",
                             "image"
                           ]
+                        },
+                        "rules": {
+                          "type": "object",
+                          "properties": {
+                            "required": {
+                              "description": "A value must be given; empty text is none.",
+                              "type": "boolean",
+                              "const": true
+                            },
+                            "choices": {
+                              "description": "Text and numbers: the only values allowed, at most 200, each with an optional label that popups and tables show in its place.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "value": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "min": {
+                              "description": "The least value. Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            },
+                            "max": {
+                              "description": "The greatest value. Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            },
+                            "maxLength": {
+                              "description": "Text: the most characters.",
+                              "type": "number"
+                            },
+                            "default": {
+                              "description": "For a new feature that doesn't say.",
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "What the field asks of an edit (D-180), on uploaded layers. Whole numbers above 2^53 are sent as text. A caller who neither edits nor manages the layer gets only the `choices` that have a label."
                         }
                       },
                       "required": [
@@ -3522,7 +3582,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; `rules` that don't suit it, contradict each other, or are for the feature id or a layer that isn't from an upload (D-180); or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6400,7 +6460,7 @@
           "Items"
         ],
         "summary": "List a layer's rows",
-        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6471,6 +6531,16 @@
                 "cql2-json",
                 "rule"
               ]
+            }
+          },
+          {
+            "name": "broken",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only rows that break a rule of their fields (D-180), such as those a file brought. For callers who may edit the layer.",
+            "schema": {
+              "type": "string",
+              "const": "true"
             }
           }
         ],
@@ -6660,8 +6730,28 @@
               }
             }
           },
+          "403": {
+            "description": "`write_required`: `broken` was sent, and the caller may not edit the layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`query_timed_out`: Finding the rows with `broken` took longer than the statement timeout.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6707,7 +6797,7 @@
                 "type": "object",
                 "properties": {
                   "properties": {
-                    "description": "Attribute values by name. Attributes left out get the column's default.",
+                    "description": "Attribute values by name. Attributes left out get the default of their field's rules (D-180), else the column's; null means no value.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -6858,6 +6948,16 @@
           },
           "409": {
             "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`rules_broken`: Values break rules of their fields (D-180). `problems` has them all: `{ field, rule, message }`, `rule` being `required`, `choices`, `min`, `max` or `maxLength`. On a change, only the values that change are checked.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7188,6 +7288,16 @@
           },
           "412": {
             "description": "`edit_conflict`: The feature changed since the etag was read, or is gone. `current` holds it as it is now, or null when it is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`rules_broken`: Values break rules of their fields (D-180). `problems` has them all: `{ field, rule, message }`, `rule` being `required`, `choices`, `min`, `max` or `maxLength`. On a change, only the values that change are checked.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7685,7 +7795,7 @@
           "Items"
         ],
         "summary": "Count a layer's rows",
-        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -7727,6 +7837,16 @@
                 "cql2-json",
                 "rule"
               ]
+            }
+          },
+          {
+            "name": "broken",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only rows that break a rule of their fields (D-180), such as those a file brought. For callers who may edit the layer.",
+            "schema": {
+              "type": "string",
+              "const": "true"
             }
           }
         ],
@@ -7777,8 +7897,28 @@
               }
             }
           },
+          "403": {
+            "description": "`write_required`: `broken` was sent, and the caller may not edit the layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`query_timed_out`: Finding the rows with `broken` took longer than the statement timeout.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19791,6 +19931,64 @@
               "link",
               "image"
             ]
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "description": "A value must be given; empty text is none.",
+                "type": "boolean",
+                "const": true
+              },
+              "choices": {
+                "description": "Text and numbers: the only values allowed, at most 200, each with an optional label that popups and tables show in its place.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
+                }
+              },
+              "min": {
+                "description": "The least value. Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "max": {
+                "description": "The greatest value. Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "maxLength": {
+                "description": "Text: the most characters.",
+                "type": "number"
+              },
+              "default": {
+                "description": "For a new feature that doesn't say.",
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            },
+            "description": "What the field asks of an edit (D-180), on uploaded layers. Whole numbers above 2^53 are sent as text. A caller who neither edits nor manages the layer gets only the `choices` that have a label."
           }
         },
         "required": [

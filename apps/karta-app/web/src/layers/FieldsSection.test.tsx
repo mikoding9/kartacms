@@ -294,3 +294,87 @@ describe("FieldsSection", () => {
     expect(await screen.findByText("The layer has no features to show yet.")).toBeInTheDocument();
   });
 });
+
+describe("rules for editing (D-180)", () => {
+  const upload = {
+    sourceType: "upload" as const,
+    attributes: [{ name: "karta_fid", type: "bigint" }, ...base.attributes],
+    primaryKey: "karta_fid",
+    effectiveFeatureId: "karta_fid",
+  };
+  const row = (name: string) => within(screen.getByRole("listitem", { name }));
+
+  it("are only on an uploaded layer, and not on its feature id", async () => {
+    await renderSection();
+    await more("name");
+    expect(screen.queryByRole("group", { name: "Rules" })).toBeNull();
+  });
+
+  it("offers what suits each type and saves it", async () => {
+    const { sent } = await renderSection(upload);
+    await more("karta_fid");
+    expect(screen.queryByRole("group", { name: "Rules" })).toBeNull();
+
+    await more("name");
+    const name = row("name");
+    await userEvent.click(name.getByRole("checkbox", { name: "Required" }));
+    expect(name.queryByLabelText("Minimum")).toBeNull();
+    await userEvent.click(name.getByRole("button", { name: "Add choice" }));
+    await waitFor(() => expect(name.getByLabelText("Choice 1")).toHaveFocus());
+    await userEvent.type(name.getByLabelText("Choice 1"), "park{Enter}");
+    await waitFor(() => expect(name.getByLabelText("Choice 2")).toHaveFocus());
+    await userEvent.type(name.getByLabelText("Choice 2"), "wood");
+    await userEvent.type(name.getByLabelText("Label of choice 1"), "A park");
+    await chooseOption(name.getByRole("combobox", { name: "Default for new features" }), "A park");
+
+    await more("area_ha");
+    await userEvent.type(row("area_ha").getByLabelText("Minimum"), "0.5");
+    expect(sent()).toEqual([]);
+    await userEvent.click(save());
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(sent()).toEqual([
+      {
+        fields: [
+          { name: "karta_fid" },
+          {
+            name: "name",
+            rules: {
+              required: true,
+              choices: [{ value: "park", label: "A park" }, { value: "wood" }],
+              default: "park",
+            },
+          },
+          { name: "area_ha", rules: { min: 0.5 } },
+        ],
+      },
+    ]);
+    expect(
+      screen.getByRole("button", { name: "More settings for name (some are set)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says what is wrong at the field, before a request", async () => {
+    const { sent } = await renderSection(upload);
+    await more("area_ha");
+    const area = row("area_ha");
+    await userEvent.type(area.getByLabelText("Minimum"), "5");
+    await userEvent.type(area.getByLabelText("Maximum"), "4");
+    await userEvent.click(save());
+    expect(await area.findByRole("alert")).toHaveTextContent("The minimum is above the maximum.");
+    expect(sent()).toEqual([]);
+  });
+
+  it("adds a pasted list, and removes a choice", async () => {
+    await renderSection(upload);
+    await more("name");
+    const name = row("name");
+    await userEvent.click(name.getByRole("button", { name: "Add choice" }));
+    await userEvent.click(name.getByLabelText("Choice 1"));
+    await userEvent.paste("a\tFirst\nb\nc");
+    expect(name.getByLabelText("Label of choice 1")).toHaveValue("First");
+    expect(name.getByLabelText("Choice 3")).toHaveValue("c");
+    await userEvent.click(name.getByRole("button", { name: "Remove choice 2" }));
+    expect(name.getByLabelText("Choice 2")).toHaveValue("c");
+    await waitFor(() => expect(name.getByLabelText("Choice 2")).toHaveFocus());
+  });
+});

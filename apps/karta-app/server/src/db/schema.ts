@@ -8,6 +8,7 @@
  * sequence (see migrations/README.md).
  */
 
+import type { FieldRules } from "@karta/job-types/form-rules";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { sql } from "drizzle-orm";
 import {
@@ -61,6 +62,8 @@ export interface LayerField {
   format?: FieldFormat | undefined;
   /** Text attributes: show an http(s) address as a link, or an https one as an image (D-159). */
   display?: "link" | "image" | undefined;
+  /** What the field asks of an edit (D-180); not a database constraint. */
+  rules?: FieldRules | undefined;
 }
 
 export const layerKind = karta.enum("layer_kind", ["vector", "raster"]);

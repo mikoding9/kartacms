@@ -6,6 +6,7 @@
  * the value itself (D-125); the form only catches what an input can tell at once,
  * such as "abc" in an integer.
  */
+import { exactNumber } from "@karta/job-types/form-rules";
 import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import type { ItemPage, LayerAttribute } from "../api/types.ts";
 
@@ -53,14 +54,20 @@ export function bboxParam(box: ViewBox): string {
 export interface RowQuery {
   rule: RowRule | null;
   bbox?: ViewBox | null;
+  /** Only the rows that break a rule of their fields (D-180). */
+  broken?: boolean;
 }
 
-function queryParams({ rule, bbox }: RowQuery, params = new URLSearchParams()): URLSearchParams {
+function queryParams(
+  { rule, bbox, broken }: RowQuery,
+  params = new URLSearchParams(),
+): URLSearchParams {
   if (rule) {
     params.set("filter", JSON.stringify(rule));
     params.set("filter-lang", "rule");
   }
   if (bbox) params.set("bbox", bboxParam(bbox));
+  if (broken) params.set("broken", "true");
   return params;
 }
 
@@ -201,7 +208,9 @@ export function fieldValue(name: string, input: FieldInput, field: FieldDraft): 
       if (trimmed === "" || !Number.isFinite(value)) {
         return { ok: false, error: `${name} must be a number.` };
       }
-      return { ok: true, value };
+      // As text where a double would lose digits.
+      const exact = exactNumber(trimmed);
+      return { ok: true, value: /^[-+.\deE]+$/.test(trimmed) ? exact : value };
     }
     case "boolean":
       return { ok: true, value: text === "true" };

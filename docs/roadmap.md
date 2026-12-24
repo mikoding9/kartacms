@@ -342,6 +342,14 @@ A missing column does not need a new file, and a short list of places does not n
 1. Add, rename and remove the fields of an uploaded layer.
 2. A layer can start empty.
 
+## Milestone 33: form rules
+
+People who edit get a form that knows what a field takes (D-180).
+
+1. Rules per field: required, choices with labels, limits, a default.
+2. The server checks them, and the form shows them.
+3. The Data tab finds the rows that break one.
+
 ## Milestone 34: restore a feature, undo while drawing
 
 A mistake in one feature is easy to put right (D-181).

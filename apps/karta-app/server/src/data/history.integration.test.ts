@@ -807,4 +807,23 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
       testDb.query("karta_worker", "update karta.feature_edits set user_id = null"),
     ).rejects.toThrow(/permission denied/);
   });
+
+  it("puts back values that break today's rules (D-180)", async () => {
+    const { id } = await schools();
+    await patch(id, 1, { properties: { capacity: 500 } });
+    const [edit] = await log(id);
+    const rules = { min: 400, required: true };
+    await send(`/layers/${id}`, {
+      method: "PATCH",
+      body: { fields: [{ name: "capacity", rules }] },
+    });
+    const done = await restore(id, edit.id);
+    expect(done).toMatchObject({ status: 200, body: { item: { properties: { capacity: 100 } } } });
+    const refused = await send(`/layers/${id}/items/1`, {
+      method: "PATCH",
+      headers: { "if-match": await etagOf(id, 1) },
+      body: { properties: { capacity: 101 } },
+    });
+    expect(refused).toMatchObject({ status: 422, body: { error: "rules_broken" } });
+  });
 });

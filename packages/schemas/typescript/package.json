@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./row-rule": "./src/row-rule.ts",
-    "./map-filter": "./src/map-filter.ts"
+    "./map-filter": "./src/map-filter.ts",
+    "./form-rules": "./src/form-rules.ts"
   },
   "scripts": {
     "codegen": "node scripts/generate.mjs",

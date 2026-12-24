@@ -9,6 +9,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
+import { ApiError } from "../errors.js";
 import { filterQueryError } from "../filters/errors.js";
 import { isGeographic, type ParsedCrs, resolveCrs } from "./crs.js";
 import { type Cursor, encodeCursor, MAX_KEY_LENGTH } from "./cursor.js";
@@ -109,6 +110,17 @@ export interface DataServiceOptions {
 
 /** SQLSTATEs of text a type cannot read: out of range, or not of its form. */
 const BAD_VALUE = new Set(["22003", "22007", "22008", "22P02"]);
+
+/** Finding the rows that break a rule reads the whole table: say so when that takes too long. */
+function tooSlow(e: unknown, q: FeatureQuery): void {
+  if (q.broken && pgError(e)?.code === "57014") {
+    throw new ApiError(
+      503,
+      "query_timed_out",
+      "Finding the rows that break a rule took too long. Add a filter to look at fewer rows.",
+    );
+  }
+}
 
 /** The SQL of a qualified name, `schema.table`, quoted for to_regclass; built in SQL from bound values. */
 function regclass(layer: CachedLayer) {
@@ -229,6 +241,7 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
       if (q.sort) assertSortable(q.layer, q.sort, await sorting(q.layer));
       const statement = itemsSql(q);
       const row = await page(statement).catch((e: unknown) => {
+        tooSlow(e, q);
         // A sort cursor's value that its column's type cannot read: only a tampered cursor has one.
         if (q.sort && q.cursor && BAD_VALUE.has(pgError(e)?.code ?? "")) {
           throw new ParamError("The cursor does not fit this layer.", "invalid_cursor");
@@ -253,6 +266,7 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
 
     async count(q) {
       const result = await db.execute<{ count: string }>(countSql(q)).catch((e: unknown) => {
+        tooSlow(e, q);
         throw filterQueryError(e, q);
       });
       return Number(result.rows[0]?.count ?? 0);
