@@ -696,7 +696,8 @@ export const attachmentImportStatus = karta.enum("attachment_import_status", [
   "undone",
 ]);
 export const attachmentImportWay = karta.enum("attachment_import_way", [
-  "name_has_value", // A-12_1.jpg for the feature whose field says A-12
+  "name_has_value", // A-12_1.jpg, or A-12/front.jpg, for the feature whose field says A-12
+  "folder_has_value", // A-12/1.jpg: only the folder counts, whatever the file is called
   "field_has_name", // the feature's field says IMG_1234.jpg
 ]);
 export const attachmentImportFileStatus = karta.enum("attachment_import_file_status", [
@@ -707,6 +708,14 @@ export const attachmentImportFileStatus = karta.enum("attachment_import_file_sta
   "added",
   "skipped", // the feature has it already
   "refused", // the import could not add it, with the reason in `problem`
+]);
+/** Why a file is `unmatched` or `skipped`, so that the report has the preview's groups. */
+export const attachmentImportFileReason = karta.enum("attachment_import_file_reason", [
+  "no_feature",
+  "several",
+  "over_limit",
+  "existing",
+  "repeated",
 ]);
 
 /**
@@ -765,10 +774,12 @@ export const attachmentImportFiles = karta.table(
     size: bigint("size", { mode: "number" }).notNull(),
     // SHA-256 in hex; null when it could not be read.
     contentHash: text("content_hash"),
-    // Lower case, NFC, the best first: what a field may say of it, in each of the two ways.
+    // NFC, the best first: what a field may say of it. The name's own, then its folders'.
     valueNames: text("value_names").array().notNull(),
+    folderNames: text("folder_names").array().notNull(),
     fileNames: text("file_names").array().notNull(),
     status: attachmentImportFileStatus("status").notNull().default("found"),
+    reason: attachmentImportFileReason("reason"),
     problem: text("problem"),
     // As text, as in attachments; set when the import starts.
     featureId: text("feature_id"),

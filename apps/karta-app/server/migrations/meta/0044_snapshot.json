@@ -1,6 +1,6 @@
 {
-  "id": "a54c99cf-e7cf-40b6-bed2-65f14d9c3a27",
-  "prevId": "20292c22-b411-4993-b2ac-77006230714a",
+  "id": "f3fa4a6e-6834-4ce2-bbdb-153916381cff",
+  "prevId": "52f6ae73-8112-409f-950e-31d01ca1893c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -347,6 +347,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "folder_names": {
+          "name": "folder_names",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
         "file_names": {
           "name": "file_names",
           "type": "text[]",
@@ -360,6 +366,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'found'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "attachment_import_file_reason",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": false
         },
         "problem": {
           "name": "problem",
@@ -4759,6 +4772,11 @@
       "schema": "karta",
       "values": ["map", "personal"]
     },
+    "karta.attachment_import_file_reason": {
+      "name": "attachment_import_file_reason",
+      "schema": "karta",
+      "values": ["no_feature", "several", "over_limit", "existing", "repeated"]
+    },
     "karta.attachment_import_file_status": {
       "name": "attachment_import_file_status",
       "schema": "karta",
@@ -4781,7 +4799,7 @@
     "karta.attachment_import_way": {
       "name": "attachment_import_way",
       "schema": "karta",
-      "values": ["name_has_value", "field_has_name"]
+      "values": ["name_has_value", "folder_has_value", "field_has_name"]
     },
     "karta.attachment_kind": {
       "name": "attachment_kind",

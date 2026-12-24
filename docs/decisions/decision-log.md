@@ -1836,9 +1836,10 @@ Reason: a description needs a list or a link now and then. HTML from data would 
 **D-190. Many photos can be added at once, from a zip. Extends [D-186](#d-186) and [D-187](#d-187).**
 - **Who:** whoever manages the layer, since an import can touch every feature. The zip goes through the ordinary upload, with its size limit (`KARTA_UPLOAD_MAX_BYTES`), and isn't listed among the files.
 - **How a file finds its feature:** the person chooses one field, text or whole number, and Karta finds out which side was named after the other.
-  - *The file's name holds the field's value:* `A-12.jpg`, `A-12_1.jpg`, `A-12 (2).jpg`, or a folder `A-12/` with any names in it. The whole name wins over a shortened one, so `A-12_1` finds the feature `A-12_1` if there is one.
+  - *The file's name holds the field's value:* `A-12.jpg`, `A-12_1.jpg`, `A-12 (2).jpg`, or a folder `A-12/` with any names in it. The whole name wins over a shortened one, so `A-12_1` finds the feature `A-12_1` if there is one. When the name and the folder belong to different features, the file fits both.
+  - *Only the folder counts:* for photos numbered inside a folder for each feature. In `17/1.jpg` the `1` is a photo's number, not tree 1.
   - *The field holds the file's name,* as survey tools export it: `IMG_1234.jpg`, or several names separated by commas or semicolons. Here a name is never shortened.
-  - The way that matches more files is used, and the person can choose the other. Upper and lower case don't matter.
+  - The way that matches most files is used, and the person can choose another one that would change something. Upper and lower case don't matter.
 - **A file that fits several features is added to none.** A missing photo is easier to notice than a wrong one.
 - **A preview first:** how many files match, with examples; which don't, and why. Nothing is added before the person says so, and nothing if the result has changed since they saw it.
 - **A feature that would get more than the limit gets none** of its files, and the preview says so. Karta doesn't choose which photos count.

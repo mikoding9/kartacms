@@ -1,6 +1,7 @@
+CREATE TYPE "karta"."attachment_import_file_reason" AS ENUM('no_feature', 'several', 'over_limit', 'existing', 'repeated');--> statement-breakpoint
 CREATE TYPE "karta"."attachment_import_file_status" AS ENUM('found', 'unusable', 'matched', 'unmatched', 'added', 'skipped', 'refused');--> statement-breakpoint
 CREATE TYPE "karta"."attachment_import_status" AS ENUM('uploading', 'reading', 'preview', 'importing', 'done', 'stopped', 'failed', 'undone');--> statement-breakpoint
-CREATE TYPE "karta"."attachment_import_way" AS ENUM('name_has_value', 'field_has_name');--> statement-breakpoint
+CREATE TYPE "karta"."attachment_import_way" AS ENUM('name_has_value', 'folder_has_value', 'field_has_name');--> statement-breakpoint
 CREATE TABLE "karta"."attachment_import_files" (
 	"import_id" uuid NOT NULL,
 	"n" integer NOT NULL,
@@ -8,8 +9,10 @@ CREATE TABLE "karta"."attachment_import_files" (
 	"size" bigint NOT NULL,
 	"content_hash" text,
 	"value_names" text[] NOT NULL,
+	"folder_names" text[] NOT NULL,
 	"file_names" text[] NOT NULL,
 	"status" "karta"."attachment_import_file_status" DEFAULT 'found' NOT NULL,
+	"reason" "karta"."attachment_import_file_reason",
 	"problem" text,
 	"feature_id" text,
 	CONSTRAINT "attachment_import_files_import_id_n_pk" PRIMARY KEY("import_id","n")
