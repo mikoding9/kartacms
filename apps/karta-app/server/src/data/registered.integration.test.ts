@@ -917,6 +917,57 @@ describe.skipIf(!adminUrl)("editing registered tables (integration)", () => {
       }
     });
 
+    it("fills the parts a value lacks from the feature itself, never from another", async () => {
+      await testDb.query(
+        "superuser",
+        `create type city.pt as (x integer, y text);
+         create type city.deep as (p city.pt, z integer);
+         create domain city.full_pt as city.pt not null`,
+      );
+      const { id, table: full } = await table(
+        `id integer primary key, district text, c city.pt, d city.deep, f city.full_pt,
+         geom geometry(Point, 4326)`,
+        {
+          after: `insert into $T values
+            (1, 'East', '(1,SECRET)', '("(1,DEEP)",5)', '(1,HIDDEN)', 'SRID=4326;POINT(1 1)'),
+            (2, 'West', '(2,own)', null, '(2,mine)', 'SRID=4326;POINT(2 2)'),
+            (3, 'West', null, null, '(3,mine)', 'SRID=4326;POINT(3 3)')`,
+        },
+      );
+      await unlock(id);
+      await sql(
+        `insert into karta.permissions (team_id, layer_id, action, row_filter)
+         values ($1, $2, 'read', '{"attr":"district","op":"eq","value":"West"}'),
+           ($1, $2, 'write', '{"attr":"district","op":"eq","value":"West"}')`,
+        [editors.id, id],
+      );
+      for (const user of ["ada", "vic"]) {
+        const change = async (fid: number, properties: unknown) => {
+          const { status, body } = await patch(
+            id,
+            fid,
+            await etagOf(id, fid),
+            { properties },
+            user,
+          );
+          expect(status, JSON.stringify(body)).toBe(200);
+          return body.item.properties;
+        };
+        expect((await change(2, { c: { x: 7 } })).c).toEqual({ x: 7, y: "own" });
+        expect((await change(2, { c: {} })).c).toEqual({ x: 7, y: "own" });
+        expect((await change(3, { c: { x: 8 } })).c).toEqual({ x: 8, y: null });
+        expect((await change(3, { c: null })).c).toBeNull();
+        expect((await change(3, { d: { p: { x: 4 } } })).d).toEqual({
+          p: { x: 4, y: null },
+          z: null,
+        });
+        expect((await change(3, { d: null })).d).toBeNull();
+        expect((await change(3, { f: { x: 9 } })).f).toEqual({ x: 9, y: "mine" });
+      }
+      const { rows } = await sql(`select c::text, d::text, f::text from ${full} where id = 1`);
+      expect(rows).toEqual([{ c: "(1,SECRET)", d: '("(1,DEEP)",5)', f: "(1,HIDDEN)" }]);
+    });
+
     it("edits a table whose domains take no null", async () => {
       await testDb.query("superuser", "create domain city.nn as text not null");
       const { id, table: full } = await table(

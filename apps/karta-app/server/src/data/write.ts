@@ -360,13 +360,21 @@ export function itemSql(
  * named. In a registered table the others are those of any row it has, since an
  * empty one would be refused by a domain that takes no null. The columns' types
  * aren't written out: PostgreSQL would ask for a right on their schemas.
+ *
+ * With `key`, that row is the one being edited. A save needs it: of a value made
+ * of several parts, PostgreSQL takes the parts the object lacks from there, and
+ * they must not be another feature's.
  */
-export function recordSql(t: WriteTarget, json: SQL, names: readonly string[]): SQL {
+export function recordSql(t: WriteTarget, json: SQL, names: readonly string[], key?: string): SQL {
   if (!t.check) return sql`jsonb_populate_record(null::${t.table}, ${json})`;
   // A name that the object lacks is null, never what that other row has.
   const nulls = JSON.stringify(Object.fromEntries(names.map((name) => [name, null])));
+  const base =
+    key === undefined
+      ? sql`limit 1`
+      : sql`where any_row.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}`;
   return sql`jsonb_populate_record(
-    (select (any_row.*)::${t.table} from ${t.table} as any_row limit 1),
+    (select (any_row.*)::${t.table} from ${t.table} as any_row ${base}),
     ${nulls}::jsonb || ${json})`;
 }
 
@@ -549,7 +557,7 @@ export function createFeatureEditService(
         return { prior, after };
       });
     } catch (e) {
-      return refusal(tx, e, t, properties);
+      return refusal(tx, e, t, properties, key);
     }
     if (!changed) throw await noMatch(tx, t, key);
     if (!changed.after.in_scope) throw outOfScope();
@@ -669,8 +677,8 @@ export function createFeatureEditService(
   }
 
   /** The record of the properties, coerced by PostgreSQL to the table's column types. */
-  function record(t: WriteTarget, properties: Record<string, unknown>): SQL {
-    return recordSql(t, sql`${JSON.stringify(properties)}::jsonb`, Object.keys(properties));
+  function record(t: WriteTarget, properties: Record<string, unknown>, key?: string): SQL {
+    return recordSql(t, sql`${JSON.stringify(properties)}::jsonb`, Object.keys(properties), key);
   }
 
   /**
@@ -682,10 +690,11 @@ export function createFeatureEditService(
     e: unknown,
     t: WriteTarget,
     properties: Record<string, unknown>,
+    key?: string,
   ): Promise<never> {
     const err = pgError(e);
     if (!err?.code) throw e;
-    if (t.check) throw (await registeredRefusal(tx, err, t, properties)) ?? e;
+    if (t.check) throw (await registeredRefusal(tx, err, t, properties, key)) ?? e;
     const attribute = (name: string | undefined) =>
       name ? t.layer.attributes.find((a) => a.name === name) : undefined;
     if (err.code === "23502") {
@@ -739,6 +748,7 @@ export function createFeatureEditService(
     err: DatabaseError,
     t: WriteTarget,
     properties: Record<string, unknown>,
+    key?: string,
   ): Promise<ApiError | undefined> {
     const code = err.code ?? "";
     if (code === "55P03") return rowBusy();
@@ -762,15 +772,15 @@ export function createFeatureEditService(
     }
     // Key (owner_id)=(9) is not present in table "owners".
     const keys = /^Key \((.+?)\)=/.exec(err.detail ?? "")?.[1]?.split(", ") ?? [];
-    const key = keys.map((k) => k.replace(/^"(.*)"$/, "$1")).find(sent);
-    if (key !== undefined && code === "23503") {
-      return invalid(key, `${key} must be a value that the linked table has.`);
+    const linked = keys.map((k) => k.replace(/^"(.*)"$/, "$1")).find(sent);
+    if (linked !== undefined && code === "23503") {
+      return invalid(linked, `${linked} must be a value that the linked table has.`);
     }
-    if (key !== undefined && code === "23505") {
-      return invalid(key, `${key} must be unique: another feature has this value.`);
+    if (linked !== undefined && code === "23505") {
+      return invalid(linked, `${linked} must be unique: another feature has this value.`);
     }
-    if (key !== undefined && code === "23P01") {
-      return invalid(key, `${key} conflicts with another feature (${err.constraint}).`);
+    if (linked !== undefined && code === "23P01") {
+      return invalid(linked, `${linked} conflicts with another feature (${err.constraint}).`);
     }
     if (code === "23514" && own) {
       return invalid(
@@ -780,7 +790,7 @@ export function createFeatureEditService(
     }
     // 23502 and 23514 without a table: a domain's.
     if (code.startsWith("22") || code === "23502" || code === "23514") {
-      const bad = await misfit(tx, t, properties);
+      const bad = await misfit(tx, t, properties, key);
       if (bad) return bad;
     }
     return changeRefused(reason);
@@ -791,6 +801,7 @@ export function createFeatureEditService(
     tx: Tx,
     t: WriteTarget,
     properties: Record<string, unknown>,
+    key?: string,
   ): Promise<ApiError | undefined> {
     for (const [name, value] of Object.entries(properties)) {
       const attr = t.layer.attributes.find((a) => a.name === name);
@@ -800,7 +811,7 @@ export function createFeatureEditService(
         // who wait for it could hold all the others.
         await tx.transaction((sp) =>
           sp.execute(
-            sql`select r.${sql.identifier(name)} as v from ${record(t, { [name]: value })} as r`,
+            sql`select r.${sql.identifier(name)} as v from ${record(t, { [name]: value }, key)} as r`,
           ),
         );
       } catch (probe) {
@@ -940,7 +951,7 @@ export function createFeatureEditService(
     if (columns.length === 0) {
       throw new ApiError(400, "invalid_body", "Send properties, a geometry, or both.");
     }
-    const from = sql`${record(t, properties)} as r`;
+    const from = sql`${record(t, properties, key)} as r`;
     const { before, after } = await changeRegistered(
       tx,
       t,
