@@ -220,6 +220,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - More changes are tried again after a database deadlock.
 - The edit history names the API key an edit was made with.
 
+**Milestone 36: background work in Hatchet** (D-185)
+- Schedules' downloads and the clean-up of uploads run in Hatchet, on replicas of karta-app with the role `background`. Webhook messages are sent there too. `KARTA_SERVER_ROLE` takes a list; `all`, the default, still does everything.
+- Replicas that answer requests hold no long work, so they can be stopped and scaled at any time. A background replica that is stopped hands its downloads to another. `deploy/compose.background.yaml` runs them apart.
+- A download that broke, or whose connection failed, is tried again up to 3 times before it counts as a failure.
+- Admins are warned in the panel, and Prometheus has a metric, when the background work stands still.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -227,6 +233,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Data and processing
 
 - A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused, because a cut-off file would look complete. [D-176]
+- A download that moves to another replica starts from the beginning: nothing goes on where it was cut. [D-185]
 - Rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. A choice's label is not shown for a whole number beyond ±(2^53 − 1) that arrives as a number. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout, and an export doesn't follow it. [D-180]
 - A map filter can't use a shape, nor compare numbers beyond ±(2^52 − 1). On whole-number columns that hold values below −2^52, "less than" and "more than" can pick wrong rows on the map. [D-175]
 - A map filter with "contains" can miss text holding the Turkish "İ", which the database reads as "i" and the browser does not. In published layers it also misses rows whose number is NaN or infinite, because the build leaves such values out. [D-175]

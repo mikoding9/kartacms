@@ -3,10 +3,12 @@
  * a count of what came since the user last marked it read. Publishers and admins see
  * the jobs the server lists for them (GET /api/jobs, D-169); other users their own
  * exports (GET /api/exports). Layers whose scheduled refresh failed come with the
- * jobs (D-176), as a failed download has none; admins also see webhooks Karta turned off (D-177). The list is refetched when the job event stream says a job
- * finished, and every minute as a safety net (the stream does not replay what it
- * missed). The user gets a toast when one of their own jobs ends while they are
- * elsewhere. "Last seen" is kept per user in this browser.
+ * jobs (D-176), as a failed download has none; admins also see webhooks Karta turned
+ * off (D-177) and background work that stands still (D-185). The list is refetched
+ * when the job event stream says a job finished, and every minute as a safety net
+ * (the stream does not replay what it missed). The user gets a toast when one of
+ * their own jobs ends while they are elsewhere. "Last seen" is kept per user in
+ * this browser.
  */
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Popover } from "@base-ui/react/popover";
@@ -16,12 +18,13 @@ import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { excerpt, jobTypeLabel } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
-import type { ExportJson, Job, ScheduleFailure, Webhook } from "../api/types.ts";
+import type { BackgroundStatus, ExportJson, Job, ScheduleFailure, Webhook } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { WEBHOOKS_KEY } from "../settings/webhooks.ts";
 import { Tooltip } from "../ui/controls.tsx";
 import { toast } from "../ui/toast.tsx";
+import { useBackgroundStatus } from "./background.ts";
 import { isJobFinished, type JobEvent, useJobEvents } from "./events.ts";
 import { relativeTime } from "./format.ts";
 
@@ -51,6 +54,8 @@ export interface Notice {
   error: string | null;
   /** When it finished; an export's request time, as exports carry no finish time. */
   at: string;
+  /** `at` only places it in the list: when it happened is not known. */
+  undated?: boolean;
   href: string | null;
 }
 
@@ -146,6 +151,34 @@ export function withStoppedWebhooks(notices: Notice[], webhooks: Webhook[] | und
   return stopped.length === 0 ? notices : newestFirst([...notices, ...stopped]);
 }
 
+/** How long after the last round the server calls the background work stalled. */
+const STALLED_AFTER_MS = 5 * 60_000;
+
+/**
+ * With the background work that stands still (D-185), for admins. It is dated from
+ * when it counted as stalled, not from the last round, or someone who marked all
+ * read in between would never see it as new. Work that never ran has no date: it
+ * is new each time the panel is opened (`openedAt`).
+ */
+export function withStalledBackground(
+  notices: Notice[],
+  status: BackgroundStatus | undefined,
+  openedAt: string,
+): Notice[] {
+  if (!status?.stalled) return notices;
+  const { lastRoundAt } = status;
+  const notice: Notice = {
+    id: `background:${lastRoundAt ?? "never"}`,
+    title: lastRoundAt ? "Background work has stopped" : "Background work has never started",
+    failed: true,
+    error: "Scheduled reloads wait until it runs. See the Dashboard.",
+    at: lastRoundAt ? new Date(Date.parse(lastRoundAt) + STALLED_AFTER_MS).toISOString() : openedAt,
+    undated: lastRoundAt === null,
+    href: "/",
+  };
+  return newestFirst([...notices, notice]);
+}
+
 export const seenKey = (userId: string) => `karta.notifications.seen.${userId}`;
 
 /** When the user last marked notifications read; the first visit starts the clock now. */
@@ -196,6 +229,9 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     { refreshInterval: NOTIFICATIONS_REFRESH_MS },
   );
 
+  const background = useBackgroundStatus();
+  const [openedAt] = useState(() => new Date().toISOString());
+
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
     void mutate();
@@ -216,9 +252,13 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     else toast.success(content, `${label} finished`);
   });
 
-  const notices = withStoppedWebhooks(
-    withScheduleFailures(toNotices(data, hasJobs), schedules.data?.failures),
-    webhooks.data?.webhooks,
+  const notices = withStalledBackground(
+    withStoppedWebhooks(
+      withScheduleFailures(toNotices(data, hasJobs), schedules.data?.failures),
+      webhooks.data?.webhooks,
+    ),
+    background,
+    openedAt,
   );
   const isUnread = (notice: Notice) => notice.at > seen;
   const unread = notices.filter(isUnread).length;
@@ -321,9 +361,11 @@ function NotificationItem({
         {failed && notice.error && (
           <span className="block truncate text-xs text-red-700">{excerpt(notice.error, 60)}</span>
         )}
-        <time dateTime={notice.at} className="block text-xs text-neutral-500">
-          {relativeTime(notice.at)}
-        </time>
+        {!notice.undated && (
+          <time dateTime={notice.at} className="block text-xs text-neutral-500">
+            {relativeTime(notice.at)}
+          </time>
+        )}
       </span>
       {unread && (
         <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary-600">

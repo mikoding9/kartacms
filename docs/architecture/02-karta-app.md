@@ -1,16 +1,35 @@
 # Components inside karta-app
 
-One process serves the admin SPA, the CMS API and tiles. The source is two packages, `server` (Hono) and `web` (React + Vite), each with its own dev server. In production they build into one `karta-app` image.
+One process serves the admin SPA, the CMS API and tiles, and does the background work, unless roles split them. The source is two packages, `server` (Hono) and `web` (React + Vite), each with its own dev server. In production they build into one `karta-app` image.
 
-## Role flag
+## Roles
 
-A role flag lets someone run tiles-only replicas later without a code split.
+`KARTA_SERVER_ROLE` says what a replica does, so that parts can be scaled apart without a code split. It is `all`, or a list of the other values separated by commas, such as `api,tiles` (D-185).
 
-| Value | Serves |
+| Value | Does |
 |---|---|
-| `tiles` | `/ogc` and `/pub`: everything a map client needs |
-| `api` | `/api`, including the tile-token exchange endpoint, and the admin SPA |
+| `tiles` | Serves `/ogc` and `/pub`: everything a map client needs |
+| `api` | Serves `/api`, including the tile-token exchange endpoint, and the admin SPA |
+| `background` | The long and scheduled work: schedules, webhook messages, clean-up and the checks for lost jobs. It answers only `/api/health` and, with a token, `/api/metrics`; any other path is 404 `not_served_by_this_replica` |
 | `all` (default) | Everything |
+
+At least one replica must have `background` or `all`. Replicas without it hold no long work, so they can be stopped and scaled at any time.
+
+### Background work (D-185)
+
+`src/background/` is a Hatchet worker in TypeScript. One module imports the SDK's worker side; the rest works on an interface, so tests need no Hatchet.
+
+| Task | When | What |
+|---|---|---|
+| `app_schedule_round` | Every minute, after "Reload now", and when a schedule's job ends | Writes the time to `karta.background_status`, settles the runs whose jobs have ended, and starts those that are due. Never two at once |
+| `app_schedule_run` | One for each run | Fetches the file and records its replace, or refreshes a registered table. At most four at once over all replicas, and one per host |
+| `app_upload_cleanup` | Every 10 minutes | Abandoned uploads, files that arrived late, and files of old schedules |
+
+- **Not in Hatchet**: sending webhook messages, and the checks for lost jobs and lost runs, which must notice when Hatchet loses one.
+- **What Hatchet shows** holds no address and no host name: a run's input is two ids, and the limit per host uses a keyed hash.
+- **When a replica stops**, it gives up its downloads and hands the runs back, so that another replica starts them again. It doesn't wait for them.
+- **When Hatchet can't be reached**, the process keeps serving and connects again by itself.
+- **`GET /api/background`** (admins) answers `{ lastRoundAt, stalled }`. `stalled` means that no round has run for more than 5 minutes; the panel then warns admins.
 
 ## Route prefixes
 
@@ -430,21 +449,22 @@ Four lists page, sort and filter on the server. Common parameters: `limit` 1 to 
 - Mounted in `src/app.ts` before the route groups, in every role, and only when `KARTA_METRICS_TOKEN` is set; without it nothing is counted either. The token is compared by digest in constant time.
 - **Requests** are counted by a middleware in front of everything, by the pattern of the matched route: the first that names the whole path, or else the longest that ends in `*`. A path that doesn't exist counts under `/api/*`, `/ogc/*`, `/pub/*` or `/*`. The time is that until the answer's headers.
 - **Tiles** are counted in the tile routes. On the tile path all of this adds to numbers in memory: no query, and nothing waited for (rule 2).
-- **Jobs, schedules and webhooks** are read at each scrape, one query each with a 2-second `statement_timeout`. A source that fails is left out, `karta_metrics_source_up` says 0 for it, and the log says so once. The `tiles` role leaves them to the replicas with `/api`. The `api` role leaves out the catalogue, which it doesn't keep.
+- **Jobs, schedules and webhooks** are read at each scrape, one query each with a 2-second `statement_timeout`. A source that fails is left out, `karta_metrics_source_up` says 0 for it, and the log says so once. A replica with neither `api` nor `background` leaves them to the others. One without `tiles` leaves out the catalogue, which it doesn't keep.
 - No label holds the name, id or address of anything.
 
 ### Scheduled refresh (D-176)
 
-A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/layers/:id/schedule`, and `POST …/schedule/run` for a run now. Whoever manages the layer may; a key with `write` can only start a run. The code is in `src/schedules/`: `service.ts` for the API, `runner.ts` for the work.
+A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/layers/:id/schedule`, and `POST …/schedule/run` for a run now. Whoever manages the layer may; a key with `write` can only start a run. The code is in `src/schedules/`: `service.ts` for the API, `runner.ts` for the work, which runs in Hatchet on the replicas with the role `background` ([above](#background-work-d-185)).
 
 - **What a run does**: an uploaded layer's file is downloaded and goes through the same replace as one a person uploads, always with `keep_row_rules`; a registered table is refreshed, and built again when the layer is published. Neither ever drops a row rule or accepts dropped columns: a file or table that no longer fits fails the run, and the data stays as it was. So does a file without rows when the layer has some (`refuse_empty`). A raster loads as a raster only.
-- **One run at a time**: `karta-app` looks every 30 seconds for what is due, on one replica (an advisory lock), at most four at once and one per host, so a slow server holds up only its own. A run is `layer_schedules.run_id`; everything it writes, the job included, holds only while the row still has that id, so a second runner or a late one can't replace anything. A run waits for a replace or build of the layer that is going on. One missed while the server was down happens once.
-- **A run ends with its last job**: for a published layer that is the build, so a run whose tiles could not be built has failed. The next run builds them again even when the file is the same. A run gets its job in the transaction that records it. A run whose process died before it had a job fails after 3 minutes; a normal stop hands it to the next start.
+- **One run at a time**: a round each minute finds what is due. At most four runs go on at once, and one per host, so a slow server holds up only its own. A run is `layer_schedules.run_id`, and whoever works on it writes a `run_token` of its own first. Everything it writes, the job included, holds only while the row still has both, so a replica that was frozen and wakes up late can't replace anything. A run waits for a replace or build of the layer that is going on. One missed while the server was down happens once.
+- **A run ends with its last job**: for a published layer that is the build, so a run whose tiles could not be built has failed. The next run builds them again even when the file is the same. A run gets its job in the transaction that records it. A replica that stops hands its runs back, and Hatchet gives the run of one that died to another after about half a minute. A run without a job that nobody has spoken for in 15 minutes, and that Hatchet no longer knows as running, has failed.
 - **The download** goes through the guard for outbound requests (`createDownloader`), with every redirect checked again, `KARTA_UPLOAD_MAX_BYTES` as the limit (after decompression too), 2 minutes of silence, 10 KB a second on average after the first minute of sending, and `KARTA_SCHEDULE_TIMEOUT_MS` in all. It is streamed to storage in parts. Only a 200 whose end can be told counts: a file cut short, or an answer with neither a length nor chunks, is refused before anything is recorded.
 - **Private hosts**: only those in `KARTA_PROXY_ALLOW_PRIVATE`, and only for an address that an admin saved while it led there (`address_by_admin`). That opens the list for the address's own origin alone: a redirect must go to a public address, and a public address stays public only, whoever set it. Changing the times leaves the approval as it is; a new address is judged by who sets it. The header of an address on a private host is an admin's to change (403 `admin_required`), so that nobody else decides what is sent there.
 - **Unchanged files do nothing**: the stored `ETag` and `Last-Modified` are sent, and the content's SHA-256 is compared. They count only while the layer still has the file they came from.
 - **Old files go**: when a run has worked, the files that earlier runs fetched for the layer are deleted, failed ones too, except the last one loaded before the present one. Only uploads marked `schedule_layer_id`, never one a person uploaded, and with the checks of a normal delete, so one that a layer or a job uses stays. It is best effort, and tried again after the next run that works. The maintenance round deletes those of layers that are gone or have no schedule any more, except the file in use.
 - **The address and the header are secret**: the value is encrypted (`KARTA_SECRETS_KEY`), never returned, and dropped when the address changes at all, unless it is sent again. Neither is in errors, logs or the audit log. The upload is named after the layer.
+- **Retries**: Hatchet tries a run again, at most 3 times, when its connection failed or timed out, or something unexpected broke. A run that a person asked for is not tried again after a connection failure: they see at once what is wrong. Only the last attempt counts as a failure.
 - **Failures** are counted in a row; after 10 the schedule stops, with an audit entry `schedule_stopped` by "Schedule". Saving it starts it again, and so does a run asked for that works. A new address or header, or saving a stopped schedule, also clears the last failure. `GET /api/schedules/failures` gives the bell the failing layers a person manages.
 - **It belongs to the layer**, not to who set it, and goes on when they leave. Its uploads and jobs have no person; the upload stays with the team of the layer's current file while that team manages the layer, and is for admins only otherwise.
 
@@ -455,7 +475,7 @@ What they send and how to check it is in [`webhooks.md`](../webhooks.md). The co
 - **Written with the change**: triggers on `layers`, `styles`, `maps`, `map_layers` and `jobs` insert a row into `webhook_deliveries` for each webhook that wants the event, in the change's own transaction. So a change by the worker is told too, and one that is rolled back is not. One transaction gives one message for each thing and event, however many statements a save takes; a layer or map made in it is only `created`.
 - **They can't break or hold up a change**: an error becomes a warning in PostgreSQL's log. A webhook is locked `FOR KEY SHARE SKIP LOCKED`, which only its deletion conflicts with, and one being deleted is skipped. The functions run as their owner (`SECURITY DEFINER`, fixed `search_path`, not executable by anyone else), so `karta_worker` has no rights on webhooks but to delete old deliveries.
 - **Data changes are gathered**: a `layer.data_changed` waits a minute, and a unique index makes the next change update the waiting row. That update locks the row until the change commits, and the sender skips locked rows, so a message never goes out before the change can be seen.
-- **Sending** (`sender.ts`): every replica that serves `/api` looks every 3 seconds. It claims due rows in one statement (`FOR UPDATE SKIP LOCKED`), which counts the attempt and gives it a lease of a minute, and holds no transaction while it sends. If it dies, the row is due again after the lease: a message may arrive twice, never not at all. No lock between replicas is needed.
+- **Sending** (`sender.ts`): every replica with the role `background` looks every 3 seconds. It claims due rows in one statement (`FOR UPDATE SKIP LOCKED`), which counts the attempt and gives it a lease of a minute, and holds no transaction while it sends. If it dies, the row is due again after the lease: a message may arrive twice, never not at all. No lock between replicas is needed.
 - **A slow receiver holds up nobody else**: at most 10 requests at once on a replica, 2 for one webhook, and 4 for all that are failing, after those that work.
 - **The guard** (`net/safe-post.ts`): the checks of `safe-fetch.ts` and the allowlist of D-094, no redirects, 10 seconds, and the answer's body thrown away. The address is checked when it is saved and again at each request. Errors that are stored or logged never hold it.
 - **Secrets** are made by Karta, encrypted with `KARTA_SECRETS_KEY` and returned once. When that key is changed, make a new secret for each webhook before the old key is removed.
@@ -488,9 +508,9 @@ The CMS item API and OGC Features are two URL shapes over the same data service.
   - It covers rule 6's feature set: put, get with a byte range (an inclusive `{start, end}`), head, delete, multipart upload (parts of at least 5 MiB, aborted on failure), and pre-signed GET and PUT.
   - For browser uploads (D-060) it also starts a multipart upload, signs a PUT URL for each part, and completes or aborts the upload. The browser reads each part's ETag from the response, which bucket CORS exposes. Keys are relative to the prefix, and the module refuses keys that start with `/` or contain `.` or `..` segments.
   - ETags come back without quotes.
-- Only the job service talks to **Hatchet**, through one module that imports the Hatchet SDK. It inserts the `jobs` row and commits before it enqueues; if enqueueing fails, the job is marked failed and can be retried (D-061). Payloads carry ids only.
+- Jobs go to **Hatchet** through the job service only, by one module that imports the SDK's client side. It inserts the `jobs` row and commits before it enqueues; if enqueueing fails, the job is marked failed and can be retried (D-061). Payloads carry ids only.
   - The module is `src/jobs/hatchet.ts`, behind a small queue interface; tests use a fake. It uses the Hatchet TypeScript SDK's `runNoWait` to enqueue and its REST runs API to cancel.
-  - Settings: `HATCHET_CLIENT_TOKEN`, `HATCHET_CLIENT_HOST_PORT` (gRPC; `localhost:7077` on the host, `hatchet-lite:7077` in Compose) and `HATCHET_CLIENT_TLS_STRATEGY` (`none` for Hatchet Lite). `HATCHET_CLIENT_SERVER_URL` is optional: the REST address for cancelling, which otherwise comes from the token; the worker reads the same name. The `api` and `all` roles need them; the `tiles` role starts without Hatchet.
+  - Settings: `HATCHET_CLIENT_TOKEN`, `HATCHET_CLIENT_HOST_PORT` (gRPC; `localhost:7077` on the host, `hatchet-lite:7077` in Compose) and `HATCHET_CLIENT_TLS_STRATEGY` (`none` for Hatchet Lite). `HATCHET_CLIENT_SERVER_URL` is optional: the REST address for cancelling, which otherwise comes from the token; the worker reads the same name. The roles `api` and `background` need them; a replica with `tiles` alone starts without Hatchet.
 - **Uploads** (D-060): a publisher or an admin asks for an upload with the file's name, size, type and team (D-169). The app checks the size limit (`KARTA_UPLOAD_MAX_BYTES`, 2 GiB by default) and the allowed extensions, records the upload, and answers with one pre-signed PUT URL, or a multipart upload (16 MiB parts above 64 MiB) whose part URLs it signs in batches. Completing the upload checks the object's size and starts the ingest job. Cancelling or a failure aborts it. The key is `uploads/<upload id>/<cleaned file name>`.
 - Signing an upload URL is a local computation; it does not call storage.
 - Table, schema and column names from introspection are always quoted as identifiers.

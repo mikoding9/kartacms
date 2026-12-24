@@ -90,7 +90,7 @@ The admin panel is then at http://app.localhost.
 
 Each [release](https://github.com/mikoding9/kartacms/releases) publishes the `karta-app` and `karta-worker` images to GHCR and attaches a deploy bundle, `kartacms-deploy-X.Y.Z.tar.gz`: the Compose files, the files they mount, the backup scripts and an `.env.example` set to that version. Running Karta needs only Docker and the bundle, not this repository.
 
-The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml` and `compose.app.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
+The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml`, `compose.app.yaml` and `compose.background.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
 
 ## Licence
 

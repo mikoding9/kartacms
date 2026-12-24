@@ -6,6 +6,21 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.5.0
+
+- **Back up first** (`scripts/backup.sh`). The first start runs a migration that only adds columns and a table.
+- **If you run replicas with `KARTA_SERVER_ROLE=api`, add one with `background`.** They no longer run schedules, send webhooks or clean up. Without a `background` replica that work stands still, and admins see a warning. In Compose, add `deploy/compose.background.yaml` to `COMPOSE_FILE`, or set the role to `api,background`. With the default, `all`, there is nothing to do.
+
+### Added
+
+- **A role for background work** (D-185): `KARTA_SERVER_ROLE` takes a list, such as `api,tiles`, and has a new value, `background`. Replicas that answer requests can then be stopped and scaled at any time, because no download runs in them. New preset: `deploy/compose.background.yaml`. See [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md#option-a-split-services-elsewhere).
+- **A warning when background work stands still,** for admins, on the Dashboard and in the bell. For Prometheus: `karta_background_last_round_timestamp_seconds`, with an alert in [`docs/operations.md`](docs/operations.md#when-background-work-stands-still). `GET /api/background` says the same.
+
+### Changed
+
+- **Scheduled reloads run in Hatchet** (D-185), one task for each file, and show in its dashboard. When a replica is stopped in the middle of a download, another one starts it again. A download that broke, or whose connection failed, is tried again up to 3 times before the schedule counts a failure.
+- A schedule that is due starts within a minute; before, it was half a minute. Reload now still starts at once.
+
 ## [0.5.0] - 2026-12-24
 
 Data that stays fresh and is easier to correct. Layers reload themselves from a web address, webhooks tell other systems, maps have groups and filters, and an uploaded layer's fields and features can be changed in the panel without a new file.

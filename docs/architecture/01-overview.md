@@ -23,7 +23,7 @@
 - Map clients → storage: range reads of public files, or of private files through a signed URL.
 - `karta-app` → PostgreSQL: CRUD on the `karta` schema, `ST_AsMVT`, tile cache, LISTEN for catalog changes. It connects as `karta_app` (D-047).
 - `karta-app` → storage: range reads, pre-signed URLs.
-- `karta-app` → Hatchet: enqueue jobs.
+- `karta-app` → Hatchet: enqueue jobs. A replica with the role `background` also pulls tasks of its own: schedules and the clean-up of uploads (D-185).
 - `karta-worker` → Hatchet: pulls queued and scheduled tasks.
 - `karta-worker` → PostgreSQL: loads data into `karta_data`, reads layers, writes job status, and writes the catalog rows for what it produces (layers, starting styles, builds). It connects as `karta_worker`.
 - `karta-worker` → storage: reads uploads, writes build artefacts.
