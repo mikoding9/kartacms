@@ -38,7 +38,8 @@ const FINISHED = "succeeded,failed";
 /**
  * What the bell lists: the finished jobs the server lists for publishers and
  * admins, the user's own exports for others. What a schedule did without
- * trouble is left out (`routine`), or an hourly reload would fill the bell.
+ * trouble is left out (`routine`), or an hourly reload would fill the bell; so is
+ * each photo or PDF that was processed.
  */
 export function notificationsUrl(hasJobs: boolean): string {
   return hasJobs
@@ -234,8 +235,12 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
 
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
-    void mutate();
     if (hasJobs) void schedules.mutate();
+    // A feature's form shows its files itself, and the list leaves them out.
+    if (event.routine && event.type === "attachment_process") return;
+    // For a routine job too: a retry that went well takes its failure off the list.
+    void mutate();
+    if (event.routine) return;
     if (event.createdBy !== user.id || toasted.has(event.id)) return;
     toasted.add(event.id);
     // Already looking at it: the page shows the outcome.

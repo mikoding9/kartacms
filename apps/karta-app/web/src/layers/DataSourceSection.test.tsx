@@ -300,6 +300,97 @@ describe("Replace data dialog", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.path === FILES_PATH)).toHaveLength(2));
   });
 
+  describe("when features have photos and files (D-186)", () => {
+    const withFiles = { ...layer, effectiveFeatureId: "karta_fid" };
+    const SUMMARY = `GET /api/layers/${layer.id}/attachments/summary`;
+    const COMPLETE = "POST /api/uploads/up1/complete";
+    const lost = { status: 409, body: { error: "attachments_lost", message: "Lost.", count: 4 } };
+    const done = { body: { upload: { ...UPLOAD, status: "uploaded" }, job: JOB } };
+
+    it("needs a tick that says how many are lost, before the upload", async () => {
+      const answers = [{ ...lost, body: { ...lost.body, count: 3 } }, done];
+      const { calls } = setup(
+        { [SUMMARY]: { body: { count: 3, bytes: 10 } }, [COMPLETE]: () => answers.shift() ?? done },
+        withFiles,
+      );
+      const dialog = await openDialog();
+      const tick = await within(dialog).findByRole("checkbox", {
+        name: "Remove 3 photos and files",
+      });
+      await pickAndReplace(dialog);
+      expect(calls.some((c) => c.method === "POST")).toBe(false);
+      await events.click(tick);
+      await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
+      // Agreed to only once the server has said how many there are now, without asking again.
+      await vi.waitFor(() =>
+        expect(calls.filter((c) => c.path.endsWith("/complete")).map((c) => c.body)).toEqual([
+          { replaceLayerId: layer.id },
+          { replaceLayerId: layer.id, dropAttachments: true },
+        ]),
+      );
+    });
+
+    it("asks again when there are more than were ticked by the end of the upload", async () => {
+      const { calls } = setup(
+        { [SUMMARY]: { body: { count: 3, bytes: 10 } }, [COMPLETE]: lost },
+        withFiles,
+      );
+      const dialog = await openDialog();
+      await events.click(
+        await within(dialog).findByRole("checkbox", { name: "Remove 3 photos and files" }),
+      );
+      await pickAndReplace(dialog);
+      expect(await within(dialog).findByText(/4 photos and files by now/)).toBeInTheDocument();
+      expect(calls.filter((c) => c.path.endsWith("/complete")).map((c) => c.body)).toEqual([
+        { replaceLayerId: layer.id },
+      ]);
+    });
+
+    it("asks again, without sending the file again, when some were added meanwhile", async () => {
+      let asked = 0;
+      const { calls, xhr } = setup(
+        {
+          [SUMMARY]: { body: { count: 0, bytes: 0 } },
+          [COMPLETE]: () => {
+            asked += 1;
+            return asked === 1 ? lost : done;
+          },
+        },
+        withFiles,
+      );
+      const dialog = await openDialog();
+      await pickAndReplace(dialog);
+      expect(await within(dialog).findByText(/4 photos and files by now/)).toBeInTheDocument();
+      await events.click(within(dialog).getByRole("button", { name: "Remove them and replace" }));
+      await vi.waitFor(() => expect(asked).toBe(2));
+      expect(calls.filter((c) => c.path.endsWith("/complete")).at(-1)?.body).toEqual({
+        replaceLayerId: layer.id,
+        dropAttachments: true,
+      });
+      expect(xhr.requests).toHaveLength(1);
+      expect(calls.some((c) => c.path.endsWith("/abort"))).toBe(false);
+    });
+
+    it("keeps them, or cancels, while it asks", async () => {
+      for (const name of ["Keep them", "Cancel upload"]) {
+        const { calls, unmount } = setup(
+          { [SUMMARY]: { body: { count: 0, bytes: 0 } }, [COMPLETE]: lost },
+          withFiles,
+        );
+        const dialog = await openDialog();
+        await pickAndReplace(dialog);
+        await within(dialog).findByText(/4 photos and files by now/);
+        await events.click(within(dialog).getByRole("button", { name }));
+        await vi.waitFor(() =>
+          expect(calls.filter((c) => c.path.endsWith("/abort"))).toHaveLength(1),
+        );
+        expect(calls.filter((c) => c.path.endsWith("/complete"))).toHaveLength(1);
+        expect(await within(dialog).findByLabelText("New file")).toBeInTheDocument();
+        unmount();
+      }
+    });
+  });
+
   it("takes a CSV's coordinate system and says how many rows were skipped", async () => {
     const result = {
       layer_ids: [layer.id],

@@ -182,6 +182,34 @@ describe("NotificationBell (D-145)", () => {
     expect(screen.getByRole("link", { name: "View job" })).toHaveAttribute("href", "/jobs/mine");
   });
 
+  it("says nothing of a photo that was processed, and tells of one that failed (D-186)", async () => {
+    localStorage.setItem(seenKey(ADMIN.id), SEEN);
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderBell("/layers");
+    await screen.findByRole("button", { name: "Notifications" });
+    const asked = () => calls.filter((call) => call.path === "/api/jobs").length;
+    const before = asked();
+    const source = FakeEventSource.latest();
+    const photo = { type: "attachment_process", createdBy: ADMIN.id };
+    act(() => {
+      for (const id of ["p1", "p2", "p3"]) {
+        source.emit("job", jobEvent({ ...photo, id, status: "succeeded", routine: true }));
+      }
+    });
+    expect(asked()).toBe(before);
+    // Another routine job may take an old failure off the list: no toast, but a new list.
+    const reload = { type: "vector_ingest", createdBy: null, status: "succeeded", routine: true };
+    act(() => source.emit("job", jobEvent({ ...reload, id: "r1" })));
+    await vi.waitFor(() => expect(asked()).toBe(before + 1));
+    expect(screen.queryByText("Vector ingest finished")).toBeNull();
+    act(() => source.emit("job", jobEvent({ ...photo, id: "p4", status: "failed" })));
+    expect(await findToast("Photo or PDF failed")).toBeInTheDocument();
+    expect(screen.queryByText("Photo or PDF finished")).toBeNull();
+  });
+
   it("tells of failed schedules once each, and admins of webhooks turned off (D-176, D-177)", async () => {
     localStorage.setItem(seenKey(ADMIN.id), SEEN);
     const failure = (id: string, overrides: object) => ({

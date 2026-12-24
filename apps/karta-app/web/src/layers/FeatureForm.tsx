@@ -8,6 +8,7 @@
  * feature, which starts with the defaults, and those of what changed for another.
  * The server's refusals show where they belong: a value on its field, a geometry,
  * scope or conflict above the buttons.
+ * Photos and files (FilesEditor) stand under it and save on their own.
  */
 import type { FieldRules } from "@karta/job-types/form-rules";
 import { useEffect, useId, useRef, useState } from "react";
@@ -41,6 +42,8 @@ export type SavedAction = "insert" | "update" | "delete";
 export interface SavedResult {
   action: SavedAction;
   revision: number;
+  /** Where attachments are on: which data the feature is of (D-186). */
+  data?: string | undefined;
   /** The feature as saved; null after a delete. */
   item: Item | null;
 }
@@ -63,6 +66,7 @@ export function FeatureForm({
   onSaved,
   onCancel,
   onLoadVersion,
+  files,
 }: {
   layer: Layer;
   /** The feature id column; read only. */
@@ -76,6 +80,8 @@ export function FeatureForm({
   onCancel: () => void;
   /** After a conflict: show the feature as it is now (the form is mounted again with it). */
   onLoadVersion: (item: Item) => void;
+  /** Its photos and files (D-186): under the form and outside it, as Save isn't for them. */
+  files?: React.ReactNode;
 }) {
   const attributes = displayAttributes(layer, featureId);
   const editable = attributes.filter((attribute) => attribute.name !== featureId);
@@ -213,7 +219,12 @@ export function FeatureForm({
           method: "POST",
           body: { properties, geometry },
         });
-        onSaved({ action: "insert", revision: result.revision, item: result.item });
+        onSaved({
+          action: "insert",
+          revision: result.revision,
+          item: result.item,
+          data: result.data,
+        });
       } else {
         const result = await api<ItemWriteResult>(itemPath(layer.id, item.id), {
           method: "PATCH",
@@ -223,7 +234,12 @@ export function FeatureForm({
             ...(geometryChanged ? { geometry } : {}),
           },
         });
-        onSaved({ action: "update", revision: result.revision, item: result.item });
+        onSaved({
+          action: "update",
+          revision: result.revision,
+          item: result.item,
+          data: result.data,
+        });
       }
     } catch (cause) {
       refuse(cause);
@@ -252,100 +268,103 @@ export function FeatureForm({
   }
 
   return (
-    <form ref={formRef} aria-label={title} onSubmit={save} noValidate className="space-y-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
-        {geometryChanged && <span className="text-xs text-neutral-500">Geometry changed</span>}
-      </div>
+    <>
+      <form ref={formRef} aria-label={title} onSubmit={save} noValidate className="space-y-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
+          {geometryChanged && <span className="text-xs text-neutral-500">Geometry changed</span>}
+        </div>
 
-      <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
-        {attributes.map((attribute) =>
-          attribute.name === featureId ? (
-            <ReadOnlyId
-              key={attribute.name}
-              layer={layer}
-              name={attribute.name}
-              value={item?.id ?? null}
-            />
-          ) : (
-            <AttributeField
-              key={attribute.name}
-              layer={layer}
-              attribute={attribute}
-              input={fieldInput(attribute)}
-              rules={rules.get(attribute.name)}
-              was={initial[attribute.name]?.empty === false ? initial[attribute.name]?.text : ""}
-              field={draft[attribute.name] ?? { text: "", empty: true }}
-              error={fieldErrors[attribute.name]}
-              onChange={(field) => setField(attribute.name, field)}
-            />
-          ),
-        )}
-        {editable.length === 0 && (
-          <p className="text-sm text-neutral-500">No attributes to edit.</p>
-        )}
-      </div>
-      {editable.some((attribute) => rules.get(attribute.name)?.required) && (
-        <p aria-hidden className="text-xs text-neutral-500">
-          <span className="text-red-600">*</span> Required
-        </p>
-      )}
-
-      {error?.kind === "message" && (
-        <Alert {...(error.title ? { title: error.title } : {})}>{error.message}</Alert>
-      )}
-      {error?.kind === "conflict" && (
-        <Alert tone="warning" title={CONFLICT}>
-          {error.current ? (
-            <div className="space-y-2">
-              <p>Load their version, then make your change again.</p>
-              <Button onClick={() => error.current && onLoadVersion(error.current)}>
-                Load their version
-              </Button>
-            </div>
-          ) : (
-            <p>It was deleted, or it is no longer in the rows you can edit.</p>
+        <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
+          {attributes.map((attribute) =>
+            attribute.name === featureId ? (
+              <ReadOnlyId
+                key={attribute.name}
+                layer={layer}
+                name={attribute.name}
+                value={item?.id ?? null}
+              />
+            ) : (
+              <AttributeField
+                key={attribute.name}
+                layer={layer}
+                attribute={attribute}
+                input={fieldInput(attribute)}
+                rules={rules.get(attribute.name)}
+                was={initial[attribute.name]?.empty === false ? initial[attribute.name]?.text : ""}
+                field={draft[attribute.name] ?? { text: "", empty: true }}
+                error={fieldErrors[attribute.name]}
+                onChange={(field) => setField(attribute.name, field)}
+              />
+            ),
           )}
-        </Alert>
-      )}
-      {notice && (
-        <p role="status" className="text-sm text-neutral-600">
-          {notice}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="primary" busy={busy}>
-          Save
-        </Button>
-        <Button onClick={onCancel} disabled={busy}>
-          Cancel
-        </Button>
-        {!isNew && (
-          <Button
-            variant="ghost"
-            className="ml-auto text-red-700"
-            disabled={busy}
-            onClick={() => setConfirmDelete(true)}
-          >
-            Delete feature
-          </Button>
+          {editable.length === 0 && (
+            <p className="text-sm text-neutral-500">No attributes to edit.</p>
+          )}
+        </div>
+        {editable.some((attribute) => rules.get(attribute.name)?.required) && (
+          <p aria-hidden className="text-xs text-neutral-500">
+            <span className="text-red-600">*</span> Required
+          </p>
         )}
-      </div>
 
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title="Delete this feature?"
-        confirmLabel="Delete feature"
-        tone="danger"
-        busy={deleting}
-        onConfirm={() => void remove()}
-      >
-        Feature {item?.id} is removed from the layer. Whoever manages the layer can bring it back
-        from the edit history.
-      </ConfirmDialog>
-    </form>
+        {error?.kind === "message" && (
+          <Alert {...(error.title ? { title: error.title } : {})}>{error.message}</Alert>
+        )}
+        {error?.kind === "conflict" && (
+          <Alert tone="warning" title={CONFLICT}>
+            {error.current ? (
+              <div className="space-y-2">
+                <p>Load their version, then make your change again.</p>
+                <Button onClick={() => error.current && onLoadVersion(error.current)}>
+                  Load their version
+                </Button>
+              </div>
+            ) : (
+              <p>It was deleted, or it is no longer in the rows you can edit.</p>
+            )}
+          </Alert>
+        )}
+        {notice && (
+          <p role="status" className="text-sm text-neutral-600">
+            {notice}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="primary" busy={busy}>
+            Save
+          </Button>
+          <Button onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
+          {!isNew && (
+            <Button
+              variant="ghost"
+              className="ml-auto text-red-700"
+              disabled={busy}
+              onClick={() => setConfirmDelete(true)}
+            >
+              Delete feature
+            </Button>
+          )}
+        </div>
+
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title="Delete this feature?"
+          confirmLabel="Delete feature"
+          tone="danger"
+          busy={deleting}
+          onConfirm={() => void remove()}
+        >
+          Feature {item?.id} is removed from the layer. Whoever manages the layer can bring it back
+          from the edit history.
+        </ConfirmDialog>
+      </form>
+      {files}
+    </>
   );
 }
 

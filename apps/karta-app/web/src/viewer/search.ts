@@ -1,3 +1,5 @@
+import type { Attachment } from "../attachments/types.ts";
+
 /**
  * The viewer's search (D-134, D-135): a map's features through
  * `/pub/maps/{slug}/search`, with the map token when there is one, and places
@@ -38,8 +40,13 @@ async function getJson<T>(
   url: string,
   token: string | undefined,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetchImpl(url, { credentials: "omit", headers: headersFor(token) });
+  const response = await fetchImpl(url, {
+    credentials: "omit",
+    headers: headersFor(token),
+    ...(signal ? { signal } : {}),
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return (await response.json()) as T;
 }
@@ -86,6 +93,16 @@ export async function featureProperties(
   } catch {
     return null;
   }
+}
+
+/** A feature's photos and files (D-186), for its popup. */
+export async function featureAttachments(
+  url: string,
+  token: string | undefined,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Attachment[]> {
+  return (await getJson<{ attachments: Attachment[] }>(url, token, fetchImpl, signal)).attachments;
 }
 
 /** Where to show a hit: its box, or a point's tiny box. */

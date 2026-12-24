@@ -475,6 +475,7 @@ export function ConfirmDialog({
   tone = "primary",
   busy = false,
   confirmDisabled = false,
+  finalFocus,
   onConfirm,
 }: {
   open: boolean;
@@ -487,13 +488,18 @@ export function ConfirmDialog({
   busy?: boolean;
   /** Off until the dialog can say what the action does, e.g. while it loads. */
   confirmDisabled?: boolean;
+  /** Where the focus goes as it closes, when what opened it is gone; true: back to that. */
+  finalFocus?: (() => HTMLElement | null | boolean) | undefined;
   onConfirm: () => void;
 }) {
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
+        <AlertDialog.Popup
+          {...(finalFocus && { finalFocus })}
+          className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl"
+        >
           <AlertDialog.Title className="text-base font-semibold text-neutral-900">
             {title}
           </AlertDialog.Title>

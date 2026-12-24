@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { RequireSession } from "../auth/RequireSession.tsx";
 import { ADMIN, EDITOR, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { useTheme } from "../theme/theme.ts";
+import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { AppShell } from "./AppShell.tsx";
 import { useSidebar } from "./sidebarState.ts";
 
@@ -29,6 +30,11 @@ const app = (
     </Route>
   </Switch>
 );
+
+/** A page with something to lose. */
+function Unsaved() {
+  return useUnsavedChangesGuard(true).dialog;
+}
 
 describe("AppShell", () => {
   it("marks Layers active on a layer's page, without the user's name or role", async () => {
@@ -201,6 +207,27 @@ describe("AppShell", () => {
       "/api/auth/sign-out",
       expect.objectContaining({ method: "POST", body: "{}" }),
     );
+  });
+
+  it("asks before signing out of a page with unsaved changes", async () => {
+    const { calls } = stubFetch({
+      "GET /api/me": { status: 200, body: { user: ADMIN } },
+      "POST /api/auth/sign-out": { body: { success: true } },
+    });
+    renderAt(
+      "/layers",
+      <>
+        {app}
+        <Unsaved />
+      </>,
+      { toaster: false },
+    );
+    const signedOut = () => calls.some((call) => call.path === "/api/auth/sign-out");
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    expect(signedOut()).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(signedOut()).toBe(true));
   });
 
   it("puts Webhooks and Account under Settings, after Catalogue, for admins", async () => {

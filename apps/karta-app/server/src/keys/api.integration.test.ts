@@ -727,6 +727,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
         layerId: null,
         uploadId: null,
         finishedAt: null,
+        routine: false,
       } as const;
       for (const wake of [
         () => api.events.publish(news),

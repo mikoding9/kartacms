@@ -8,6 +8,7 @@
  * combobox's listbox, so arrows, Enter and the screen-reader wiring come from
  * Base UI. The palette ranks its own items, so Base UI's filter is off.
  */
+
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
@@ -39,6 +40,7 @@ import { startTour } from "../onboarding/tour.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Tooltip } from "../ui/index.tsx";
 import { SkeletonBar } from "../ui/skeleton.tsx";
+import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   PAGES,
   type PaletteGroup,
@@ -292,7 +294,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         group: "Actions",
         label: "Sign out",
         keywords: "log out logout",
-        run: () => void signOut().catch(() => {}),
+        run: () => askToLeave(() => void signOut().catch(() => {})),
       },
     ],
     [setTheme, signOut, user],
@@ -394,10 +396,12 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const choose = (item: PaletteItem) => {
     onClose();
     if (item.href) {
+      const { href } = item;
       rememberRecent(item);
       // The API reference is outside the signed-in app (D-108).
-      if (item.href === "/docs/api") window.location.assign(item.href);
-      else navigate(item.href);
+      // Leaving the page for it, the browser asks what would be lost.
+      if (href === "/docs/api") window.location.assign(href);
+      else askToLeave(() => navigate(href), href);
     } else {
       item.run?.();
     }

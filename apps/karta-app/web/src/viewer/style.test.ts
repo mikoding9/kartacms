@@ -94,6 +94,7 @@ describe("readViewerMeta", () => {
         popupTitle: "name",
         legend: { title: "Green" },
         group: null,
+        attachments: null,
       },
       {
         layerId: "l2",
@@ -105,9 +106,32 @@ describe("readViewerMeta", () => {
         popupTitle: null,
         legend: null,
         group: null,
+        attachments: null,
       },
     ]);
     expect(layerOfStyleLayer(meta.layers, "karta:parks:line")?.title).toBe("Parks");
+  });
+
+  it("reads where features have photos and files, and skips an unknown shape (D-186)", () => {
+    const layer = (slug: string, attachments: unknown) => ({
+      slug,
+      styleLayerIds: [],
+      attachments,
+    });
+    const meta = readViewerMeta({
+      metadata: {
+        "karta:layers": [
+          layer("a", { data: "d1", idAttribute: "code", later: true }),
+          layer("b", ["d1"]),
+          layer("c", { data: 1 }),
+        ],
+      },
+    });
+    expect(meta.layers.map((item) => item.attachments)).toEqual([
+      { data: "d1", idAttribute: "code" },
+      null,
+      null,
+    ]);
   });
 
   it("copes with missing metadata", () => {

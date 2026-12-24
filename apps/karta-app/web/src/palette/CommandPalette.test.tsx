@@ -5,6 +5,7 @@ import type { CurrentUser } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { ADMIN, EDITOR, makeLayer, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { useTheme } from "../theme/theme.ts";
+import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { CommandPalette, PaletteTrigger, usePalette } from "./CommandPalette.tsx";
 import { fuzzyScore, rankItems, readRecent } from "./commands.ts";
 
@@ -43,6 +44,11 @@ async function waitForPalette() {
 
 const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
 
+/** A page with something to lose. */
+function Unsaved() {
+  return useUnsavedChangesGuard(true, "Files are lost.").dialog;
+}
+
 describe("CommandPalette", () => {
   it("opens with Ctrl+K, also from a text field, and closes with Escape", async () => {
     stubFetch({});
@@ -67,6 +73,37 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: /Search…/ }));
     expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
+  });
+
+  it("asks a page with unsaved changes before it leaves or signs out", async () => {
+    const { calls } = stubFetch({
+      "POST /api/auth/sign-out": { body: { success: true } },
+    });
+    const { current } = renderAt(
+      "/layers/l1/data",
+      <CurrentUserProvider user={ADMIN}>
+        <CommandPalette />
+        <Unsaved />
+      </CurrentUserProvider>,
+    );
+    const choose = async (name: string) => {
+      pressCtrlK();
+      await waitForPalette();
+      await userEvent.click(screen.getByRole("option", { name }));
+      return within(await screen.findByRole("alertdialog", { name: "Leave without saving?" }));
+    };
+    const signedOut = () => calls.some((call) => call.path === "/api/auth/sign-out");
+    let ask = await choose("Sign out");
+    expect(ask.getByText("Files are lost.")).toBeInTheDocument();
+    await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    expect(signedOut()).toBe(false);
+    ask = await choose("Maps");
+    expect(current()).toBe("/layers/l1/data");
+    await userEvent.click(ask.getByRole("button", { name: "Leave" }));
+    expect(current()).not.toBe("/layers/l1/data");
+    ask = await choose("Sign out");
+    await userEvent.click(ask.getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(signedOut()).toBe(true));
   });
 
   it("filters pages as the user types", async () => {

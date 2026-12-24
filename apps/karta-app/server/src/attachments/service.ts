@@ -55,7 +55,14 @@ import {
 
 const a = schema.attachments;
 
+export interface AttachmentSettings {
+  maxBytes: number;
+  perFeature: number;
+}
+
 export interface AttachmentService {
+  /** The limits, for a form that checks a file before sending it. */
+  settings(): AttachmentSettings;
   /** A feature's attachments; none when `data` is of other data than the layer has now. */
   list(
     user: EditUser,
@@ -109,7 +116,7 @@ export interface AttachmentService {
 }
 
 const notFound = (id: string) =>
-  new ApiError(404, "attachment_not_found", `No attachment with id ${id} in this layer.`);
+  new ApiError(404, "attachment_not_found", `No photo or file with id ${id} in this layer.`);
 
 const dataReplaced = () =>
   new ApiError(
@@ -153,7 +160,7 @@ export function createAttachmentService(
     const t = await options.edits.target(tx, user, layerId, use);
     const data = layerData(t.layer);
     if (!t.layer.attachmentsEnabled || !data) {
-      throw new ApiError(409, "attachments_off", "Attachments are turned off for this layer.");
+      throw new ApiError(409, "attachments_off", "Photos and files are turned off for this layer.");
     }
     return { t, data };
   }
@@ -217,7 +224,7 @@ export function createAttachmentService(
       throw new ApiError(
         409,
         "too_many_attachments",
-        `A feature can have at most ${perFeature} attachments. Delete one first.`,
+        `A feature can have at most ${perFeature} photos and files. Delete one first.`,
         { limit: perFeature },
       );
     }
@@ -243,6 +250,8 @@ export function createAttachmentService(
   }
 
   return {
+    settings: () => ({ maxBytes, perFeature }),
+
     async list(user, layerId, fid, token, { deleted } = {}) {
       const [layer] = UUID.test(layerId)
         ? await db.select().from(schema.layers).where(eq(schema.layers.id, layerId))
@@ -379,7 +388,7 @@ export function createAttachmentService(
           throw new ApiError(
             409,
             "attachments_changed",
-            "The feature's attachments were changed while you were ordering them. Load them again.",
+            "The feature's photos and files were changed while you were ordering them. Load them again.",
           );
         }
         const order = sql.param([...wanted]);

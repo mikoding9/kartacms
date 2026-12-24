@@ -1148,7 +1148,7 @@ def test_attachments_go_with_the_data_only_when_agreed(env: Env) -> None:
             upload_id = env.upload_data(points(3), "sites.geojson")
             with pytest.raises(IngestError):
                 env.replace(layer_id, upload_id, drop_attachments=agreed)
-            message = assert_failed(env, upload_id, env.jobs[-1], "2 attachments", "was kept")
+            message = assert_failed(env, upload_id, env.jobs[-1], "2 photos and files", "was kept")
             assert message == vector_ingest.attachments_message(2)
             assert env.layer(layer_id) == before
             assert env.one(

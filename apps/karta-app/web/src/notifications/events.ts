@@ -21,6 +21,8 @@ export interface JobEvent {
   layerId: string | null;
   uploadId: string | null;
   finishedAt: string | null;
+  /** It went well and isn't news: a schedule's work, or a photo that was processed. */
+  routine: boolean;
 }
 
 type Listener = (event: JobEvent) => void;

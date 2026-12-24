@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type JobEvent, JobEventHub, parseJobEvent } from "./events.js";
+import { isRoutine, type JobEvent, JobEventHub, parseJobEvent } from "./events.js";
 
 const EVENT: JobEvent = {
   id: "33333333-3333-4333-8333-333333333333",
@@ -10,11 +10,24 @@ const EVENT: JobEvent = {
   layerId: null,
   uploadId: null,
   finishedAt: null,
+  routine: false,
 };
 
 describe("parseJobEvent (D-145)", () => {
   it("reads the trigger's payload, keeping only the documented keys", () => {
     expect(parseJobEvent(JSON.stringify({ ...EVENT, extra: 1 }))).toEqual(EVENT);
+  });
+
+  it("says which changes aren't news: a schedule's work and each photo, once they went well", () => {
+    const routine = (change: Partial<JobEvent>) =>
+      parseJobEvent(JSON.stringify({ ...EVENT, routine: undefined, ...change }))?.routine;
+    expect(routine({ status: "succeeded" })).toBe(false);
+    expect(routine({ status: "succeeded", createdBy: null })).toBe(true);
+    expect(routine({ status: "failed", createdBy: null })).toBe(false);
+    expect(routine({ status: "succeeded", type: "attachment_process" })).toBe(true);
+    expect(routine({ status: "running", type: "attachment_process" })).toBe(false);
+    expect(routine({ status: "failed", type: "attachment_process" })).toBe(false);
+    expect(isRoutine({ ...EVENT, status: "succeeded" })).toBe(false);
   });
 
   it("returns undefined for anything else", () => {

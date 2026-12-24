@@ -27,6 +27,8 @@ import {
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
+import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
+import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
 import { popupContent, popupHeading } from "../fields/popup.ts";
 import { inlineSymbols } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
@@ -38,7 +40,7 @@ import { useMapImages } from "../map/useMapImages.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
-import { featureProperties, hitTarget, type SearchHit } from "./search.ts";
+import { featureAttachments, featureProperties, hitTarget, type SearchHit } from "./search.ts";
 import {
   fetchMapStyle,
   fitTarget,
@@ -100,10 +102,11 @@ function featurePopup(
   layer: ViewerLayer | undefined,
   title: string,
   properties: Record<string, unknown> | null,
+  attachments: PopupAttachments | null,
 ): HTMLElement {
   const fields = layer?.fields ?? [];
   const heading = popupHeading(title, layer?.popupTitle ?? null, properties, fields);
-  return popupContent({ ...heading, properties, fields });
+  return popupContent({ ...heading, properties, fields, extra: attachments?.element });
 }
 
 /** Longer legends are cut, with a button for the rest. */
@@ -310,6 +313,26 @@ function ViewerMap({
   const latest = useRef({ meta, getToken, refreshToken });
   latest.current = { meta, getToken, refreshToken };
 
+  // Counts what was picked, a click or a hit: a hit whose answer comes late opens nothing.
+  const picked = useRef(0);
+
+  /** The photos and files of a feature in its popup; null where there are none to ask for. */
+  const attachmentsFor = (layer: ViewerLayer | undefined, id: string | null) => {
+    const mapSlug = latest.current.meta.mapSlug;
+    if (!layer?.attachments || id === null || !mapSlug) return null;
+    const url = attachmentsPath(
+      `/pub/maps/${encodeURIComponent(mapSlug)}/layers/${encodeURIComponent(layer.slug)}`,
+      id,
+      layer.attachments,
+    );
+    return popupAttachments((signal) =>
+      featureAttachments(url, latest.current.getToken(), signal, fetchImpl),
+    );
+  };
+
+  const attachmentsRef = useRef(attachmentsFor);
+  attachmentsRef.current = attachmentsFor;
+
   /** Draws the measurement, with the pointer as a trailing point while it is open. */
   // Stable: it reads the measurement from its ref.
   const drawMeasure = useCallback((map: MapLibreMap, hover?: LngLat) => {
@@ -363,6 +386,7 @@ function ViewerMap({
         drawMeasure(map);
         return;
       }
+      picked.current += 1;
       popupRef.current?.remove();
       popupRef.current = null;
       const feature = map
@@ -370,10 +394,14 @@ function ViewerMap({
         .find((item) => item.layer?.id?.startsWith(KARTA_PREFIX));
       if (!feature) return;
       const layer = layerOfStyleLayer(latest.current.meta.layers, feature.layer.id);
+      const attachments = attachmentsRef.current(layer, featureId(layer?.attachments, feature));
       popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
         .setLngLat(event.lngLat)
-        .setDOMContent(featurePopup(layer, layer?.title ?? "Feature", feature.properties))
+        .setDOMContent(
+          featurePopup(layer, layer?.title ?? "Feature", feature.properties, attachments),
+        )
         .addTo(map);
+      attachments?.start(popupRef.current);
     });
 
     map.on("dblclick", (event: MapMouseEvent) => {
@@ -461,8 +489,11 @@ function ViewerMap({
     const [w, s, e, n] = target.bbox;
     if (w === e && s === n) map.flyTo({ center: target.point, zoom: Math.max(map.getZoom(), 16) });
     else map.fitBounds(target.bbox, { padding: 60, maxZoom: 17 });
+    const mine = ++picked.current;
     popupRef.current?.remove();
+    popupRef.current = null;
     let content: HTMLElement;
+    let attachments: PopupAttachments | null = null;
     if (hit.kind === "place") {
       content = document.createElement("p");
       content.className = "karta-popup-title";
@@ -473,13 +504,20 @@ function ViewerMap({
         ? await featureProperties(hit, slug, latest.current.getToken(), fetchImpl)
         : null;
       const layer = latest.current.meta.layers.find((item) => item.layerId === hit.layerId);
-      content = featurePopup(layer, hit.layerTitle, properties ?? { [hit.attribute]: hit.value });
+      attachments = attachmentsFor(layer, hitId(hit.featureId));
+      content = featurePopup(
+        layer,
+        hit.layerTitle,
+        properties ?? { [hit.attribute]: hit.value },
+        attachments,
+      );
     }
-    if (mapRef.current !== map) return;
+    if (mapRef.current !== map || mine !== picked.current) return;
     popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
       .setLngLat(target.point)
       .setDOMContent(content)
       .addTo(map);
+    attachments?.start(popupRef.current);
   };
 
   /** The visible layers with a legend, in the list's order: the top one first. */

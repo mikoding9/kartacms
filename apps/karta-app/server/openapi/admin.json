@@ -411,6 +411,64 @@
         ]
       }
     },
+    "/attachments/settings": {
+      "get": {
+        "operationId": "getAttachmentSettings",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Get attachment limits",
+        "description": "**API key:** any personal key.",
+        "responses": {
+          "200": {
+            "description": "The limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "maxBytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The most bytes a file can have (`KARTA_ATTACHMENT_MAX_BYTES`)."
+                    },
+                    "perFeature": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many a feature can have (`KARTA_ATTACHMENTS_PER_FEATURE`)."
+                    }
+                  },
+                  "required": [
+                    "maxBytes",
+                    "perFeature"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/audit": {
       "get": {
         "operationId": "listAuditEvents",
@@ -1578,7 +1636,7 @@
           "Jobs"
         ],
         "summary": "Stream job changes",
-        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -2566,7 +2624,7 @@
             "name": "routine",
             "in": "query",
             "required": false,
-            "description": "`false`: leave out succeeded jobs that nobody started, such as those of a layer's schedule (D-176).",
+            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), and `attachment_process`, whoever added the photo or PDF (D-186).",
             "schema": {
               "type": "string",
               "enum": [

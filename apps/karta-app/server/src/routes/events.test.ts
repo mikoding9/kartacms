@@ -34,6 +34,7 @@ const job = (id: string, createdBy: string | null): JobEvent => ({
   layerId: null,
   uploadId: null,
   finishedAt: "2026-12-23T00:00:00.000Z",
+  routine: false,
 });
 
 const aborts: AbortController[] = [];

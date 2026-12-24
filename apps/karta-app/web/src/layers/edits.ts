@@ -64,6 +64,8 @@ export interface RestorePlan {
 export interface RestoreResult {
   /** Null when the feature was removed. */
   item: Item | null;
+  /** Where attachments are on: which data the feature is of (D-186). */
+  data?: string;
   revision: number;
   leftOut: string[];
 }

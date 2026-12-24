@@ -68,6 +68,14 @@ vi.mock("maplibre-gl", () => {
   class Control {}
   class Popup {
     content: HTMLElement | null = null;
+    closing: (() => void)[] = [];
+    on(_type: string, listener: () => void) {
+      this.closing.push(listener);
+      return this;
+    }
+    getLngLat() {
+      return { lng: 0, lat: 0 };
+    }
     constructor() {
       fake.popups.push(this);
     }
@@ -81,7 +89,9 @@ vi.mock("maplibre-gl", () => {
     addTo() {
       return this;
     }
-    remove() {}
+    remove() {
+      for (const listener of this.closing) listener();
+    }
   }
   return {
     Map: FakeMap,
@@ -314,6 +324,80 @@ describe("LayerMap", () => {
     expect(content?.textContent).toContain("Feature 7");
     expect(content?.textContent).toContain("Main <b>St</b>");
     expect(content?.querySelector("b")).toBeNull();
+  });
+
+  describe("photos and files (D-186)", () => {
+    const style = {
+      metadata: {
+        "karta:layers": [
+          {
+            layerId: "l1",
+            slug: "roads",
+            styleLayerIds: ["karta:roads:line"],
+            attachments: { data: "d1", idAttribute: "code" },
+          },
+        ],
+      },
+    };
+    const answer = { body: { attachments: [{ id: "a1", kind: "image", status: "ready" }] } };
+    const click = (map: FakeMapT) => {
+      map.queryRenderedFeatures.mockReturnValue([
+        { id: 7, source: "karta:roads", properties: { code: "A 1" } },
+      ]);
+      act(() => map.fire("click", { point: { x: 1, y: 1 }, lngLat: { lng: 0, lat: 0 } }));
+      return fake.popups.at(-1)?.content;
+    };
+    const asked = (calls: { url: string }[]) =>
+      calls.map((call) => call.url).filter((url) => url.includes("attachments"));
+
+    it("asks as the signed-in person", async () => {
+      const { calls } = stubFetch({
+        "POST /api/tile-tokens": tokenRoute(),
+        "GET /api/basemaps": { body: { basemaps: BASEMAPS } },
+        "GET /api/layers/l1/items/A%201/attachments": answer,
+      });
+      renderMap();
+      const map = await createdMap();
+      loadStyle(map, style);
+      const content = click(map);
+      await waitFor(() => expect(content?.querySelector("button")).toBeTruthy());
+      expect(asked(calls)).toEqual(["/api/layers/l1/items/A%201/attachments?data=d1"]);
+    });
+
+    it("asks with the other token where there is one (View as a team)", async () => {
+      const { calls, fetchMock: mock } = stubFetch({
+        "GET /api/basemaps": { body: { basemaps: BASEMAPS } },
+        "GET /pub/layers/roads/items/A%201/attachments": answer,
+      });
+      const tokenSource = { get: async () => "team", current: () => "team", clear: () => {} };
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <LayerMap slug="roads" tokenSource={tokenSource} />
+        </SWRConfig>,
+      );
+      const map = await createdMap();
+      loadStyle(map, style);
+      const content = click(map);
+      await waitFor(() => expect(content?.querySelector("button")).toBeTruthy());
+      expect(asked(calls)).toEqual(["/pub/layers/roads/items/A%201/attachments?data=d1"]);
+      const init = mock.mock.calls.find(([url]) => String(url).startsWith("/pub/layers"))?.[1];
+      expect(init).toMatchObject({
+        credentials: "omit",
+        headers: { authorization: "Bearer team" },
+      });
+    });
+
+    it("asks for nothing where the layer has none", async () => {
+      const { calls } = stubFetch({
+        "POST /api/tile-tokens": tokenRoute(),
+        "GET /api/basemaps": { body: { basemaps: BASEMAPS } },
+      });
+      renderMap();
+      const map = await createdMap();
+      loadStyle(map);
+      expect(click(map)?.querySelector(".karta-popup-attachments")).toBeNull();
+      expect(asked(calls)).toEqual([]);
+    });
   });
 
   it("shows the popup with the layer's field settings (D-158)", async () => {

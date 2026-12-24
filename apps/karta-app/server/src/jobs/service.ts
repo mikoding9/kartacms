@@ -36,6 +36,7 @@ import { refuseKey } from "../keys/use.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { assertMayCancel, assertMayRetry, type JobUser, visibleJobs } from "./access.js";
+import { QUIET_JOB_TYPE } from "./events.js";
 import type { JobQueue, RunState } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
@@ -107,7 +108,7 @@ export interface JobFilter {
   type?: readonly string[] | undefined;
   /** Include maintenance jobs (D-076). An explicit `type` returns its jobs regardless. */
   maintenance?: boolean | undefined;
-  /** False: without the jobs that nobody started and that went well, such as a schedule's (D-176). */
+  /** False: without the jobs that went well and aren't news (`isRoutine`, D-176, D-186). */
   routine?: boolean | undefined;
   /** Only jobs this user started (D-145). */
   createdBy?: string | undefined;
@@ -373,9 +374,10 @@ export function createJobService(
         where.push(notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]));
       }
       if (filter.routine === false) {
+        // The same as `isRoutine`.
         const notRoutine = or(
-          isNotNull(schema.jobs.createdBy),
           ne(schema.jobs.status, "succeeded"),
+          and(isNotNull(schema.jobs.createdBy), ne(schema.jobs.type, QUIET_JOB_TYPE)),
         );
         if (notRoutine) where.push(notRoutine);
       }

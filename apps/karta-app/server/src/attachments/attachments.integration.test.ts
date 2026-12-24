@@ -206,6 +206,15 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
   });
 
   describe("adding", () => {
+    it("tells its limits, also to an editor", async () => {
+      const limits = await send("/attachments/settings", { as: wes });
+      expect(limits).toMatchObject({
+        status: 200,
+        body: { maxBytes: 20 * 1024 ** 2, perFeature: 3 },
+      });
+      expectDocumented("getAttachmentSettings", 200, limits.body);
+    });
+
     it("signs one address, starts one job, and shows it once it is ready", async () => {
       const path = `/layers/${layer.id}/items/1/attachments`;
       const made = await post(path, { data: await tokenOf(), ...PHOTO, caption: "  Gate " });

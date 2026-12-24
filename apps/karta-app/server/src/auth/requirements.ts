@@ -119,6 +119,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["POST", "/layers/:id/edits/:editId/restore", user, "write"],
 
   // Photos and PDFs (D-186): for who reads the feature, and changed by who may edit it.
+  ["GET", "/attachments/settings", user, "read"],
   ["GET", "/layers/:id/items/:fid/attachments", user, "read"],
   ["POST", "/layers/:id/items/:fid/attachments", user, "write"],
   ["PUT", "/layers/:id/items/:fid/attachments/order", user, "write"],

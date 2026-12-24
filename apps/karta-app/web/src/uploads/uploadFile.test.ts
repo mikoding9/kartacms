@@ -245,6 +245,30 @@ describe("uploadFile", () => {
     expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
   });
 
+  it("does not go on when cancelled while photos and files were refused, even if agreed (D-186)", async () => {
+    const controller = new AbortController();
+    const { calls } = stubFetch({
+      "POST /api/uploads": {
+        status: 201,
+        body: { upload: UPLOAD, method: "single", url: "https://s3.test/o", headers: {} },
+      },
+      "POST /api/uploads/up1/complete": () => {
+        // "Cancel upload" while the first request is under way.
+        controller.abort();
+        return { status: 409, body: { error: "attachments_lost", message: "Lost.", count: 4 } };
+      },
+      "POST /api/uploads/up1/abort": { body: { upload: UPLOAD } },
+    });
+    const error = await uploadFile(file(10), {
+      createXhr: createFakeXhr().createXhr,
+      signal: controller.signal,
+      onAttachmentsLost: () => Promise.resolve(true),
+    }).catch((caught: unknown) => caught);
+    expect(isAbortError(error)).toBe(true);
+    expect(calls.filter((c) => c.path.endsWith("/complete"))).toHaveLength(1);
+    expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
+  });
+
   it("sends a replace's layer, table and flag to /complete, and leaves out what is absent", async () => {
     const routes = {
       "POST /api/uploads": {

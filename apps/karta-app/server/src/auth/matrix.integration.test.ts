@@ -117,6 +117,7 @@ const EXPECTED: Record<string, string> = {
   getLayerEditRestore: "write_required write_required 2xx layer_not_found 2xx 2xx",
   restoreLayerEdit: "write_required write_required 2xx layer_not_found 2xx 2xx",
   // Their photos and PDFs: as the feature itself.
+  getAttachmentSettings: "2xx 2xx 2xx 2xx 2xx 2xx",
   listAttachments: "2xx 2xx 2xx layer_not_found 2xx 2xx",
   createAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
   orderAttachments: "write_required write_required 2xx layer_not_found 2xx 2xx",
@@ -1056,6 +1057,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
           layerId,
           uploadId: things.upload,
           finishedAt: null,
+          routine: false,
         });
       const stream = async (person: Person) => {
         const controller = new AbortController();
@@ -1088,6 +1090,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         layerId: null,
         uploadId: null,
         finishedAt: null,
+        routine: false,
       });
       expect(found(await outsider.until("id: their-own"))).toEqual([]);
       expect(await manager.until(`id: ${things.job}`)).not.toContain("their-own");

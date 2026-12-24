@@ -35,6 +35,9 @@
  *   every style load, and null when it is removed.
  * - `valueEncoding` (a data raster, D-104): hovering or clicking reads the value
  *   under the cursor from the tile shown there (raster/readout.ts), and shows it.
+ * - A popup asks for the feature's photos and files (D-186) where the style says the
+ *   layer has them: through /api as the signed-in person, but with another token
+ *   (`tokenSource`) through /pub, so that "View as <team>" shows what the team gets.
  * - `captureRef` gets a function that takes a thumbnail of what the map shows
  *   (D-123): one frame copied inside its `render` event (map/thumbnail.ts), so the
  *   map needs no `preserveDrawingBuffer`.
@@ -61,14 +64,19 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { LuMaximize } from "react-icons/lu";
 import useSWR from "swr";
-import { ApiError, fetcher } from "../api/client.ts";
+import { ApiError, api, fetcher } from "../api/client.ts";
 import type { Basemap, DemEncoding, StyleLayer } from "../api/types.ts";
+import { popupAttachments } from "../attachments/popup.ts";
+import { attachmentsPath, featureId } from "../attachments/popupFeature.ts";
+import type { Attachment } from "../attachments/types.ts";
 import type { FieldView } from "../fields/format.ts";
 import { popupContent, popupHeading } from "../fields/popup.ts";
 import { formatValue } from "../raster/raster.ts";
 import { createValueReader } from "../raster/readout.ts";
 import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Select, Spinner } from "../ui/index.tsx";
+import { featureAttachments } from "../viewer/search.ts";
+import { readViewerMeta, type ViewerLayer } from "../viewer/style.ts";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import {
   applyHighlight,
@@ -208,6 +216,8 @@ export function LayerMap({
   const { token, error: tokenError } = tokenSource ? own : shared;
   const sourceRef = useRef<TileTokenSource>(tokenSource ?? sharedTileTokenSource);
   sourceRef.current = tokenSource ?? sharedTileTokenSource;
+  const tokenSourceRef = useRef(tokenSource);
+  tokenSourceRef.current = tokenSource;
   const notVisibleRef = useRef(notVisibleTitle);
   notVisibleRef.current = notVisibleTitle;
   const [started, setStarted] = useState(false);
@@ -282,6 +292,8 @@ export function LayerMap({
       highlight: toTarget(latest.current.highlight),
       // A highlight asked for before the style loaded is zoomed to once it has.
       fitHighlight: toTarget(latest.current.highlight)?.bbox != null,
+      /** The layer as the style describes it. */
+      entry: undefined as ViewerLayer | undefined,
     };
 
     let map: MapLibreMap;
@@ -407,6 +419,7 @@ export function LayerMap({
       const style = map.getStyle();
       const metadata = style?.metadata as Record<string, unknown> | undefined;
       setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
+      state.entry = style && readViewerMeta(style).layers.find((item) => item.slug === state.slug);
       if (style) latest.current.onStyleLoad?.(style);
       preview();
       setStatus({ kind: "ready" });
@@ -440,6 +453,24 @@ export function LayerMap({
         .queryRenderedFeatures(point)
         .filter((feature) => typeof feature.source === "string" && feature.source === sourceId());
 
+    /** The photos and files of a clicked feature; null where there are none to ask for. */
+    const attachmentsFor = (feature: { id?: unknown; properties: unknown }) => {
+      const { entry } = state;
+      const id = featureId(entry?.attachments, feature);
+      if (!entry?.attachments || id === null) return null;
+      const hint = entry.attachments;
+      return popupAttachments(async (signal) => {
+        const own = tokenSourceRef.current;
+        if (own) {
+          const url = attachmentsPath(`/pub/layers/${encodeURIComponent(entry.slug)}`, id, hint);
+          return featureAttachments(url, await own.get(), signal);
+        }
+        const url = attachmentsPath(`/api/layers/${encodeURIComponent(entry.layerId)}`, id, hint);
+        const answer = await api<{ attachments: Attachment[] }>(url, { signal });
+        return answer.attachments;
+      });
+    };
+
     map.on("click", (event: MapMouseEvent) => {
       if (latest.current.editing) return;
       if (latest.current.valueEncoding) {
@@ -466,10 +497,19 @@ export function LayerMap({
         feature.properties,
         views,
       );
+      const attachments = attachmentsFor(feature);
       popup = new Popup({ maxWidth: "320px" })
         .setLngLat(event.lngLat)
-        .setDOMContent(popupContent({ ...heading, properties: feature.properties, fields: views }))
+        .setDOMContent(
+          popupContent({
+            ...heading,
+            properties: feature.properties,
+            fields: views,
+            extra: attachments?.element,
+          }),
+        )
         .addTo(map);
+      attachments?.start(popup);
     });
 
     map.on("mousemove", (event: MapMouseEvent) => {

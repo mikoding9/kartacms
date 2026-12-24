@@ -25,7 +25,8 @@
  * note says when the tiles show the change for the mode.
  *
  * `?draw=1` opens with a new feature to draw: where a layer that starts empty lands
- * (D-179). A field change that ends meanwhile (D-178) loads the rows and the map
+ * (D-179). Photos and files (D-186) show in the panel and are changed under the form; the
+ * queue that sends them is this tab's, so it goes on when either closes. A field change that ends meanwhile (D-178) loads the rows and the map
  * again; filters, sorting and an open form follow a rename.
  */
 import {
@@ -49,11 +50,17 @@ import type {
   EditBlock,
   Geometry,
   Item,
+  ItemAnswer,
   ItemCount,
   ItemPage,
   Layer,
   LayerMode,
 } from "../api/types.ts";
+import { FeatureFiles } from "../attachments/FeatureFiles.tsx";
+import { FilesEditor } from "../attachments/FilesEditor.tsx";
+import { changeLists, withAttachment } from "../attachments/list.ts";
+import { SendingElsewhere, useUnsentFiles } from "../attachments/SendingElsewhere.tsx";
+import { createSendQueue, type Target } from "../attachments/sendQueue.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
@@ -66,6 +73,7 @@ import {
   Alert,
   Button,
   ColumnMenu,
+  ConfirmDialog,
   CopyField,
   Spinner,
   Switch,
@@ -76,6 +84,7 @@ import {
   useHiddenColumns,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   clampSplit,
   SPLIT_DEFAULT,
@@ -105,7 +114,7 @@ import {
   type Sort,
   type ViewBox,
 } from "./items.ts";
-import { Card, cx } from "./shared.tsx";
+import { Card, cx, useReloadLayerData } from "./shared.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const EditableMap = lazy(() =>
@@ -163,7 +172,15 @@ interface Selection {
 /** The feature being edited: a new one, or an item frozen when editing began. */
 type Editing =
   | { kind: "new"; version: number }
-  | { kind: "item"; id: string | number; item: Item | null; version: number };
+  | {
+      kind: "item";
+      id: string | number;
+      item: Item | null;
+      data?: string | undefined;
+      version: number;
+      /** Opened with "Add photos": the form starts at its files. */
+      toFiles?: boolean;
+    };
 
 const keyOf = (id: string | number) => `id:${id}`;
 
@@ -176,12 +193,32 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const [selected, setSelected] = useState<Selection | null>(null);
   const [hover, setHover] = useState<BBox | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  // Cancelling a new feature that has files waiting for it asks first.
+  const [askCancel, setAskCancel] = useState(false);
   const [drawn, setDrawn] = useState<{ key: string; geometry: Geometry | null } | null>(null);
   const [tilesVersion, setTilesVersion] = useState(0);
   const [mapVersion, setMapVersion] = useState(0);
   const versionRef = useRef(0);
   const user = useCurrentUser();
   const { mutate } = useSWRConfig();
+
+  // Files on their way to features (D-186). Leaving the tab ends it, so that asks first.
+  const [queue] = useState(() =>
+    createSendQueue({
+      layerId: layer.id,
+      onSent: (target, attachment) =>
+        changeLists(mutate, layer.id, target, withAttachment(attachment)),
+    }),
+  );
+  useEffect(() => () => queue.cancelAll(), [queue]);
+  const unsent = useUnsentFiles(queue);
+  const { dialog: leaveDialog } = useUnsavedChangesGuard(
+    unsent !== null,
+    unsent === "held"
+      ? "The photos and files of the new feature aren't sent yet. They are lost if you leave."
+      : "Photos and files are still being sent. Those that aren't done are lost if you leave.",
+  );
+  const reloadLayerData = useReloadLayerData(layer);
 
   useFollowRename(layer, (from, to) => {
     setDraft((current) => renameInFilters(current, from, to));
@@ -323,13 +360,17 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   };
 
   // The selected row's real geometry (D-129); its box shows until it arrives.
-  const { data: selectedItem, error: selectedError } = useSWR<{ item: Item }, ApiError>(
+  const { data: selectedItem, error: selectedError } = useSWR<ItemAnswer, ApiError>(
     selected?.id != null ? itemUrl(layer.id, selected.id) : null,
   );
   const selectedFeature =
     selectedItem && selected && String(selectedItem.item.id) === String(selected.id)
       ? selectedItem.item
       : null;
+  /** The feature with the data its id is of; null where photos and files are off. */
+  const targetOf = (id: string | number, data: string | undefined): Target | null =>
+    layer.attachments?.enabled && data !== undefined ? { id, data } : null;
+  const selectedTarget = selectedFeature ? targetOf(selectedFeature.id, selectedItem?.data) : null;
   const highlight = useMemo<HighlightTarget | null>(() => {
     if (!selected) return null;
     const geometry = selectedFeature?.geometry ?? null;
@@ -346,17 +387,22 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const family = geometryFamily(layer.geometryType);
   // The item is newer than the row; neither is known yet for a feature just clicked on the map.
   const rowEditable = selectedFeature?.editable ?? selectedRow?.editable;
-  const startEdit = () => {
+  const openEdit = (toFiles: boolean) => {
     if (!canEdit || rowEditable !== true || editing || selected?.id == null) return;
     versionRef.current += 1;
-    setEditing({ kind: "item", id: selected.id, item: null, version: versionRef.current });
+    setEditing({ kind: "item", id: selected.id, item: null, version: versionRef.current, toFiles });
   };
+  const startEdit = () => openEdit(false);
   const startNew = () => {
     setSelected(null);
     versionRef.current += 1;
     setEditing({ kind: "new", version: versionRef.current });
   };
+  const heldFiles = () => queue.items().some((item) => item.status === "held");
   const stopEdit = () => {
+    // Files for a feature that is never saved.
+    queue.cancelFor(null);
+    setAskCancel(false);
     setEditing(null);
     setDrawn(null);
   };
@@ -386,13 +432,13 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   };
 
   // Freeze the item when it arrives, so a refetch does not replace it under the form.
-  const { data: editData, error: editError } = useSWR<{ item: Item }, ApiError>(
+  const { data: editData, error: editError } = useSWR<ItemAnswer, ApiError>(
     editing?.kind === "item" && !editing.item ? itemUrl(layer.id, editing.id) : null,
   );
   useEffect(() => {
     if (editing?.kind !== "item" || editing.item || !editData) return;
     if (String(editData.item.id) !== String(editing.id)) return;
-    setEditing({ ...editing, item: editData.item });
+    setEditing({ ...editing, item: editData.item, data: editData.data });
   }, [editing, editData]);
 
   const editItem = editing?.kind === "item" ? editing.item : null;
@@ -429,18 +475,40 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     [sessionKey],
   );
 
+  const editTarget = editItem
+    ? targetOf(editItem.id, editing?.kind === "item" ? editing.data : undefined)
+    : null;
+
+  /** The data was replaced under an open feature: everything again, without the old one's files. */
+  const reloadFeature = async (target: Target | null) => {
+    if (target) queue.cancelFor(target);
+    stopEdit();
+    setTilesVersion((current) => current + 1);
+    await Promise.all([reloadLayerData(), reloadRows()]);
+  };
+
   const onSaved = async (result: SavedResult) => {
+    if (result.action === "insert" && result.item) {
+      const target = targetOf(result.item.id, result.data);
+      if (target) queue.release(target);
+      else if (heldFiles()) {
+        toast.error("Photos and files were turned off for this layer, so yours were not added.");
+      }
+    } else if (result.action === "delete" && editTarget) queue.cancelFor(editTarget);
     stopEdit();
     toast.success(savedMessage(result.action, layer.mode));
     await showSaved(result);
   };
 
   /** After an edit or a restore: the feature as it is now, in the table and on the map. */
-  const showSaved = async (result: { item: Item | null }) => {
+  const showSaved = async (result: { item: Item | null; data?: string | undefined }) => {
     setTilesVersion((current) => current + 1);
     if (result.item) {
-      const item = result.item;
-      void mutate(itemUrl(layer.id, item.id), { item }, { revalidate: false });
+      const { item, data } = result;
+      void mutate(itemUrl(layer.id, item.id), { item, data }, { revalidate: false });
+      // A restore brings its photos and files back too.
+      const target = targetOf(item.id, data);
+      if (target) changeLists(mutate, layer.id, target, (list) => list);
       setSelected({
         key: keyOf(item.id),
         id: item.id,
@@ -461,7 +529,8 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const loadVersion = (item: Item) => {
     versionRef.current += 1;
     setDrawn(null);
-    setEditing({ kind: "item", id: item.id, item, version: versionRef.current });
+    const data = editing?.kind === "item" ? editing.data : undefined;
+    setEditing({ kind: "item", id: item.id, item, data, version: versionRef.current });
   };
 
   const filtered = rule !== null || bbox !== null || broken;
@@ -492,6 +561,18 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
             : null
         }
         onClose={() => setSelected(null)}
+        files={
+          selectedTarget && (
+            <FeatureFiles
+              key={`${selectedTarget.data}:${selectedTarget.id}`}
+              layerId={layer.id}
+              target={selectedTarget}
+              queue={queue}
+              canEdit={canEdit && rowEditable === true}
+              onAdd={() => openEdit(true)}
+            />
+          )
+        }
         history={
           canEdit && rowEditable === true && selected.id !== null ? (
             <FeatureHistory
@@ -527,6 +608,31 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
           The layer's data is being replaced. Editing is back once that finishes.
         </Alert>
       )}
+
+      <SendingElsewhere
+        queue={queue}
+        shown={editing ? editTarget : selectedTarget}
+        onShow={
+          editing
+            ? null
+            : ({ id }) => {
+                const bbox = rows.find((feature) => feature.key === keyOf(id))?.row.bbox ?? null;
+                setSelected({ key: keyOf(id), id, bbox, fit: true, focus: 0 });
+              }
+        }
+      />
+      {leaveDialog}
+      <ConfirmDialog
+        open={askCancel}
+        onOpenChange={setAskCancel}
+        title="Discard the new feature?"
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onConfirm={stopEdit}
+      >
+        Its photos and files aren't sent yet. They are lost with it.
+      </ConfirmDialog>
 
       <div
         ref={splitRef}
@@ -804,8 +910,23 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                     geometry={geometry}
                     geometryChanged={geometryChanged}
                     onSaved={(result) => void onSaved(result)}
-                    onCancel={stopEdit}
+                    onCancel={() => {
+                      if (heldFiles()) setAskCancel(true);
+                      else stopEdit();
+                    }}
                     onLoadVersion={loadVersion}
+                    files={
+                      layer.attachments?.enabled &&
+                      (editTarget || editing.kind === "new") && (
+                        <FilesEditor
+                          layerId={layer.id}
+                          target={editTarget}
+                          queue={queue}
+                          onReload={() => void reloadFeature(editTarget)}
+                          focusOnOpen={editing.kind === "item" && editing.toFiles === true}
+                        />
+                      )
+                    }
                   />
                 )}
               </section>

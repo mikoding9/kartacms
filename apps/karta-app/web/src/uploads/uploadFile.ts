@@ -15,6 +15,9 @@ import type {
   UploadPartUrls,
   UploadSettings,
 } from "../api/types.ts";
+import { formatBytes } from "../fields/bytes.ts";
+
+export { formatBytes };
 
 export interface UploadProgress {
   /** Bytes sent so far. */
@@ -42,6 +45,12 @@ export interface UploadFileOptions {
   sourceTable?: string;
   /** With `replaceLayerId`, vector only: remove what the new columns no longer fit. */
   allowDroppedColumns?: boolean;
+  /**
+   * With `replaceLayerId`: asked when the server refuses because the features have
+   * `count` photos and files, which are lost (D-186). Agreeing is never sent before the
+   * server has said how many there are now, as some may be added during the upload. True completes the same upload again, agreeing to lose them; false gives up.
+   */
+  onAttachmentsLost?: (count: number) => Promise<boolean>;
   /** A CSV only: the SRID of its x/y columns; EPSG:4326 when absent (D-119). */
   sourceSrid?: number;
   /** Makes the XMLHttpRequest; tests pass a fake. */
@@ -85,21 +94,6 @@ export function contentTypeFor(file: Pick<File, "name" | "type">): string {
   return file.type || CONTENT_TYPES[extensionOf(file.name)] || "application/octet-stream";
 }
 
-/** 1536 → "1.5 KB". Powers of 1024, as the limits are set in GiB and MiB. */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const digits = value < 10 ? 1 : 0;
-  return `${value.toFixed(digits).replace(/\.0$/, "")} ${units[unit]}`;
-}
-
 /** Every accepted extension: the server's list, and its vector and raster sets. */
 export function acceptedExtensions(settings: UploadSettings): string[] {
   return [
@@ -141,8 +135,15 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+/** Rejects once the signal is aborted. */
+const whenAborted = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(abortError());
+    signal.addEventListener("abort", () => reject(abortError()), { once: true });
+  });
+
 /** PUT `body` to `url`; resolves with the response's ETag header (null if not exposed). */
-function put(
+export function put(
   createXhr: () => XMLHttpRequest,
   url: string,
   body: Blob,
@@ -252,7 +253,22 @@ export async function uploadFile(
     if (options.sourceTable) body.sourceTable = options.sourceTable;
     if (options.allowDroppedColumns) body.allowDroppedColumns = true;
     if (options.sourceSrid !== undefined) body.sourceSrid = options.sourceSrid;
-    return await api<CompleteUploadResponse>(`${base}/complete`, { method: "POST", body });
+    const complete = () =>
+      api<CompleteUploadResponse>(`${base}/complete`, { method: "POST", body });
+    try {
+      return await complete();
+    } catch (error) {
+      const ask = options.onAttachmentsLost;
+      if (!ask || !(error instanceof ApiError) || error.code !== "attachments_lost") throw error;
+      // Refused before anything was changed: the file that was sent is still good.
+      const count = typeof error.details.count === "number" ? error.details.count : 0;
+      const agreed = await Promise.race([ask(count), whenAborted(inner.signal)]);
+      if (!agreed) throw error;
+      // Cancelled while the refusal was on its way: an answer already given doesn't count.
+      if (inner.signal.aborted) throw abortError();
+      body.dropAttachments = true;
+      return await complete();
+    }
   } catch (error) {
     inner.abort();
     // Best effort: the server also cleans up uploads left pending.

@@ -823,6 +823,100 @@ describe("DataTab", () => {
       });
     });
 
+    describe("with photos and files (D-186)", () => {
+      const withFiles = { ...layer, canEdit: true, attachments: { enabled: true, private: false } };
+      const FILES = `${ITEMS}/9/attachments`;
+      const photo = new File(["x"], "site.jpg", { type: "image/jpeg" });
+      const routes = (post: () => { status?: number; body?: unknown }) => ({
+        [`POST ${ITEMS}`]: { status: 201, body: { item: item(9), data: "d1", revision: 4 } },
+        [`GET ${ITEMS}/9`]: { body: { item: item(9), data: "d1" } },
+        [`GET ${ITEMS}/1`]: { body: { item: item(1), data: "d1" } },
+        [`GET ${ITEMS}/1/attachments`]: { body: { attachments: [] } },
+        [`GET ${FILES}`]: { body: { attachments: [] } },
+        [`POST ${FILES}`]: post,
+        "GET /api/attachments/settings": { body: { maxBytes: 100, perFeature: 3 } },
+        [`GET /api/layers/${layer.id}`]: { body: { layer: withFiles } },
+      });
+
+      it("sends a new feature's files once it is saved, and tells a failure elsewhere", async () => {
+        const { calls } = renderTab(() => ({ body: page() }), {
+          layer: withFiles,
+          routes: routes(() => ({ status: 500, body: { error: "x", message: "Broken." } })),
+        });
+        await screen.findByText("Place 1");
+        await userEvent.click(screen.getByRole("button", { name: "Add feature" }));
+        await userEvent.upload(await screen.findByLabelText("Choose photos and files"), photo);
+        expect(calls.some((call) => call.path === FILES)).toBe(false);
+        const leaving = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(leaving);
+        expect(leaving.defaultPrevented).toBe(true);
+
+        await userEvent.click(screen.getByRole("button", { name: "Fake draw" }));
+        await userEvent.click(screen.getByRole("button", { name: "Save" }));
+        await waitFor(() =>
+          expect(
+            calls.find((call) => call.path === FILES && call.method === "POST")?.body,
+          ).toMatchObject({ data: "d1", filename: "site.jpg" }),
+        );
+        // The panel of the new feature shows it; another feature leaves a note.
+        expect(await screen.findByText("Broken.")).toBeInTheDocument();
+        await userEvent.click(screen.getByText("Place 1"));
+        expect(await screen.findByText(/1 file was not added to feature 9/)).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Show feature 9" }));
+        expect(await screen.findByText("Broken.")).toBeInTheDocument();
+      });
+
+      it("opens at the files from Add photos, and at the top from Edit", async () => {
+        const into = vi.fn();
+        Element.prototype.scrollIntoView = function (this: Element) {
+          into(this.getAttribute("aria-labelledby") && this.querySelector("h3")?.textContent);
+        };
+        try {
+          renderTab(() => ({ body: page() }), {
+            layer: withFiles,
+            routes: routes(() => ({ status: 500 })),
+          });
+          await userEvent.click(await screen.findByText("Place 1"));
+          await userEvent.click(await screen.findByRole("button", { name: "Add photos" }));
+          const add = await screen.findByRole("button", { name: "Add photos or files" });
+          await waitFor(() => expect(add).toHaveFocus());
+          expect(into).toHaveBeenCalledWith("Photos and files");
+
+          await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+          into.mockClear();
+          await userEvent.click(await screen.findByRole("button", { name: "Edit feature 1" }));
+          expect(
+            await screen.findByRole("button", { name: "Add photos or files" }),
+          ).not.toHaveFocus();
+          expect(into).not.toHaveBeenCalledWith("Photos and files");
+        } finally {
+          Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+        }
+      });
+
+      it("forgets the files of a new feature that is cancelled", async () => {
+        const { calls } = renderTab(() => ({ body: page() }), {
+          layer: withFiles,
+          routes: routes(() => ({ status: 500 })),
+        });
+        await screen.findByText("Place 1");
+        await userEvent.click(screen.getByRole("button", { name: "Add feature" }));
+        await userEvent.upload(await screen.findByLabelText("Choose photos and files"), photo);
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        const ask = async () =>
+          within(await screen.findByRole("alertdialog", { name: "Discard the new feature?" }));
+        await userEvent.click((await ask()).getByRole("button", { name: "Keep editing" }));
+        expect(await screen.findByText("Sent once the feature is saved")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click((await ask()).getByRole("button", { name: "Discard" }));
+        await waitFor(() => expect(screen.queryByRole("form", { name: "New feature" })).toBeNull());
+        const leaving = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(leaving);
+        expect(leaving.defaultPrevented).toBe(false);
+        expect(calls.some((call) => call.method === "POST")).toBe(false);
+      });
+    });
+
     it("cancels without a request", async () => {
       const { calls } = renderTab(() => ({ body: page() }), {
         layer: editable,

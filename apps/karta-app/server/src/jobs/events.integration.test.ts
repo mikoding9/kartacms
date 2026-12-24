@@ -66,6 +66,7 @@ describe.skipIf(!adminUrl)("job events (integration, D-145)", () => {
       layerId: null,
       uploadId: null,
       finishedAt: null,
+      routine: false,
     });
 
     const running = next(hub, (e) => e.id === job.id && e.status === "running");

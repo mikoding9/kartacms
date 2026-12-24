@@ -45,6 +45,7 @@ export function FeaturePanel({
   onEdit,
   onZoom,
   onClose,
+  files,
   history,
   className,
 }: {
@@ -60,6 +61,8 @@ export function FeaturePanel({
   onEdit: () => void;
   onZoom: (() => void) | null;
   onClose: () => void;
+  /** Its photos and files (D-186), above its history. */
+  files?: ReactNode;
   /** The feature's own history (D-181), under its attributes. */
   history?: ReactNode;
   className?: string;
@@ -164,6 +167,7 @@ export function FeaturePanel({
             <Spinner label="Loading feature" />
           </div>
         )}
+        {files}
         {history}
       </div>
     </section>
