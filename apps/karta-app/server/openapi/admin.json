@@ -438,11 +438,18 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "How many a feature can have (`KARTA_ATTACHMENTS_PER_FEATURE`)."
+                    },
+                    "importMaxFiles": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The most files a zip of them can have (D-190)."
                     }
                   },
                   "required": [
                     "maxBytes",
-                    "perFeature"
+                    "perFeature",
+                    "importMaxFiles"
                   ]
                 }
               }
@@ -1636,7 +1643,7 @@
           "Jobs"
         ],
         "summary": "Stream job changes",
-        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news to the person listening, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -2574,7 +2581,7 @@
           "Jobs"
         ],
         "summary": "List jobs",
-        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, and `attachment_process`, one for each photo or PDF) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, one for each photo or PDF, and `attachment_import_read`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "status",
@@ -2589,7 +2596,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, `attachment_process`, or several separated by commas.",
+            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, `attachment_process`, `attachment_import_read`, `attachment_import`, or several separated by commas.",
             "schema": {
               "type": "string"
             }
@@ -2624,7 +2631,7 @@
             "name": "routine",
             "in": "query",
             "required": false,
-            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), and `attachment_process`, whoever added the photo or PDF (D-186).",
+            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
             "schema": {
               "type": "string",
               "enum": [
@@ -2995,7 +3002,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), or an attachment (add the file again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3797,7 +3804,7 @@
             }
           },
           "409": {
-            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3919,6 +3926,1240 @@
           },
           "409": {
             "description": "`not_uploaded`: The layer wasn't made from an upload, and the user is not an admin (D-169).\n\n`layer_in_use`: Other people's maps use the layer, and the user is not an admin. `otherMaps` says how many.\n\n`upload_changed`: `deleteUpload` is not the upload the layer's data comes from: the data was replaced, or the layer has none. Nothing is deleted.\n\n`upload_in_use`: With `deleteUpload`: other layers came from the same file, or a job that reads it is queued or running. Nothing is deleted. The answer lists the other `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports": {
+      "get": {
+        "operationId": "listAttachmentImports",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "List imports of photos",
+        "description": "The last 20, newest first. They are kept for 30 days after they end.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The imports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "imports": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AttachmentImport"
+                      }
+                    }
+                  },
+                  "required": [
+                    "imports"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Add many photos from a zip",
+        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `upload` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "`data` as it came with the feature: which data its id is of (D-186). After a replace the same id is another feature."
+                  },
+                  "filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Bytes."
+                  },
+                  "contentType": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "data",
+                  "filename",
+                  "size",
+                  "contentType"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "A zip": {
+                  "value": {
+                    "data": "3f1c9a5be27d4408",
+                    "filename": "trees.zip",
+                    "size": 2400000000,
+                    "contentType": "application/zip"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The import, and how to send its zip.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "$ref": "#/components/schemas/AttachmentImport"
+                    },
+                    "upload": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "upload": {
+                              "$ref": "#/components/schemas/Upload"
+                            },
+                            "method": {
+                              "type": "string",
+                              "const": "single"
+                            },
+                            "url": {
+                              "type": "string",
+                              "description": "A pre-signed PUT URL."
+                            },
+                            "headers": {
+                              "type": "object",
+                              "properties": {
+                                "Content-Type": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "Content-Type"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "upload",
+                            "method",
+                            "url",
+                            "headers"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "upload": {
+                              "$ref": "#/components/schemas/Upload"
+                            },
+                            "method": {
+                              "type": "string",
+                              "const": "multipart"
+                            },
+                            "partSize": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Bytes per part; the last is smaller."
+                            },
+                            "partCount": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "upload",
+                            "method",
+                            "partSize",
+                            "partCount"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "import",
+                    "upload"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.\n\n`empty_file`: `size` is 0.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`whole_layer_required`: The caller manages the layer, but may edit only some of its rows (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`file_too_large`: `size` is over `KARTA_UPLOAD_MAX_BYTES`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_format`: The name doesn't end in .zip.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}": {
+      "get": {
+        "operationId": "getAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Get an import of photos",
+        "description": "For admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "$ref": "#/components/schemas/AttachmentImport"
+                    }
+                  },
+                  "required": [
+                    "import"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}/complete": {
+      "post": {
+        "operationId": "completeAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Complete the zip of an import",
+        "description": "Checks that the zip has arrived and starts the job that reads it. A zip sent in parts lists every part's ETag. Asking twice is harmless.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parts": {
+                    "maxItems": 10000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "partNumber": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "etag": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "partNumber",
+                        "etag"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "$ref": "#/components/schemas/AttachmentImport"
+                    }
+                  },
+                  "required": [
+                    "import"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`whole_layer_required`: The caller manages the layer, but may edit only some of its rows (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}/files": {
+      "get": {
+        "operationId": "listAttachmentImportFiles",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "List the files of an import",
+        "description": "By path. While the import is a preview, `field` and `way` say how the files are matched; without them, as `…/preview` would. Once it has started they are ignored. Empty until the zip has been read.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "description": "A text or whole-number field of the layer.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63
+            }
+          },
+          {
+            "name": "way",
+            "in": "query",
+            "required": false,
+            "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name_has_value",
+                "field_has_name"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only files with this outcome: one of `matched`, `unmatched`, `several`, `over_limit`, `existing`, `repeated`, `unusable`, `added`, `skipped`, `refused`, `waiting`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Files per page, 1 to 10000; 100 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page of files, and how many match.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AttachmentImportFile"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
+                    }
+                  },
+                  "required": [
+                    "files",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown parameter, or a value outside its range.\n\n`invalid_field`: `field` is neither text nor whole numbers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`field_not_found`: The layer has no such field.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`no_field`: No `field` was given, and the layer has none that files can be matched by.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`query_timed_out`: Comparing the names with the layer took longer than a statement may.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}/preview": {
+      "get": {
+        "operationId": "previewAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Preview an import of photos",
+        "description": "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds more.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "description": "A text or whole-number field of the layer.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63
+            }
+          },
+          {
+            "name": "way",
+            "in": "query",
+            "required": false,
+            "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name_has_value",
+                "field_has_name"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The preview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "preview": {
+                      "$ref": "#/components/schemas/AttachmentImportPreview"
+                    }
+                  },
+                  "required": [
+                    "preview"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown parameter, or a value outside its range.\n\n`invalid_field`: `field` is neither text nor whole numbers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`field_not_found`: The layer has no such field.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`no_field`: No `field` was given, and the layer has none that files can be matched by.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`query_timed_out`: Comparing the names with the layer took longer than a statement may.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}/start": {
+      "post": {
+        "operationId": "startAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Start an import of photos",
+        "description": "Matches the files again and starts the job that adds them, if the result is exactly the preview's. While it runs, the layer's data can't be replaced, nor its attachments turned off.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "description": "A text or whole-number field of the layer."
+                  },
+                  "way": {
+                    "type": "string",
+                    "enum": [
+                      "name_has_value",
+                      "field_has_name"
+                    ],
+                    "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Of the preview that was agreed to."
+                  }
+                },
+                "required": [
+                  "field",
+                  "way",
+                  "fingerprint"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "By a tree's code": {
+                  "value": {
+                    "field": "code",
+                    "way": "name_has_value",
+                    "fingerprint": "9b2cf535f27731c974343645a3985328"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "$ref": "#/components/schemas/AttachmentImport"
+                    }
+                  },
+                  "required": [
+                    "import"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`whole_layer_required`: The caller manages the layer, but may edit only some of its rows (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`query_timed_out`: Comparing the names with the layer took longer than a statement may.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}/stop": {
+      "post": {
+        "operationId": "stopAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Stop an import of photos",
+        "description": "One that has not started is deleted with its zip, and `import` is null. One that is adding files stops at the next; what was added stays, and can be undone. Asking twice is harmless.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import, or null when there is none any more.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/AttachmentImport"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "import"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachment-imports/{iid}/undo": {
+      "post": {
+        "operationId": "undoAttachmentImport",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Undo an import of photos",
+        "description": "Deletes what the import added, also while attachments are turned off. Each can be restored for 30 days, as after a delete by hand. What others added stays.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iid",
+            "in": "path",
+            "required": true,
+            "description": "The import's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many were deleted; 0 when there was nothing left of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`whole_layer_required`: The caller manages the layer, but may edit only some of its rows (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`import_active`: The import is not over yet.\n\n`undo_expired`: It ended more than 30 days ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17854,7 +19095,7 @@
           "Uploads"
         ],
         "summary": "Abort an upload",
-        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change. Aborting a zip of photos (D-190) also ends its import; whoever manages the layer can.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -18115,7 +19356,7 @@
             }
           },
           "409": {
-            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18152,7 +19393,7 @@
           "Uploads"
         ],
         "summary": "Get URLs for parts",
-        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1. Also for a zip of photos (D-190), by whoever manages its layer.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -20180,6 +21421,417 @@
         ],
         "description": "A photo or PDF on a feature (D-186), as the caller sees it."
       },
+      "AttachmentImport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploading",
+              "reading",
+              "preview",
+              "importing",
+              "done",
+              "stopped",
+              "failed",
+              "undone"
+            ],
+            "description": "uploading: the zip is being sent; reading: a job lists what is in it; preview: it waits for `start`; importing; done; stopped by a person; failed, `error` says why; undone."
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of the zip; null once it is deleted, after the import."
+          },
+          "field": {
+            "description": "What was chosen at the start; else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "way": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "name_has_value",
+                  "field_has_name"
+                ],
+                "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "string",
+            "description": "Which data it is of, as `data` of a feature."
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "added": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "refused": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "unmatched": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "unusable": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "waiting": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "files",
+              "added",
+              "skipped",
+              "refused",
+              "unmatched",
+              "unusable",
+              "waiting"
+            ],
+            "description": "Files of the zip. added; skipped: the feature has it already, or it is in the zip twice; refused: it could not be added; unmatched: left out at the start; unusable: not a photo or PDF Karta takes; waiting: nothing has happened to it yet, or never did where the import ended early."
+          },
+          "progress": {
+            "description": "From 0 to 1 while reading or importing; else null.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canUndo": {
+            "type": "boolean",
+            "description": "It is over, not for 30 days yet, and some of what it added is there."
+          },
+          "undoUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it can't be undone."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "filename",
+          "size",
+          "field",
+          "way",
+          "data",
+          "counts",
+          "progress",
+          "error",
+          "canUndo",
+          "undoUntil",
+          "createdAt",
+          "createdBy",
+          "finishedAt"
+        ],
+        "description": "Photos and PDFs added to a layer's features from one zip (D-190)."
+      },
+      "AttachmentImportFile": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "As the zip says."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "unmatched",
+              "several",
+              "over_limit",
+              "existing",
+              "repeated",
+              "unusable",
+              "added",
+              "skipped",
+              "refused",
+              "waiting"
+            ],
+            "description": "While the import is a preview: matched, unmatched, several, over_limit, existing, repeated or unusable. Once started: added, skipped, refused, unmatched, unusable or waiting."
+          },
+          "problem": {
+            "description": "Why it isn't added, for people.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "In a preview, the value it was found by. Once started, what the field says now of its feature; null when the feature, the field or the data is gone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "featureId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "outcome",
+          "problem",
+          "value",
+          "featureId"
+        ],
+        "description": "A file in the zip of an import (D-190)."
+      },
+      "AttachmentImportPreview": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "name_has_value",
+              "field_has_name"
+            ],
+            "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+          },
+          "suggested": {
+            "type": "boolean",
+            "description": "Karta chose the field."
+          },
+          "other": {
+            "type": "object",
+            "properties": {
+              "way": {
+                "type": "string",
+                "enum": [
+                  "name_has_value",
+                  "field_has_name"
+                ],
+                "description": "`name_has_value`: the file's name, or the folder it lies in, holds the field's value. `field_has_name`: the field holds the file's name, or several of them."
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "way",
+              "matched"
+            ],
+            "description": "How many files the other way would add by the same field."
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "features": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "unmatched": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "several": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "overLimit": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "existing": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "repeated": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "unusable": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "files",
+              "matched",
+              "features",
+              "unmatched",
+              "several",
+              "overLimit",
+              "existing",
+              "repeated",
+              "unusable"
+            ],
+            "description": "matched: files that would be added, to `features` features. Left out: unmatched: no feature; several: more than one feature, or two files the field can't tell apart; overLimit: their feature would get too many; existing: their feature has them; repeated: twice in the zip for one feature; unusable. The groups add up to `files`."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "For `start`: which result was agreed to."
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "As the field says it."
+                },
+                "featureId": {
+                  "type": "string"
+                },
+                "title": {
+                  "description": "The feature's popup title; null when the layer has none.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "value",
+                "featureId",
+                "title"
+              ]
+            },
+            "description": "At most 5, of different features."
+          }
+        },
+        "required": [
+          "field",
+          "way",
+          "suggested",
+          "other",
+          "counts",
+          "fingerprint",
+          "examples"
+        ],
+        "description": "What an import would do, matched by one field (D-190)."
+      },
       "AuditEvent": {
         "type": "object",
         "properties": {
@@ -20759,7 +22411,9 @@
               "raster_build",
               "layer_fields",
               "layer_create",
-              "attachment_process"
+              "attachment_process",
+              "attachment_import_read",
+              "attachment_import"
             ],
             "description": "What the job does; the payload schema of the same name is in packages/schemas/jobs."
           },

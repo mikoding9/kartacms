@@ -21,6 +21,8 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   layer_fields: "Field change",
   layer_create: "Layer creation",
   attachment_process: "Photo or PDF",
+  attachment_import_read: "Photo import check",
+  attachment_import: "Photo import",
 };
 
 export function jobTypeLabel(type: string): string {

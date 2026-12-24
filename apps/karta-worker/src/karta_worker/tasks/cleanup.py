@@ -1,7 +1,7 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
-Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177, D-181 and
-D-187.
+Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177, D-181,
+D-187 and D-190.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -61,8 +61,13 @@ for none) and records its own job row of type ``cleanup`` with no layer.
 12. **Orphaned attachment files**: objects named
    ``attachments/<layer id>/<attachment id>/<file>`` that no row points at, also
    beside those of an attachment that is in use, once older than the grace period and
-   when no job for the attachment is open. Storage errors in both steps are logged and
-   counted (``attachment_errors``), and the run goes on.
+   when no job for the attachment is open and no import adds photos to the layer.
+13. **Imports of photos** (D-190): one that nobody answered for a day (or whose zip never
+   came, or was never read), unless a job for it is open: the zip, its upload's row, then
+   the import. (Of a zip that never arrived, karta-app sees to the upload; its row goes
+   after 8 days.) The row of a finished one 30 days after its end; what it added stays. And
+   zips that no import waits for, after the grace period. Storage errors in steps 11 to
+   13 are logged and counted (``attachment_errors``), and the run goes on.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -278,7 +283,59 @@ WHERE c.key IN (a.original_key, a.large_key, a.small_key)
     WHERE j.type = 'attachment_process' AND j.status IN ('queued', 'running')
       AND lower(j.payload ->> 'attachment_id') = a.id::text
   )
+UNION
+SELECT c.key FROM unnest(%(keys)s::text[]) AS c(key)
+JOIN karta.attachment_imports i ON i.layer_id::text = split_part(c.key, '/', 2)
+WHERE i.status = 'importing'
 """
+# Imports of photos (D-190).
+IMPORT_ANSWER_HOURS = 24
+IMPORT_KEEP_DAYS = 30
+_IMPORT_ACTIVE = "i.status IN ('uploading', 'reading', 'preview', 'importing')"
+_IMPORT_GONE = f"""
+(%(layers)s::uuid[] IS NULL OR i.layer_id = ANY(%(layers)s::uuid[])) AND (
+  (i.status IN ('uploading', 'reading', 'preview')
+    AND i.updated_at <= now() - make_interval(hours => {IMPORT_ANSWER_HOURS})
+    AND NOT EXISTS (
+      SELECT 1 FROM karta.jobs j
+      WHERE j.type = 'attachment_import_read' AND j.status IN ('queued', 'running')
+        AND lower(j.payload ->> 'import_id') = i.id::text
+    ))
+  OR (NOT {_IMPORT_ACTIVE}
+    AND coalesce(i.finished_at, i.updated_at)
+      <= now() - make_interval(days => {IMPORT_KEEP_DAYS}))
+)
+"""  # noqa: S608 (fixed text, no input)
+IMPORTS_SQL = f"""
+SELECT i.id FROM karta.attachment_imports i WHERE {_IMPORT_GONE} ORDER BY i.created_at
+"""  # noqa: S608 (fixed text, no input)
+LOCK_IMPORT_SQL = f"""
+SELECT i.upload_id FROM karta.attachment_imports i
+WHERE i.id = %(id)s AND {_IMPORT_GONE} FOR UPDATE SKIP LOCKED
+"""  # noqa: S608 (fixed text, no input)
+# One that didn't arrive is karta-app's: it aborts it after a day, and for a week more
+# deletes what still arrives. It needs the row for both.
+_ZIP_SETTLED = """
+u.multipart_upload_id IS NULL
+AND (u.status NOT IN ('pending', 'aborted') OR u.updated_at <= now() - interval '8 days')
+"""
+# In a run for some layers, only what their imports name: a zip has no layer of its own.
+_ZIP_UNUSED = f"""
+u.for_attachments AND u.updated_at <= now() - make_interval(secs => %(grace)s)
+AND {_ZIP_SETTLED}
+AND NOT EXISTS (
+  SELECT 1 FROM karta.attachment_imports i WHERE i.upload_id = u.id AND {_IMPORT_ACTIVE}
+)
+AND (%(layers)s::uuid[] IS NULL OR EXISTS (
+  SELECT 1 FROM karta.attachment_imports i
+  WHERE i.upload_id = u.id AND i.layer_id = ANY(%(layers)s::uuid[])
+))
+"""  # noqa: S608 (fixed text, no input)
+ZIPS_SQL = f"SELECT u.id FROM karta.uploads u WHERE {_ZIP_UNUSED} ORDER BY u.created_at"  # noqa: S608
+LOCK_ZIP_SQL = f"""
+SELECT u.id, u.storage_key FROM karta.uploads u
+WHERE u.id = %(id)s AND {_ZIP_UNUSED} FOR UPDATE SKIP LOCKED
+"""  # noqa: S608 (fixed text, no input)
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """
 NOT EXISTS (
@@ -488,6 +545,8 @@ def cleanup(
         "deleted_feature_edits": 0,
         "deleted_attachments": 0,
         "deleted_attachment_files": 0,
+        "deleted_attachment_imports": 0,
+        "deleted_attachment_zips": 0,
         "attachment_errors": 0,
         "bytes": 0,
     }
@@ -566,6 +625,8 @@ def cleanup(
     if not cleanup_assets(db, storage, counts, assets, keep_going, now() - grace):
         return {**counts, "complete": False}
     if not cleanup_attachments(db, storage, counts, layers, keep_going, grace, now() - grace):
+        return {**counts, "complete": False}
+    if not cleanup_attachment_imports(db, storage, counts, layers, keep_going, grace):
         return {**counts, "complete": False}
     if not scoped and audit_retention_days:
         if not keep_going():
@@ -840,6 +901,79 @@ def _delete_attachment(
     log.info("cleanup: deleted attachment %s", attachment_id)
 
 
+def cleanup_attachment_imports(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    layers: list[str] | None,
+    keep_going: Callable[[], bool],
+    grace: timedelta,
+) -> bool:
+    """Step 13: imports nobody answered or asks about, and their zips. False when stopped."""
+    if layers == []:
+        return True
+    params = {"layers": layers, "grace": grace.total_seconds()}
+    # The imports first: a zip that one of them named may go in the same run then.
+    for query, delete in ((IMPORTS_SQL, _delete_import), (ZIPS_SQL, _delete_unused_zip)):
+        with db.connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+        for row in rows:
+            if not keep_going():
+                return False
+            try:
+                with db.transaction() as conn:
+                    size = delete(conn, storage, {"id": str(row["id"]), **params}, counts)
+            except psycopg.Error:
+                raise
+            except Exception:
+                counts["attachment_errors"] += 1
+                log.warning("cleanup: could not delete %s", row["id"], exc_info=True)
+                continue
+            counts["bytes"] += size
+    return True
+
+
+def _delete_import(
+    conn: psycopg.Connection[Any], storage: Storage, params: dict[str, Any], counts: dict[str, int]
+) -> int:
+    """One import with its zip; returns the bytes. Nothing if it moved on meanwhile."""
+    found = conn.execute(LOCK_IMPORT_SQL, params).fetchone()
+    if found is None:
+        return 0
+    size = 0
+    if found["upload_id"] is not None:
+        zipped = conn.execute(
+            f"SELECT u.id, u.storage_key FROM karta.uploads u WHERE u.id = %s "  # noqa: S608
+            f"AND u.for_attachments AND {_ZIP_SETTLED} FOR UPDATE",
+            (found["upload_id"],),
+        ).fetchone()
+        if zipped is not None:
+            size = _delete_zip(conn, storage, zipped, counts)
+    conn.execute("DELETE FROM karta.attachment_imports WHERE id = %s", (params["id"],))
+    counts["deleted_attachment_imports"] += 1
+    log.info("cleanup: deleted import of photos %s", params["id"])
+    return size
+
+
+def _delete_unused_zip(
+    conn: psycopg.Connection[Any], storage: Storage, params: dict[str, Any], counts: dict[str, int]
+) -> int:
+    found = conn.execute(LOCK_ZIP_SQL, params).fetchone()
+    return _delete_zip(conn, storage, found, counts) if found is not None else 0
+
+
+def _delete_zip(
+    conn: psycopg.Connection[Any], storage: Storage, zipped: Any, counts: dict[str, int]
+) -> int:
+    """The object, then the upload's row, which is locked."""
+    size = _object_size(storage, str(zipped["storage_key"]))
+    storage.delete(str(zipped["storage_key"]))
+    conn.execute("DELETE FROM karta.uploads WHERE id = %s", (zipped["id"],))
+    counts["deleted_attachment_zips"] += 1
+    log.info("cleanup: deleted zip of photos %s", zipped["storage_key"])
+    return size
+
+
 def _listed(storage: Storage, prefix: str, counts: dict[str, int], errors: str) -> Iterable[Any]:
     """``storage.list(prefix)``; an error is logged, counted in ``errors``, and ends the list."""
     try:
@@ -1023,7 +1157,7 @@ def run(
         "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
         "files (%d bytes, %d storage errors), "
         "%d retired tables, %d audit events, %d webhook deliveries, %d feature edits, "
-        "%d attachments and %d orphaned attachment files",
+        "%d attachments, %d orphaned attachment files, %d imports of photos and %d of their zips",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
@@ -1039,6 +1173,8 @@ def run(
         result["deleted_feature_edits"],
         result["deleted_attachments"],
         result["deleted_attachment_files"],
+        result["deleted_attachment_imports"],
+        result["deleted_attachment_zips"],
     )
     return {"job_id": str(job_id), **result}
 
@@ -1074,6 +1210,7 @@ __all__ = [
     "check_settings",
     "cleanup",
     "cleanup_assets",
+    "cleanup_attachment_imports",
     "cleanup_attachments",
     "cleanup_crons",
     "cleanup_thumbnails",

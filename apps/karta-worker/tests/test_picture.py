@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from karta_worker.tasks import attachment_process as task
+from karta_worker import attachment_files
 
 # A dev image from before 0.6.0 has none, and the worker still runs on it.
 pytest.importorskip("PIL")
@@ -33,7 +33,10 @@ def child(tmp: Path, data: bytes, form: str) -> tuple[dict[str, Any], list[Path]
     original.write_bytes(data)
     files = [tmp / "large.webp", tmp / "small.webp"]
     done = subprocess.run(  # noqa: S603
-        task.picture_args(form, original, *files), capture_output=True, text=True, check=False
+        attachment_files.picture_args(form, original, *files),
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout), files
@@ -333,7 +336,7 @@ def test_mpo(tmp_path: Path) -> None:
     """Two JPEGs in one file, as many phones write them."""
     data = saved(quarters(2400, 1200), "MPO", save_all=True, append_images=[quarters()])
     assert Image.open(io.BytesIO(data)).format == "MPO"
-    assert task.file_type(data) == "JPEG"
+    assert attachment_files.file_type(data) == "JPEG"
     said, large, _ = versions(tmp_path, data, "JPEG")
     assert said == {"width": 2400, "height": 1200}
     assert_upright(large)

@@ -210,6 +210,33 @@ describe("NotificationBell (D-145)", () => {
     expect(screen.queryByText("Photo or PDF finished")).toBeNull();
   });
 
+  it("leads to the layer's imports when many photos were added (D-190), unless one is there", async () => {
+    localStorage.setItem(seenKey(ADMIN.id), SEEN);
+    stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    const done = {
+      type: "attachment_import",
+      layerId: "l1",
+      createdBy: ADMIN.id,
+      status: "succeeded",
+    } as const;
+    const there = renderBell("/layers/l1/photos/i1");
+    await screen.findByRole("button", { name: "Notifications" });
+    act(() => FakeEventSource.latest().emit("job", jobEvent({ ...done, id: "i-here" })));
+    expect(screen.queryByText("Photo import finished")).toBeNull();
+    there.unmount();
+    renderBell("/maps");
+    await screen.findByRole("button", { name: "Notifications" });
+    act(() => FakeEventSource.latest().emit("job", jobEvent({ ...done, id: "i-away" })));
+    expect(await findToast("Photo import finished")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the import" })).toHaveAttribute(
+      "href",
+      "/layers/l1/photos",
+    );
+  });
+
   it("tells of failed schedules once each, and admins of webhooks turned off (D-176, D-177)", async () => {
     localStorage.setItem(seenKey(ADMIN.id), SEEN);
     const failure = (id: string, overrides: object) => ({

@@ -130,6 +130,18 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["POST", "/layers/:id/attachments/:aid/restore", user, "write"],
   ["GET", "/layers/:id/attachments/:aid/original", user, "read"],
 
+  // Many of them from a zip (D-190): an import can touch every feature. The service
+  // also refuses a manager who may edit only some rows.
+  ["GET", "/layers/:id/attachment-imports", manage, "read"],
+  ["POST", "/layers/:id/attachment-imports", manage, "write"],
+  ["GET", "/layers/:id/attachment-imports/:iid", manage, "read"],
+  ["POST", "/layers/:id/attachment-imports/:iid/complete", manage, "write"],
+  ["GET", "/layers/:id/attachment-imports/:iid/preview", manage, "read"],
+  ["GET", "/layers/:id/attachment-imports/:iid/files", manage, "read"],
+  ["POST", "/layers/:id/attachment-imports/:iid/start", manage, "write"],
+  ["POST", "/layers/:id/attachment-imports/:iid/stop", manage, "write"],
+  ["POST", "/layers/:id/attachment-imports/:iid/undo", manage, "write"],
+
   // Exports (D-099, D-100): the service checks the layer, and whose an export is.
   ["POST", "/layers/:id/exports", user, "write"],
   ["POST", "/layers/:id/exports/estimate", user, "read"],

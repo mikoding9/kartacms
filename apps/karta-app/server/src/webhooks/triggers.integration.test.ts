@@ -408,7 +408,7 @@ describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
        from pg_proc p where p.pronamespace = 'karta'::regnamespace
          and p.proname ~ '^(webhook_|tell_webhooks)'`,
     );
-    expect(functions).toHaveLength(7);
+    expect(functions).toHaveLength(8);
     for (const f of functions) {
       expect(f, f.proname).toMatchObject({ app: false, worker: false });
       expect(f.prosecdef, f.proname).toBe(f.proname !== "tell_webhooks");

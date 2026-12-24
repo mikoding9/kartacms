@@ -4,10 +4,9 @@
    waits (``pending`` or ``processing``). One that was deleted for good, or is done, ends
    the job well with ``{"skipped": true}``.
 2. Read the original into a temp file, at most as many bytes as were announced.
-3. Decide by the content what it is; the name and the declared type say nothing. JPEG,
-   PNG, WebP and PDF are taken, anything else is refused.
-4. A photo goes to :mod:`karta_worker.picture`, **in a process of its own** with a
-   timeout and a memory limit. It writes two WebP versions without metadata.
+3. Decide by the content what it is; anything but JPEG, PNG, WebP and PDF is refused
+   (:mod:`karta_worker.attachment_files`, which an import of a zip uses too, D-190).
+4. A photo's two versions are made there, in a process of its own.
 5. The versions, and the very bytes that were looked at, get new keys (rule 7):
    ``attachments/<layer>/<attachment>/large-<job>-<attempt>.webp``, ``small-…`` and
    ``original-….<ext>``. The upload's address still works for some minutes, so what lies
@@ -25,10 +24,7 @@ ours fails the job; the attachment is ``failed`` then too, so that nobody waits 
 
 from __future__ import annotations
 
-import json
 import logging
-import signal
-import sys
 import tempfile
 from collections.abc import Callable
 from datetime import timedelta
@@ -39,7 +35,8 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import AttachmentProcessJob
-from karta_worker import gdal
+from karta_worker import attachment_files, gdal
+from karta_worker.attachment_files import EMPTY_REFUSED, PICTURE_TIMEOUT_SECONDS, Refused
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.storage import DEFAULT_PART_SIZE, Storage
@@ -48,37 +45,14 @@ log = logging.getLogger(__name__)
 
 TASK_NAME = "attachment_process"
 TIMEOUT_SECONDS = 300
-PICTURE_TIMEOUT_SECONDS = 60.0
 # Each may take 0.7 GB for a moment (picture.MEMORY_LIMIT). Over all workers, as exports.
 MAX_AT_ONCE = 2
 # How long one may wait for its turn: someone may add hundreds of photos at once, and
 # Hatchet's own limit is 5 minutes.
 WAIT_LIMIT = timedelta(hours=6)
 
-# A PDF may have something before its header; readers look this far.
-PDF_HEADER_WITHIN = 1024
-CONTENT_TYPES = {
-    "JPEG": "image/jpeg",
-    "PNG": "image/png",
-    "WEBP": "image/webp",
-    "PDF": "application/pdf",
-}
-EXTENSIONS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "PDF": "pdf"}
-# The brands of the HEIF family, at byte 8 of the file: HEIC, HEIF and AVIF.
-HEIF_BRANDS = frozenset(
-    b"heic heix hevc hevx heim heis hevm hevs mif1 mif2 msf1 miaf avif avis".split()
-)
-# The decoder broke on the file. SIGKILL is not here: the system sends that when the
-# machine is out of memory, which is not the file's fault.
-CRASHES = frozenset({signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL})
-
-HEIC_REFUSED = "HEIC, HEIF and AVIF pictures can't be used. Save it as JPEG and add it again."
-TYPE_REFUSED = "Only JPEG, PNG and WebP pictures and PDF files can be added."
-EMPTY_REFUSED = "The file is empty."
 CHANGED_REFUSED = "The file is not the one that was announced. Add it again."
 GONE_REFUSED = "The file did not arrive. Add it again."
-UNREADABLE_REFUSED = "The picture can't be read. It may be damaged."
-SLOW_REFUSED = "The picture took too long to read. Save it again as JPEG and add that."
 OUR_FAULT = "The file could not be looked at. Add it again."
 
 CLAIM_SQL = """
@@ -89,8 +63,8 @@ RETURNING layer_id, original_key, size
 READY_SQL = """
 UPDATE karta.attachments SET status = 'ready', kind = %(kind)s, content_type = %(content_type)s,
   original_key = %(original_key)s, large_key = %(large_key)s, small_key = %(small_key)s,
-  versions_size = %(versions_size)s, width = %(width)s, height = %(height)s,
-  error = NULL, updated_at = now()
+  versions_size = %(versions_size)s, content_hash = %(content_hash)s,
+  width = %(width)s, height = %(height)s, error = NULL, updated_at = now()
 WHERE id = %(id)s AND status = 'processing'
 RETURNING layer_id
 """
@@ -115,35 +89,8 @@ class AttachmentError(Exception):
     """A fault of ours, with a message for people."""
 
 
-class Refused(Exception):
-    """The file can't be used; the message is for people."""
-
-
 class _Gone(Exception):
     """The attachment no longer waits for this: deleted for good, or done."""
-
-
-def file_type(head: bytes) -> str:
-    """``JPEG``, ``PNG``, ``WEBP`` or ``PDF``, from the first bytes; else :class:`Refused`."""
-    if head.startswith(b"\xff\xd8\xff"):
-        return "JPEG"
-    if head.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "PNG"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "WEBP"
-    if head[4:8] == b"ftyp" and head[8:12] in HEIF_BRANDS:
-        raise Refused(HEIC_REFUSED)
-    if b"%PDF-" in head[:PDF_HEADER_WITHIN]:
-        return "PDF"
-    raise Refused(TYPE_REFUSED)
-
-
-def picture_args(form: str, original: Path, large: Path, small: Path) -> list[str]:
-    # -I: nothing in the directory it starts in, or in PYTHON* variables, is imported.
-    return [
-        *(sys.executable, "-I", "-m", "karta_worker.picture"),
-        *(form, str(original), str(large), str(small)),
-    ]
 
 
 class AttachmentProcess:
@@ -215,39 +162,18 @@ class AttachmentProcess:
         """What the file is, and its versions in the storage: the row's new values."""
         original = tmp / "original"
         self._download(str(row["original_key"]), int(row["size"]), original)
-        with original.open("rb") as f:
-            form = file_type(f.read(PDF_HEADER_WITHIN))
-        ready: dict[str, Any] = {
-            "kind": "pdf",
-            "content_type": CONTENT_TYPES[form],
-            "large_key": None,
-            "small_key": None,
-            "versions_size": 0,
-            "width": None,
-            "height": None,
-        }
         self.job.progress(0.2)
-        if form != "PDF":
-            files = {name: tmp / f"{name}.webp" for name in ("large", "small")}
-            size = self._picture(form, original, files["large"], files["small"])
-            ready.update(kind="image", **size)
-            self.job.progress(0.8)
-            for name, path in files.items():
-                ready[f"{name}_key"] = self._store(row, name, path, "WEBP")
-                ready["versions_size"] += path.stat().st_size
-        # What was looked at, not what lies at the upload's address by now.
-        ready["original_key"] = self._store(row, "original", original, form)
-        return ready
-
-    def _store(self, row: dict[str, Any], name: str, path: Path, form: str) -> str:
-        """Under a key of this attempt's own; deleted again unless the attempt succeeds."""
-        key = (
-            f"attachments/{row['layer_id']}/{self.id}/"
-            f"{name}-{self.job_id}-{self.attempt}.{EXTENSIONS[form]}"
+        looked = attachment_files.look(
+            original, tmp, timeout=self.picture_timeout, should_stop=self.should_stop
         )
-        self.uploaded.append(key)
-        self.storage.put_file(key, path, CONTENT_TYPES[form])
-        return key
+        self.job.progress(0.8)
+        return attachment_files.store(
+            self.storage,
+            looked,
+            folder=f"attachments/{row['layer_id']}/{self.id}",
+            run=f"{self.job_id}-{self.attempt}",
+            uploaded=self.uploaded,
+        )
 
     def _download(self, key: str, size: int, path: Path) -> None:
         """The original, in parts; never more than the size karta-app checked."""
@@ -268,27 +194,6 @@ class AttachmentProcess:
                 raise Refused(CHANGED_REFUSED)
         except FileNotFoundError as e:
             raise Refused(GONE_REFUSED) from e
-
-    def _picture(self, form: str, original: Path, large: Path, small: Path) -> dict[str, int]:
-        try:
-            done = gdal.run_tool(
-                picture_args(form, original, large, small),
-                env=gdal.tool_environment(),
-                timeout=self.picture_timeout,
-                should_stop=self.should_stop,
-                poll=0.1,
-            )
-        except gdal.ToolTimeout as e:
-            raise Refused(SLOW_REFUSED) from e
-        except gdal.ToolFailed as e:
-            if -e.result.returncode in CRASHES:
-                raise Refused(UNREADABLE_REFUSED) from e
-            raise
-        said = json.loads(done.stdout)
-        if "refused" in said:
-            log.info("job %s: %s", self.job_id, done.stderr.strip()[-500:] or said["refused"])
-            raise Refused(str(said["refused"]))
-        return {"width": int(said["width"]), "height": int(said["height"])}
 
     # --- Endings ---
 
@@ -390,9 +295,6 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
 __all__ = [
     "TASK_NAME",
     "AttachmentError",
-    "Refused",
-    "file_type",
-    "picture_args",
     "register",
     "run",
 ]

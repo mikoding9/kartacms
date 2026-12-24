@@ -125,7 +125,19 @@ echo "replaced: $layer"
 
 If the new file lacks a column that a team's row rule uses, the job fails and the layer keeps its data: a key never removes a row rule.
 
-If features of the layer have photos or PDFs, the new data would remove them all: the answer is `409 attachments_lost`, with their `count`. Add `dropAttachments: true` beside `replaceLayerId` to go ahead.
+If features of the layer have photos or PDFs, the new data would remove them all: the answer is `409 attachments_lost`, with their `count`. Add `dropAttachments: true` beside `replaceLayerId` to go ahead. While photos from a zip are being added to the layer, it is `409 import_active`: try again when that is over.
+
+## Add many photos from a zip
+
+A key that may change things, of someone who manages the layer, can send a zip of photos and PDFs (D-190). The files find their features by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` go to the feature whose field says `A-12`.
+
+1. `GET /api/layers/{id}/items?limit=1` tells the `data` the features are of. Send it with the zip's name and size to `POST /api/layers/{id}/attachment-imports`.
+2. Send the zip as `upload` in the answer says, as in step 2 of [an upload](#2-upload-a-file-into-a-team), then `POST …/{importId}/complete`.
+3. Ask `GET …/{importId}` until its `status` is `preview`.
+4. `GET …/{importId}/preview?field=code` says how many files match, and `…/files` which don't and why. Look at the counts before going on.
+5. `POST …/{importId}/start` with `field`, `way` and `fingerprint` from the preview. `409 preview_changed` means that the layer changed since: ask for the preview again.
+
+`GET …/{importId}` tells how many were `added`. The same zip can be sent again: what is there already is skipped. `POST …/{importId}/undo` takes the import back for 30 days.
 
 ## When something is refused
 

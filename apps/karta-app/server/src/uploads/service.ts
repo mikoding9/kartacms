@@ -11,7 +11,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { refuseLosing } from "../attachments/data.js";
+import { failWaitingImport, refuseImporting, refuseLosing } from "../attachments/data.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -30,7 +30,6 @@ import type { Storage, UploadedPart } from "../storage/types.js";
 import {
   assertUpload,
   assertUploadTeam,
-  type UploadRights,
   type UploadUser,
   uploadNotFound,
   uploadRights,
@@ -307,7 +306,8 @@ const replacedNotFound = (layerId: string) =>
  * replace or build of it is queued or running, 400 when the kinds differ.
  * With `lock`, the layer row is locked for the rest of the transaction, so
  * two completes at once record one job. 409 attachments_lost, too, while its
- * features have attachments (D-186), unless `dropAttachments`.
+ * features have attachments (D-186), unless `dropAttachments`; and 409
+ * import_active while photos are being added from a zip (D-190).
  */
 export async function checkReplace(
   tx: DbOrTx,
@@ -354,6 +354,7 @@ export async function checkReplace(
     );
   }
   await refuseFieldChange(tx, layerId);
+  await refuseImporting(tx, layerId);
   if (!options.dropAttachments) await refuseLosing(tx, layerId);
 }
 
@@ -467,6 +468,31 @@ export interface UploadService {
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string, user: UploadUser): Promise<UploadJson>;
   /**
+   * Starts sending the zip of an import of photos (D-190). Whoever manages the
+   * layer sends its parts and aborts it, as any upload; else nobody finds it here.
+   * `may` refuses, before storage is touched and again with the row; `record`
+   * writes the import that names it.
+   */
+  createZip<T>(
+    input: Omit<NewUpload, "teamId">,
+    user: UploadUser,
+    steps: { may: (tx: Tx) => Promise<void>; record: (tx: Tx, uploadId: string) => Promise<T> },
+  ): Promise<{ recorded: T; upload: CreatedUpload }>;
+  /**
+   * Checks that the zip has arrived, as `complete` does. `work` runs in the
+   * transaction that marks it so, before its row is locked.
+   */
+  completeZip<T extends object>(
+    id: string,
+    parts: UploadedPart[] | undefined,
+    work: (tx: Tx) => Promise<T>,
+  ): Promise<T>;
+  /**
+   * Deletes the zip of an import that is over. Its record stays, as an aborted
+   * upload's: a file that arrives late is still found. Never throws.
+   */
+  dropZip(id: string): Promise<void>;
+  /**
    * Stores a file the server fetches (D-176) as a pending upload that nobody
    * started, a part at a time, never all of it in memory. Resolves to null, with
    * nothing kept, when it is the known one.
@@ -548,6 +574,8 @@ export interface UploadFilter {
   offset?: number | undefined;
 }
 
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function notPending(upload: UploadRow): ApiError {
@@ -592,20 +620,45 @@ export function createUploadService(
     return uploadToJson(upload, team ?? null);
   }
 
-  /** The person's rights on the upload, held; refuses what they may not do. */
+  /**
+   * The person's rights on the upload, held; refuses what they may not do.
+   * Resolves to the same check, for the row once it is locked.
+   */
   async function check(
     tx: DbOrTx,
     id: string,
     user: UploadUser,
     action: Parameters<typeof assertUpload>[2],
-  ): Promise<UploadRights> {
+  ): Promise<(upload: UploadRow) => void> {
+    const find = async () => {
+      const [upload] = UUID.test(id)
+        ? await tx.select().from(schema.uploads).where(eq(schema.uploads.id, id))
+        : [];
+      if (!upload) throw uploadNotFound(id);
+      return upload;
+    };
+    // What it is for never changes.
+    if ((await find()).forAttachments) {
+      if (action === "read" || action === "delete") throw uploadNotFound(id);
+      await assertSendsZip(tx, id, user);
+      return () => {};
+    }
     const rights = await uploadRights(tx, user);
-    const [upload] = UUID.test(id)
-      ? await tx.select().from(schema.uploads).where(eq(schema.uploads.id, id))
-      : [];
-    if (!upload) throw uploadNotFound(id);
-    assertUpload(rights, upload, action);
-    return rights;
+    const assert = (upload: UploadRow) => assertUpload(rights, upload, action);
+    assert(await find());
+    return assert;
+  }
+
+  /** The zip of an import (D-190) is for whoever manages the import's layer, and unknown to others. */
+  async function assertSendsZip(tx: DbOrTx, id: string, user: UploadUser): Promise<void> {
+    const [of] = await tx
+      .select({ layerId: schema.attachmentImports.layerId })
+      .from(schema.attachmentImports)
+      .where(eq(schema.attachmentImports.uploadId, id));
+    if (!of) throw uploadNotFound(id);
+    await assertManages(tx, user, of.layerId).catch((e: unknown) => {
+      throw e instanceof ApiError ? uploadNotFound(id) : e;
+    });
   }
 
   /** The first look at a replace, without waiting for the layer's lock. */
@@ -672,6 +725,17 @@ export function createUploadService(
       .where(eq(schema.uploads.id, upload.id))
       .returning();
     if (!aborted) throw new Error("Aborting the upload returned no row.");
+    if (upload.forAttachments) {
+      // An import that waits for this zip would keep the layer from another.
+      await tx
+        .delete(schema.attachmentImports)
+        .where(
+          and(
+            eq(schema.attachmentImports.uploadId, upload.id),
+            eq(schema.attachmentImports.status, "uploading"),
+          ),
+        );
+    }
     return aborted;
   }
 
@@ -739,11 +803,11 @@ export function createUploadService(
   /** `user` null: the server itself, tidying up. */
   async function deleteUpload(id: string, user: UploadUser | null): Promise<void> {
     await storageTransaction(async (tx) => {
-      const rights = user && (await check(tx, id, user, "delete"));
+      const assert = user && (await check(tx, id, user, "delete"));
       // The lock holds off whatever would use the file: a layer or a job that
       // references the upload needs a key-share lock on this row.
       const upload = await lock(tx, id);
-      if (rights) assertUpload(rights, upload, "delete");
+      assert?.(upload);
       // With the record gone, nothing would find a file that arrives later.
       if (upload.status === "pending") {
         throw new ApiError(
@@ -787,6 +851,160 @@ export function createUploadService(
     return count;
   }
 
+  /**
+   * Checks that a pending upload's file is in storage, joining its parts, and then
+   * does `work` in a transaction, which marks the upload sent or resolves to
+   * undefined when it no longer could.
+   */
+  async function arrive<T extends object>(
+    upload: UploadRow,
+    parts: UploadedPart[] | undefined,
+    work: (tx: Tx) => Promise<T | undefined>,
+  ): Promise<T> {
+    await touch(upload.id);
+
+    if (upload.multipartUploadId) {
+      const count = partCountOf(upload);
+      const byNumber = new Map((parts ?? []).map((p) => [p.partNumber, p.etag]));
+      const missing: number[] = [];
+      for (let n = 1; n <= count; n++) if (!byNumber.has(n)) missing.push(n);
+      const extra = [...byNumber.keys()].filter((n) => n < 1 || n > count);
+      if (missing.length || extra.length) {
+        throw new ApiError(
+          409,
+          "upload_incomplete",
+          missing.length
+            ? `Parts missing: ${missing.slice(0, 20).join(", ")}${missing.length > 20 ? ", …" : ""}.`
+            : `Unknown part numbers: ${extra.join(", ")}; the upload has ${count} parts.`,
+        );
+      }
+      try {
+        await storage.completeMultipartUpload(
+          upload.storageKey,
+          upload.multipartUploadId,
+          [...byNumber].map(([partNumber, etag]) => ({ partNumber, etag })),
+        );
+      } catch (e) {
+        log(`Completing multipart upload ${upload.id} failed: ${String(e)}`);
+        throw new ApiError(
+          409,
+          "upload_incomplete",
+          "Storage refused to complete the upload: a part is missing, too small or has a different ETag.",
+        );
+      }
+    }
+
+    const head = await storage.head(upload.storageKey);
+    if (!head || head.size !== upload.size) {
+      const found = head ? `${head.size} bytes` : "no file";
+      if (upload.multipartUploadId) {
+        // The multipart upload is gone now; it cannot be resumed, so the upload fails.
+        await storage.delete(upload.storageKey).catch(() => {});
+        await db
+          .update(schema.uploads)
+          .set({
+            status: "failed",
+            multipartUploadId: null,
+            error: `The stored file has ${found}; ${upload.size} bytes were declared.`,
+          })
+          .where(and(eq(schema.uploads.id, upload.id), eq(schema.uploads.status, "pending")));
+        if (upload.forAttachments) await failWaitingImport(db, upload.id);
+      }
+      throw new ApiError(
+        409,
+        "upload_incomplete",
+        `Storage has ${found} for this upload; ${upload.size} bytes were declared.`,
+      );
+    }
+
+    const recorded = await transact(db, work).catch(async (e: unknown) => {
+      // Refused (say, under the layer's lock): the stored file is whole and
+      // the multipart upload is gone, so the upload stays pending as a
+      // single object and can be completed again.
+      if (upload.multipartUploadId) {
+        await db
+          .update(schema.uploads)
+          .set({ multipartUploadId: null })
+          .where(and(eq(schema.uploads.id, upload.id), eq(schema.uploads.status, "pending")))
+          .catch(() => {});
+      }
+      throw e;
+    });
+    if (!recorded) {
+      // Aborted or deleted meanwhile, perhaps before storage completed the
+      // file. If another completion won instead, the file is in use.
+      const [now] = await db.select().from(schema.uploads).where(eq(schema.uploads.id, upload.id));
+      if (!now || now.status === "aborted") {
+        await storage.delete(upload.storageKey).catch((e: unknown) => {
+          log(`Could not delete the file of upload ${upload.id}, aborted meanwhile: ${String(e)}`);
+        });
+      }
+      throw now ? notPending(now) : uploadNotFound(upload.id);
+    }
+    return recorded;
+  }
+
+  /** Records a planned upload and signs where to send it; see `createZip` for the steps. */
+  async function begin<T = undefined>(
+    plan: UploadPlan,
+    user: UploadUser,
+    owned: { teamId: string | null; forAttachments?: boolean },
+    steps: {
+      may: (tx: Tx) => Promise<void>;
+      record?: (tx: Tx, uploadId: string) => Promise<T>;
+    },
+  ): Promise<{ recorded: T; upload: CreatedUpload }> {
+    // Before storage is touched, and again with the row.
+    await transact(db, steps.may);
+    const id = randomUUID();
+    // Relative to the storage prefix (rule 5); never built from the raw name.
+    const storageKey = `uploads/${id}/${plan.storageName}`;
+    const multipartUploadId =
+      plan.method === "multipart"
+        ? await storage.createMultipartUpload(storageKey, { contentType: plan.contentType })
+        : null;
+    let made: { row: UploadRow | undefined; recorded: T };
+    try {
+      made = await transact(db, async (tx) => {
+        await steps.may(tx);
+        const [row] = await tx
+          .insert(schema.uploads)
+          .values({
+            id,
+            storageKey,
+            filename: plan.filename,
+            size: plan.size,
+            contentType: plan.contentType,
+            status: "pending",
+            multipartUploadId,
+            partSize: plan.partSize ?? null,
+            uploadedBy: user.id,
+            ...owned,
+          })
+          .returning();
+        return { row, recorded: (await steps.record?.(tx, id)) as T };
+      });
+    } catch (e) {
+      if (multipartUploadId) {
+        await storage.abortMultipartUpload(storageKey, multipartUploadId).catch(() => {});
+      }
+      throw e;
+    }
+    const { row, recorded } = made;
+    if (!row) throw new Error("Inserting the upload returned no row.");
+    const upload = await toJson(db, row);
+    if (plan.method === "multipart" && plan.partSize && plan.partCount) {
+      const { partSize, partCount } = plan;
+      return { recorded, upload: { upload, method: "multipart", partSize, partCount } };
+    }
+    const url = await storage.presignPut(storageKey, {
+      expiresIn: signedSeconds(user, UPLOAD_URL_LIFETIME),
+      contentType: plan.contentType,
+    });
+    const headers = { "Content-Type": plan.contentType };
+    return { recorded, upload: { upload, method: "single", url, headers } };
+  }
+
   function partCountOf(upload: UploadRow): number {
     return upload.partSize ? Math.ceil(upload.size / upload.partSize) : 0;
   }
@@ -800,55 +1018,15 @@ export function createUploadService(
     }),
 
     async create(input, user) {
-      const plan = planUpload(input, settings);
       const teamId = input.teamId ?? null;
-      const mayUpload = async (tx: DbOrTx) =>
-        assertUploadTeam(tx, await uploadRights(tx, user), teamId);
-      // Before storage is touched, and again with the row.
-      await transact(db, mayUpload);
-      const id = randomUUID();
-      // Relative to the storage prefix (rule 5); never built from the raw name.
-      const storageKey = `uploads/${id}/${plan.storageName}`;
-      const multipartUploadId =
-        plan.method === "multipart"
-          ? await storage.createMultipartUpload(storageKey, { contentType: plan.contentType })
-          : null;
-      let row: UploadRow | undefined;
-      try {
-        [row] = await transact(db, async (tx) => {
-          await mayUpload(tx);
-          return tx
-            .insert(schema.uploads)
-            .values({
-              id,
-              storageKey,
-              filename: plan.filename,
-              size: plan.size,
-              contentType: plan.contentType,
-              status: "pending",
-              multipartUploadId,
-              partSize: plan.partSize ?? null,
-              uploadedBy: user.id,
-              teamId,
-            })
-            .returning();
-        });
-      } catch (e) {
-        if (multipartUploadId) {
-          await storage.abortMultipartUpload(storageKey, multipartUploadId).catch(() => {});
-        }
-        throw e;
-      }
-      if (!row) throw new Error("Inserting the upload returned no row.");
-      const upload = await toJson(db, row);
-      if (plan.method === "multipart" && plan.partSize && plan.partCount) {
-        return { upload, method: "multipart", partSize: plan.partSize, partCount: plan.partCount };
-      }
-      const url = await storage.presignPut(storageKey, {
-        expiresIn: signedSeconds(user, UPLOAD_URL_LIFETIME),
-        contentType: plan.contentType,
-      });
-      return { upload, method: "single", url, headers: { "Content-Type": plan.contentType } };
+      const may = async (tx: Tx) => assertUploadTeam(tx, await uploadRights(tx, user), teamId);
+      const { upload } = await begin(planUpload(input, settings), user, { teamId }, { may });
+      return upload;
+    },
+
+    async createZip(input, user, steps) {
+      const plan = planUpload(input, { ...settings, extensions: [".zip"] });
+      return begin(plan, user, { teamId: null, forAttachments: true }, steps);
     },
 
     async signParts(id, partNumbers, user) {
@@ -888,6 +1066,13 @@ export function createUploadService(
       const upload = await load(givenId);
       // The row's own id, never the URL's: the job's payload is compared as text.
       const id = upload.id;
+      if (upload.forAttachments) {
+        throw new ApiError(
+          409,
+          "upload_for_photos",
+          "This zip is for adding photos to a layer. It can't be loaded as data.",
+        );
+      }
       if (upload.status !== "pending") throw notPending(upload);
       // Checked before storage is touched: a wrong kind, target or SRID changes nothing.
       const kind = uploadKind(upload.filename, askedKind);
@@ -922,63 +1107,8 @@ export function createUploadService(
         if (!user.isAdmin) await checkManagesReplaced(layerId, user.id);
         await checkReplace(db, layerId, kind, { dropAttachments });
       }
-      await touch(id);
-
-      if (upload.multipartUploadId) {
-        const count = partCountOf(upload);
-        const byNumber = new Map((parts ?? []).map((p) => [p.partNumber, p.etag]));
-        const missing: number[] = [];
-        for (let n = 1; n <= count; n++) if (!byNumber.has(n)) missing.push(n);
-        const extra = [...byNumber.keys()].filter((n) => n < 1 || n > count);
-        if (missing.length || extra.length) {
-          throw new ApiError(
-            409,
-            "upload_incomplete",
-            missing.length
-              ? `Parts missing: ${missing.slice(0, 20).join(", ")}${missing.length > 20 ? ", …" : ""}.`
-              : `Unknown part numbers: ${extra.join(", ")}; the upload has ${count} parts.`,
-          );
-        }
-        try {
-          await storage.completeMultipartUpload(
-            upload.storageKey,
-            upload.multipartUploadId,
-            [...byNumber].map(([partNumber, etag]) => ({ partNumber, etag })),
-          );
-        } catch (e) {
-          log(`Completing multipart upload ${upload.id} failed: ${String(e)}`);
-          throw new ApiError(
-            409,
-            "upload_incomplete",
-            "Storage refused to complete the upload: a part is missing, too small or has a different ETag.",
-          );
-        }
-      }
-
-      const head = await storage.head(upload.storageKey);
-      if (!head || head.size !== upload.size) {
-        const found = head ? `${head.size} bytes` : "no file";
-        if (upload.multipartUploadId) {
-          // The multipart upload is gone now; it cannot be resumed, so the upload fails.
-          await storage.delete(upload.storageKey).catch(() => {});
-          await db
-            .update(schema.uploads)
-            .set({
-              status: "failed",
-              multipartUploadId: null,
-              error: `The stored file has ${found}; ${upload.size} bytes were declared.`,
-            })
-            .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")));
-        }
-        throw new ApiError(
-          409,
-          "upload_incomplete",
-          `Storage has ${found} for this upload; ${upload.size} bytes were declared.`,
-        );
-      }
-
-      // Mark it uploaded and record the ingest in one transaction; enqueue after commit (D-061).
-      const recorded = await transact(db, async (tx) => {
+      // Marks it uploaded and records the ingest in one transaction; enqueue after commit (D-061).
+      const recorded = await arrive(upload, parts, async (tx) => {
         // Checked again under the layer's lock: the person still manages it
         // (D-169), and one replace per layer at a time (D-116).
         let isAdmin = false;
@@ -1004,39 +1134,40 @@ export function createUploadService(
           createdBy: user.id,
         });
         return { done, job };
-      }).catch(async (e: unknown) => {
-        // Refused (say, under the layer's lock): the stored file is whole and
-        // the multipart upload is gone, so the upload stays pending as a
-        // single object and can be completed again.
-        if (upload.multipartUploadId) {
-          await db
-            .update(schema.uploads)
-            .set({ multipartUploadId: null })
-            .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-            .catch(() => {});
-        }
-        throw e;
       });
-      if (!recorded) {
-        // Aborted or deleted meanwhile, perhaps before storage completed the
-        // file. If another completion won instead, the file is in use.
-        const [now] = await db.select().from(schema.uploads).where(eq(schema.uploads.id, id));
-        if (!now || now.status === "aborted") {
-          await storage.delete(upload.storageKey).catch((e: unknown) => {
-            log(`Could not delete the file of upload ${id}, aborted meanwhile: ${String(e)}`);
-          });
-        }
-        throw now ? notPending(now) : uploadNotFound(id);
-      }
       const job = await jobs.enqueue(recorded.job);
       return { upload: await toJson(db, await load(id)), job: jobToJson(job, user) };
     },
 
+    async completeZip(id, parts, work) {
+      const upload = await load(id);
+      if (upload.status !== "pending") throw notPending(upload);
+      return arrive(upload, parts, async (tx) => {
+        const done = await work(tx);
+        // Thrown, so that nothing of the work stays.
+        if (!(await markUploaded(tx, upload.id))) throw notPending(await load(upload.id));
+        return done;
+      });
+    },
+
+    async dropZip(id) {
+      try {
+        await storageTransaction(async (tx) => {
+          const upload = await lock(tx, id);
+          if (upload.status !== "aborted") await abortLocked(tx, upload);
+        });
+      } catch (e) {
+        // The worker deletes it too, when an import it was at work on ends.
+        if (e instanceof ApiError && e.code === "upload_not_found") return;
+        log(`Could not delete the zip of upload ${id}; the clean-up will: ${String(e)}`);
+      }
+    },
+
     async abort(id, user) {
       return storageTransaction(async (tx) => {
-        const rights = await check(tx, id, user, "abort");
+        const assert = await check(tx, id, user, "abort");
         const upload = await lock(tx, id);
-        assertUpload(rights, upload, "abort");
+        assert(upload);
         if (upload.status !== "pending") throw notPending(upload);
         return toJson(tx, await abortLocked(tx, upload));
       });
@@ -1278,7 +1409,7 @@ export function createUploadService(
     },
 
     async list(filter, user) {
-      const where: SQL[] = [];
+      const where: SQL[] = [eq(schema.uploads.forAttachments, false)];
       if (!user.isAdmin) {
         where.push(
           inArray(
@@ -1292,7 +1423,7 @@ export function createUploadService(
       }
       if (filter.status?.length) where.push(inArray(schema.uploads.status, [...filter.status]));
       if (filter.q) where.push(sql`${schema.uploads.filename} ilike ${containsPattern(filter.q)}`);
-      const condition = where.length ? and(...where) : undefined;
+      const condition = and(...where);
       const sort = filter.sort ?? { field: "created", descending: true };
       const column = {
         created: schema.uploads.createdAt,

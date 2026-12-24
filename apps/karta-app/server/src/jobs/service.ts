@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AttachmentImportJob,
+  AttachmentImportReadJob,
   AttachmentProcessJob,
   CleanupJob,
   DropUploadedTableJob,
@@ -27,7 +29,12 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { failAttachment, refuseLosing } from "../attachments/data.js";
+import {
+  holdImport,
+  refuseImporting,
+  refuseLosing,
+  releaseAttachments,
+} from "../attachments/data.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -36,7 +43,7 @@ import { refuseKey } from "../keys/use.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { assertMayCancel, assertMayRetry, type JobUser, visibleJobs } from "./access.js";
-import { QUIET_JOB_TYPE } from "./events.js";
+import { OWN_NEWS_JOB_TYPE, QUIET_JOB_TYPE } from "./events.js";
 import type { JobQueue, RunState } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
@@ -54,6 +61,8 @@ export interface JobPayloads {
   layer_fields: LayerFieldsJob;
   layer_create: LayerCreateJob;
   attachment_process: AttachmentProcessJob;
+  attachment_import_read: AttachmentImportReadJob;
+  attachment_import: AttachmentImportJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -70,15 +79,19 @@ export const JOB_TYPES = [
   "layer_fields",
   "layer_create",
   "attachment_process",
+  "attachment_import_read",
+  "attachment_import",
 ] as const;
 /**
- * Housekeeping the system starts on its own, and one small job for each photo
- * (D-186): the jobs list hides them by default (D-076, D-081).
+ * Housekeeping the system starts on its own, one small job for each photo
+ * (D-186), and the look into a zip before anything is added (D-190): the jobs
+ * list hides them by default (D-076, D-081).
  */
 export const MAINTENANCE_JOB_TYPES: readonly JobType[] = [
   "tile_cache_purge",
   "cleanup",
   "attachment_process",
+  "attachment_import_read",
 ];
 export const JOB_STATUSES = schema.jobStatus.enumValues;
 export type JobStatus = (typeof JOB_STATUSES)[number];
@@ -220,6 +233,10 @@ function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   if (job.type === "export") return "Start a new export instead.";
   // The attachment was marked failed with it, and its file goes (D-186).
   if (job.type === "attachment_process") return "Add the file again instead.";
+  // So was the import; its zip goes too (D-190). What it added is skipped the next time.
+  if (job.type === "attachment_import_read" || job.type === "attachment_import") {
+    return "Send the zip again instead.";
+  }
   return null;
 }
 
@@ -294,7 +311,7 @@ export function createJobService(
         })
         .where(and(eq(schema.jobs.id, job.id), eq(schema.jobs.status, "queued")))
         .returning();
-      if (failed) await failAttachment(db, failed);
+      if (failed) await releaseAttachments(db, failed);
       return failed ?? get(job.id, "system");
     }
     // The worker may already have moved the job on. Only one run owns the row (D-155):
@@ -315,6 +332,7 @@ export function createJobService(
   ): Promise<boolean> {
     const error = lostJobMessage(job);
     const failed = await transact(db, async (tx) => {
+      await holdImport(tx, job);
       const [row] = await tx
         .update(schema.jobs)
         .set({ status: "failed", error, finishedAt: new Date() })
@@ -341,7 +359,7 @@ export function createJobService(
             ),
           );
       }
-      await failAttachment(tx, job);
+      await releaseAttachments(tx, job);
       const fontId = (job.payload as { font_id?: unknown } | null)?.font_id;
       if (job.type === "glyph_build" && typeof fontId === "string") {
         // A font that is already ready keeps its earlier build.
@@ -367,17 +385,28 @@ export function createJobService(
     async list(filter, user) {
       const where: SQL[] = [];
       const visible = visibleJobs(user);
+      const own = user === "system" ? sql`false` : eq(schema.jobs.createdBy, user.id);
       if (visible) where.push(visible);
       if (filter.status?.length) where.push(inArray(schema.jobs.status, [...filter.status]));
       if (filter.type?.length) where.push(inArray(schema.jobs.type, [...filter.type]));
       else if (!filter.maintenance) {
-        where.push(notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]));
+        const usual = notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]);
+        // Among the news, one's own zip that was read is no maintenance.
+        const shown =
+          filter.routine === false
+            ? or(usual, and(eq(schema.jobs.type, OWN_NEWS_JOB_TYPE), own))
+            : usual;
+        if (shown) where.push(shown);
       }
       if (filter.routine === false) {
-        // The same as `isRoutine`.
+        // The same as `isRoutine`, for this user.
         const notRoutine = or(
           ne(schema.jobs.status, "succeeded"),
-          and(isNotNull(schema.jobs.createdBy), ne(schema.jobs.type, QUIET_JOB_TYPE)),
+          and(
+            isNotNull(schema.jobs.createdBy),
+            ne(schema.jobs.type, QUIET_JOB_TYPE),
+            or(ne(schema.jobs.type, OWN_NEWS_JOB_TYPE), own),
+          ),
         );
         if (notRoutine) where.push(notRoutine);
       }
@@ -458,6 +487,7 @@ export function createJobService(
           // Also when someone agreed to lose the attachments (D-186): others may have
           // been added or restored since. They start a new replace, and are asked again.
           await refuseLosing(tx, layerId);
+          await refuseImporting(tx, layerId);
         }
         // A field change never runs beside what reads the columns by name (D-178).
         if (typeof layerId === "string") {
@@ -546,6 +576,7 @@ export function createJobService(
     async cancel(id, user) {
       const seen = await get(id, user);
       const job = await transact(db, async (tx) => {
+        await holdImport(tx, seen);
         await assertMayCancel(tx, user, seen);
         const [cancelled] = await tx
           .update(schema.jobs)
@@ -564,7 +595,7 @@ export function createJobService(
               ),
             );
         }
-        if (cancelled) await failAttachment(tx, cancelled);
+        if (cancelled) await releaseAttachments(tx, cancelled, { cancelled: true });
         return cancelled;
       });
       if (!job) {

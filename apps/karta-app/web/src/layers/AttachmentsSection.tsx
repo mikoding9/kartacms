@@ -2,6 +2,7 @@
  * Layer detail › Overview › Photos and files (D-186), for whoever manages an uploaded
  * layer: whether its features can have them, and whether only signed-in people who
  * read the layer see them. A schedule that loads a file rules them out, and says so.
+ * Many are added from a zip (D-190): the way there, and what the last imports did.
  */
 import { useId, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -9,9 +10,10 @@ import { type ApiError, api } from "../api/client.ts";
 import type { Layer, LayerSchedule, LayerUpdate } from "../api/types.ts";
 import { filesText } from "../attachments/files.ts";
 import { formatBytes } from "../fields/bytes.ts";
+import { ImportsOfLayer } from "../photoImport/ImportList.tsx";
 import { ConfirmDialog, Switch } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
-import { useAttachmentSummary } from "./attachmentSummary.ts";
+import { layerAudience, useAttachmentSummary } from "./attachmentSummary.ts";
 import { layerMessage } from "./messages.ts";
 import { buildsKey } from "./PublishingTab.tsx";
 import { scheduleKey } from "./schedule.ts";
@@ -54,10 +56,7 @@ export function AttachmentsSection({ layer }: { layer: Layer }) {
     }
   }
 
-  const audience =
-    layer.visibility === "public"
-      ? "Anyone can see them, without signing in, because the layer is public."
-      : "Whoever sees the layer sees them, also through a shared map or a map's key.";
+  const audience = layerAudience(layer);
 
   return (
     <Card title="Photos and files" description="Photos and PDFs on the layer's features.">
@@ -111,6 +110,7 @@ export function AttachmentsSection({ layer }: { layer: Layer }) {
               ? "How many there are could not be loaded."
               : "Counting…"}
         </p>
+        <ImportsOfLayer layerId={layer.id} canAdd={enabled} />
       </div>
 
       <ConfirmDialog

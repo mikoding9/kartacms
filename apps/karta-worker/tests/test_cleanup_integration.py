@@ -170,6 +170,8 @@ def test_cleanup_deletes_old_superseded_builds_and_orphans(env: Env) -> None:
         "deleted_feature_edits": 0,
         "deleted_attachments": 0,
         "deleted_attachment_files": 0,
+        "deleted_attachment_imports": 0,
+        "deleted_attachment_zips": 0,
         "attachment_errors": 0,
         "bytes": 120,
     }

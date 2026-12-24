@@ -30,6 +30,7 @@ const here = () => `${window.location.pathname}${window.location.search}${window
 export function useUnsavedChangesGuard(
   dirty: boolean,
   message = "The style has unsaved changes. They are lost if you leave.",
+  title = "Leave without saving?",
 ) {
   const [, navigate] = useLocation();
   const [pending, setPending] = useState<{ leave: () => void } | null>(null);
@@ -70,7 +71,7 @@ export function useUnsavedChangesGuard(
     <ConfirmDialog
       open={pending !== null}
       onOpenChange={(open) => !open && setPending(null)}
-      title="Leave without saving?"
+      title={title}
       confirmLabel="Leave"
       tone="danger"
       onConfirm={() => {

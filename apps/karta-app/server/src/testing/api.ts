@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { createFontService } from "../assets/fonts.js";
 import { createSpriteSetService } from "../assets/sprites.js";
+import { createAttachmentImportService, createImportEnder } from "../attachments/imports.js";
 import { createPublicAttachments } from "../attachments/public.js";
 import { createAttachmentService } from "../attachments/service.js";
 import { createAuditService } from "../audit/service.js";
@@ -71,7 +72,11 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
   const edits = createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} });
-  const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
+  const registry = createLayerRegistry(db, {
+    dataSchema: "karta_data",
+    jobs,
+    endImports: createImportEnder(jobs, uploads, () => {}),
+  });
   // Read fresh for each request: no NOTIFY needed.
   const catalog = { listening: true, current: () => loadCatalog(db) };
   const tokens = createTileTokenService({
@@ -151,6 +156,12 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         maxBytes: 20 * 1024 ** 2,
         perFeature: 3,
         signedUrlTtlSeconds: 60,
+        log: () => {},
+      }),
+      attachmentImports: createAttachmentImportService(db, {
+        jobs,
+        uploads,
+        perFeature: 3,
         log: () => {},
       }),
       exports: createExportService({

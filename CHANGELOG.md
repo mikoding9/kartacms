@@ -8,13 +8,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Upgrading from 0.5.0
 
-- **Back up first** (`scripts/backup.sh`). The first start runs a migration that only adds columns and a table.
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations that only add columns and tables.
 - **If you run replicas with `KARTA_SERVER_ROLE=api`, add one with `background`.** They no longer run schedules, send webhooks or clean up. Without a `background` replica that work stands still, and admins see a warning. In Compose, add `deploy/compose.background.yaml` to `COMPOSE_FILE`, or set the role to `api,background`. With the default, `all`, there is nothing to do.
 
 ### Added
 
 - **Photos and PDFs on features, in the API** (D-186, D-187): turned on for each uploaded layer, added by whoever may edit the feature, and shown to whoever reads it, or only to signed-in people who read the layer. Photos are shown in versions without location or other metadata. New settings: `KARTA_ATTACHMENT_MAX_BYTES` and `KARTA_ATTACHMENTS_PER_FEATURE`. Replacing the data of a layer that has any answers `409 attachments_lost` until the request says `dropAttachments: true`.
 - **Photos and PDFs in the panel and on maps** (D-186): add them to a feature by choosing or dropping files, give them captions and an order, and restore deleted ones for 30 days. Popups, in the map viewer too, show them with a large view. Each uploaded layer has a Photos and files section to turn them on and to keep them private, and replacing its data asks first when any would be lost. New: `GET /api/attachments/settings`.
+- **Many photos at once, from a zip** (D-190): whoever manages a layer sends one zip, and Karta matches the files to features by a field: `A-12_1.jpg` goes to the feature A-12, or the field holds the file name. A preview shows what would happen, nothing is added before it is accepted, and an import can be undone for 30 days. Sending the same zip again adds only what is missing. New routes under `/api/layers/{id}/attachment-imports`. `karta-worker` now reads `KARTA_ATTACHMENT_MAX_BYTES` and `KARTA_ATTACHMENTS_PER_FEATURE` too: give it the same values as `karta-app`.
 - **Addresses made from a value** (D-188): a field shown as a link or an image can have an address such as `https://photos.example.com/{value}.jpg`, so an asset number is enough to show its photo. Works for text and whole numbers. New in a layer's `fields`: `template`.
 - **Markdown fields** (D-189): a text field can be shown with headings, lists, tables and links in popups and the feature panel, and is written with a preview. HTML in it stays text, and pictures become links. New value of `display`: `markdown`.
 - **A role for background work** (D-185): `KARTA_SERVER_ROLE` takes a list, such as `api,tiles`, and has a new value, `background`. Replicas that answer requests can then be stopped and scaled at any time, because no download runs in them. New preset: `deploy/compose.background.yaml`. See [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md#option-a-split-services-elsewhere).

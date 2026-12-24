@@ -6,6 +6,7 @@ its own layer; whatever it makes is removed. The tasks run directly, without Hat
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -21,6 +22,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from karta_job_types import AttachmentProcessJob
+from karta_worker import attachment_files
 from karta_worker.db import Database
 from karta_worker.storage import Storage
 from karta_worker.tasks import attachment_process as task
@@ -220,6 +222,7 @@ def test_a_photo(env: Env, status: str) -> None:
     assert row is not None
     assert (row["status"], row["kind"], row["content_type"]) == ("ready", "image", "image/jpeg")
     assert (row["width"], row["height"], row["error"]) == (900, 600, None)
+    assert row["content_hash"] == hashlib.sha256(data).hexdigest()
     names = {n: f"{n}-{env.jobs[-1]}-1.webp" for n in ("large", "small")}
     names["original"] = f"original-{env.jobs[-1]}-1.jpg"
     assert row["original_key"] == env.key(attachment_id, names["original"])
@@ -245,6 +248,7 @@ def test_a_pdf(env: Env) -> None:
     assert row is not None
     assert (row["status"], row["kind"], row["content_type"]) == ("ready", "pdf", "application/pdf")
     assert (row["large_key"], row["width"], row["versions_size"]) == (None, None, 0)
+    assert row["content_hash"] == hashlib.sha256(PDF).hexdigest()
     name = f"original-{env.jobs[-1]}-1.pdf"
     assert row["original_key"] == env.key(attachment_id, name)
     assert env.files(attachment_id) == {name}
@@ -323,7 +327,7 @@ def test_another_file_than_announced_is_refused(env: Env) -> None:
 
 
 def fake_child(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
-    monkeypatch.setattr(task, "picture_args", lambda *_: [sys.executable, "-c", code])
+    monkeypatch.setattr(attachment_files, "picture_args", lambda *_: [sys.executable, "-c", code])
 
 
 JPEG = b"\xff\xd8\xff\xe0"

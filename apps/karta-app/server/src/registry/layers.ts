@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { countLive, unbindAll } from "../attachments/data.js";
+import {
+  countLive,
+  type ImportWork,
+  importWork,
+  refuseImporting,
+  unbindAll,
+} from "../attachments/data.js";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
@@ -625,6 +631,7 @@ export async function recordBuild(
  *   a file: a reload would remove them, and can't ask.
  * - Another feature id column would leave them with ids that mean nothing: not
  *   while there are any, and those deleted before can't come back.
+ * - Neither that, nor turning them off, while a zip of them is being added (D-190).
  * - An API key never opens them to others (D-172): it turns them on only private.
  */
 async function checkAttachments(
@@ -664,6 +671,9 @@ async function checkAttachments(
       );
     }
   }
+  if (wanted?.enabled === false && current.attachmentsEnabled) {
+    await refuseImporting(tx, current.id);
+  }
   if (featureIdOf(next) !== featureIdOf(current)) {
     const count = await countLive(tx, current);
     if (count > 0) {
@@ -674,6 +684,8 @@ async function checkAttachments(
         { count },
       );
     }
+    // Its files have their features' ids already (D-190).
+    await refuseImporting(tx, current.id);
     await unbindAll(tx, current.id);
   }
 }
@@ -725,6 +737,8 @@ export function createLayerRegistry(
     dataSchema: string;
     /** Starts the job that drops an upload layer's table (D-049). */
     jobs: Pick<JobService, "record" | "enqueue">;
+    /** Stops what the imports of a deleted layer had going (D-190); never throws. */
+    endImports?: ((work: ImportWork) => Promise<void>) | undefined;
   },
 ): LayerRegistry {
   async function get(id: string): Promise<Layer> {
@@ -976,7 +990,7 @@ export function createLayerRegistry(
     },
 
     async remove(id, actor, { uploadId } = {}) {
-      const job = await transact(db, async (tx) => {
+      const { job, work } = await transact(db, async (tx) => {
         // Locked and read again: a replace finishing now (D-116) swaps the
         // layer's upload and its table.
         const management = await lockForChange(tx, actor, id);
@@ -1032,6 +1046,8 @@ export function createLayerRegistry(
           .update(schema.builds)
           .set({ supersededAt: sql`now()` })
           .where(and(eq(schema.builds.layerId, id), isNull(schema.builds.supersededAt)));
+        // Its imports go with it, but not their jobs and zips.
+        const work = await importWork(tx, { layerId: layer.id });
         await tx.delete(schema.layers).where(eq(schema.layers.id, id));
         await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
         // Only a table in the data schema is ever dropped. For anything else only
@@ -1041,20 +1057,22 @@ export function createLayerRegistry(
           layer.sourceSchema !== options.dataSchema ||
           layer.sourceTable === null
         ) {
-          return undefined;
+          return { job: undefined, work };
         }
         // An upload layer owns its table in the data schema; the worker drops it
         // (D-049). Recording the job in the same transaction means the table is
         // never orphaned without a job saying so.
-        return options.jobs.record(tx, {
+        const job = await options.jobs.record(tx, {
           type: "drop_uploaded_table",
           payload: { table: layer.sourceTable },
           uploadId: layer.uploadId,
           createdBy: actor?.id ?? null,
         });
+        return { job, work };
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
       if (job) await options.jobs.enqueue(job);
+      await options.endImports?.(work);
     },
 
     async refresh(id, actor, refreshOptions = {}) {

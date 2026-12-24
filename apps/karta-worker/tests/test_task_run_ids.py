@@ -99,6 +99,6 @@ def test_a_task_starts_its_job_with_its_run_id(name: str, monkeypatch: pytest.Mo
     monkeypatch.setattr(Database, "from_env", classmethod(lambda cls, *_: FakeDb()))
     monkeypatch.setattr(Storage, "from_env", classmethod(lambda cls, *_: object()))
     fn, model = TASKS[name]
-    ctx = SimpleNamespace(workflow_run_id="run-1", is_cancelled=False)
+    ctx = SimpleNamespace(workflow_run_id="run-1", is_cancelled=False, retry_count=0)
     assert fn(payload_for(model), ctx) == {"status": "skipped"}
     assert started == ["run-1"]

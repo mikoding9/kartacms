@@ -6,10 +6,12 @@ import sys
 
 from hatchet_sdk import Hatchet
 
-from karta_worker import grants, raster, tools
+from karta_worker import attachment_files, grants, raster, tools
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.startup import ServiceUnavailable, wait_for_services
 from karta_worker.tasks import (
+    attachment_import,
+    attachment_import_read,
     attachment_process,
     cleanup,
     drop_uploaded_table,
@@ -40,6 +42,7 @@ def main(argv: list[str] | None = None) -> None:
         vector_tile_build.build_timeout_seconds()
         export.ExportSettings.from_env()
         raster.RasterLimits.from_env()
+        attachment_files.Limits.from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
@@ -72,6 +75,8 @@ def main(argv: list[str] | None = None) -> None:
         *raster_build.register(hatchet),
         *export.register(hatchet),
         *attachment_process.register(hatchet),
+        *attachment_import_read.register(hatchet),
+        *attachment_import.register(hatchet),
         *cleanup.register(hatchet),
     ]
     # Switching a schedule off stops it on Hatchet's side too (D-112).

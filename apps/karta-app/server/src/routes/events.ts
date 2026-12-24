@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
-import type { JobEvent, JobEventSource } from "../jobs/events.js";
+import { isRoutine, type JobEvent, type JobEventSource } from "../jobs/events.js";
 import type { RouteDoc } from "../openapi/types.js";
 
 export interface EventRouteOptions {
@@ -78,7 +78,9 @@ export function eventRoutes(
         layerIds.size > 0 && options.managedOf
           ? await options.managedOf(user, [...layerIds])
           : new Set<string>();
-      return events.filter((e) => jobVisibleTo(user, e, managed));
+      return events
+        .filter((e) => jobVisibleTo(user, e, managed))
+        .map((e) => ({ ...e, routine: isRoutine(e, user.id) }));
     };
     // Proxies such as nginx otherwise hold the stream back.
     c.header("X-Accel-Buffering", "no");
@@ -162,7 +164,7 @@ export const eventDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Stream job changes",
     description:
-      "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.",
+      "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news to the person listening, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.",
     auth: "user",
     internal: true,
     responses: {

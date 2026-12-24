@@ -195,8 +195,22 @@ function readSeen(userId: string): string {
   }
 }
 
-/** Where a job leads: the job for those with the Jobs page, My exports for others' exports. */
-export function jobHref(job: Pick<Job, "id" | "type">, hasJobs: boolean): string | null {
+/** Told only when they fail. */
+const QUIET: ReadonlySet<string> = new Set(["attachment_process", "attachment_import_read"]);
+
+/** An import of many photos (D-190): it is followed on a page of its own. */
+const isPhotoImport = (type: string) =>
+  type === "attachment_import_read" || type === "attachment_import";
+
+/**
+ * Where a job leads: the job for those with the Jobs page, a photo import to its
+ * layer's imports, My exports for others' exports.
+ */
+export function jobHref(
+  job: Pick<Job, "id" | "type"> & { layerId?: string | null },
+  hasJobs: boolean,
+): string | null {
+  if (hasJobs && job.layerId && isPhotoImport(job.type)) return `/layers/${job.layerId}/photos`;
   if (hasJobs) return `/jobs/${job.id}`;
   if (job.type === "export") return "/files/exports";
   return null;
@@ -236,8 +250,8 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
     if (hasJobs) void schedules.mutate();
-    // A feature's form shows its files itself, and the list leaves them out.
-    if (event.routine && event.type === "attachment_process") return;
+    // A feature's form and an import's page show these themselves, and the list leaves them out.
+    if (event.routine && QUIET.has(event.type)) return;
     // For a routine job too: a retry that went well takes its failure off the list.
     void mutate();
     if (event.routine) return;
@@ -247,10 +261,15 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     if (location === `/jobs/${event.id}`) return;
     if (event.type === "export" && location.startsWith("/files/exports")) return;
     const href = jobHref(event, hasJobs);
+    if (isPhotoImport(event.type) && href !== null && location.startsWith(href)) return;
     const label = jobTypeLabel(event.type);
     const content = href ? (
       <Link href={href} className="font-medium underline">
-        {event.type === "export" && !hasJobs ? "Open My exports" : "View job"}
+        {event.type === "export" && !hasJobs
+          ? "Open My exports"
+          : isPhotoImport(event.type)
+            ? "See the import"
+            : "View job"}
       </Link>
     ) : undefined;
     if (event.status === "failed") toast.error(content, `${label} failed`);

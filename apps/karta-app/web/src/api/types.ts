@@ -482,6 +482,8 @@ export interface ItemPage {
   estimatedCount: number | null;
   /** The column rows are identified by; null when there is none. */
   featureId: string | null;
+  /** Where attachments are on: which data the rows are of (D-186). */
+  data?: string;
   sorting: ItemSorting;
   elapsedMs: number;
 }
@@ -606,7 +608,9 @@ export type JobType =
   | "raster_build"
   | "layer_fields"
   | "layer_create"
-  | "attachment_process";
+  | "attachment_process"
+  | "attachment_import_read"
+  | "attachment_import";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {

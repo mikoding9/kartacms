@@ -430,6 +430,10 @@ class _LayerFields:
         self._rename_in_exports(conn)
         self._rename_in_history(conn)
         self._move_attachments(conn, old, new)
+        conn.execute(
+            "UPDATE karta.attachment_imports SET field = %s WHERE layer_id = %s AND field = %s",
+            (new, self.layer_id, old),
+        )
         return _Change(
             attributes=attributes,
             # As in _add: what a dropped column left under the new name goes.
@@ -637,6 +641,12 @@ class _LayerFields:
         """Attachments belong to a feature by the id column's name too (D-186)."""
         conn.execute(
             "UPDATE karta.attachments SET id_column = %s WHERE layer_id = %s AND id_column = %s",
+            (new, self.layer_id, old),
+        )
+        # An import of photos goes on under the new name: the features are the same.
+        conn.execute(
+            "UPDATE karta.attachment_imports SET id_column = %s "
+            "WHERE layer_id = %s AND id_column = %s",
             (new, self.layer_id, old),
         )
 

@@ -181,7 +181,11 @@ function JobDetail({ job }: { job: Job }) {
         busy={busy === "cancel"}
         onConfirm={() => act("cancel")}
       >
-        <p>The job stops, and anything it created so far is removed. You can retry it later.</p>
+        <p>
+          {job.type === "attachment_import"
+            ? "The job stops. The photos and files it has added so far stay, and the import can be undone on the layer's page."
+            : "The job stops, and anything it created so far is removed. You can retry it later."}
+        </p>
         {actionError && (
           <div className="mt-3">
             <Alert>{actionError}</Alert>
@@ -197,8 +201,11 @@ function JobDetail({ job }: { job: Job }) {
  * made (an ingest's layers, a build's file) or removed (a purge's tiles, a cleanup's files).
  */
 function JobResult({ job }: { job: Job }) {
+  // The zip of a photo import isn't one of the files, and is deleted when the import ends (D-190).
+  const isPhotoImport = job.type === "attachment_import" || job.type === "attachment_import_read";
+  const uploadId = isPhotoImport ? null : job.uploadId;
   const upload = useSWR<UploadDetail, ApiError>(
-    job.uploadId ? `/api/uploads/${encodeURIComponent(job.uploadId)}` : null,
+    uploadId ? `/api/uploads/${encodeURIComponent(uploadId)}` : null,
   );
   const isPurge = job.type === "tile_cache_purge";
   const isBuild = job.type === "vector_tile_build";
@@ -228,16 +235,23 @@ function JobResult({ job }: { job: Job }) {
   const skipped =
     succeeded && job.type === "vector_ingest" ? (job.result?.skipped_features ?? 0) : 0;
 
-  if (!job.uploadId && layerIds.length === 0 && !job.layerId && !isPurge && !cleaned) {
+  if (!uploadId && layerIds.length === 0 && !job.layerId && !isPurge && !cleaned) {
     return null;
   }
 
   return (
     <Card title="Result">
       <dl className="divide-y divide-neutral-100 text-sm">
-        {job.uploadId && (
+        {isPhotoImport && job.layerId && (
+          <Row label="Photos">
+            <Link href={`/layers/${job.layerId}/photos`} className="text-link hover:underline">
+              See the layer's imports
+            </Link>
+          </Row>
+        )}
+        {uploadId && (
           <Row label="Upload">
-            <Link href={`/files/uploads/${job.uploadId}`} className="text-link hover:underline">
+            <Link href={`/files/uploads/${uploadId}`} className="text-link hover:underline">
               {upload.data?.upload.filename ?? "Open the upload"}
             </Link>
           </Row>

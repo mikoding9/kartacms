@@ -8,6 +8,7 @@ import { z } from "zod";
 import { APP_NAME } from "../brand.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
+import { attachmentImportDocs } from "../routes/attachment-imports.js";
 import { attachmentDocs } from "../routes/attachments.js";
 import { auditDocs } from "../routes/audit.js";
 import { backgroundDocs } from "../routes/background.js";
@@ -193,6 +194,7 @@ export const API_GROUP: DocGroup = {
       ...layerFieldDocs,
       ...itemDocs,
       ...attachmentDocs,
+      ...attachmentImportDocs,
       ...remoteDocs,
       ...styleDocs,
       ...mapDocs,

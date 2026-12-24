@@ -30,7 +30,7 @@ const ListQuery = z.strictObject({
     .optional()
     .meta({
       description:
-        "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), and `attachment_process`, whoever added the photo or PDF (D-186).",
+        "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
     }),
   q: Search("the type or the error message").optional(),
   sort: sortParam(JOB_SORTS, "-created").optional(),
@@ -108,7 +108,7 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "List jobs",
     description:
-      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, and `attachment_process`, one for each photo or PDF) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).",
+      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, one for each photo or PDF, and `attachment_import_read`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).",
     auth: "publisher",
     query: ListQuery,
     responses: {
@@ -156,7 +156,7 @@ export const jobDocs: RouteDoc[] = [
       {
         status: 409,
         code: "job_not_retryable",
-        when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), or an attachment (add the file again); or its uploaded file was deleted (D-156). `message` says which.",
+        when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.",
       },
       {
         status: 409,
@@ -167,6 +167,11 @@ export const jobDocs: RouteDoc[] = [
         status: 409,
         code: "attachments_lost",
         when: "The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.",
+      },
+      {
+        status: 409,
+        code: "import_active",
+        when: "The job replaces a layer's data while photos from a zip are being added (D-190).",
       },
       {
         status: 409,

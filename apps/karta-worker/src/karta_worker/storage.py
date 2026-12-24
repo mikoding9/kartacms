@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
 import obstore
+from obstore.exceptions import BaseError as StorageError
 from obstore.store import S3Store
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ __all__ = [
     "MIN_PART_SIZE",
     "Storage",
     "StorageConfigError",
+    "StorageError",
     "StorageKeyError",
     "StorageSettings",
     "StoredObject",

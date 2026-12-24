@@ -57,7 +57,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import attachments, gdal, grants, teams
+from karta_worker import attachment_imports, attachments, gdal, grants, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
@@ -945,6 +945,7 @@ class _Ingest:
                     ),
                 )
                 attachments.delete_with_data(conn, layer_id, self.job_id)
+                attachment_imports.end_by_replace(conn, layer_id)
                 conn.execute(
                     "INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id) "
                     "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
