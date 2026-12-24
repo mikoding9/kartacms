@@ -91,22 +91,23 @@ export function accountOrigin(settings: SsoSettings): string {
 export const accountIdOf = (settings: SsoSettings, subject: string): string =>
   `${accountOrigin(settings)}${subject}`;
 
+/** What migration 0046 put before the ids of accounts from before 0.6.0. */
+const UNNAMED = "0.5 ";
+
 /**
- * Accounts from before 0.6.0 hold the provider's id alone. They came from the
- * issuer that is set now, as only their settings' names change with the upgrade.
+ * Accounts from before 0.6.0 held the provider's id alone. They came from the
+ * issuer that is set now, as only the settings' names change with the upgrade.
  * Until they say so, a new person with a reused address could take one over.
  */
 export async function nameAccountOrigins(db: Db, settings: SsoSettings): Promise<void> {
   if (settings.type !== "oidc") return;
+  const id = schema.accounts.accountId;
   await db
     .update(schema.accounts)
-    .set({ accountId: sql`${accountOrigin(settings)}::text || ${schema.accounts.accountId}` })
-    .where(
-      and(
-        eq(schema.accounts.providerId, "oidc"),
-        sql`${schema.accounts.accountId} !~ '^https?://[^ ]+ '`,
-      ),
-    );
+    .set({
+      accountId: sql`${accountOrigin(settings)}::text || substr(${id}, ${UNNAMED.length + 1}::integer)`,
+    })
+    .where(and(eq(schema.accounts.providerId, "oidc"), sql`starts_with(${id}, ${UNNAMED})`));
 }
 
 /**

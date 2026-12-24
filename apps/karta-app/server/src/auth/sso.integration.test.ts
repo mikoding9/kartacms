@@ -865,7 +865,7 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
       await testDb.query(
         "superuser",
         `insert into karta.accounts (provider_id, account_id, user_id)
-         select 'oidc', 'old-boss', id from karta.users where email = 'boss@x.test'`,
+         select 'oidc', '0.5 old-boss', id from karta.users where email = 'boss@x.test'`,
       );
       await nameAccountOrigins(db, settings());
       await nameAccountOrigins(db, settings());

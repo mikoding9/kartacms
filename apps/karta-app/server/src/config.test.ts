@@ -529,6 +529,11 @@ describe("loadConfig", () => {
       })) {
         expect(() => loadConfig({ ...base, [name]: value }), name).toThrow(/KARTA_SSO_TYPE/);
       }
+      for (const issuer of ["HTTPS://login.example.org", "https:login.example.org"]) {
+        expect(() => loadConfig({ ...base, ...sso, KARTA_SSO_ISSUER: issuer }), issuer).toThrow(
+          /must be an HTTPS address/,
+        );
+      }
       const defaults = { KARTA_SSO_PKCE: "true", KARTA_SSO_CREATE_USERS: "false" };
       expect(loadConfig({ ...base, ...defaults }).sso).toBeUndefined();
       expect(() =>

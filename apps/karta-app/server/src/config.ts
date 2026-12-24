@@ -304,7 +304,7 @@ const ssoAddress = z
   .string()
   .optional()
   .transform((v) => emptyAsUnset(v)?.trim())
-  .refine((v) => v === undefined || (URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)), {
+  .refine((v) => v === undefined || (URL.canParse(v) && /^https?:\/\//.test(v)), {
     message: 'must be an HTTPS address, e.g. "https://login.example.org/realms/main"',
   })
   .refine(
