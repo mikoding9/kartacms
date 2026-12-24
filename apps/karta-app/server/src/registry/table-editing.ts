@@ -10,6 +10,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { isRegisteredTable } from "../data/editable.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -25,6 +26,7 @@ import {
 } from "./table-check.js";
 
 type Layer = typeof schema.layers.$inferSelect;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** `GET /api/layers/:id/editing`: what an admin decides on. */
 export interface TableEditingJson {
@@ -90,8 +92,18 @@ export function createTableEditingService(
     return layer;
   }
 
-  async function checkOf(tx: DbOrTx, layer: Layer): Promise<TableCheck> {
-    const check = (await checkTables(tx, [layer])).get(layer.id);
+  /** With the triggers, which can mean waiting for whoever holds the table: not for long. */
+  async function checkOf(tx: Tx, layer: Layer): Promise<TableCheck> {
+    await tx.execute(sql`set local lock_timeout to '2s'`);
+    const checks = await checkTables(tx, [layer], { triggers: true }).catch((e: unknown) => {
+      if (pgError(e)?.code !== "55P03") throw e;
+      throw new ApiError(
+        409,
+        "table_busy",
+        "Another program is holding the table right now. Try again in a moment.",
+      );
+    });
+    const check = checks.get(layer.id);
     if (!check) throw new Error("The check gave no answer for the layer.");
     return check;
   }
@@ -153,17 +165,24 @@ export function createTableEditingService(
     };
   }
 
+  const get = (layerId: string) =>
+    db.transaction(async (tx) => {
+      const layer = await layerOf(tx, layerId);
+      return describe(tx, layer, await checkOf(tx, layer));
+    });
+
   return {
-    async get(layerId) {
-      const layer = await layerOf(db, layerId);
-      return describe(db, layer, await checkOf(db, layer));
-    },
+    get,
 
     async set(layerId, input, user) {
-      return transact(db, async (tx) => {
+      const done = await transact(db, async (tx) => {
         // Waits for a save under way, and the next one sees this.
         const layer = await layerOf(tx, layerId, true);
-        const check = await checkOf(tx, layer);
+        // Locking always works, whatever holds the table: its triggers don't matter then.
+        const check = input.unlocked
+          ? await checkOf(tx, layer)
+          : (await checkTables(tx, [layer])).get(layer.id);
+        if (!check) throw new Error("The check gave no answer for the layer.");
         let editing: schema.TableUnlock | null = layer.editing;
         if (!input.unlocked) {
           if (editing?.unlocked) editing = { ...editing, unlocked: false };
@@ -199,6 +218,13 @@ export function createTableEditingService(
           changed,
         };
       });
+      if (input.unlocked) return done;
+      // With the triggers again, for whoever unlocks it next; without them while it is busy.
+      const editing = await get(layerId).catch((e: unknown) => {
+        if (e instanceof ApiError && e.code === "table_busy") return done.editing;
+        throw e;
+      });
+      return { ...done, editing };
     },
   };
 }

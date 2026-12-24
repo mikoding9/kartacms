@@ -151,6 +151,7 @@ describe("Edit history", () => {
       laterEdits: 2,
       leftOut: ["area"],
       changedElsewhere: [],
+      onlyElsewhere: false,
       etag: "t1",
     };
     const open = async (name = "Changed feature 7") => {
@@ -191,6 +192,7 @@ describe("Edit history", () => {
             laterEdits: 0,
             leftOut: [],
             changedElsewhere: [],
+            onlyElsewhere: false,
             etag: null,
           },
         },
@@ -214,6 +216,7 @@ describe("Edit history", () => {
             laterEdits: 1,
             leftOut: [],
             changedElsewhere: [],
+            onlyElsewhere: false,
             etag: "t",
           },
         },

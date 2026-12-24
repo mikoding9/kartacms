@@ -110,7 +110,12 @@ export function RestoreDialog({
       confirmLabel={removes ? "Remove feature" : "Restore"}
       tone={removes ? "danger" : "primary"}
       busy={busy}
-      confirmDisabled={!plan || isValidating || planError !== undefined}
+      confirmDisabled={
+        !plan ||
+        isValidating ||
+        planError !== undefined ||
+        (plan.onlyElsewhere && overwrite.length === 0)
+      }
       onConfirm={() => void restore()}
     >
       <div className="space-y-2">
@@ -126,6 +131,7 @@ export function RestoreDialog({
             {plan.changedElsewhere.length > 0 && (
               <Elsewhere
                 changes={plan.changedElsewhere}
+                only={plan.onlyElsewhere}
                 label={label}
                 overwrite={overwrite}
                 onOverwrite={(fields) => setTicked({ of: shown, fields })}
@@ -143,11 +149,14 @@ export function RestoreDialog({
 
 function Elsewhere({
   changes,
+  only,
   label,
   overwrite,
   onOverwrite,
 }: {
   changes: ChangedElsewhere[];
+  /** Nothing else would go back. */
+  only: boolean;
   label: (name: string) => string;
   overwrite: (string | null)[];
   onOverwrite: (fields: (string | null)[]) => void;
@@ -156,7 +165,9 @@ function Elsewhere({
   return (
     <fieldset aria-labelledby={headingId} className="space-y-2 rounded-md bg-neutral-50 p-3">
       <p id={headingId}>
-        Changed outside {APP_NAME} since. These stay as they are now, unless you tick them:
+        {only
+          ? `All of it was changed again outside ${APP_NAME}. Tick what should go back all the same:`
+          : `Changed outside ${APP_NAME} since. These stay as they are now, unless you tick them:`}
       </p>
       {changes.map(({ field, now, restored }) => (
         <Checkbox

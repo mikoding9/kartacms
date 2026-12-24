@@ -21,13 +21,14 @@ export type TableProblem =
   | "inherited"
   | "has_rules"
   | "row_security"
+  | "columns_changed"
   | "no_feature_id"
   | "no_grant"
   | "nothing_to_change";
 
 /** Why one column stays as it is. */
 export type ColumnReason =
-  "feature_id" | "primary_key" | "generated" | "identity" | "referenced" | "no_grant";
+  "missing" | "feature_id" | "primary_key" | "generated" | "identity" | "referenced" | "no_grant";
 
 /** Why the shape stays as it is: a column's reasons, or what the map editor can't keep. */
 export type ShapeReason = ColumnReason | "mixed_shapes" | "has_z" | "has_m" | "no_srid";
@@ -49,7 +50,10 @@ export interface TableCheck {
   /** The layer's fields, in its order. */
   fields: { name: string; type: string; reason: ColumnReason | null }[];
   shape: ShapeReason | null;
+  /** Empty unless asked for. */
   triggers: TableTrigger[];
+  /** `schema.table` of the table and its partitions, as PostgreSQL names them in an error. */
+  tables: ReadonlySet<string>;
   /** The role owns the table, so that only Karta's own lock is in the way. */
   owns: boolean;
 }
@@ -62,6 +66,8 @@ export const PROBLEM_MESSAGES: Record<TableProblem, string> = {
   has_rules: "The table has rewrite rules, which can turn a change into something else.",
   row_security:
     "The table has row-level security, which can hide or drop a change without saying so.",
+  columns_changed:
+    "Some of the layer's fields aren't in the table any more. Refresh the layer, then look again.",
   no_feature_id:
     "The layer needs a feature id: one column that is never empty and has a unique index of its own.",
   nothing_to_change:
@@ -94,12 +100,38 @@ type Row = {
       }[]
     | null;
   triggers: { name: string; table: string; function: string; definition: string; text: string }[];
+  tables: string[] | null;
 };
 
-/** Checks the tables of these registered layers, by layer id. */
+/** The triggers that an update of the table `parts` stands for would run. */
+const TRIGGERS = sql`coalesce((
+        select json_agg(json_build_object(
+          'name', g.tgname,
+          'table', format('%I.%I', gn.nspname, gc.relname),
+          'function', g.tgfoid::regproc::text,
+          'definition', pg_get_triggerdef(g.oid),
+          'text', encode(sha256(convert_to(pg_get_triggerdef(g.oid) || p.prosrc, 'UTF8')), 'hex')
+        ) order by gn.nspname, gc.relname, g.tgname)
+        from pg_trigger g
+        join pg_class gc on gc.oid = g.tgrelid
+        join pg_namespace gn on gn.oid = gc.relnamespace
+        join pg_proc p on p.oid = g.tgfoid
+        where g.tgrelid = any(parts.oids) and not g.tgisinternal
+          -- The copies that a partitioned table's trigger has on its partitions.
+          and g.tgparentid = 0
+          -- Fires for a session like Karta's, on UPDATE (bit 4 of the type).
+          and g.tgenabled in ('O', 'A') and (g.tgtype::integer & 16) <> 0
+      ), '[]'::json)`;
+
+/**
+ * Checks the tables of these registered layers, by layer id. It waits for no
+ * lock on them, whatever another program does, except with `triggers`:
+ * PostgreSQL opens the table to write out a trigger's condition.
+ */
 export async function checkTables(
   tx: DbOrTx,
   layers: readonly (EditableLayer & Pick<CachedLayer, "id">)[],
+  { triggers = false }: { triggers?: boolean } = {},
 ): Promise<Map<string, TableCheck>> {
   const checks = new Map<string, TableCheck>();
   if (layers.length === 0) return checks;
@@ -151,34 +183,25 @@ export async function checkTables(
         from pg_attribute a join pg_type t on t.oid = a.atttypid
         where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
       ) as columns,
-      coalesce((
-        select json_agg(json_build_object(
-          'name', g.tgname,
-          'table', format('%I.%I', gn.nspname, gc.relname),
-          'function', g.tgfoid::regproc::text,
-          'definition', pg_get_triggerdef(g.oid),
-          'text', encode(sha256(convert_to(pg_get_triggerdef(g.oid) || p.prosrc, 'UTF8')), 'hex')
-        ) order by gn.nspname, gc.relname, g.tgname)
-        from pg_trigger g
-        join pg_class gc on gc.oid = g.tgrelid
-        join pg_namespace gn on gn.oid = gc.relnamespace
-        join pg_proc p on p.oid = g.tgfoid
-        where g.tgrelid = any(parts.oids) and not g.tgisinternal
-          -- The copies that a partitioned table's trigger has on its partitions.
-          and g.tgparentid = 0
-          -- Fires for a session like Karta's, on UPDATE (bit 4 of the type).
-          and g.tgenabled in ('O', 'A') and (g.tgtype::integer & 16) <> 0
-      ), '[]'::json) as triggers
+      parts.names as tables,
+      ${triggers ? TRIGGERS : sql`'[]'::json`} as triggers
     from jsonb_to_recordset(${JSON.stringify(asked)}::jsonb)
       as s(id uuid, schema text, tbl text, fid text)
     left join pg_namespace n on n.nspname = s.schema
     left join pg_class c on c.relnamespace = n.oid and c.relname = s.tbl
       and has_schema_privilege(n.oid, 'USAGE') and has_table_privilege(c.oid, 'SELECT')
     left join lateral (
-      select array_agg(m.oid) as oids, bool_or(m.relkind = 'f') as foreign_parts
-      from pg_class m
-      where m.oid = c.oid
-        or (c.relkind = 'p' and m.oid in (select relid from pg_partition_tree(c.oid)))
+      -- Not pg_partition_tree(), which locks each partition to read it.
+      with recursive tree(oid) as (
+        select c.oid
+        union all
+        select i.inhrelid from tree join pg_inherits i on i.inhparent = tree.oid
+        where c.relkind = 'p'
+      )
+      select array_agg(m.oid) as oids, bool_or(m.relkind = 'f') as foreign_parts,
+        json_agg(mn.nspname || '.' || m.relname) as names
+      from tree join pg_class m on m.oid = tree.oid
+      join pg_namespace mn on mn.oid = m.relnamespace
     ) parts on true
   `);
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -194,8 +217,8 @@ function judge(layer: EditableLayer, row: Row): TableCheck {
   const columns = new Map((row.columns ?? []).map((c) => [c.name, c]));
   const reasonOf = (name: string): ColumnReason | null => {
     const c = columns.get(name);
+    if (!c) return "missing";
     if (name === id) return "feature_id";
-    if (!c) return "no_grant";
     if (c.primary_key) return "primary_key";
     if (c.generated) return "generated";
     if (c.always_identity) return "identity";
@@ -215,6 +238,9 @@ function judge(layer: EditableLayer, row: Row): TableCheck {
     if (row.inherited) problems.push("inherited");
     if (row.rules) problems.push("has_rules");
     if (row.row_security) problems.push("row_security");
+    if ([shape, ...fields.map((f) => f.reason)].includes("missing")) {
+      problems.push("columns_changed");
+    }
     if (id === undefined || !row.unique_id) problems.push("no_feature_id");
     // Whether anything is left to change, as far as the owner's grant goes.
     const reasons = [shape, ...fields.map((f) => f.reason)];
@@ -233,11 +259,12 @@ function judge(layer: EditableLayer, row: Row): TableCheck {
         .update(JSON.stringify([t.table, t.name, text]))
         .digest("base64url"),
     })),
+    tables: new Set(row.tables),
     owns: row.owns,
   };
 
   function shapeReason(c: NonNullable<Row["columns"]>[number] | undefined): ShapeReason | null {
-    if (!c?.shape) return "no_grant";
+    if (!c?.shape) return "missing";
     if (c.primary_key) return "primary_key";
     if (c.generated) return "generated";
     if (c.referenced) return "referenced";

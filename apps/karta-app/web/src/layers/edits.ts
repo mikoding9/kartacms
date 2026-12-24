@@ -70,6 +70,8 @@ export interface RestorePlan {
    * as it is unless named in the restore. Empty for uploaded layers.
    */
   changedElsewhere: ChangedElsewhere[];
+  /** Nothing goes back unless a field of `changedElsewhere` is named. */
+  onlyElsewhere: boolean;
 }
 
 /** `POST` to the same path. */

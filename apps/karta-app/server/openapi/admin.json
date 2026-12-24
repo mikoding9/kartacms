@@ -6750,7 +6750,7 @@
             }
           },
           "409": {
-            "description": "`cannot_unlock`: `problems` says what rules the table out.\n\n`findings_changed`: The table, or the teams that could edit it, changed since the admin read the findings: another fingerprint.",
+            "description": "`table_busy`: Another program holds the table. Locking never waits for it.\n\n`cannot_unlock`: `problems` says what rules the table out.\n\n`findings_changed`: The table, or the teams that could edit it, changed since the admin read the findings: another fingerprint.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7174,6 +7174,10 @@
                       },
                       "description": "In a registered table (D-193): what someone changed outside Karta since. It stays as it is unless the restore's `overwrite` names it. Empty for uploaded layers."
                     },
+                    "onlyElsewhere": {
+                      "type": "boolean",
+                      "description": "Nothing would go back unless `overwrite` names some of `changedElsewhere`: a restore without it is refused."
+                    },
                     "etag": {
                       "description": "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",
                       "type": [
@@ -7188,6 +7192,7 @@
                     "laterEdits",
                     "leftOut",
                     "changedElsewhere",
+                    "onlyElsewhere",
                     "etag"
                   ]
                 }
@@ -24841,6 +24846,7 @@
                     "inherited",
                     "has_rules",
                     "row_security",
+                    "columns_changed",
                     "no_feature_id",
                     "no_grant",
                     "nothing_to_change"
@@ -24880,6 +24886,7 @@
                     {
                       "type": "string",
                       "enum": [
+                        "missing",
                         "feature_id",
                         "primary_key",
                         "generated",
@@ -24892,7 +24899,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "Why it stays as it is: the feature id, part of the primary key, filled by PostgreSQL, referred to by another table, or not granted."
+                  "description": "Why it stays as it is: not in the table any more, the feature id, part of the primary key, filled by PostgreSQL, referred to by another table, or not granted."
                 }
               },
               "required": [
@@ -24914,6 +24921,7 @@
                   {
                     "type": "string",
                     "enum": [
+                      "missing",
                       "feature_id",
                       "primary_key",
                       "generated",

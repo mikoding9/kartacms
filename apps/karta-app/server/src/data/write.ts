@@ -218,12 +218,21 @@ function assertAllowed(row: { in_scope: boolean; broken: number[] }, tests: Rule
 
 /** How long a change waits for a row or table of the user's that another program holds (D-193). */
 const LOCK_WAIT = "2s";
+/** And for the layer, which another save may hold while it waits like that. */
+const LAYER_WAIT = "1s";
 
 const rowBusy = () =>
   new ApiError(
     409,
     "row_busy",
     "Another program is changing this feature right now. Try again in a moment.",
+  );
+
+const layerBusy = () =>
+  new ApiError(
+    409,
+    "row_busy",
+    "Someone else's change to this layer is still being saved. Try again in a moment.",
   );
 
 /** The table's own logic said no (D-193): a trigger, a constraint elsewhere, a missing right. */
@@ -315,7 +324,7 @@ export interface EditTools {
     user: EditUser,
     edit: LoggedEdit,
   ): Promise<{ revision: number; job?: JobRow | undefined }>;
-  refusal(e: unknown, t: WriteTarget, properties: Record<string, unknown>): Promise<never>;
+  refusal(tx: Tx, e: unknown, t: WriteTarget, properties: Record<string, unknown>): Promise<never>;
 }
 
 /**
@@ -343,6 +352,21 @@ export function itemSql(
     'geometry', ${geometrySql(target.src, { srid: 4326, latLon: false })},
     'etag', ${ROW_ETAG},
     'editable', ${editableSql(scope, target.layer)})`;
+}
+
+/**
+ * These properties of a JSON object as a row of the table: read only the columns
+ * named. In a registered table the others are those of any row it has, since an
+ * empty one would be refused by a domain that takes no null. The columns' types
+ * aren't written out: PostgreSQL would ask for a right on their schemas.
+ */
+export function recordSql(t: WriteTarget, json: SQL, names: readonly string[]): SQL {
+  if (!t.check) return sql`jsonb_populate_record(null::${t.table}, ${json})`;
+  // A name that the object lacks is null, never what that other row has.
+  const nulls = JSON.stringify(Object.fromEntries(names.map((name) => [name, null])));
+  return sql`jsonb_populate_record(
+    (select (any_row.*)::${t.table} from ${t.table} as any_row limit 1),
+    ${nulls}::jsonb || ${json})`;
 }
 
 /** A rule as a condition on `t`; `true` without one. */
@@ -493,7 +517,10 @@ export function createFeatureEditService(
           select ${now},
             ${row(columns.map((c) => sql`t.${sql.identifier(c.name)}`))}
               <> ${row(columns.map((c) => c.value))} as differs
-          from ${t.table} t, ${from} where ${byId} for no key update of t
+          from ${t.table} t, ${from}
+          -- Only a row they may change is waited for: how long would tell of any other.
+          where ${byId} and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}
+          for no key update of t
         `);
         const prior = locked.rows[0];
         if (!prior || prior.etag !== etag || !prior.in_scope) return undefined;
@@ -505,7 +532,11 @@ export function createFeatureEditService(
           )}
           from ${from} where ${byId}
         `);
-        if (written.rowCount === 0) throw changeRefused("a trigger dropped it.");
+        if (written.rowCount === 0) {
+          // suppress_redundant_updates_trigger() and the like: there was nothing to change.
+          if (!prior.differs) return { prior, after: prior };
+          throw changeRefused("a trigger dropped it.");
+        }
         // What waits for the commit speaks now, while its refusal can still be told.
         await sp.execute(sql`set constraints all immediate`);
         const again = await sp.execute<Now>(sql`select ${now} from ${t.table} t where ${byId}`);
@@ -517,7 +548,7 @@ export function createFeatureEditService(
         return { prior, after };
       });
     } catch (e) {
-      return refusal(e, t, properties);
+      return refusal(tx, e, t, properties);
     }
     if (!changed) throw await noMatch(tx, t, key);
     if (!changed.after.in_scope) throw outOfScope();
@@ -535,9 +566,24 @@ export function createFeatureEditService(
     registered: RegisteredUse = "none",
   ): Promise<WriteTarget> {
     const found = tx.select().from(schema.layers).where(eq(schema.layers.id, layerId));
-    const [layer] = UUID.test(layerId)
-      ? await (use === "write" ? found.for("no key update") : found)
-      : [];
+    const lock = async () => {
+      // A save of a registered table may wait for another program, and those behind it
+      // for the layer: not for long, as each holds a connection.
+      await tx.execute(sql`select set_config('lock_timeout', ${LAYER_WAIT}, true)
+        from ${schema.layers} where id = ${layerId} and source_type = 'postgis_table'`);
+      try {
+        return await tx.transaction((sp) =>
+          sp.select().from(schema.layers).where(eq(schema.layers.id, layerId)).for("no key update"),
+        );
+      } catch (e) {
+        if (pgError(e)?.code !== "55P03") throw e;
+        // Only who reads the layer is told that it is there.
+        const [seen] = await found;
+        const reads = seen && (await layerRights(tx, user, seen, log)).read.read;
+        throw reads ? layerBusy() : layerNotFound(layerId);
+      }
+    };
+    const [layer] = UUID.test(layerId) ? await (use === "write" ? lock() : found) : [];
     if (!layer) throw layerNotFound(layerId);
     const { read, write } = await layerRights(tx, user, layer, log);
     // Unknown and unreadable look the same (D-085).
@@ -623,7 +669,7 @@ export function createFeatureEditService(
 
   /** The record of the properties, coerced by PostgreSQL to the table's column types. */
   function record(t: WriteTarget, properties: Record<string, unknown>): SQL {
-    return sql`jsonb_populate_record(null::${t.table}, ${JSON.stringify(properties)}::jsonb)`;
+    return recordSql(t, sql`${JSON.stringify(properties)}::jsonb`, Object.keys(properties));
   }
 
   /**
@@ -631,13 +677,14 @@ export function createFeatureEditService(
    * data exception does not say which column; each property is tried alone.
    */
   async function refusal(
+    tx: Tx,
     e: unknown,
     t: WriteTarget,
     properties: Record<string, unknown>,
   ): Promise<never> {
     const err = pgError(e);
     if (!err?.code) throw e;
-    if (t.check) throw (await registeredRefusal(err, t, properties)) ?? e;
+    if (t.check) throw (await registeredRefusal(tx, err, t, properties)) ?? e;
     const attribute = (name: string | undefined) =>
       name ? t.layer.attributes.find((a) => a.name === name) : undefined;
     if (err.code === "23502") {
@@ -675,7 +722,7 @@ export function createFeatureEditService(
     }
     if (err.code.startsWith("22")) {
       throw (
-        (await misfit(t, properties)) ??
+        (await misfit(tx, t, properties)) ??
         new ApiError(400, "invalid_value", err.message, { attribute: "" })
       );
     }
@@ -687,6 +734,7 @@ export function createFeatureEditService(
    * any table: only what is said of a value the caller sent is an invalid value.
    */
   async function registeredRefusal(
+    tx: Tx,
     err: DatabaseError,
     t: WriteTarget,
     properties: Record<string, unknown>,
@@ -699,7 +747,8 @@ export function createFeatureEditService(
     const reason = [err.message, err.hint].filter(Boolean).join(" ").slice(0, 500);
     if (code === "42501")
       return changeRefused(`it needs a right that Karta doesn't have (${reason}).`);
-    const own = err.schema === t.layer.sourceSchema && err.table === t.layer.sourceTable;
+    // What a partition says is said of the table.
+    const own = t.check?.tables.has(`${err.schema}.${err.table}`) === true;
     const sent = (name: string | undefined) =>
       name !== undefined && Object.hasOwn(properties, name);
     const invalid = (name: string, message: string) =>
@@ -728,8 +777,9 @@ export function createFeatureEditService(
         `The values break the table's check ${err.constraint ?? ""}.`.replace(" .", "."),
       );
     }
-    if (code.startsWith("22") || code === "23514") {
-      const bad = await misfit(t, properties);
+    // 23502 and 23514 without a table: a domain's.
+    if (code.startsWith("22") || code === "23502" || code === "23514") {
+      const bad = await misfit(tx, t, properties);
       if (bad) return bad;
     }
     return changeRefused(reason);
@@ -737,6 +787,7 @@ export function createFeatureEditService(
 
   /** The first of these values that its column doesn't take: PostgreSQL doesn't say which. */
   async function misfit(
+    tx: Tx,
     t: WriteTarget,
     properties: Record<string, unknown>,
   ): Promise<ApiError | undefined> {
@@ -744,13 +795,18 @@ export function createFeatureEditService(
       const attr = t.layer.attributes.find((a) => a.name === name);
       if (!attr) continue;
       try {
-        await db.execute(
-          sql`select (${record(t, { [name]: value })}).${sql.identifier(name)} as v`,
+        // Not on a connection of its own: this one holds the layer's lock, and those
+        // who wait for it could hold all the others.
+        await tx.transaction((sp) =>
+          sp.execute(
+            sql`select r.${sql.identifier(name)} as v from ${record(t, { [name]: value })} as r`,
+          ),
         );
       } catch (probe) {
         const code = pgError(probe)?.code;
-        // 23514: the check of a domain.
-        if (code?.startsWith("22") || code === "23514") return invalidValue(attr, code);
+        // The check of a domain, or its not null.
+        if (code?.startsWith("22") || code === "23514" || code === "23502")
+          return invalidValue(attr, code);
         throw probe;
       }
     }
@@ -954,7 +1010,7 @@ export function createFeatureEditService(
           );
           row = result.rows[0];
         } catch (e) {
-          return refusal(e, t, properties);
+          return refusal(tx, e, t, properties);
         }
         if (!row) throw new Error("The insert returned no row.");
         assertAllowed(row, tests);
@@ -1025,7 +1081,7 @@ export function createFeatureEditService(
           );
           row = result.rows[0];
         } catch (e) {
-          return refusal(e, t, properties);
+          return refusal(tx, e, t, properties);
         }
         if (!row) throw await noMatch(tx, t, key);
         assertAllowed(row, tests);

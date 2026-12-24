@@ -983,6 +983,10 @@ export const itemDocs: RouteDoc[] = [
               description:
                 "In a registered table (D-193): what someone changed outside Karta since. It stays as it is unless the restore's `overwrite` names it. Empty for uploaded layers.",
             }),
+          onlyElsewhere: z.boolean().meta({
+            description:
+              "Nothing would go back unless `overwrite` names some of `changedElsewhere`: a restore without it is refused.",
+          }),
           etag: z.string().nullable().meta({
             description:
               "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",

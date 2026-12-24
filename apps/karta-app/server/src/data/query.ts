@@ -209,9 +209,10 @@ function featureJson(q: Pick<FeatureQuery, "layer" | "crs">, src: Source): SQL {
 
 /**
  * A row's etag (D-125): the hash of the whole row as text, so it changes when
- * any column does. No column is added to the table.
+ * any column does. No column is added to the table. `t.*`, as `t` alone would be
+ * a column of that name where the table has one.
  */
-export const ROW_ETAG = sql`md5(t::text)`;
+export const ROW_ETAG = sql`md5((t.*)::text)`;
 
 /** Whether the caller may edit the row `t`, as a boolean; a rule that answers null says no. */
 export function editableSql(scope: EditScope, layer: RuleLayer): SQL {

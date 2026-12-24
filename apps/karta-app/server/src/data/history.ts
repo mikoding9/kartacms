@@ -46,6 +46,7 @@ import {
   notEditable,
   outOfScope,
   parseItem,
+  recordSql,
   ruleSql,
   storedGeometrySql,
   type Tx,
@@ -109,6 +110,8 @@ export interface RestorePlan {
    * as it is unless `Overwrite` names it. `field` null is the shape.
    */
   changedElsewhere: { field: string | null; now: unknown; restored: unknown }[];
+  /** All that would go back was changed elsewhere: without `Overwrite` nothing is restored. */
+  onlyElsewhere: boolean;
   /** The feature's etag now, for If-Match; null when it is gone. */
   etag: string | null;
 }
@@ -177,6 +180,13 @@ const nothingToRestore = (leftOut: readonly string[] = []) =>
       : "The feature is already as it was before this edit.",
   );
 
+const onlyElsewhere = () =>
+  new ApiError(
+    409,
+    "nothing_to_restore",
+    "Everything this edit changed was changed again outside Karta. Name what goes back all the same in `overwrite`.",
+  );
+
 /** The edit log cursor: the newest row's (created_at as text, id). */
 function encodeEditCursor(createdAt: string, id: string): string {
   return Buffer.from(JSON.stringify([createdAt, id])).toString("base64url");
@@ -222,10 +232,13 @@ function restoreBlockSql(sourceTable: string | null, idColumn: string): SQL<Rest
 
 /** These properties of a logged state as a row of the layer's table. */
 function loggedRecord(t: WriteTarget, state: SQL, names: readonly string[]): SQL {
-  return sql`jsonb_populate_record(null::${t.table}, (
-    select coalesce(jsonb_object_agg(p.key, p.value), '{}'::jsonb)
-    from jsonb_each(${state} -> 'properties') as p
-    where jsonb_exists(${JSON.stringify(names)}::jsonb, p.key)))`;
+  return recordSql(
+    t,
+    sql`(select coalesce(jsonb_object_agg(p.key, p.value), '{}'::jsonb)
+      from jsonb_each(${state} -> 'properties') as p
+      where jsonb_exists(${JSON.stringify(names)}::jsonb, p.key))`,
+    names,
+  );
 }
 
 /**
@@ -725,6 +738,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
                 .map((f) => ({ field: f.name, now: f.now, restored: f.restored })),
               ...(shape?.elsewhere ? [{ field: null, now: null, restored: null }] : []),
             ],
+            onlyElsewhere: ours.every((f) => f.elsewhere) && shape?.elsewhere !== false,
             etag: row.item.etag,
           };
         }
@@ -742,6 +756,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
           laterEdits: later?.n ?? 0,
           leftOut,
           changedElsewhere: [],
+          onlyElsewhere: false,
           etag: row?.item.etag ?? null,
         };
       });
@@ -773,7 +788,10 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
               value: sql`${shape.restored}::text::geometry`,
             });
           }
-          if (columns.length === 0) throw nothingToRestore(leftOut);
+          if (columns.length === 0) {
+            const elsewhere = ours.length > 0 || shape !== null;
+            throw elsewhere ? onlyElsewhere() : nothingToRestore(leftOut);
+          }
           const { before, after } = await tools.changeRegistered(
             tx,
             t,
@@ -875,7 +893,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
           if (!row && err?.code === "23505" && err.detail?.startsWith(`Key (${t.id.column})=`)) {
             throw conflict(null);
           }
-          return tools.refusal(error, t, {});
+          return tools.refusal(tx, error, t, {});
         }
         if (!written) throw conflict((await currentRow(tx, t, key))?.item ?? null);
         if (!written.in_scope) throw outOfScope();

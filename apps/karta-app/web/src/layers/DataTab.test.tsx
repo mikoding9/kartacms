@@ -777,6 +777,7 @@ describe("DataTab", () => {
               laterEdits: 0,
               leftOut: [],
               changedElsewhere: [],
+              onlyElsewhere: false,
               etag: "x",
             },
           },

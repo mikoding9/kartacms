@@ -53,6 +53,7 @@ export const isRegisteredTable = (layer: Pick<Layer, "kind" | "sourceType">) =>
   layer.kind === "vector" && layer.sourceType === "postgis_table";
 
 const REASON: Record<string, string> = {
+  missing: "not in the table any more",
   feature_id: "identifies the feature",
   primary_key: "part of the table's primary key",
   generated: "worked out by the database",

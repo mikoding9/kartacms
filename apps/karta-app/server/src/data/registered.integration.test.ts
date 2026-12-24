@@ -849,4 +849,257 @@ describe.skipIf(!adminUrl)("editing registered tables (integration)", () => {
       expect((await row(t)).j.region).toBe("West");
     });
   });
+
+  describe("what the review found", () => {
+    const patch = (id: string, fid: number, etag: string, body: unknown, user = "ada") =>
+      send(`/layers/${id}/items/${fid}`, { method: "PATCH", ifMatch: etag, body, user });
+    const etagOf = async (id: string, fid = 1) =>
+      (await send(`/layers/${id}/items/${fid}`)).body.item.etag as string;
+    /** Holds locks as another program would, until `free`. */
+    async function hold(query: string) {
+      const client = new pg.Client({ connectionString: testDb.urlFor("superuser") });
+      await client.connect();
+      await client.query("begin");
+      await client.query(query);
+      return async () => {
+        await client.query("rollback");
+        await client.end();
+      };
+    }
+
+    it("lists layers, and locks one, while another program holds a partition", async () => {
+      const { id, table: full } = await table(
+        "id integer primary key, name text, geom geometry(Point, 4326)",
+        {
+          suffix: "partition by range (id)",
+          after: `create table $T_a partition of $T for values from (0) to (100);
+            create function $T_f() returns trigger language plpgsql as 'begin return new; end';
+            create trigger cond before update on $T_a for each row
+              when (new.name is not null) execute function $T_f()`,
+        },
+      );
+      expect((await unlock(id)).status).toBe(200);
+      const free = await hold(`lock table ${full}_a in access exclusive mode`);
+      try {
+        const started = performance.now();
+        const list = await send("/layers");
+        expect(list.status).toBe(200);
+        expect(list.body.layers.find((l: Any) => l.id === id)).toMatchObject({ editBlock: null });
+        expect(performance.now() - started).toBeLessThan(1500);
+        expect((await send(`/layers/${id}/editing`)).body.error).toBe("table_busy");
+        const locked = await lock(id);
+        expect(locked.status).toBe(200);
+        expect(locked.body.editing.state).toBe("locked");
+      } finally {
+        await free();
+      }
+      expect((await lock(id)).body.editing.triggers).toHaveLength(1);
+    });
+
+    it("doesn't tell by waiting that a row someone may not read exists", async () => {
+      const { id, table: full } = await trees();
+      await unlock(id);
+      await sql(
+        `insert into karta.permissions (team_id, layer_id, action, row_filter)
+         values ($1, $2, 'read', '{"attr":"region","op":"eq","value":"West"}'), ($1, $2, 'write', null)`,
+        [editors.id, id],
+      );
+      const free = await hold(`select from ${full} where id = 2 for update`);
+      try {
+        const started = performance.now();
+        const hidden = await patch(id, 2, "x", { properties: { name: "Y" } }, "vic");
+        const absent = await patch(id, 999, "x", { properties: { name: "Y" } }, "vic");
+        expect(hidden.status).toBe(412);
+        expect(hidden.body).toEqual(absent.body);
+        expect(performance.now() - started).toBeLessThan(1500);
+      } finally {
+        await free();
+      }
+    });
+
+    it("edits a table whose domains take no null", async () => {
+      await testDb.query("superuser", "create domain city.nn as text not null");
+      const { id, table: full } = await table(
+        "id integer primary key, code city.nn, n integer, geom geometry(Point, 4326)",
+        { after: "insert into $T values (1, 'a', 1, 'SRID=4326;POINT(1 1)')" },
+      );
+      await unlock(id);
+      const saved = await patch(id, 1, await etagOf(id), { properties: { n: 2 } });
+      expect(saved.status).toBe(200);
+      const moved = await patch(id, 1, saved.body.item.etag, {
+        geometry: { type: "Point", coordinates: [3, 3] },
+      });
+      expect(moved.status).toBe(200);
+      const wrong = await patch(id, 1, moved.body.item.etag, { properties: { n: "x" } });
+      expect(wrong).toMatchObject({
+        status: 400,
+        body: { error: "invalid_value", attribute: "n" },
+      });
+      const empty = await patch(id, 1, moved.body.item.etag, { properties: { code: null } });
+      expect(empty).toMatchObject({
+        status: 400,
+        body: { error: "invalid_value", attribute: "code" },
+      });
+      // Under a row rule the history is judged with the same types.
+      await sql(
+        `insert into karta.permissions (team_id, layer_id, action, row_filter)
+         values ($1, $2, 'read', '{"attr":"n","op":"lt","value":10}'), ($1, $2, 'write', null)`,
+        [editors.id, id],
+      );
+      const history = await send(`/layers/${id}/items/1/edits`, { user: "vic" });
+      expect(history.body).toMatchObject({ edits: [{}, {}] });
+      const restore = `/layers/${id}/edits/${history.body.edits[1].id}/restore`;
+      const back = await send(restore, { method: "POST", ifMatch: moved.body.item.etag, body: {} });
+      expect(back.status).toBe(200);
+      expect((await sql(`select code, n, ST_X(geom) as x from ${full}`)).rows).toEqual([
+        { code: "a", n: 1, x: 1 },
+      ]);
+    });
+
+    it("changes and restores a field whose type is in a schema Karta may not use", async () => {
+      await sql(`create schema types; create type types.kind as enum ('a', 'b');
+        create domain types.few as integer check (value < 10)`);
+      const { id, table: full } = await table(
+        "id integer primary key, k types.kind, n types.few, b text, geom geometry(Point, 4326)",
+        { after: "insert into $T values (1, 'a', 1, 'x', 'SRID=4326;POINT(1 1)')" },
+      );
+      await unlock(id);
+      const saved = await patch(id, 1, await etagOf(id), { properties: { k: "b", n: 2 } });
+      expect(saved.status).toBe(200);
+      const etag = saved.body.item.etag;
+      for (const properties of [{ k: "c" }, { n: 11 }]) {
+        expect((await patch(id, 1, etag, { properties })).body.error).toBe("invalid_value");
+      }
+      const { edits } = (await send(`/layers/${id}/edits`)).body;
+      const url = `/layers/${id}/edits/${edits[0].id}/restore`;
+      expect((await send(url)).status).toBe(200);
+      expect((await send(url, { method: "POST", ifMatch: etag, body: {} })).status).toBe(200);
+      expect((await sql(`select k::text, n from ${full}`)).rows).toEqual([{ k: "a", n: 1 }]);
+    });
+
+    it("never judges the history by another row's value", async () => {
+      const { id, table: full } = await trees();
+      await unlock(id);
+      expect(
+        (await patch(id, 2, await etagOf(id, 2), { properties: { name: "Ash" } })).status,
+      ).toBe(200);
+      // Known to the layer only since: the logged states don't have it, row 1 does.
+      await sql(`alter table ${full} add column zone text; update ${full} set zone = 'z'`);
+      expect((await send(`/layers/${id}/refresh`, { method: "POST", body: {} })).status).toBe(200);
+      await sql(
+        `insert into karta.permissions (team_id, layer_id, action, row_filter)
+         values ($1, $2, 'read', '{"attr":"zone","op":"eq","value":"z"}'), ($1, $2, 'write', null)`,
+        [editors.id, id],
+      );
+      const history = await send(`/layers/${id}/items/2/edits`, { user: "vic" });
+      expect(history.body).toMatchObject({ edits: [] });
+    });
+
+    it("tells of a busy layer only who reads it", async () => {
+      const { id } = await trees();
+      await unlock(id);
+      const free = await hold(`select from karta.layers where id = '${id}' for update`);
+      try {
+        const [stranger, admin] = await Promise.all([
+          patch(id, 1, "x", { properties: { name: "Y" } }, "vic"),
+          patch(id, 1, "x", { properties: { name: "Y" } }),
+        ]);
+        expect(stranger).toMatchObject({ status: 404, body: { error: "layer_not_found" } });
+        expect(admin).toMatchObject({ status: 409, body: { error: "row_busy" } });
+      } finally {
+        await free();
+      }
+    });
+
+    it("sees every column of a table that has one named t", async () => {
+      const { id, table: full } = await table(
+        "id integer primary key, t text, r text, geom geometry(Point, 4326)",
+        { after: "insert into $T values (1, null, 'a', 'SRID=4326;POINT(1 1)')" },
+      );
+      await unlock(id);
+      const etag = await etagOf(id);
+      expect(etag).toMatch(/^[0-9a-f]{32}$/);
+      await sql(`update ${full} set r = 'elsewhere'`);
+      expect((await patch(id, 1, etag, { properties: { t: "x" } })).status).toBe(412);
+      const saved = await patch(id, 1, await etagOf(id), { properties: { t: "x" } });
+      expect(saved.body.item.properties).toMatchObject({ t: "x", r: "elsewhere" });
+    });
+
+    it("answers many wrong values at once without running out of connections", async () => {
+      const { id } = await trees();
+      await unlock(id);
+      const etag = await etagOf(id);
+      const started = performance.now();
+      const all = await Promise.all(
+        Array.from({ length: 24 }, () => patch(id, 1, etag, { properties: { height: "tall" } })),
+      );
+      expect(new Set(all.map((r) => r.status))).toEqual(new Set([400]));
+      expect(performance.now() - started).toBeLessThan(5000);
+    });
+
+    it("pauses when a field is gone from the table, and leaves it out of the grant", async () => {
+      const { id, table: full } = await trees();
+      await unlock(id);
+      await sql(`alter table ${full} drop column height`);
+      const now = await editing(id);
+      expect(now).toMatchObject({ state: "paused", problems: [{ code: "columns_changed" }] });
+      expect(now.fields.find((f: Any) => f.name === "height").reason).toBe("missing");
+      expect(now.grants.columns).not.toContain("height");
+      expect(await patch(id, 1, "x", { properties: { name: "Y" } })).toMatchObject({
+        status: 409,
+        body: { error: "not_editable" },
+      });
+      expect((await send(`/layers/${id}/refresh`, { method: "POST", body: {} })).status).toBe(200);
+      expect((await editing(id)).state).toBe("unlocked");
+    });
+
+    it("says when a restore would put nothing back", async () => {
+      const { id, table: full } = await trees();
+      await unlock(id);
+      const saved = await patch(id, 1, await etagOf(id), { properties: { name: "Ash" } });
+      expect(saved.status).toBe(200);
+      await sql(`update ${full} set name = 'Fir' where id = 1`);
+      const { edits } = (await send(`/layers/${id}/edits`)).body;
+      const url = `/layers/${id}/edits/${edits[0].id}/restore`;
+      const plan = (await send(url)).body;
+      expect(plan).toMatchObject({ onlyElsewhere: true, changedElsewhere: [{ field: "name" }] });
+      const none = await send(url, { method: "POST", ifMatch: plan.etag, body: {} });
+      expect(none).toMatchObject({ status: 409, body: { error: "nothing_to_restore" } });
+      expect(none.body.message).toMatch(/outside Karta/);
+      const named = await send(url, {
+        method: "POST",
+        ifMatch: plan.etag,
+        body: { overwrite: { fields: ["name"], shape: false } },
+      });
+      expect(named.body.item.properties.name).toBe("Oak");
+    });
+
+    it("names a partition's constraint as the table's", async () => {
+      const { id } = await table(
+        "id integer primary key, n integer check (n > 0), geom geometry(Point, 4326) not null",
+        {
+          suffix: "partition by range (id)",
+          after: `create table $T_a partition of $T for values from (0) to (100);
+            insert into $T values (1, 1, 'SRID=4326;POINT(1 1)')`,
+        },
+      );
+      await unlock(id);
+      const etag = await etagOf(id);
+      expect((await patch(id, 1, etag, { properties: { n: -1 } })).body.error).toBe(
+        "invalid_value",
+      );
+      expect((await patch(id, 1, etag, { geometry: null })).body.error).toBe("invalid_geometry");
+    });
+
+    it("takes a save that changes nothing, where a trigger skips those", async () => {
+      const { id } = await trees({
+        after: `create trigger z_min before update on $T for each row
+          execute function suppress_redundant_updates_trigger()`,
+      });
+      await unlock(id);
+      expect((await patch(id, 1, await etagOf(id), { properties: { name: "Oak" } })).status).toBe(
+        200,
+      );
+    });
+  });
 });

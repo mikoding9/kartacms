@@ -57,6 +57,7 @@ export function tableEditingRoutes(editing: TableEditingService): Hono<AuthEnv> 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
 const COLUMN_REASONS = [
+  "missing",
   "feature_id",
   "primary_key",
   "generated",
@@ -81,6 +82,7 @@ const TableEditingSchema = named(
             "inherited",
             "has_rules",
             "row_security",
+            "columns_changed",
             "no_feature_id",
             "no_grant",
             "nothing_to_change",
@@ -100,7 +102,7 @@ const TableEditingSchema = named(
         editable: z.boolean(),
         reason: z.enum(COLUMN_REASONS).nullable().meta({
           description:
-            "Why it stays as it is: the feature id, part of the primary key, filled by PostgreSQL, referred to by another table, or not granted.",
+            "Why it stays as it is: not in the table any more, the feature id, part of the primary key, filled by PostgreSQL, referred to by another table, or not granted.",
         }),
       }),
     ),
@@ -177,6 +179,11 @@ export const tableEditingDocs: RouteDoc[] = [
     errors: [
       { status: 400, code: "invalid_body", when: "The body's shape." },
       ...layerErrors,
+      {
+        status: 409,
+        code: "table_busy",
+        when: "Another program holds the table. Locking never waits for it.",
+      },
       { status: 409, code: "cannot_unlock", when: "`problems` says what rules the table out." },
       {
         status: 409,
