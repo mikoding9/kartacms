@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Geometry } from "../api/types.ts";
-import { EditableMap, type EditSession } from "./EditableMap.tsx";
+import { EditableMap, type EditSession, historyKey } from "./EditableMap.tsx";
 import type { Editor, EditorOptions } from "./editing.ts";
 
 const fake = vi.hoisted(() => ({
@@ -33,12 +33,19 @@ vi.mock("./editing.ts", async (importOriginal) => {
       const editor = {
         setMode: vi.fn((next: string) => {
           mode = next;
-          options.onState?.({ mode: next as never, selected: false });
+          options.onState?.({
+            mode: next as never,
+            selected: false,
+            canUndo: false,
+            canRedo: false,
+          });
         }),
         mode: () => mode as never,
         load: vi.fn(() => fake.loadResult),
         geometry: vi.fn(() => null),
         removeSelected: vi.fn(() => true),
+        undo: vi.fn(() => true),
+        redo: vi.fn(() => true),
         stop: vi.fn(),
       } satisfies Editor;
       fake.starts.push({ options, editor });
@@ -111,8 +118,8 @@ describe("EditableMap", () => {
     );
     expect(screen.getByText(/Click the first corner or press Enter to finish/)).toBeInTheDocument();
 
-    options.onChange(polygon);
-    expect(onChange).toHaveBeenCalledWith(polygon);
+    options.onChange(polygon, true);
+    expect(onChange).toHaveBeenCalledWith(polygon, true);
   });
 
   it("offers every drawing tool on a generic layer and starts drawing a new feature", async () => {
@@ -137,6 +144,86 @@ describe("EditableMap", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Draw polygon" })).toBeDisabled();
+  });
+
+  describe("undo and redo (D-181)", () => {
+    async function start() {
+      const view = render(
+        <>
+          <input aria-label="Name" />
+          <input type="checkbox" aria-label="Tick" />
+          <div role="dialog">
+            <button type="button">In a dialog</button>
+          </div>
+          <EditableMap slug="parks" session={session()} />
+        </>,
+      );
+      await screen.findByText(/Drag a vertex/);
+      const { editor, options } = fake.starts[0] as (typeof fake.starts)[number];
+      return { view, editor, options };
+    }
+    /** Whether the browser's own undo was stopped. */
+    const press = (target: Element, key: string, init = {}) =>
+      !fireEvent.keyDown(target, { key, ctrlKey: true, ...init });
+
+    it("has buttons, off while there is no step", async () => {
+      const { editor, options } = await start();
+      const undo = screen.getByRole("button", { name: "Undo" });
+      const redo = screen.getByRole("button", { name: "Redo" });
+      expect(undo).toBeDisabled();
+      expect(redo).toBeDisabled();
+      act(() =>
+        options.onState?.({ mode: "select", selected: true, canUndo: true, canRedo: true }),
+      );
+      await userEvent.click(undo);
+      expect(editor.undo).toHaveBeenCalledTimes(1);
+      await userEvent.click(redo);
+      expect(editor.redo).toHaveBeenCalledTimes(1);
+    });
+
+    it("hears the keys anywhere but in text and dialogs", async () => {
+      const { view, editor } = await start();
+      expect(press(document.body, "z")).toBe(true);
+      expect(press(screen.getByLabelText("Tick"), "z")).toBe(true);
+      expect(editor.undo).toHaveBeenCalledTimes(2);
+      expect(press(document.body, "Z", { shiftKey: true })).toBe(true);
+      expect(press(document.body, "y")).toBe(true);
+      expect(editor.redo).toHaveBeenCalledTimes(2);
+
+      expect(press(screen.getByLabelText("Name"), "z")).toBe(false);
+      expect(press(screen.getByRole("button", { name: "In a dialog" }), "z")).toBe(false);
+      // Nor in the middle of a drag.
+      fireEvent.pointerDown(document.body);
+      expect(press(document.body, "z")).toBe(false);
+      fireEvent.pointerUp(document.body);
+      expect(editor.undo).toHaveBeenCalledTimes(2);
+
+      // Nothing to undo: the key stays the browser's.
+      vi.mocked(editor.undo).mockReturnValueOnce(false);
+      expect(press(document.body, "z")).toBe(false);
+
+      view.rerender(<EditableMap slug="parks" session={null} />);
+      expect(press(document.body, "z")).toBe(false);
+      expect(editor.undo).toHaveBeenCalledTimes(3);
+    });
+
+    it("knows its keys", () => {
+      const key = (key: string, mods = {}) =>
+        historyKey({
+          key,
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          altKey: false,
+          ...mods,
+        });
+      expect(key("z", { metaKey: true })).toBe("undo");
+      expect(key("Z", { metaKey: true, shiftKey: true })).toBe("redo");
+      expect(key("y", { ctrlKey: true })).toBe("redo");
+      expect(key("y", { metaKey: true })).toBeNull();
+      expect(key("z")).toBeNull();
+      expect(key("z", { ctrlKey: true, altKey: true })).toBeNull();
+    });
   });
 
   it("stops the editor when the session ends", async () => {

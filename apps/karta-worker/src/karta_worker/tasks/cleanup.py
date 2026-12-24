@@ -1,6 +1,6 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
-Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157 and D-177.
+Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177 and D-181.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -48,6 +48,9 @@ for none) and records its own job row of type ``cleanup`` with no layer.
 9. **Old webhook deliveries** (D-177): rows of ``karta.webhook_deliveries``
    made more than 30 days ago, but never one that is still to be sent. Skipped
    in a scoped run (tests).
+10. **Old edit history** (D-181): rows of ``karta.feature_edits`` older than
+   ``KARTA_EDIT_HISTORY_DAYS`` (365 by default; ``0`` keeps them forever), the
+   same way.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -100,6 +103,8 @@ SIGNED_URL_TTL_ENV = "KARTA_SIGNED_URL_TTL_SECONDS"
 DEFAULT_SIGNED_URL_TTL = 300
 AUDIT_RETENTION_ENV = "KARTA_AUDIT_RETENTION_DAYS"
 DEFAULT_AUDIT_RETENTION_DAYS = 365
+EDIT_HISTORY_ENV = "KARTA_EDIT_HISTORY_DAYS"
+DEFAULT_EDIT_HISTORY_DAYS = 365
 
 _DURATION = re.compile(r"^(\d+)\s*([smhd]?)$")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -205,6 +210,10 @@ DELETE_DELIVERIES_SQL = """
 DELETE FROM karta.webhook_deliveries
 WHERE status <> 'pending' AND created_at < now() - make_interval(days => %s)
 """
+# The edit history (D-181), as for the audit log. Its created_at is all the worker reads of it.
+DELETE_EDITS_SQL = (
+    "DELETE FROM karta.feature_edits WHERE created_at < now() - make_interval(days => %s)"
+)
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """
 NOT EXISTS (
@@ -265,6 +274,8 @@ class CleanupSettings:
     signed_url_ttl: int
     #: Days to keep audit events (D-145); None keeps them forever.
     audit_retention_days: int | None = DEFAULT_AUDIT_RETENTION_DAYS
+    #: Days to keep the edit history (D-181); None keeps it forever.
+    edit_history_days: int | None = DEFAULT_EDIT_HISTORY_DAYS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> CleanupSettings:
@@ -286,11 +297,13 @@ class CleanupSettings:
                 f"outlive both: set it to at least {floor}s (D-052)."
             )
         days = _seconds(env, AUDIT_RETENTION_ENV, DEFAULT_AUDIT_RETENTION_DAYS, 0, 36500)
+        edit_days = _seconds(env, EDIT_HISTORY_ENV, DEFAULT_EDIT_HISTORY_DAYS, 0, 36500)
         return cls(
             grace=grace,
             catalog_ttl=catalog_ttl,
             signed_url_ttl=signed_url_ttl,
             audit_retention_days=days or None,
+            edit_history_days=edit_days or None,
         )
 
 
@@ -369,6 +382,7 @@ def cleanup(
     only_assets: Sequence[uuid.UUID | str] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     audit_retention_days: int | None = None,
+    edit_history_days: int | None = None,
 ) -> dict[str, Any]:
     """Delete superseded builds, expired exports and orphaned files; returns the counts.
 
@@ -380,7 +394,8 @@ def cleanup(
     ``only_layers`` (their ``layer_id``). Tests use them so they never touch
     files they did not make. ``keep_going`` is asked before each item; when it
     says no, the run stops with ``complete: False``. ``audit_retention_days``
-    deletes older audit events (D-145), in an unscoped run only; None keeps them.
+    deletes older audit events (D-145) and ``edit_history_days`` older edits
+    (D-181), in an unscoped run only; None keeps them.
     """
     scoped = any(o is not None for o in (only_layers, only_exports, only_thumbnails, only_assets))
     layers = [str(i) for i in only_layers or []] if scoped else None
@@ -399,6 +414,7 @@ def cleanup(
         "asset_errors": 0,
         "deleted_audit_events": 0,
         "deleted_webhook_deliveries": 0,
+        "deleted_feature_edits": 0,
         "bytes": 0,
     }
 
@@ -485,6 +501,11 @@ def cleanup(
             return {**counts, "complete": False}
         with db.connect() as conn:
             counts["deleted_webhook_deliveries"] = delete_old_deliveries(conn)
+    if not scoped and edit_history_days:
+        if not keep_going():
+            return {**counts, "complete": False}
+        with db.connect() as conn:
+            counts["deleted_feature_edits"] = delete_old_feature_edits(conn, edit_history_days)
     return {**counts, "complete": True}
 
 
@@ -501,6 +522,14 @@ def delete_old_deliveries(conn: Any) -> int:
     deleted = conn.execute(DELETE_DELIVERIES_SQL, (WEBHOOK_DELIVERY_DAYS,)).rowcount
     if deleted:
         log.info("cleanup: deleted %d old webhook deliveries", deleted)
+    return deleted
+
+
+def delete_old_feature_edits(conn: Any, days: int) -> int:
+    """Delete feature edits older than ``days`` (D-181); returns how many."""
+    deleted = conn.execute(DELETE_EDITS_SQL, (days,)).rowcount
+    if deleted:
+        log.info("cleanup: deleted %d feature edits older than %d days", deleted, days)
     return deleted
 
 
@@ -803,6 +832,7 @@ def run(
             only_thumbnails=only_thumbnails,
             only_assets=only_assets,
             audit_retention_days=settings.audit_retention_days,
+            edit_history_days=settings.edit_history_days,
         )
         result = {k: v for k, v in outcome.items() if k != "complete"}
         if not outcome["complete"]:
@@ -823,7 +853,7 @@ def run(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
         "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
         "files (%d bytes, %d storage errors), "
-        "%d retired tables, %d audit events and %d webhook deliveries",
+        "%d retired tables, %d audit events, %d webhook deliveries and %d feature edits",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
@@ -836,6 +866,7 @@ def run(
         result["dropped_tables"],
         result["deleted_audit_events"],
         result["deleted_webhook_deliveries"],
+        result["deleted_feature_edits"],
     )
     return {"job_id": str(job_id), **result}
 
@@ -875,6 +906,7 @@ __all__ = [
     "cleanup_thumbnails",
     "delete_old_audit_events",
     "delete_old_deliveries",
+    "delete_old_feature_edits",
     "parse_asset_key",
     "parse_build_key",
     "parse_duration",

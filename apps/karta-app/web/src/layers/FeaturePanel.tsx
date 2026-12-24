@@ -4,7 +4,7 @@
  * copy it as GeoJSON, and Edit (the feature form, which also deletes). The
  * attributes show from the row at once; the geometry comes with the item.
  */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { LuCopy, LuPencil, LuX, LuZoomIn } from "react-icons/lu";
 import type { Geometry, ItemRow, LayerAttribute } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
@@ -45,6 +45,7 @@ export function FeaturePanel({
   onEdit,
   onZoom,
   onClose,
+  history,
   className,
 }: {
   feature: PanelFeature;
@@ -59,6 +60,8 @@ export function FeaturePanel({
   onEdit: () => void;
   onZoom: (() => void) | null;
   onClose: () => void;
+  /** The feature's own history (D-181), under its attributes. */
+  history?: ReactNode;
   className?: string;
 }) {
   const geometryType = feature.geometry?.type ?? feature.geometryType;
@@ -125,41 +128,44 @@ export function FeaturePanel({
         </div>
       </header>
       {feature.error && <p className="px-3 pt-2 text-xs text-red-700">{feature.error}</p>}
-      {feature.properties ? (
-        <dl className="grid min-h-0 grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 overflow-y-auto px-3 py-2 text-sm">
-          {attributes.map((attribute) => {
-            const field = fields.find((item) => item.name === attribute.name);
-            const shown = showValue(feature.properties?.[attribute.name], field);
-            return (
-              <div key={attribute.name} className="contents">
-                <dt
-                  className={cx(
-                    "truncate py-1 text-xs leading-5",
-                    !field?.label && "font-mono",
-                    attribute.name === featureId ? "text-primary-700" : "text-neutral-500",
-                  )}
-                  title={`${attribute.name} · ${attribute.type}`}
-                >
-                  {field?.label ?? attribute.name}
-                </dt>
-                <dd
-                  className={cx(
-                    "py-1 break-all whitespace-pre-wrap",
-                    shown.isNull ? "text-neutral-400 italic" : "text-neutral-900",
-                  )}
-                  title={shown.stored !== shown.whole ? shown.stored : undefined}
-                >
-                  <PanelValue key={shown.href} value={shown} />
-                </dd>
-              </div>
-            );
-          })}
-        </dl>
-      ) : feature.error ? null : (
-        <div className="flex justify-center py-6">
-          <Spinner label="Loading feature" />
-        </div>
-      )}
+      <div className="min-h-0 overflow-y-auto">
+        {feature.properties ? (
+          <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 px-3 py-2 text-sm">
+            {attributes.map((attribute) => {
+              const field = fields.find((item) => item.name === attribute.name);
+              const shown = showValue(feature.properties?.[attribute.name], field);
+              return (
+                <div key={attribute.name} className="contents">
+                  <dt
+                    className={cx(
+                      "truncate py-1 text-xs leading-5",
+                      !field?.label && "font-mono",
+                      attribute.name === featureId ? "text-primary-700" : "text-neutral-500",
+                    )}
+                    title={`${attribute.name} · ${attribute.type}`}
+                  >
+                    {field?.label ?? attribute.name}
+                  </dt>
+                  <dd
+                    className={cx(
+                      "py-1 break-all whitespace-pre-wrap",
+                      shown.isNull ? "text-neutral-400 italic" : "text-neutral-900",
+                    )}
+                    title={shown.stored !== shown.whole ? shown.stored : undefined}
+                  >
+                    <PanelValue key={shown.href} value={shown} />
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        ) : feature.error ? null : (
+          <div className="flex justify-center py-6">
+            <Spinner label="Loading feature" />
+          </div>
+        )}
+        {history}
+      </div>
     </section>
   );
 }

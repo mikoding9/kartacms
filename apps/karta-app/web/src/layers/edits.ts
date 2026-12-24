@@ -1,8 +1,9 @@
 /**
- * The edit log of a layer (D-128): `GET /api/layers/:id/edits`, managers only,
- * newest first, paged by an opaque cursor. Types live here until api/types.ts
- * has them.
+ * The edit log (D-128): a layer's, for who manages it, and one feature's own, for
+ * whoever may edit it (D-181); both newest first, paged by an opaque cursor. And
+ * restoring a feature from it: what a restore would do, then the restore.
  */
+import type { Item, LayerMode } from "../api/types.ts";
 
 /** A GeoJSON geometry, as the edit log stores it (WGS84). Kept loose: the card only compares it. */
 export interface EditGeometry {
@@ -25,12 +26,32 @@ export interface FeatureEdit {
   featureId: string;
   action: EditAction;
   /** Null once the user is deleted; their edits stay. */
-  user: { id: string; name: string; email: string } | null;
+  user: { id: string; name: string /** Only in the layer's history. */; email?: string } | null;
   createdAt: string;
   /** Null for an insert. */
   before: EditFeature | null;
   /** Null for a delete. */
   after: EditFeature | null;
+  /** False when the layer's data was replaced since. */
+  restorable: boolean;
+}
+
+/** `GET /api/layers/:id/edits/:editId/restore`: what a restore would do now. */
+export interface RestorePlan {
+  featureId: string;
+  action: EditAction;
+  laterEdits: number;
+  leftOut: string[];
+  /** Null when the feature is gone. */
+  etag: string | null;
+}
+
+/** `POST` to the same path. */
+export interface RestoreResult {
+  /** Null when the feature was removed. */
+  item: Item | null;
+  revision: number;
+  leftOut: string[];
 }
 
 export interface FeatureEditsPage {
@@ -45,6 +66,37 @@ export function editsUrl(layerId: string, cursor: string | null = null): string 
   const params = new URLSearchParams({ limit: String(EDITS_PAGE_SIZE) });
   if (cursor) params.set("cursor", cursor);
   return `/api/layers/${encodeURIComponent(layerId)}/edits?${params}`;
+}
+
+/** A panel is small: one feature's history comes in shorter pages. */
+export const FEATURE_EDITS_PAGE_SIZE = 10;
+
+export function featureEditsUrl(
+  layerId: string,
+  featureId: string | number,
+  cursor: string | null = null,
+): string {
+  const params = new URLSearchParams({ limit: String(FEATURE_EDITS_PAGE_SIZE) });
+  if (cursor) params.set("cursor", cursor);
+  return `/api/layers/${encodeURIComponent(layerId)}/items/${encodeURIComponent(String(featureId))}/edits?${params}`;
+}
+
+export const restoreUrl = (layerId: string, editId: string) =>
+  `/api/layers/${encodeURIComponent(layerId)}/edits/${encodeURIComponent(editId)}/restore`;
+
+/** When the map shows an edit depends on the mode (D-126). */
+export function tilesNote(mode: LayerMode): string {
+  if (mode === "cached") return "Map tiles update on the next load.";
+  if (mode === "published") return "The published tiles update after the rebuild finishes.";
+  return "";
+}
+
+export function restoredMessage(result: RestoreResult, mode: LayerMode): string {
+  const parts = ["Restored."];
+  if (result.leftOut.length > 0) parts.push(`Left out: ${result.leftOut.join(", ")}.`);
+  const note = tilesNote(mode);
+  if (note) parts.push(note);
+  return parts.join(" ");
 }
 
 export const EDIT_ACTION_LABEL: Record<EditAction, string> = {

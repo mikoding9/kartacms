@@ -455,11 +455,16 @@ export const instanceSettings = karta.table("instance_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
+
 /**
  * The edit log (D-128): one row per saved feature edit, written in the same
  * transaction as the edit. `before` and `after` are GeoJSON Features in WGS84
  * (null for an insert's before and a delete's after). Whoever manages the layer
- * reads it (D-169).
+ * reads it (D-169). The worker's cleanup deletes rows older than
+ * KARTA_EDIT_HISTORY_DAYS (D-181).
  */
 export const featureEditAction = karta.enum("feature_edit_action", ["insert", "update", "delete"]);
 
@@ -477,9 +482,17 @@ export const featureEdits = karta.table(
     userId: uuid("user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     before: jsonb("before"),
     after: jsonb("after"),
+    // What a restore needs beside `before` (D-181). The geometry before the edit as
+    // the table held it (EWKB): GeoJSON rounds it, changes its system and drops M.
+    beforeGeometry: bytea("before_geometry"),
+    // The table that was edited: after a replace the layer has another one, with
+    // other features behind the same ids.
+    sourceTable: text("source_table"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // For the cleanup.
+    index("feature_edits_created_idx").on(t.createdAt),
     index("feature_edits_layer_created_idx").on(t.layerId, t.createdAt),
     index("feature_edits_layer_feature_idx").on(t.layerId, t.featureId),
   ],
@@ -698,10 +711,6 @@ export const teamMembers = karta.table(
     index("team_members_user_id_idx").on(t.userId),
   ],
 );
-
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({
-  dataType: () => "bytea",
-});
 
 export const remoteProtocol = karta.enum("remote_protocol", [
   "xyz",

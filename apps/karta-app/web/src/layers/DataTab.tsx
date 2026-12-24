@@ -82,7 +82,9 @@ import {
   useMapShown,
   useSplit,
 } from "./dataPrefs.ts";
+import { restoredMessage, tilesNote } from "./edits.ts";
 import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.tsx";
+import { FeatureHistory } from "./FeatureHistory.tsx";
 import { FeaturePanel } from "./FeaturePanel.tsx";
 import { type FeatureRow, FeatureTable } from "./FeatureTable.tsx";
 import { FilterBar } from "./FilterBar.tsx";
@@ -139,10 +141,7 @@ const EDIT_BLOCK_REASON: Record<EditBlock, string> = {
 
 /** What the panel says after a save: when the map shows it depends on the mode (D-126). */
 export function savedMessage(action: SavedAction, mode: LayerMode): string {
-  const done = action === "delete" ? "Deleted." : "Saved.";
-  if (mode === "cached") return `${done} Map tiles update on the next load.`;
-  if (mode === "published") return `${done} The published tiles update after the rebuild finishes.`;
-  return done;
+  return `${action === "delete" ? "Deleted." : "Saved."} ${tilesNote(mode)}`.trim();
 }
 
 interface Selection {
@@ -368,9 +367,10 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
             geometryType: layer.geometryType,
             geometry: editItem?.geometry ?? null,
             draw: editing?.kind === "new",
-            onChange: (next) => {
+            onChange: (next, changed) => {
               const key = sessionKeyRef.current;
-              if (key) setDrawn({ key, geometry: next });
+              // Undone back to the start: there is no new geometry to save.
+              if (key) setDrawn(changed ? { key, geometry: next } : null);
             },
           },
     [sessionKey],
@@ -379,6 +379,11 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const onSaved = async (result: SavedResult) => {
     stopEdit();
     toast.success(savedMessage(result.action, layer.mode));
+    await showSaved(result);
+  };
+
+  /** After an edit or a restore: the feature as it is now, in the table and on the map. */
+  const showSaved = async (result: { item: Item | null }) => {
     setTilesVersion((current) => current + 1);
     if (result.item) {
       const item = result.item;
@@ -430,6 +435,20 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
             : null
         }
         onClose={() => setSelected(null)}
+        history={
+          canEdit && rowEditable === true && selected.id !== null ? (
+            <FeatureHistory
+              key={String(selected.id)}
+              layerId={layer.id}
+              featureId={selected.id}
+              fields={fields}
+              onRestored={(result) => {
+                toast.success(restoredMessage(result, layer.mode));
+                void showSaved(result);
+              }}
+            />
+          ) : null
+        }
         className={showMap ? "max-h-[45%] shrink-0" : "h-full"}
       />
     ) : null;

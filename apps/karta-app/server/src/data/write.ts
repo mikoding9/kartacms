@@ -19,10 +19,10 @@
  * row outside the read rule is answered exactly as one that is gone.
  *
  * After commit, a cached layer's purge or a published layer's rebuild is
- * enqueued (D-126).
+ * enqueued (D-126). The edit log and restoring from it are in history.ts.
  */
 import type { RowRule } from "@karta/job-types/row-rule";
-import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
@@ -49,6 +49,7 @@ import {
   invalidValue,
 } from "./edit-input.js";
 import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "./editable.js";
+import { createEditHistory, type EditHistory } from "./history.js";
 import {
   type EditScope,
   editableSql,
@@ -76,24 +77,6 @@ export interface Item {
   editable: boolean;
 }
 
-/** A GeoJSON Feature in WGS84, as the edit log keeps it (D-128). */
-export interface LoggedFeature {
-  type: "Feature";
-  id: string | number;
-  properties: Record<string, unknown>;
-  geometry: Geometry | null;
-}
-
-export interface EditJson {
-  id: string;
-  featureId: string;
-  action: "insert" | "update" | "delete";
-  user: { id: string; name: string; email: string } | null;
-  createdAt: string;
-  before: LoggedFeature | null;
-  after: LoggedFeature | null;
-}
-
 export interface EditInput {
   /** Only these attributes change on an update. */
   properties?: Record<string, unknown> | undefined;
@@ -103,7 +86,7 @@ export interface EditInput {
 
 export type EditUser = Pick<CurrentUser, "id" | "role" | "isAdmin" | "teams">;
 
-export interface FeatureEditService {
+export interface FeatureEditService extends EditHistory {
   /**
    * One item under the read rule, `editable` as `scope` says; undefined when
    * absent, outside the rule, or the id cannot be one.
@@ -141,25 +124,31 @@ export interface FeatureEditService {
     fid: string,
     etag: string | undefined,
   ): Promise<{ revision: number }>;
-  /** The layer's edit log, newest first (D-128). Admins only: the route checks. */
-  edits(
-    layerId: string,
-    page: { limit: number; cursor?: string | undefined },
-  ): Promise<{ edits: EditJson[]; next: string | null }>;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const layerNotFound = (id: string) =>
+export const layerNotFound = (id: string) =>
   new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
 export const itemNotFound = (fid: string) =>
   new ApiError(404, "item_not_found", `No feature with id ${fid} in this layer.`);
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export const conflict = (item: Item | null) =>
+  new ApiError(412, "edit_conflict", "Someone changed this feature since you opened it.", {
+    current: item,
+  });
+
+export const outOfScope = () =>
+  new ApiError(403, "out_of_scope", "The new values are outside the rows you may edit.");
+
+export const notEditable = () =>
+  new ApiError(403, "row_not_editable", "You can read this feature but not edit it.");
+
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type LayerRow = typeof schema.layers.$inferSelect;
 
 /** What a write needs to know, settled under the layer's lock. */
-interface WriteTarget {
+export interface WriteTarget {
   layer: LayerRow;
   src: Source;
   table: SQL;
@@ -170,8 +159,45 @@ interface WriteTarget {
   writeRule: RowRule | null;
 }
 
+/** A row as the edit log takes it, straight from PostgreSQL: JavaScript would round big numbers. */
+export interface LoggedRow {
+  /** The item's JSON text. */
+  item: string;
+  /** The geometry as the table holds it, hex EWKB (D-181). */
+  geometry: string | null;
+}
+
+/** An edit to log: a null `before` is an insert, a null `after` a delete. */
+export interface LoggedEdit {
+  action: "insert" | "update" | "delete";
+  before: LoggedRow | null;
+  after: string | null;
+}
+
+/** What history.ts uses of this service. */
+export interface EditTools {
+  target(tx: Tx, user: EditUser, layerId: string, use?: TargetUse): Promise<WriteTarget>;
+  write<T extends { revision: number; job?: JobRow | undefined }>(
+    work: (tx: Tx) => Promise<T>,
+  ): Promise<Omit<T, "job">>;
+  finish(
+    tx: Tx,
+    t: WriteTarget,
+    user: EditUser,
+    edit: LoggedEdit,
+  ): Promise<{ revision: number; job?: JobRow | undefined }>;
+  refusal(e: unknown, t: WriteTarget, properties: Record<string, unknown>): Promise<never>;
+}
+
+/**
+ * What the caller's rights are settled for: a `write`, which locks the layer;
+ * a `preview` of one, refused for the same reasons without the lock; or to
+ * `read` the history, also while the data is being replaced.
+ */
+export type TargetUse = "write" | "preview" | "read";
+
 /** The item JSON of the row `t`: id, properties, WGS84 geometry, etag, editable. */
-function itemSql(
+export function itemSql(
   target: { layer: RuleLayer; src: Source; id: { column: string } },
   scope: EditScope,
 ): SQL {
@@ -184,54 +210,47 @@ function itemSql(
 }
 
 /** A rule as a condition on `t`; `true` without one. */
-function ruleSql(rule: RowRule | null, layer: RuleLayer): SQL {
+export function ruleSql(rule: RowRule | null, layer: RuleLayer): SQL {
   return rule ? sql`(${compileRowRule(rule, layer)})` : sql`true`;
 }
 
 /** Whether the caller may edit the row `t`: within both rules. */
-function mayEditSql(t: Pick<WriteTarget, "layer" | "readRule" | "writeRule">): SQL {
+export function mayEditSql(t: Pick<WriteTarget, "layer" | "readRule" | "writeRule">): SQL {
   return sql`(${ruleSql(t.readRule, t.layer)} and ${ruleSql(t.writeRule, t.layer)})`;
 }
 
 /** The same for the new row, in RETURNING: null counts as outside. */
-function inScopeSql(t: Pick<WriteTarget, "layer" | "readRule" | "writeRule">): SQL {
+export function inScopeSql(t: Pick<WriteTarget, "layer" | "readRule" | "writeRule">): SQL {
   return sql`coalesce(${mayEditSql(t)}, false)`;
 }
 
-function feature(item: Item): LoggedFeature {
-  return { type: "Feature", id: item.id, properties: item.properties, geometry: item.geometry };
+/** The geometry of the row `t` as the table holds it, hex EWKB. */
+export function storedGeometrySql(src: Source): SQL {
+  return sql`encode(ST_AsEWKB(${src.geom}), 'hex')`;
+}
+
+/** An item's JSON text as the log's GeoJSON Feature, with the numbers exactly as they are. */
+function featureJsonb(item: string | null): SQL | null {
+  if (item === null) return null;
+  return sql`(select jsonb_build_object('type', 'Feature', 'id', i -> 'id',
+    'properties', i -> 'properties', 'geometry', i -> 'geometry')
+    from (select ${item}::jsonb as i) as s)`;
 }
 
 /** The JSON of a returned item: the driver may give json as text or as an object. */
-function parseItem(value: unknown): Item {
+export function parseItem(value: unknown): Item {
   return (typeof value === "string" ? JSON.parse(value) : value) as Item;
 }
 
-/** The edit log cursor: the newest row's (created_at as text, id). */
-function encodeEditCursor(createdAt: string, id: string): string {
-  return Buffer.from(JSON.stringify([createdAt, id])).toString("base64url");
+/** The id as the layer's key; 404 when it cannot be one. */
+export function keyOf(t: WriteTarget, fid: string): string {
+  const key = parseKey(t.id.kind, fid);
+  if (key === undefined) throw itemNotFound(fid);
+  return key;
 }
 
-function decodeEditCursor(text: string): [string, string] | undefined {
-  try {
-    const value = JSON.parse(Buffer.from(text, "base64url").toString("utf8")) as unknown;
-    if (
-      Array.isArray(value) &&
-      value.length === 2 &&
-      typeof value[0] === "string" &&
-      /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)?$/.test(
-        value[0],
-      ) &&
-      typeof value[1] === "string" &&
-      UUID.test(value[1])
-    ) {
-      return [value[0], value[1]];
-    }
-  } catch {
-    // Not a cursor.
-  }
-  return undefined;
-}
+export const etagRequired = () =>
+  new ApiError(428, "etag_required", "Send the feature's etag in If-Match.");
 
 export function createFeatureEditService(
   db: Db,
@@ -244,13 +263,15 @@ export function createFeatureEditService(
   const log = options.log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
 
   /** Locks the layer and settles who may write what (D-125); throws the refusals. */
-  async function target(tx: Tx, user: EditUser, layerId: string): Promise<WriteTarget> {
+  async function target(
+    tx: Tx,
+    user: EditUser,
+    layerId: string,
+    use: TargetUse = "write",
+  ): Promise<WriteTarget> {
+    const found = tx.select().from(schema.layers).where(eq(schema.layers.id, layerId));
     const [layer] = UUID.test(layerId)
-      ? await tx
-          .select()
-          .from(schema.layers)
-          .where(eq(schema.layers.id, layerId))
-          .for("no key update")
+      ? await (use === "write" ? found.for("no key update") : found)
       : [];
     if (!layer) throw layerNotFound(layerId);
     let readRule: RowRule | null = null;
@@ -292,7 +313,7 @@ export function createFeatureEditService(
     }
     const block = structuralEditBlock(layer, options.dataSchema);
     if (block) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
-    if ((await layersBeingReplaced(tx, [layer.id])).size > 0) {
+    if (use !== "read" && (await layersBeingReplaced(tx, [layer.id])).size > 0) {
       throw new ApiError(409, "replace_active", EDIT_BLOCK_MESSAGES.replace_active);
     }
     const id = featureIdInfo(layer);
@@ -432,17 +453,6 @@ export function createFeatureEditService(
     return row.in_scope ? conflict(parseItem(row.item)) : notEditable();
   }
 
-  const conflict = (item: Item | null) =>
-    new ApiError(412, "edit_conflict", "Someone changed this feature since you opened it.", {
-      current: item,
-    });
-
-  const outOfScope = () =>
-    new ApiError(403, "out_of_scope", "The new values are outside the rows you may edit.");
-
-  const notEditable = () =>
-    new ApiError(403, "row_not_editable", "You can read this feature but not edit it.");
-
   /**
    * Logs the edit, bumps the revision with the NOTIFY (D-126, D-128), and
    * records what keeps the layer's tiles fresh. Returns the revision and the
@@ -452,20 +462,21 @@ export function createFeatureEditService(
     tx: Tx,
     t: WriteTarget,
     user: EditUser,
-    edit: {
-      featureId: string | number;
-      action: "insert" | "update" | "delete";
-      before: Item | null;
-      after: Item | null;
-    },
+    edit: LoggedEdit,
   ): Promise<{ revision: number; job?: JobRow | undefined }> {
+    const geometry = edit.before?.geometry ?? null;
     await tx.insert(schema.featureEdits).values({
       layerId: t.layer.id,
-      featureId: String(edit.featureId),
+      featureId: sql`${edit.after ?? edit.before?.item}::jsonb ->> 'id'`,
       action: edit.action,
       userId: user.id,
-      before: edit.before ? feature(edit.before) : null,
-      after: edit.after ? feature(edit.after) : null,
+      before: featureJsonb(edit.before?.item ?? null),
+      after: featureJsonb(edit.after),
+      beforeGeometry: geometry === null ? null : sql`decode(${geometry}::text, 'hex')`,
+      sourceTable: t.layer.sourceTable,
+      // Under the layer's lock, so the log's order is the order of the edits; now()
+      // is when the transaction began, perhaps before it waited for another edit.
+      createdAt: sql`clock_timestamp()`,
     });
     const [bumped] = await tx
       .update(schema.layers)
@@ -501,15 +512,6 @@ export function createFeatureEditService(
     if (job) await options.jobs.enqueue(job);
     return result;
   }
-
-  function keyOf(t: WriteTarget, fid: string): string {
-    const key = parseKey(t.id.kind, fid);
-    if (key === undefined) throw itemNotFound(fid);
-    return key;
-  }
-
-  const etagRequired = () =>
-    new ApiError(428, "etag_required", "Send the feature's etag in If-Match.");
 
   return {
     scope(user, layer, catalog) {
@@ -551,14 +553,14 @@ export function createFeatureEditService(
         const geom = t.layer.geometryColumn as string;
         const columns = [...names.map((n) => sql.identifier(n)), sql.identifier(geom)];
         const values = [...names.map((n) => sql`r.${sql.identifier(n)}`), geometry];
-        let row: { item: unknown; in_scope: boolean } | undefined;
+        let row: { item: string; in_scope: boolean } | undefined;
         try {
           // The id column is left to its default (karta_fid's sequence).
           const result = await tx.transaction((sp) =>
-            sp.execute<{ item: unknown; in_scope: boolean }>(sql`
+            sp.execute<{ item: string; in_scope: boolean }>(sql`
               insert into ${t.table} as t (${sql.join(columns, sql`, `)})
               select ${sql.join(values, sql`, `)} from ${record(t, properties)} as r
-              returning ${itemSql(t, true)} as item, ${inScopeSql(t)} as in_scope
+              returning ${itemSql(t, true)}::text as item, ${inScopeSql(t)} as in_scope
             `),
           );
           row = result.rows[0];
@@ -569,10 +571,9 @@ export function createFeatureEditService(
         if (!row.in_scope) throw outOfScope();
         const item = parseItem(row.item);
         const done = await finish(tx, t, user, {
-          featureId: item.id,
           action: "insert",
           before: null,
-          after: item,
+          after: row.item,
         });
         return { item, ...done };
       });
@@ -597,15 +598,21 @@ export function createFeatureEditService(
         }
         const where = sql`t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
           and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}`;
-        let row: { before: unknown; item: unknown; in_scope: boolean } | undefined;
+        let row:
+          | { before: string; geometry: string | null; item: string; in_scope: boolean }
+          | undefined;
         try {
           const result = await tx.transaction((sp) =>
-            sp.execute<{ before: unknown; item: unknown; in_scope: boolean }>(sql`
-              with prior as (select ${itemSql(t, true)} as before from ${t.table} t where ${where})
+            sp.execute<NonNullable<typeof row>>(sql`
+              with prior as (
+                select ${itemSql(t, true)}::text as before, ${storedGeometrySql(t.src)} as geometry
+                from ${t.table} t where ${where}
+              )
               update ${t.table} as t set ${sql.join(sets, sql`, `)}
               from prior, ${record(t, properties)} as r
               where ${where}
-              returning prior.before as before, ${itemSql(t, true)} as item, ${inScopeSql(t)} as in_scope
+              returning prior.before, prior.geometry, ${itemSql(t, true)}::text as item,
+                ${inScopeSql(t)} as in_scope
             `),
           );
           row = result.rows[0];
@@ -616,10 +623,9 @@ export function createFeatureEditService(
         if (!row.in_scope) throw outOfScope();
         const item = parseItem(row.item);
         const done = await finish(tx, t, user, {
-          featureId: item.id,
           action: "update",
-          before: parseItem(row.before),
-          after: item,
+          before: { item: row.before, geometry: row.geometry },
+          after: row.item,
         });
         return { item, ...done };
       });
@@ -630,77 +636,18 @@ export function createFeatureEditService(
         const t = await target(tx, user, layerId);
         if (etag === undefined) throw etagRequired();
         const key = keyOf(t, fid);
-        const result = await tx.execute<{ item: unknown }>(sql`
+        const result = await tx.execute<{ item: string; geometry: string | null }>(sql`
           delete from ${t.table} as t
           where t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
             and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}
-          returning ${itemSql(t, true)} as item
+          returning ${itemSql(t, true)}::text as item, ${storedGeometrySql(t.src)} as geometry
         `);
         const row = result.rows[0];
         if (!row) throw await noMatch(tx, t, key);
-        const before = parseItem(row.item);
-        return finish(tx, t, user, {
-          featureId: before.id,
-          action: "delete",
-          before,
-          after: null,
-        });
+        return finish(tx, t, user, { action: "delete", before: row, after: null });
       });
     },
 
-    async edits(layerId, page) {
-      const [layer] = UUID.test(layerId)
-        ? await db
-            .select({ id: schema.layers.id })
-            .from(schema.layers)
-            .where(eq(schema.layers.id, layerId))
-        : [];
-      if (!layer) throw layerNotFound(layerId);
-      const e = schema.featureEdits;
-      let after: SQL | undefined;
-      if (page.cursor !== undefined) {
-        const cursor = decodeEditCursor(page.cursor);
-        if (!cursor) throw new ApiError(400, "invalid_cursor", "The cursor is not valid.");
-        const [at, id] = cursor;
-        const atSql = sql`${at}::timestamptz`;
-        after = or(lt(e.createdAt, atSql), and(eq(e.createdAt, atSql), lt(e.id, id)));
-      }
-      const rows = await db
-        .select({
-          id: e.id,
-          featureId: e.featureId,
-          action: e.action,
-          createdAt: e.createdAt,
-          at: sql<string>`${e.createdAt}::text`,
-          before: e.before,
-          after: e.after,
-          userId: schema.users.id,
-          userName: schema.users.name,
-          userEmail: schema.users.email,
-        })
-        .from(e)
-        .leftJoin(schema.users, eq(schema.users.id, e.userId))
-        .where(and(eq(e.layerId, layer.id), after))
-        .orderBy(desc(e.createdAt), desc(e.id))
-        .limit(page.limit + 1);
-      const more = rows.length > page.limit;
-      const shown = rows.slice(0, page.limit);
-      const last = shown[shown.length - 1];
-      return {
-        edits: shown.map((r) => ({
-          id: r.id,
-          featureId: r.featureId,
-          action: r.action,
-          user:
-            r.userId !== null && r.userName !== null && r.userEmail !== null
-              ? { id: r.userId, name: r.userName, email: r.userEmail }
-              : null,
-          createdAt: r.createdAt.toISOString(),
-          before: (r.before ?? null) as LoggedFeature | null,
-          after: (r.after ?? null) as LoggedFeature | null,
-        })),
-        next: more && last ? encodeEditCursor(last.at, last.id) : null,
-      };
-    },
+    ...createEditHistory(db, { target, write, finish, refusal }, options.dataSchema),
   };
 }

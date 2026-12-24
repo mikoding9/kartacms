@@ -71,6 +71,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   test: { label: "Sent a test", tone: "gray" },
   resend: { label: "Sent again", tone: "blue" },
   stop: { label: "Turned off after failing", tone: "red" },
+  restore: { label: "Restored", tone: "green" },
   revoke: { label: "Revoked", tone: "red" },
   link: { label: "Made an invite or reset link", tone: "amber" },
   sign_in: { label: "Signed in", tone: "gray" },
@@ -95,6 +96,7 @@ const ENTITY_TYPES: Record<string, string> = {
   permission: "Permission",
   webhook: "Webhook",
   webhook_delivery: "Webhook message",
+  feature: "Feature",
 };
 
 export const actionLabel = (action: string) => ACTIONS[action]?.label ?? action.replace(/_/g, " ");

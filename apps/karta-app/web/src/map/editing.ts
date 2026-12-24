@@ -12,6 +12,9 @@
  *   midpoint to add one, or drag the whole shape.
  * - What comes out is GeoJSON in WGS84; a single part is sent as a single
  *   geometry and the server makes it multi when the column is (D-125).
+ * - Undo and redo (D-181) are terra-draw's: point by point while a line or
+ *   polygon is drawn, then by finished change. `load` starts a new history. The
+ *   keys are EditableMap's, because terra-draw hears them only on the map itself.
  * - A geometry terra-draw refuses (3D coordinates, an invalid ring, a nested
  *   collection) cannot be reshaped: `load` says so and the editor stays empty.
  */
@@ -226,16 +229,29 @@ export interface Editor {
   geometry(): Geometry | null;
   /** Removes the selected shape; false when none is selected. */
   removeSelected(): boolean;
+  /** One step back or forward; false when there is none. */
+  undo(): boolean;
+  redo(): boolean;
   stop(): void;
+}
+
+export interface EditorState {
+  mode: EditorMode;
+  selected: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 export interface EditorOptions {
   /** The layer's geometry type, e.g. `MultiPolygon` or `Geometry`. */
   geometryType: string | null;
-  /** After every change the user makes, with the geometry as it is now. */
-  onChange: (geometry: Geometry | null) => void;
-  /** When the mode or the selection changes. */
-  onState?: (state: { mode: EditorMode; selected: boolean }) => void;
+  /**
+   * After every change the user makes, with the geometry as it is now, and
+   * whether it differs from the one loaded (not when all is undone).
+   */
+  onChange: (geometry: Geometry | null, changed: boolean) => void;
+  /** When the mode, the selection or what can be undone changes. */
+  onState?: (state: EditorState) => void;
 }
 
 const COLOR = MAP_HIGHLIGHT as `#${string}`;
@@ -256,7 +272,20 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
     TerraDrawPointMode,
     TerraDrawPolygonMode,
     TerraDrawSelectMode,
+    TerraDrawModeUndoRedo,
+    TerraDrawSessionUndoRedo,
   } = terra;
+  /**
+   * The steps within the line or polygon being drawn. terra-draw redoes one only
+   * while drawing, but undoing the first point ends that; its points can still
+   * come back.
+   */
+  class DrawingSteps extends TerraDrawModeUndoRedo {
+    override canRedo() {
+      return this.redoSize() > 0;
+    }
+  }
+  const drawing = new DrawingSteps();
   const reshape = {
     feature: {
       draggable: true,
@@ -265,6 +294,7 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
   };
   const draw = new TerraDraw({
     adapter: new adapterModule.TerraDrawMapLibreGLAdapter({ map, prefixId: "karta-edit" }),
+    undoRedo: { modeLevel: drawing, sessionLevel: new TerraDrawSessionUndoRedo() },
     modes: [
       new TerraDrawSelectMode({
         flags: {
@@ -307,17 +337,60 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
   const shapes = () =>
     snapshot().filter((feature) => drawnParts([feature]).length === 1) as StoreFeature[];
   const current = () => fromParts(drawnParts(snapshot()));
-  const state = () =>
-    options.onState?.({ mode: draw.getMode() as EditorMode, selected: selected !== null });
+  let told = "";
+  const state = () => {
+    if (stopped || loading) return;
+    const now: EditorState = {
+      mode: draw.getMode() as EditorMode,
+      selected: selected !== null,
+      canUndo: draw.canUndo(),
+      canRedo: drawing.canRedo() || draw.canRedo(),
+    };
+    const key = JSON.stringify(now);
+    if (key === told) return;
+    told = key;
+    options.onState?.(now);
+  };
   // terra-draw reports its guide features too (selecting adds vertex handles): pass on
   // only changes to the shapes themselves.
   let last = "null";
+  let loaded = "null";
   const emit = () => {
     const geometry = current();
     const key = JSON.stringify(geometry);
     if (key === last) return;
     last = key;
-    options.onChange(geometry);
+    options.onChange(geometry, key !== loaded);
+  };
+
+  /** Undoes or redoes one step, and leaves the shape it changed selected as before. */
+  const step = (move: () => boolean): boolean => {
+    if (stopped) return false;
+    const before = selected;
+    let moved = false;
+    // terra-draw takes a shape away and puts it back: only the result is told.
+    loading = true;
+    try {
+      moved = move();
+      // A drawing that replaced the old shape is two steps for terra-draw, one here.
+      if (moved && !collect && shapes().length > 1) move();
+      const now = shapes();
+      // A shape put back from when it was selected only looks selected.
+      const marked = now.find((s) => s.properties.selected && s.id !== selected)?.id;
+      let target = marked;
+      if (target === undefined && selected === null && draw.getMode() === "select") {
+        target = (now.length === 1 ? now[0] : now.find((s) => s.id === before))?.id;
+      }
+      if (target !== undefined) {
+        if (draw.getMode() !== "select") draw.setMode("select");
+        draw.selectFeature(target);
+      }
+    } finally {
+      loading = false;
+    }
+    if (moved) emit();
+    state();
+    return moved;
   };
 
   draw.start();
@@ -334,7 +407,10 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
   draw.on("change", (_ids, type) => {
     if (loading || stopped || type === "styling") return;
     emit();
+    state();
   });
+  // Each point placed, moved back or brought back.
+  draw.on("history", state);
   draw.on("finish", (id, context) => {
     if (stopped || context.action !== "draw") return;
     // One shape per feature unless the column collects parts: a new drawing replaces the old.
@@ -384,7 +460,10 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
         return true;
       } finally {
         loading = false;
+        // The geometry as loaded is where undo ends.
+        draw.clearUndoRedoHistory();
         last = JSON.stringify(current());
+        loaded = last;
         state();
       }
     },
@@ -399,6 +478,9 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
       state();
       return true;
     },
+    undo: () => step(() => draw.undo()),
+    // The drawing's own steps are always newer than those of finished changes.
+    redo: () => step(() => (drawing.canRedo() ? drawing.redo() : draw.redo())),
     stop() {
       if (stopped) return;
       stopped = true;

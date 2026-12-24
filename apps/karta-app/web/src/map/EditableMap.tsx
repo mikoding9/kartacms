@@ -2,12 +2,20 @@
  * The Data tab's preview with an edit mode (D-129). Without an edit session it is
  * a LayerMap. With one, terra-draw starts on the map (map/editing.ts, imported
  * only then), loads the feature's geometry and shows a toolbar: Select and
- * reshape, and a Draw tool per shape the layer holds. Every change goes to
- * `session.onChange`; saving and cancelling belong to the feature form beside it.
+ * reshape, a Draw tool per shape the layer holds, and Undo and Redo, which also
+ * have their usual keys (D-181). Every change goes to `session.onChange`; saving and cancelling belong to the feature form beside it.
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { LuMapPin, LuMousePointer2, LuPenLine, LuPentagon, LuTrash2 } from "react-icons/lu";
+import {
+  LuMapPin,
+  LuMousePointer2,
+  LuPenLine,
+  LuPentagon,
+  LuRedo2,
+  LuTrash2,
+  LuUndo2,
+} from "react-icons/lu";
 import type { Geometry } from "../api/types.ts";
 import { Alert, IconButton, Spinner, Toggle, ToggleGroup, Tooltip } from "../ui/index.tsx";
 import {
@@ -15,6 +23,7 @@ import {
   drawModes,
   type Editor,
   type EditorMode,
+  type EditorState,
   geometryFamily,
   startEditor,
 } from "./editing.ts";
@@ -31,7 +40,8 @@ export interface EditSession {
   geometry: Geometry | null;
   /** Start with the first drawing tool (a new feature) instead of selecting the shape. */
   draw: boolean;
-  onChange: (geometry: Geometry | null) => void;
+  /** `changed` is false once every change is undone. */
+  onChange: (geometry: Geometry | null, changed: boolean) => void;
 }
 
 const DRAW_LABEL: Record<DrawMode, string> = {
@@ -59,6 +69,30 @@ type EditorStatus =
   | { kind: "ready"; reshapable: boolean }
   | { kind: "error"; message: string };
 
+const INITIAL: EditorState = { mode: "select", selected: false, canUndo: false, canRedo: false };
+
+/** Undo or redo, from a key press; null for any other. Ctrl+Y redoes too. */
+export function historyKey(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): "undo" | "redo" | null {
+  if (event.altKey || event.ctrlKey === event.metaKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === "z") return event.shiftKey ? "redo" : "undo";
+  return key === "y" && event.ctrlKey && !event.shiftKey ? "redo" : null;
+}
+
+const NOT_TEXT = ["button", "checkbox", "color", "file", "radio", "range", "reset", "submit"];
+
+/** Whether the keys belong to what has the focus: text has its own undo, a dialog is in front. */
+function keepsKeys(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest("[role=dialog], [role=alertdialog]")) return true;
+  const field = target.closest("input, textarea, select, [contenteditable]");
+  if (!field) return false;
+  if (field instanceof HTMLInputElement) return !NOT_TEXT.includes(field.type);
+  return field.getAttribute("contenteditable") !== "false";
+}
+
 export function EditableMap({
   slug,
   highlight,
@@ -75,8 +109,7 @@ export function EditableMap({
 } & Pick<LayerMapProps, "hover" | "onFeatureClick" | "onViewChange">) {
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [status, setStatus] = useState<EditorStatus>({ kind: "idle" });
-  const [mode, setMode] = useState<EditorMode>("select");
-  const [selected, setSelected] = useState(false);
+  const [{ mode, selected, canUndo, canRedo }, setState] = useState<EditorState>(INITIAL);
   const editorRef = useRef<Editor | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -92,13 +125,12 @@ export function EditableMap({
     let cancelled = false;
     let editor: Editor | null = null;
     setStatus({ kind: "loading" });
+    setState(INITIAL);
     startEditor(map, {
       geometryType: current.geometryType,
-      onChange: (geometry) => sessionRef.current?.onChange(geometry),
+      onChange: (geometry, changed) => sessionRef.current?.onChange(geometry, changed),
       onState: (state) => {
-        if (cancelled) return;
-        setMode(state.mode);
-        setSelected(state.selected);
+        if (!cancelled) setState(state);
       },
     }).then(
       (started) => {
@@ -129,6 +161,34 @@ export function EditableMap({
   const modes = session ? drawModes(geometryFamily(session.geometryType)) : [];
   const ready = status.kind === "ready";
   const canDraw = ready && status.reshapable;
+
+  // On the window: the focus is on the map, on a toolbar button, or nowhere.
+  useEffect(() => {
+    if (!canDraw) return;
+    let pressed = false;
+    const down = () => {
+      pressed = true;
+    };
+    const up = () => {
+      pressed = false;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const move = historyKey(event);
+      // Not in the middle of a drag: the shape under the pointer would be swapped.
+      if (!move || pressed || event.defaultPrevented || keepsKeys(event.target)) return;
+      if (editorRef.current?.[move]()) event.preventDefault();
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [canDraw]);
 
   return (
     <div className="relative h-full">
@@ -183,6 +243,24 @@ export function EditableMap({
               className="size-8 text-neutral-700"
             >
               <LuTrash2 aria-hidden className="size-4" />
+            </IconButton>
+            <IconButton
+              label="Undo"
+              aria-keyshortcuts="Control+Z Meta+Z"
+              disabled={!canDraw || !canUndo}
+              onClick={() => editorRef.current?.undo()}
+              className="size-8 text-neutral-700"
+            >
+              <LuUndo2 aria-hidden className="size-4" />
+            </IconButton>
+            <IconButton
+              label="Redo"
+              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+              disabled={!canDraw || !canRedo}
+              onClick={() => editorRef.current?.redo()}
+              className="size-8 text-neutral-700"
+            >
+              <LuRedo2 aria-hidden className="size-4" />
             </IconButton>
             {status.kind === "loading" && (
               <Spinner className="size-4" label="Loading drawing tools" />

@@ -42,6 +42,14 @@ vi.mock("terra-draw", () => {
     stop() {
       this.started = false;
     }
+    // Undo itself is tested with the real terra-draw (undoRedo.test.ts).
+    canUndo() {
+      return false;
+    }
+    canRedo() {
+      return false;
+    }
+    clearUndoRedoHistory() {}
     setMode(mode: string) {
       this.mode = mode;
     }
@@ -95,6 +103,12 @@ vi.mock("terra-draw", () => {
     };
   return {
     TerraDraw: FakeDraw,
+    TerraDrawModeUndoRedo: class {
+      redoSize() {
+        return 0;
+      }
+    },
+    TerraDrawSessionUndoRedo: class {},
     TerraDrawSelectMode: mode("select"),
     TerraDrawPointMode: mode("point"),
     TerraDrawLineStringMode: mode("linestring"),
@@ -292,7 +306,7 @@ describe("startEditor", () => {
     draw.emit("finish", "new", { action: "draw", mode: "linestring" });
     expect([...draw.features.keys()]).toEqual(["new"]);
     expect(draw.mode).toBe("select");
-    expect(onChange).toHaveBeenLastCalledWith(drawn.geometry);
+    expect(onChange).toHaveBeenLastCalledWith(drawn.geometry, true);
   });
 
   it("collects drawn parts on a multi column, and removes the selected one", async () => {
@@ -315,18 +329,26 @@ describe("startEditor", () => {
       draw.emit("finish", id, { action: "draw", mode: "point" });
     }
     expect(draw.mode).toBe("point");
-    expect(onChange).toHaveBeenLastCalledWith({
-      type: "MultiPoint",
-      coordinates: [
-        [1, 1],
-        [2, 2],
-      ],
-    });
+    expect(onChange).toHaveBeenLastCalledWith(
+      {
+        type: "MultiPoint",
+        coordinates: [
+          [1, 1],
+          [2, 2],
+        ],
+      },
+      true,
+    );
 
     expect(editor.removeSelected()).toBe(false);
     draw.emit("select", "a");
-    expect(onState).toHaveBeenLastCalledWith({ mode: "point", selected: true });
+    expect(onState).toHaveBeenLastCalledWith({
+      mode: "point",
+      selected: true,
+      canUndo: false,
+      canRedo: false,
+    });
     expect(editor.removeSelected()).toBe(true);
-    expect(onChange).toHaveBeenLastCalledWith({ type: "Point", coordinates: [2, 2] });
+    expect(onChange).toHaveBeenLastCalledWith({ type: "Point", coordinates: [2, 2] }, true);
   });
 });
