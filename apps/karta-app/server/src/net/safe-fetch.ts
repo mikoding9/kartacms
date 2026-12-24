@@ -587,11 +587,13 @@ function createCore(core: CoreOptions): Core {
         const pieces = source[Symbol.asyncIterator]();
         let total = 0;
         // Of waiting for the server: what the reader does meanwhile isn't its fault.
+        // Nor is the time before the first piece, when the file is being made:
+        // `hear` limits that.
         let waitedMs = 0;
         for (;;) {
           const asked = performance.now();
           const piece = await hear(pieces.next() as Promise<IteratorResult<Buffer>>);
-          waitedMs += performance.now() - asked;
+          if (total > 0) waitedMs += performance.now() - asked;
           if (piece.done) return;
           total += piece.value.length;
           if (total > core.maxBytes) throw tooLarge();

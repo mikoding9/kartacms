@@ -100,6 +100,8 @@ const running = () =>
   new ApiError(409, "schedule_running", "A run is under way. Wait until it ends.");
 
 const notAllowed = (message: string) => new ApiError(422, "url_not_allowed", message);
+const unreachable = () =>
+  notAllowed("The server can't find this address, or isn't allowed to reach it.");
 
 const invalidHeader = (message: string) => new ApiError(400, "invalid_header", message);
 
@@ -186,7 +188,7 @@ export function createScheduleService(
       if (!(e instanceof OutboundError)) throw e;
       // One answer for both, so that nobody can ask which internal names exist.
       if (e.code === "blocked_address" || e.code === "network") {
-        throw notAllowed("The server can't find this address, or isn't allowed to reach it.");
+        throw unreachable();
       }
       throw notAllowed(e.message);
     }
@@ -201,7 +203,10 @@ export function createScheduleService(
       await options.downloader.check(url, { byAdmin: false });
       return true;
     } catch (e) {
-      if (e instanceof OutboundError) return false;
+      if (e instanceof OutboundError && e.code === "blocked_address") return false;
+      // Anything else, such as no answer from the DNS, says nothing of where it
+      // leads, so it must not count as an approval.
+      if (e instanceof OutboundError) throw unreachable();
       throw e;
     }
   }

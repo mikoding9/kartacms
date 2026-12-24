@@ -13,13 +13,14 @@ import { setupDatabase } from "../db/setup.js";
 import { advisoryLock, SCHEDULE_LOCK_KEY } from "../maintenance.js";
 import { parseAllowPrivate } from "../net/addresses.js";
 import { createDownloader } from "../net/safe-fetch.js";
+import { OutboundError } from "../net/types.js";
 import { createSecretBox } from "../secrets.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { PART_SIZE } from "../uploads/service.js";
 import { type ScheduleRunner, type ScheduleRunnerOptions, startSchedules } from "./runner.js";
-import type { ScheduleFailure, ScheduleJson } from "./service.js";
+import { createScheduleService, type ScheduleFailure, type ScheduleJson } from "./service.js";
 
 const SECRET = "Bearer s3cr3t-value";
 const secrets = createSecretBox({ key: Buffer.alloc(32, 7) });
@@ -733,6 +734,24 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       await sql("delete from karta.uploads where id = any($1)", [[...kept, pending]]);
     });
 
+    it("keeps the file when the layer is deleted without it", async () => {
+      const id = await newLayer();
+      const file = randomUUID();
+      await sql(
+        `insert into karta.uploads (id, storage_key, filename, size, content_type, status, schedule_layer_id)
+         values ($1, $2, 'a.geojson', 1, 'x', 'done', $3)`,
+        [file, `uploads/${file}/a.geojson`, id],
+      );
+      await sql("update karta.layers set upload_id = $1 where id = $2", [file, id]);
+      await newSchedule(id, { next_run_at: null });
+      await api.registry.remove(id, null);
+      await sql("update karta.jobs set status = 'succeeded' where upload_id = $1", [file]);
+      expect(await api.uploads.deleteLeftScheduled()).toBe(0);
+      expect(
+        await sql("select schedule_layer_id from karta.uploads where id = $1", [file]),
+      ).toEqual([{ schedule_layer_id: null }]);
+    });
+
     it("goes on after the person who set it is gone", async () => {
       const id = await newLayer();
       const gone = await addPerson(testDb, `Gus${randomUUID()}`, "admin");
@@ -1061,6 +1080,20 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(await byAdmin()).toBe(false);
       expect((await put(manager, id, setHeader)).status).toBe(200);
       await put(manager, id, { url });
+      // Nor does a lookup that fails between the two checks approve one.
+      let asked = 0;
+      const shaky = createScheduleService(db, {
+        downloader: {
+          check: async () => {
+            asked += 1;
+            if (asked > 1) throw new OutboundError("network", "no answer");
+          },
+        } as never,
+        secrets,
+      });
+      const input = { url: "https://other.example/a", every: "day", enabled: true } as never;
+      await expect(shaky.set(id, input, admin)).rejects.toMatchObject({ code: "url_not_allowed" });
+      expect((await row(id)).url).toBe(url);
       // Nor does an admin approve someone else's address by moving the time.
       await put(admin, id, { url, atHour: 5 });
       await put(admin, id, { header: { name: "X-Key", value: "v" } });

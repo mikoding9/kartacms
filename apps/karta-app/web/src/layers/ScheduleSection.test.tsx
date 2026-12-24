@@ -139,6 +139,19 @@ describe("Keep up to date (D-176)", () => {
     expect(body).not.toHaveProperty("header");
   });
 
+  it("doesn't say the old data is kept when only the build failed", async () => {
+    setup(
+      schedule({
+        failures: 1,
+        lastStatus: "failed",
+        lastError: "The new data is loaded, but its tiles could not be built: No memory.",
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("tiles could not be built");
+    expect(alert).not.toHaveTextContent("keeps the data it had");
+  });
+
   it("puts a refused address on its field and keeps the dialog open", async () => {
     setup(schedule(), {
       [`PUT ${PATH}`]: {

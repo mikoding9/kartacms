@@ -270,6 +270,8 @@ function ScheduleDetails({
 }) {
   const { lastStatus, lastRunAt, jobId, failures } = schedule;
   const local = localTimeText(schedule);
+  // The data was replaced and only the build after it failed (the runner's words).
+  const loaded = schedule.lastError?.startsWith("The new data is loaded") ?? false;
   // A run that found nothing new has no job: `jobId` is then an earlier run's, if any.
   const jobLink = jobId && lastStatus !== "unchanged" && (
     <Link href={`/jobs/${jobId}`} className="text-link hover:underline">
@@ -281,7 +283,9 @@ function ScheduleDetails({
       {schedule.stopped ? (
         <Alert title={`Stopped after ${failures} failures in a row`}>
           {schedule.lastError && <p className="break-words">{schedule.lastError}</p>}
-          <p className="mt-1">The layer keeps the data it had. Fix the cause, then turn it on.</p>
+          <p className="mt-1">
+            {!loaded && "The layer keeps the data it had. "}Fix the cause, then turn it on.
+          </p>
           <div className="mt-2">
             <Button onClick={onTurnOn} disabled={busy}>
               Turn on again
@@ -292,7 +296,7 @@ function ScheduleDetails({
         lastStatus === "failed" && (
           <Alert title={failures > 1 ? `The last ${failures} runs failed` : "The last run failed"}>
             {schedule.lastError && <p className="break-words">{schedule.lastError}</p>}
-            <p className="mt-1">The layer keeps the data it had.</p>
+            {!loaded && <p className="mt-1">The layer keeps the data it had.</p>}
           </Alert>
         )
       )}

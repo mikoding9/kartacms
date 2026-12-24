@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
@@ -887,6 +887,16 @@ export function createLayerRegistry(
           }
         }
         if (uploadId !== undefined && layer.uploadId !== uploadId) throw uploadChanged();
+        if (uploadId === undefined && layer.uploadId !== null) {
+          // The person keeps the file: from now on it is an upload like any
+          // other, not one that maintenance deletes with its schedule (D-176).
+          await tx
+            .update(schema.uploads)
+            .set({ scheduleLayerId: null })
+            .where(
+              and(eq(schema.uploads.id, layer.uploadId), isNotNull(schema.uploads.scheduleLayerId)),
+            );
+        }
         // The layer's builds outlive it (their layer_id becomes null), superseded
         // now: cleanup removes the files only after the grace period from this
         // moment, when no replica or signed URL can still reach them (D-081).

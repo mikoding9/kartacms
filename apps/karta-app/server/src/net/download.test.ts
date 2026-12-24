@@ -290,6 +290,12 @@ describe("download", () => {
       code: "too_slow",
       message: expect.stringMatching(/10 KB a second/),
     });
+    // Nor does the time between the headers and the first piece.
+    routes.set("/made", (_, res) => {
+      res.flushHeaders();
+      setTimeout(() => res.end("made"), 200);
+    });
+    expect(await make().download(`${base}/made`, init({ slowest }), read)).toBe("made");
     // The time before the first byte, when the file is being made, doesn't count.
     routes.set("/late", (_, res) => {
       setTimeout(() => {
