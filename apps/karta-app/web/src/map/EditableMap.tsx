@@ -205,11 +205,11 @@ export function EditableMap({
         onViewChange={onViewChange}
       />
       {session && (
-        <div className="absolute right-2 bottom-8 left-2 z-10 flex flex-col items-start gap-2 sm:right-auto sm:max-w-md">
+        <div className="absolute right-2 bottom-8 left-2 pointer-events-none z-10 flex flex-col items-start gap-2 sm:right-auto sm:max-w-md">
           <div
             role="toolbar"
             aria-label="Edit geometry"
-            className="flex flex-wrap items-center gap-1 rounded-md bg-surface/95 p-1 shadow"
+            className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md bg-surface/95 p-1 shadow"
           >
             {/* One tool at a time (Base UI ToggleGroup); the editor reports the mode back. */}
             <ToggleGroup
