@@ -200,6 +200,11 @@ describe("NotificationBell (D-145)", () => {
       }
     });
     expect(asked()).toBe(before);
+    // Another routine job may take an old failure off the list: no toast, but a new list.
+    const reload = { type: "vector_ingest", createdBy: null, status: "succeeded", routine: true };
+    act(() => source.emit("job", jobEvent({ ...reload, id: "r1" })));
+    await vi.waitFor(() => expect(asked()).toBe(before + 1));
+    expect(screen.queryByText("Vector ingest finished")).toBeNull();
     act(() => source.emit("job", jobEvent({ ...photo, id: "p4", status: "failed" })));
     expect(await findToast("Photo or PDF failed")).toBeInTheDocument();
     expect(screen.queryByText("Photo or PDF finished")).toBeNull();

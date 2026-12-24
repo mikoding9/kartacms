@@ -264,6 +264,8 @@ export async function uploadFile(
       const count = typeof error.details.count === "number" ? error.details.count : 0;
       const agreed = await Promise.race([ask(count), whenAborted(inner.signal)]);
       if (!agreed) throw error;
+      // Cancelled while the refusal was on its way: an answer already given doesn't count.
+      if (inner.signal.aborted) throw abortError();
       body.dropAttachments = true;
       return await complete();
     }

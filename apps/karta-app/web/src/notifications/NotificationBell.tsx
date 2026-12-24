@@ -236,9 +236,11 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
     if (hasJobs) void schedules.mutate();
-    // Not in the list either: a feature's form shows its files itself.
-    if (event.routine) return;
+    // A feature's form shows its files itself, and the list leaves them out.
+    if (event.routine && event.type === "attachment_process") return;
+    // For a routine job too: a retry that went well takes its failure off the list.
     void mutate();
+    if (event.routine) return;
     if (event.createdBy !== user.id || toasted.has(event.id)) return;
     toasted.add(event.id);
     // Already looking at it: the page shows the outcome.
