@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "attachment_import.schema.json",
+  "title": "AttachmentImportJob",
+  "description": "Payload of the second task of an import of photos: add the matched files of its zip to their features, by the rules of one file (D-187, D-190). Carries ids only (D-061).",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "import_id": {
+      "description": "The id of the row in karta.attachment_imports.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["job_id", "import_id"],
+  "additionalProperties": false
+}

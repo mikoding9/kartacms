@@ -569,10 +569,17 @@ export const attachments = karta.table(
     }),
     // It went with its feature, and comes back with it (D-181).
     deletedWithFeature: boolean("deleted_with_feature").notNull().default(false),
+    // SHA-256 of the file as it came, in hex, by the worker: an import skips what is there.
+    contentHash: text("content_hash"),
+    // The import that added it (D-190); null: a person did, or the import is forgotten.
+    importId: uuid("import_id").references((): AnyPgColumn => attachmentImports.id, {
+      onDelete: "set null",
+    }),
     ...timestamps,
   },
   (t) => [
     index("attachments_layer_feature_idx").on(t.layerId, t.featureId),
+    index("attachments_import_idx").on(t.importId).where(sql`${t.importId} is not null`),
     // For the clean-up.
     index("attachments_deleted_idx").on(t.deletedAt).where(sql`${t.deletedAt} is not null`),
     uniqueIndex("attachments_original_key_key").on(t.originalKey),
@@ -678,6 +685,97 @@ export const fonts = karta.table(
   (t) => [uniqueIndex("fonts_name_key").on(t.name).where(sql`${t.name} is not null`)],
 );
 
+export const attachmentImportStatus = karta.enum("attachment_import_status", [
+  "uploading", // its zip is not there yet
+  "reading", // a job lists what is in the zip
+  "preview", // waits for the person
+  "importing",
+  "done",
+  "stopped", // by a person, on the way: what was added stays
+  "failed", // with the reason in `error`: what was added stays
+  "undone",
+]);
+export const attachmentImportWay = karta.enum("attachment_import_way", [
+  "name_has_value", // A-12_1.jpg for the feature whose field says A-12
+  "field_has_name", // the feature's field says IMG_1234.jpg
+]);
+export const attachmentImportFileStatus = karta.enum("attachment_import_file_status", [
+  "found", // in the zip, and nothing is decided
+  "unusable", // refused while the zip was read, with the reason in `problem`
+  "matched", // the import adds it to `feature_id`
+  "unmatched", // the import leaves it out, with the reason in `problem`
+  "added",
+  "skipped", // the feature has it already
+  "refused", // the import could not add it, with the reason in `problem`
+]);
+
+/**
+ * Photos and PDFs added from one zip (D-190). As an attachment, it belongs to the
+ * layer's data only while the layer still has `source_table` and `id_column`.
+ */
+export const attachmentImports = karta.table(
+  "attachment_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    layerId: uuid("layer_id")
+      .notNull()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    sourceTable: text("source_table").notNull(),
+    idColumn: text("id_column").notNull(),
+    // The zip; null once it is deleted.
+    uploadId: uuid("upload_id").references((): AnyPgColumn => uploads.id, {
+      onDelete: "set null",
+    }),
+    // As the person's zip was called; shown, never used as a path.
+    filename: text("filename").notNull(),
+    status: attachmentImportStatus("status").notNull().default("uploading"),
+    // What the person chose; null before that.
+    field: text("field"),
+    way: attachmentImportWay("way"),
+    // A short message for people.
+    error: text("error"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    undoneBy: uuid("undone_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("attachment_imports_layer_created_idx").on(t.layerId, t.createdAt),
+    // One at a time for a layer.
+    uniqueIndex("attachment_imports_layer_active_key")
+      .on(t.layerId)
+      .where(sql`${t.status} in ('uploading', 'reading', 'preview', 'importing')`),
+  ],
+);
+
+/** The files of an import's zip, for the preview and the report. */
+export const attachmentImportFiles = karta.table(
+  "attachment_import_files",
+  {
+    importId: uuid("import_id")
+      .notNull()
+      .references((): AnyPgColumn => attachmentImports.id, { onDelete: "cascade" }),
+    // Its place in the zip's directory: names in a zip need not differ.
+    n: integer("n").notNull(),
+    // As the zip says; shown, never used as a path.
+    path: text("path").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    // SHA-256 in hex; null when it could not be read.
+    contentHash: text("content_hash"),
+    // Lower case, NFC, the best first: what a field may say of it, in each of the two ways.
+    valueNames: text("value_names").array().notNull(),
+    fileNames: text("file_names").array().notNull(),
+    status: attachmentImportFileStatus("status").notNull().default("found"),
+    problem: text("problem"),
+    // As text, as in attachments; set when the import starts.
+    featureId: text("feature_id"),
+  },
+  (t) => [primaryKey({ columns: [t.importId, t.n] })],
+);
+
 // --- Uploads and jobs -------------------------------------------------------
 
 /** A file a browser uploads straight to storage (D-060). The original is kept. */
@@ -706,6 +804,8 @@ export const uploads = karta.table(
     // Only these are ever deleted by themselves. No foreign key: it says who
     // made the file, also when the layer is gone.
     scheduleLayerId: uuid("schedule_layer_id"),
+    // The zip of an import of photos (D-190): not data, and never listed as a file.
+    forAttachments: boolean("for_attachments").notNull().default(false),
     ...timestamps,
   },
   (t) => [
