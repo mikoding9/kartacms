@@ -141,6 +141,8 @@ export function eventRoutes(
         }
       } finally {
         unsubscribe();
+        // The signal lives as long as the process: a listener left on it would too.
+        source?.stopping?.removeEventListener("abort", close);
         clearInterval(ping);
         clearTimeout(end);
       }

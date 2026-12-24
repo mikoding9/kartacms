@@ -24,7 +24,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
-- **`karta-app` stops within 9 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
+- **`karta-app` stops within 8 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24
 

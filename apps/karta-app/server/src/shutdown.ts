@@ -6,7 +6,7 @@ import { reason } from "./maintenance.js";
 /** How long the requests under way may take to finish. */
 const REQUESTS_MS = 5_000;
 /** The whole of it, whatever doesn't answer. */
-const LIMIT_MS = 9_000;
+const LIMIT_MS = 8_000;
 const IDLE_CHECK_MS = 200;
 
 export interface ShutdownOptions {
