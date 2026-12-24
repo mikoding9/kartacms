@@ -42,6 +42,8 @@ export interface UserJson {
   role: UserRole;
   /** By name. */
   teams: UserTeam[];
+  /** The team made with their account (D-195), whoever is in it now. */
+  personalTeam: UserTeam | null;
   status: UserStatus;
   /** There is a credential account. */
   hasPassword: boolean;
@@ -160,6 +162,10 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
         email: u.email,
         role: u.role,
         teams: teamsOfUser,
+        personalTeam: sql<UserTeam | null>`(
+          select json_build_object('id', p.id, 'name', p.name) from ${schema.teams} p
+          where p.personal_user_id = ${OUTER_USER_ID}
+        )`,
         status: u.status,
         hasPassword: sql<boolean>`exists (
           select 1 from ${schema.accounts}

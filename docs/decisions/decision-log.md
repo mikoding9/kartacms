@@ -1901,3 +1901,14 @@ Reason: on Karta's own tables nobody else writes and nothing hangs on them. Here
 - **Addresses must be HTTPS,** except to localhost.
 
 Reason: GitHub is where many people who try Karta already have an account, and it issues no ID token for sign-in. Everything after the sign-in is the same as today.
+
+<a id="d-195"></a>
+**D-195. An account made by sign-in can get a personal team. Refines [D-165](#d-165) and [D-167](#d-167).**
+- **`KARTA_SSO_NEW_USER_TEAM=personal`,** off by default. When sign-in makes an account, Karta also makes a team with that person as its only member, in the same step. Nothing changes for people who have an account already, or whom an admin makes.
+- **Marked as theirs:** `teams.personal`, and `teams.personal_user_id` for whose it is, at most one per person. The first mark stays when the person goes, so the team never passes for a shared one. Deleting a person with their data goes by this mark, so a shared team can never be taken for a personal one.
+- **Otherwise a team like any other.** Admins see it with a "Personal" label, and may add people or rename it. "Can make public" is off, as for every new team.
+- **Its name** is the person's name, with a number when it is taken; "Personal" when they have none, never their address. People who aren't admins don't see other people's personal teams, also not when they share a map.
+- **Independent of the team map,** which goes from groups to existing teams. An empty map still means "leave teams alone", and no word in it is special. The map never leads into a personal team, even one with the mapped name: people choose their own names.
+- **Both or neither:** without its team the account is not made either, so nobody ends up without a place to upload. An admin who deletes the team later has to add the person to another one: no new one is made.
+
+Reason: a publisher uploads into a team, and someone who signs up has none. One shared team would let strangers change each other's data. It serves courses, trials and hosted Karta, not only the demo.

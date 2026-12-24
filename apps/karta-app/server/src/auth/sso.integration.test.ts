@@ -37,6 +37,7 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
     scopes: ["openid", "email", "profile"],
     trustEmail: false,
     createUsers: false,
+    personalTeams: false,
     defaultRole: undefined,
     roleMapping: undefined,
     teamMapping: undefined,
@@ -899,6 +900,117 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
       );
       expect(forged.headers.get("location")).toMatch(/error=/);
       expect(forged.headers.getSetCookie().some((c) => c.includes("session_token=ey"))).toBe(false);
+    });
+  });
+
+  describe("personal teams (D-195)", () => {
+    const personal = { createUsers: true, defaultRole: "publisher" as const, personalTeams: true };
+    const person = (sub: string, name: string, groups?: string[]) => {
+      provider.user = { sub, email: `${sub}@own.test`, email_verified: true, name, groups };
+    };
+    const teamsOf = async (sub: string) =>
+      (
+        await testDb.query(
+          "superuser",
+          `select t.name, t.personal_user_id = u.id as own, t.can_make_public as public,
+             (select count(*)::int from karta.team_members a where a.team_id = t.id) as members
+           from karta.team_members m join karta.teams t on t.id = m.team_id
+           join karta.users u on u.id = m.user_id where u.email = $1 order by t.name`,
+          [`${sub}@own.test`],
+        )
+      ).rows;
+
+    it("makes a team with the account, once, numbered when the name is taken", async () => {
+      person("kim1", "Kim Lee");
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      const own = { name: "Kim Lee", own: true, public: false, members: 1 };
+      expect(await teamsOf("kim1")).toEqual([own]);
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      expect(await teamsOf("kim1")).toEqual([own]);
+      person("kim2", "KIM lee");
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      expect(await teamsOf("kim2")).toEqual([{ ...own, name: "KIM lee 2" }]);
+    });
+
+    it("makes one account and one team when a person signs in twice at once", async () => {
+      person("twin", "Twin");
+      const auth = authWith(personal);
+      const all = await Promise.all([1, 2, 3, 4].map(() => ssoSignIn(auth)));
+      expect(all.some((r) => r.location === "/")).toBe(true);
+      expect(await teamsOf("twin")).toMatchObject([{ name: "Twin", own: true }]);
+      expect((await ssoSignIn(auth)).location).toBe("/");
+    });
+
+    it("gives many people of one name a team each", async () => {
+      const auth = authWith(personal);
+      // One after the other: the stand-in provider knows one person at a time.
+      for (let n = 0; n < 23; n++) {
+        person(`same${n}`, "Same Name");
+        expect((await ssoSignIn(auth)).location).toBe("/");
+      }
+      const { rows } = await testDb.query(
+        "superuser",
+        "select count(*)::int as n from karta.teams where name like 'Same Name%'",
+      );
+      expect(rows).toEqual([{ n: 23 }]);
+    });
+
+    it("gives none to who has an account already, nor without the setting", async () => {
+      await addUser("there@own.test", "publisher");
+      person("there", "There");
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      expect(await teamsOf("there")).toEqual([]);
+      person("off", "Off");
+      expect((await ssoSignIn(authWith({ ...personal, personalTeams: false }))).location).toBe("/");
+      expect(await teamsOf("off")).toEqual([]);
+    });
+
+    it("keeps the team personal when its person is deleted", async () => {
+      person("gone", "Depot");
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      expect(await teamsOf("gone")).toMatchObject([{ name: "Depot", own: true }]);
+      await testDb.query("superuser", "delete from karta.users where email = 'gone@own.test'");
+      person("mapped2", "Mapper", ["depot"]);
+      const teamMapping = { claim: "groups", map: [["depot", "Depot"]] as [string, string][] };
+      expect((await ssoSignIn(authWith({ ...personal, teamMapping }))).location).toBe("/");
+      expect(await teamsOf("mapped2")).toMatchObject([{ name: "Mapper" }]);
+    });
+
+    it("never names a team after an address", async () => {
+      provider.user = { sub: "nameless", email: "nameless@own.test", email_verified: true };
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      expect(await teamsOf("nameless")).toMatchObject([{ name: "Personal", own: true }]);
+    });
+
+    it("makes no account without the team", async () => {
+      await testDb.query(
+        "superuser",
+        `create function karta.no_team() returns trigger language plpgsql as
+           'begin raise exception ''no''; end';
+         create trigger no_team before insert on karta.teams for each row execute function karta.no_team()`,
+      );
+      person("half", "Half");
+      try {
+        const { location, cookie } = await ssoSignIn(authWith(personal));
+        expect(location).toMatch(/error=/);
+        expect(cookie).toBe("");
+      } finally {
+        await testDb.query("superuser", "drop function karta.no_team cascade");
+      }
+      expect(await userNamed("half@own.test")).toBeUndefined();
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      expect(await teamsOf("half")).toHaveLength(1);
+    });
+
+    it("never puts mapped people in someone's own team, whatever its name", async () => {
+      person("squat", "Planning");
+      expect((await ssoSignIn(authWith(personal))).location).toBe("/");
+      person("mapped", "Mapped", ["plan"]);
+      const map: [string, string][] = [["plan", "Planning"]];
+      const auth = authWith({ ...personal, teamMapping: { claim: "groups", map } });
+      expect((await ssoSignIn(auth)).location).toBe("/");
+      expect(await teamsOf("mapped")).toMatchObject([{ name: "Mapped", own: true }]);
+      expect(await teamsOf("squat")).toMatchObject([{ name: "Planning", members: 1 }]);
     });
   });
 });

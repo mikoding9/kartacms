@@ -34,6 +34,7 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { RoleBadge } from "./roles.tsx";
+import { PersonalBadge } from "./TeamsPage.tsx";
 import { DeleteTeamDialog, TeamFormDialog } from "./teamDialogs.tsx";
 
 const HEAD = "text-xs text-neutral-500 uppercase";
@@ -89,7 +90,12 @@ export function TeamPage({ id }: { id: string }) {
           { label: "Teams", href: "/access/teams" },
           { label: team?.name ?? "Team" },
         ]}
-        badges={team?.canMakePublic && <Badge tone="green">Can make public</Badge>}
+        badges={
+          <>
+            {team?.personal && <PersonalBadge />}
+            {team?.canMakePublic && <Badge tone="green">Can make public</Badge>}
+          </>
+        }
         description={team?.description ?? undefined}
         actions={
           team && (

@@ -239,9 +239,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The unlock shows which fields can change and why the others can't, the table's triggers, and who can edit straight away. It pauses when the table no longer fits, and locks again when the table was made again.
 - What triggers make of a change is what people get and what is logged. A restore puts back only what Karta changed.
 
-**Milestone 39: sign-in with GitHub and OAuth 2.0** (D-194)
+**Milestone 39: sign-in with GitHub and OAuth 2.0, and personal teams** (D-194, D-195)
 - The one sign-in provider can be GitHub, or another that speaks plain OAuth 2.0, where it had to speak OpenID Connect. Settings are named `KARTA_SSO_*`.
 - People are known by the provider's own id. Only verified email addresses link or make an account, and the provider's tokens are not kept.
+- An account that sign-in makes can come with a team of its own (D-195), which admins see marked as personal.
 
 ## Known limitations and open items
 

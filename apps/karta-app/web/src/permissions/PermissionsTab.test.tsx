@@ -60,6 +60,8 @@ const team = (id: string, name: string, memberCount: number, layerCount: number)
   memberCount,
   layerCount,
   mapCount: 0,
+  personal: false,
+  personalUserId: null,
   createdAt: "",
 });
 const TEAMS: TeamJson[] = [

@@ -1091,6 +1091,8 @@ export interface UserJson {
   email: string;
   role: UserRole;
   teams: TeamRef[];
+  /** The team made with their account (D-195). */
+  personalTeam: TeamRef | null;
   status: "active" | "disabled";
   /** The user has set a password. */
   hasPassword: boolean;
@@ -1163,6 +1165,10 @@ export interface TeamJson {
   layerCount: number;
   /** Maps shared with it. */
   mapCount: number;
+  /** Whose own team it is, made with their account (D-195); null for any other. */
+  /** Someone's own team (D-195), also once they are gone. */
+  personal: boolean;
+  personalUserId: string | null;
   createdAt: string;
 }
 

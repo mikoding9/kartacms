@@ -25,6 +25,7 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { addTo, removeFrom, teamIdsOf } from "../teams/members.js";
+import { makePersonalTeam } from "../teams/personal.js";
 import { lockUser } from "../users/lock.js";
 import { can, MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
 import { exchangeCode, fetchProfile } from "./sso-profile.js";
@@ -70,6 +71,8 @@ export interface MappedClaims {
 }
 
 interface Pending extends MappedClaims {
+  /** A new person is being made in this request (D-195). */
+  newUser?: boolean;
   /** The id of the account the claims are about, as `accountIdOf` writes it. */
   subject: string;
   /** Whether the address, as the provider wrote it, is one. */
@@ -289,16 +292,23 @@ async function syncTeams(
     .select({ id: schema.teams.id, name: schema.teams.name })
     .from(schema.teams)
     .where(
-      inArray(
-        sql`lower(${schema.teams.name})`,
-        [...named.keys()].map((k) => sql`lower(${k})`),
+      and(
+        inArray(
+          sql`lower(${schema.teams.name})`,
+          [...named.keys()].map((k) => sql`lower(${k})`),
+        ),
+        // Named after a person, who may have chosen the name themselves (D-195).
+        eq(schema.teams.personal, false),
       ),
     )
     .orderBy(asc(schema.teams.name), asc(schema.teams.id))
     .for("key share");
   const existing = new Set(teams.map((t) => key(t.name)));
   for (const [k, name] of named) {
-    if (!existing.has(k)) log(`single sign-on: no team is named "${name}"; the map skips it.`);
+    if (!existing.has(k))
+      log(
+        `single sign-on: no team is named "${name}"; the map skips it. A personal team doesn't count.`,
+      );
   }
   const wanted = new Set(mapped.map(key));
   const current = await teamIdsOf(tx, user.id);
@@ -377,11 +387,19 @@ export function ssoHooks(
     },
 
     /**
-     * Someone's account at the provider that was set up before this one goes: it
-     * opens nothing any more, and a person has one of each type. When the link then
-     * fails, they are linked by their verified address the next time.
+     * In the transaction that makes the account, if there is one (`createAuthDb`).
+     *
+     * - Someone new gets a team of their own (D-195): without the one, the other
+     *   isn't made either.
+     * - Someone's account at the provider that was set up before this one goes: it
+     *   opens nothing any more, and a person has one of each type. When the link then
+     *   fails, they are linked by their verified address the next time.
      */
     async beforeAccountCreate(userId: string) {
+      if (claims.current()?.newUser) {
+        if (settings.personalTeams) await db.transaction((tx) => makePersonalTeam(tx, userId));
+        return;
+      }
       await db
         .delete(schema.accounts)
         .where(
@@ -408,6 +426,8 @@ export function ssoHooks(
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
       const role = roleFor(settings, claims.current(), user.email, log);
       if (!role) return false;
+      const pending = claims.current();
+      if (pending) pending.newUser = true;
       const name = Array.from(String(user.name ?? ""))
         .slice(0, MAX_USER_NAME)
         .join("");

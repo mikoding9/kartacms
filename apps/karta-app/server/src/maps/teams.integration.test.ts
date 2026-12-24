@@ -172,6 +172,37 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
     expect(error.details).toEqual({ layers: [{ id: pipes.id, title: null }] });
   });
 
+  it("shows other people's personal teams to admins only (D-195)", async () => {
+    const mine = await addTeam(testDb, "Olga's own");
+    const theirs = await addTeam(testDb, "Mia's own");
+    await testDb.query("superuser", "update karta.teams set personal = true where id = any($1)", [
+      [mine.id, theirs.id],
+    ]);
+    await testDb.query(
+      "superuser",
+      "insert into karta.team_members (team_id, user_id) values ($1, $2)",
+      [mine.id, owner.id],
+    );
+    const map = await maps.create({ title: "Mine" }, owner.id, owner);
+    const seen = async (by?: MapActor) =>
+      (await maps.teamChoices(map.id, teamUnreadable, by)).map((t) => t.name);
+    expect(await seen(owner)).toEqual(["Field", "Olga's own", "Planning"]);
+    expect(await seen()).toEqual(["Field", "Mia's own", "Olga's own", "Planning"]);
+    const share = (team: string, by?: MapActor) =>
+      maps.shareWithTeam(map.id, team, {}, teamUnreadable, by);
+    expect(await refused(share(theirs.id, owner))).toMatchObject({
+      status: 404,
+      code: "team_not_found",
+    });
+    await share(mine.id, owner);
+    // An admin's share with it is the owner's to see and to end.
+    await share(theirs.id);
+    expect(await seen(owner)).toContain("Mia's own");
+    await maps.unshareTeam(map.id, theirs.id, owner);
+    expect(await seen(owner)).not.toContain("Mia's own");
+    await testDb.query("superuser", "delete from karta.teams where personal");
+  });
+
   it("asks an admin before a share grants layers, then grants them whole and locks the owner out", async () => {
     const map = await maps.create(
       { title: "Utilities", layerIds: [parks.id, pipes.id] },

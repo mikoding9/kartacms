@@ -310,6 +310,7 @@ function makeUser(overrides: Partial<UserJson>): UserJson {
     role: "admin",
     teams: [],
     status: "active",
+    personalTeam: null,
     hasPassword: true,
     invitePending: false,
     createdAt: "2026-12-01T10:00:00Z",

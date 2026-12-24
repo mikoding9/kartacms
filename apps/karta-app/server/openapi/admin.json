@@ -25129,6 +25129,22 @@
             "type": "boolean",
             "description": "Its publishers may make public the layers it manages (D-170)."
           },
+          "personal": {
+            "type": "boolean",
+            "description": "Made as one person's own team when they first signed in (D-195). Stays true when they are deleted."
+          },
+          "personalUserId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose own team it is: made together with the account at their first sign-in (D-195). Null for any other team."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -25142,6 +25158,8 @@
           "layerCount",
           "mapCount",
           "canMakePublic",
+          "personal",
+          "personalUserId",
           "createdAt"
         ],
         "description": "A team: a group of people that layer permissions, row rules and map shares are given to."
@@ -25183,6 +25201,22 @@
           "canMakePublic": {
             "type": "boolean",
             "description": "Its publishers may make public the layers it manages (D-170)."
+          },
+          "personal": {
+            "type": "boolean",
+            "description": "Made as one person's own team when they first signed in (D-195). Stays true when they are deleted."
+          },
+          "personalUserId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose own team it is: made together with the account at their first sign-in (D-195). Null for any other team."
           },
           "createdAt": {
             "type": "string",
@@ -25233,6 +25267,8 @@
           "layerCount",
           "mapCount",
           "canMakePublic",
+          "personal",
+          "personalUserId",
           "createdAt",
           "members",
           "maps"
@@ -25417,6 +25453,30 @@
             },
             "description": "The user's teams, by name: which layers and maps they work with."
           },
+          "personalTeam": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The team made together with their account at their first sign-in (D-195)."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -25444,6 +25504,7 @@
           "email",
           "role",
           "teams",
+          "personalTeam",
           "status",
           "hasPassword",
           "invitePending",

@@ -135,6 +135,8 @@ interface SsoShared {
   trustEmail: boolean;
   /** Make an account for someone who has none; off: refused. */
   createUsers: boolean;
+  /** Give someone whose account sign-in makes a team of their own (D-195). */
+  personalTeams: boolean;
   /** For new users, and for people with no mapped group; never admin (D-167). */
   defaultRole: Exclude<UserRole, "admin"> | undefined;
   /** Groups to roles: the first in the map's order wins. */
@@ -627,6 +629,10 @@ const EnvSchema = z
       ),
     KARTA_SSO_TRUST_EMAIL: ssoBool(false),
     KARTA_SSO_CREATE_USERS: ssoBool(false),
+    KARTA_SSO_NEW_USER_TEAM: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.enum(["none", "personal"]).default("none"),
+    ),
     KARTA_SSO_DEFAULT_ROLE: z
       .string()
       .optional()
@@ -721,6 +727,14 @@ const EnvSchema = z
       message:
         "needs KARTA_SSO_DEFAULT_ROLE or KARTA_SSO_ROLE_MAP, so a new user gets a role (D-137)",
       path: ["KARTA_SSO_CREATE_USERS"],
+    },
+  )
+  .refine(
+    (e) =>
+      e.KARTA_SSO_NEW_USER_TEAM !== "personal" || (e.KARTA_SSO_TYPE && e.KARTA_SSO_CREATE_USERS),
+    {
+      message: "is for accounts that sign-in makes: it needs KARTA_SSO_CREATE_USERS=true (D-195)",
+      path: ["KARTA_SSO_NEW_USER_TEAM"],
     },
   );
 
@@ -870,6 +884,7 @@ function ssoSettings(e: z.output<typeof EnvSchema>): SsoSettings | undefined {
     name: e.KARTA_SSO_NAME ?? (type === "github" ? "GitHub" : "single sign-on"),
     trustEmail: e.KARTA_SSO_TRUST_EMAIL,
     createUsers: e.KARTA_SSO_CREATE_USERS,
+    personalTeams: e.KARTA_SSO_NEW_USER_TEAM === "personal",
     defaultRole: e.KARTA_SSO_DEFAULT_ROLE,
     roleMapping: claim && e.KARTA_SSO_ROLE_MAP ? { claim, map: e.KARTA_SSO_ROLE_MAP } : undefined,
     teamMapping: claim && e.KARTA_SSO_TEAM_MAP ? { claim, map: e.KARTA_SSO_TEAM_MAP } : undefined,

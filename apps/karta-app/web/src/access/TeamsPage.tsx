@@ -11,6 +11,7 @@ import { TEAMS_KEY, useTeams } from "../api/access.ts";
 import type { TeamJson } from "../api/types.ts";
 import {
   Alert,
+  Badge,
   Button,
   DataTable,
   EmptyState,
@@ -36,6 +37,15 @@ const number = (id: string, header: string, of: (team: TeamJson) => number) =>
     meta: { className: "tabular-nums text-neutral-700" },
     cell: ({ row }) => of(row.original),
   }) satisfies TableColumn<TeamJson>;
+
+/** A team made with someone's account (D-195). */
+export function PersonalBadge() {
+  return (
+    <Tooltip label="Made for one person, with their account">
+      <Badge>Personal</Badge>
+    </Tooltip>
+  );
+}
 
 export function TeamsPage() {
   const { mutate } = useSWRConfig();
@@ -64,9 +74,12 @@ export function TeamsPage() {
       enableSorting: true,
       enableHiding: false,
       cell: ({ row: { original: team } }) => (
-        <Link href={`/access/teams/${team.id}`} className="font-medium text-link hover:underline">
-          {team.name}
-        </Link>
+        <span className="flex flex-wrap items-center gap-2">
+          <Link href={`/access/teams/${team.id}`} className="font-medium text-link hover:underline">
+            {team.name}
+          </Link>
+          {team.personal && <PersonalBadge />}
+        </span>
       ),
     },
     {

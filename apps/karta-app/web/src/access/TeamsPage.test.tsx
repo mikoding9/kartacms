@@ -15,6 +15,8 @@ const FIELD: TeamJson = {
   name: "Field",
   description: "Crews in the north",
   canMakePublic: false,
+  personal: false,
+  personalUserId: null,
   memberCount: 1,
   layerCount: 1,
   mapCount: 1,
@@ -55,6 +57,7 @@ const PERMISSION: PermissionJson = {
 const user = (overrides: Partial<UserJson>): UserJson => ({
   ...VERA,
   teams: [],
+  personalTeam: null,
   hasPassword: true,
   invitePending: false,
   createdAt: "",
@@ -94,6 +97,17 @@ describe("TeamsPage (D-165)", () => {
     );
     expect(within(row).getByText("Crews in the north")).toBeInTheDocument();
     expect(within(row).getAllByRole("cell", { name: "1" })).toHaveLength(3);
+  });
+
+  it("marks a team that was made with someone's account (D-195)", async () => {
+    const own = { ...FIELD, id: "t-own", name: "Kim Lee", personal: true, personalUserId: "u9" };
+    renderPage("/access/teams", <TeamsPage />, {
+      "GET /api/teams": { body: { teams: [FIELD, own] } },
+    });
+    const row = await screen.findByRole("row", { name: "Kim Lee" });
+    expect(within(row).getByText("Personal")).toBeInTheDocument();
+    const other = screen.getByRole("row", { name: "Field" });
+    expect(within(other).queryByText("Personal")).toBeNull();
   });
 
   it("creates a team and opens its page", async () => {

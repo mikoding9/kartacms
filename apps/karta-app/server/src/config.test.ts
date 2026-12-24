@@ -377,6 +377,7 @@ describe("loadConfig", () => {
         scopes: ["openid", "email", "profile"],
         trustEmail: false,
         createUsers: false,
+        personalTeams: false,
         defaultRole: undefined,
         roleMapping: undefined,
         teamMapping: undefined,
@@ -539,6 +540,16 @@ describe("loadConfig", () => {
       expect(() =>
         loadConfig({ ...base, ...sso, KARTA_SSO_ISSUER: "https://u:hunter2@login.example.org" }),
       ).toThrow(/must not hold a user name or password/);
+    });
+
+    it("gives personal teams only with accounts just in time (D-195)", () => {
+      const team = { ...base, ...sso, KARTA_SSO_NEW_USER_TEAM: "personal" };
+      expect(() => loadConfig(team)).toThrow(/KARTA_SSO_NEW_USER_TEAM/);
+      const users = { KARTA_SSO_CREATE_USERS: "true", KARTA_SSO_DEFAULT_ROLE: "publisher" };
+      expect(loadConfig({ ...team, ...users }).sso?.personalTeams).toBe(true);
+      expect(() => loadConfig({ ...base, ...sso, KARTA_SSO_NEW_USER_TEAM: "own" })).toThrow(
+        /KARTA_SSO_NEW_USER_TEAM/,
+      );
     });
 
     it("refuses the names of 0.5.0, and says the new ones", () => {
