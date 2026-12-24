@@ -1,4 +1,13 @@
-import { type FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   LuCheck,
   LuCopy,
@@ -42,7 +51,8 @@ import { DataTab } from "./DataTab.tsx";
 import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
 import { EditHistory } from "./EditHistory.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
-import { FieldsSection } from "./FieldsSection.tsx";
+import { FieldsSection, hasOwnFields } from "./FieldsSection.tsx";
+import { useFieldChanges, useFollowFieldChanges } from "./fieldChanges.ts";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
 import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
@@ -172,6 +182,8 @@ function LayerDetail({
   const { data: stylesData } = useSWR<{ styles: Style[] }, ApiError>(
     tab === "styles" && hasStyles ? `/api/layers/${layer.id}/styles` : null,
   );
+  // On every tab, so that the page catches up when a field change ends (D-178).
+  useFollowFieldChanges(layer, hasOwnFields(layer));
   const breadcrumbs = layerBreadcrumbs(layer, tab, styleId, stylesData?.styles);
   return (
     <div>
@@ -188,7 +200,9 @@ function LayerDetail({
       {tab === "data" && hasFeatures(layer) ? (
         <DataTab layer={layer} canManage={canManage} />
       ) : tab === "styles" && hasStyles ? (
-        <StylesTab layer={layer} canManage={canManage} styleId={styleId} />
+        <AfterFieldChange layerId={layer.id}>
+          <StylesTab layer={layer} canManage={canManage} styleId={styleId} />
+        </AfterFieldChange>
       ) : tab === "publishing" && hasPublishing ? (
         <PublishingTab layer={layer} canManage={canManage} />
       ) : tab === "permissions" && canAdminister ? (
@@ -197,6 +211,23 @@ function LayerDetail({
         <LayerOverview layer={layer} canAdminister={canAdminister} />
       )}
     </div>
+  );
+}
+
+/**
+ * Waits for a field change that is running when the tab opens: a style opened before
+ * a rename and saved after it would bring the old name back. One that starts while
+ * the tab is open takes nothing away.
+ */
+function AfterFieldChange({ layerId, children }: { layerId: string; children: ReactNode }) {
+  const { job } = useFieldChanges(layerId);
+  const [waiting, setWaiting] = useState(job !== null);
+  if (waiting && !job) setWaiting(false);
+  if (!waiting) return children;
+  return (
+    <Alert tone="info">
+      A field of this layer is being changed. The styles open when that is done.
+    </Alert>
   );
 }
 
@@ -283,6 +314,8 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
   const raster = isUploadedRaster(layer);
   const captureRef = useRef<(() => Promise<Blob>) | null>(null);
   const fields = useMemo(() => fieldViews(layer), [layer]);
+  // The map's style names the fields: a new map once one has changed.
+  const { version } = useFieldChanges(layer.id);
   return (
     <div>
       <div
@@ -299,6 +332,7 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           }
         >
           <LayerMap
+            key={version}
             slug={layer.slug}
             valueEncoding={isDataRaster(layer) ? (layer.build?.encoding ?? undefined) : undefined}
             captureRef={captureRef}
@@ -667,6 +701,12 @@ function LayerHeader({
           <p>
             The layer, its styles and its tiles are removed from {APP_NAME}. {fileText} This cannot
             be undone.
+          </p>
+        ) : layer.sourceType === "upload" && layer.uploadId === null ? (
+          <p>
+            The layer, its styles and its settings are removed from {APP_NAME}, and its data table{" "}
+            <span className="font-mono">{sourceName(layer)}</span> is dropped too. This cannot be
+            undone.
           </p>
         ) : layer.sourceType === "upload" ? (
           <p>
@@ -1279,7 +1319,8 @@ function UploadedFrom({ uploadId }: { uploadId: string | null }) {
   const { data, error } = useSWR<UploadDetail, ApiError>(
     uploadId && hasUploads ? `/api/uploads/${encodeURIComponent(uploadId)}` : null,
   );
-  if (!uploadId || !hasUploads || error) return <>Uploaded file</>;
+  if (!uploadId) return <>No file: it started empty, or its file was deleted</>;
+  if (!hasUploads || error) return <>Uploaded file</>;
   return (
     <>
       Uploaded file{" "}

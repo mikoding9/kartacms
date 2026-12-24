@@ -9,6 +9,7 @@ import {
   filterRule,
   filtersOf,
   newChip,
+  renameInFilters,
   ruleAttributes,
 } from "./filters.ts";
 
@@ -215,5 +216,19 @@ describe("a stored rule as chips (D-175)", () => {
     const { errors } = filterRule(filters, attributes);
     expect([...errors.keys()]).toEqual([filters.chips[0]?.id]);
     expect(ruleAttributes(rule)).toEqual(["gone", "n"]);
+  });
+});
+
+describe("renameInFilters (D-178)", () => {
+  it("follows a renamed field, and leaves the others", () => {
+    const filters: Filters = {
+      match: "any",
+      chips: [chip("name", "eq", "a"), chip("n", "gt", "1")],
+    };
+    expect(renameInFilters(filters, "name", "title").chips.map((item) => item.attr)).toEqual([
+      "title",
+      "n",
+    ]);
+    expect(renameInFilters(filters, "gone", "x")).toBe(filters);
   });
 });

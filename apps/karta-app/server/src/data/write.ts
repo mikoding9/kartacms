@@ -77,6 +77,45 @@ export interface Item {
   editable: boolean;
 }
 
+/** [west, south, east, north] of a GeoJSON geometry; null for one without coordinates. */
+export function boundsOf(geometry: Geometry | null): [number, number, number, number] | null {
+  let bounds: [number, number, number, number] | null = null;
+  const walk = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    const [x, y] = value;
+    if (typeof x === "number" && typeof y === "number") {
+      bounds = bounds
+        ? [
+            Math.min(bounds[0], x),
+            Math.min(bounds[1], y),
+            Math.max(bounds[2], x),
+            Math.max(bounds[3], y),
+          ]
+        : [x, y, x, y];
+    } else value.forEach(walk);
+  };
+  const visit = (g: Geometry): void => {
+    if (Array.isArray(g.geometries)) for (const part of g.geometries) visit(part as Geometry);
+    else walk(g.coordinates);
+  };
+  if (geometry) visit(geometry);
+  return bounds;
+}
+
+/**
+ * The layer's extent with these bounds in it, so that a layer that started empty
+ * (D-179) can be zoomed to. It only grows: a delete would mean reading the whole
+ * table, which a replace does.
+ */
+function grownExtent([west, south, east, north]: [number, number, number, number]): SQL {
+  const e = schema.layers.extent;
+  // least and greatest pass over null, which an empty layer's extent is.
+  return sql`array[
+    least(${e}[1], ${west}::float8), least(${e}[2], ${south}::float8),
+    greatest(${e}[3], ${east}::float8), greatest(${e}[4], ${north}::float8)
+  ]::float8[]`;
+}
+
 export interface EditInput {
   /** Only these attributes change on an update. */
   properties?: Record<string, unknown> | undefined;
@@ -480,9 +519,24 @@ export function createFeatureEditService(
       // is when the transaction began, perhaps before it waited for another edit.
       createdAt: sql`clock_timestamp()`,
     });
+    const now = edit.after && parseItem(edit.after.item);
+    let bounds = boundsOf(now?.geometry ?? null);
+    if (now && bounds && t.layer.extent === null) {
+      // Null is also said of a big table whose extent took too long to find (0004):
+      // one feature's bounds would then be wrong, so it stays unknown.
+      const geom = sql.identifier(t.layer.geometryColumn as string);
+      const others = await tx.execute<{ found: boolean }>(sql`
+        select exists (select 1 from ${t.table} t where t.${geom} is not null
+          and t.${sql.identifier(t.id.column)} <> ${keyParam(t.id.kind, String(now.id))}
+        ) as found`);
+      if (others.rows[0]?.found !== false) bounds = null;
+    }
     const [bumped] = await tx
       .update(schema.layers)
-      .set({ revision: sql`${schema.layers.revision} + 1` })
+      .set({
+        revision: sql`${schema.layers.revision} + 1`,
+        ...(bounds ? { extent: grownExtent(bounds) } : {}),
+      })
       .where(eq(schema.layers.id, t.layer.id))
       .returning({ revision: schema.layers.revision });
     if (!bumped) throw layerNotFound(t.layer.id);

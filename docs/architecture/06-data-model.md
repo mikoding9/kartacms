@@ -42,8 +42,9 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 
 - A registered table needs a single-column primary key and a geometry column with an SRID in its type. A view has no primary key: the admin names a column with unique values. Views are read-only.
 - A layer from an upload points at its table in `karta_data`. The worker inserts that layer and its starting style in the same transaction that completes the ingest job (D-049). Deleting such a layer may drop the table, through a worker task. Deleting the layer of a registered user table never touches the table.
+- A layer that started empty (D-179) is an upload layer without an upload: `upload_id` is empty until a file replaces its data, and `extent` until it has a feature.
 - A new layer gets the starting style for its geometry type. The starting styles are JSON files in the shared schemas package, read by both `karta-app` and `karta-worker`.
-- `revision` is bumped, in the same transaction as the change, by exactly four things: a re-ingest, a change to layer configuration that alters tile contents, the refresh action (D-042, D-051), and a saved feature edit (D-126). The refresh action also captures a table's columns, geometry type, SRID and extent again (D-132).
+- `revision` is bumped, in the same transaction as the change, by exactly four things: a re-ingest, a change to layer configuration that alters tile contents (an added, renamed or removed field too, D-178), the refresh action (D-042, D-051), and a saved feature edit (D-126). The refresh action also captures a table's columns, geometry type, SRID and extent again (D-132).
 - `default_style_id` and `current_build_id` are both nullable, with no deferrable constraints. A layer is created first, then its default style, then the pointer is set, all in one transaction.
 - Remote protocols in version 1: raster XYZ tiles, WMS, vector tiles by URL or TileJSON, and PMTiles by URL (D-091); COG by URL is deferred (D-106).
 - With the proxy off, a URL template may not contain a secret.

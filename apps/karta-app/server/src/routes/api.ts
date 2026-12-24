@@ -30,6 +30,7 @@ import { type ClientAddress, connectionAddress } from "../net/client-address.js"
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
+import type { FieldChangeService } from "../registry/field-changes.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { RemoteService } from "../remote/service.js";
 import type { ScheduleService } from "../schedules/service.js";
@@ -49,6 +50,7 @@ import { eventRoutes } from "./events.js";
 import { exportRoutes } from "./exports.js";
 import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
+import { layerFieldRoutes } from "./layer-fields.js";
 import { layerPresenter, layerReadGuard, layerRightOf, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
@@ -69,6 +71,8 @@ export interface ApiDeps {
   resolveUser: ResolveUser;
   publicAppUrl: string;
   registry: LayerRegistry;
+  /** Field changes and empty layers (D-178, D-179); without it, neither is possible. */
+  fields?: FieldChangeService | undefined;
   uploads: UploadService;
   jobs: JobService;
   /** Job changes for `GET /api/events` (D-145); without it the stream sends only pings. */
@@ -219,6 +223,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const present = layerPresenter(deps.registry, deps.permissions, deps.remote);
   if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));
   if (deps.exports) api.route("/", exportRoutes(deps.exports));
+  if (deps.fields) api.route("/", layerFieldRoutes(deps.fields));
   // Before the map routes: the thumbnail's own body limit applies first (D-123).
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route(

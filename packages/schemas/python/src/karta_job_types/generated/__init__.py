@@ -3,6 +3,8 @@ from .cleanup import *  # noqa: F403
 from .drop_uploaded_table import *  # noqa: F403
 from .export import *  # noqa: F403
 from .glyph_build import *  # noqa: F403
+from .layer_create import *  # noqa: F403
+from .layer_fields import *  # noqa: F403
 from .noop import *  # noqa: F403
 from .raster_build import *  # noqa: F403
 from .sprite_build import *  # noqa: F403

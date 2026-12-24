@@ -1,9 +1,10 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Layer, LayerRef } from "../api/types.ts";
 import { findToast, makeLayer, renderAt, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
+import { resetFieldChangesForTests } from "./fieldChanges.ts";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 
 const user = vi.hoisted(() => ({ canAdminister: true }));
@@ -40,6 +41,7 @@ beforeEach(() => {
   user.canAdminister = true;
 });
 afterEach(() => {
+  resetFieldChangesForTests();
   clearToastsForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -905,5 +907,56 @@ describe("Deleting an upload layer and its file (D-156)", () => {
     const { dialog } = await openDelete({ [`GET ${PATH}`]: { body: { layer } } });
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     expect(dialog).not.toHaveTextContent("uploaded file");
+  });
+});
+
+describe("a layer that started empty (D-179)", () => {
+  it("does not speak of a file", async () => {
+    const empty = makeLayer({ sourceType: "upload", uploadId: null, sourceSchema: "karta_data" });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: empty } },
+      [`GET ${PATH}/files`]: { body: { files: [] } },
+    });
+    expect(await screen.findByText(/This layer started empty/)).toBeInTheDocument();
+    expect(within(section("Source")).getByText(/^No file:/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete layer" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("its data table karta_data.country_borders is dropped too");
+    expect(dialog).not.toHaveTextContent(/uploaded file/);
+  });
+});
+
+describe("a field change on another tab (D-178)", () => {
+  it("opens the styles once it is done, with the styles as they are then", async () => {
+    const JOB = "job-1";
+    const started = { id: JOB, type: "layer_fields", layerId: layer.id, status: "running" };
+    let job = { ...started, progress: 0.5 };
+    let styles = 0;
+    const uploaded = makeLayer({ sourceType: "upload", uploadId: "up1" });
+    const routes = {
+      [`GET ${PATH}`]: { body: { layer: uploaded } },
+      [`GET ${PATH}/files`]: { body: { files: [] } },
+      [`GET ${PATH}/styles`]: () => {
+        styles += 1;
+        return { body: { styles: [] } };
+      },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+      [`GET /api/jobs/${JOB}`]: () => ({ body: { job } }),
+      [`POST ${PATH}/fields`]: () => ({ status: 202, body: { job } }),
+    };
+    const { unmount } = renderDetail(routes);
+    await userEvent.click(await screen.findByRole("button", { name: "Add field" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "x{Enter}");
+    await screen.findByText(/Adding/);
+    unmount();
+    renderAt(`/layers/${layer.id}/styles`, <LayerDetailPage id={layer.id} tab="styles" />);
+    expect(await screen.findByText(/The styles open when that is done/)).toBeInTheDocument();
+    const before = styles;
+    job = { ...job, status: "succeeded", progress: 1 };
+    await waitFor(() => expect(screen.queryByText(/The styles open when/)).toBeNull(), {
+      timeout: 4000,
+    });
+    expect(styles).toBeGreaterThan(before);
   });
 });

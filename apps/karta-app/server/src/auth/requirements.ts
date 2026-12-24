@@ -57,6 +57,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/layers", user, "read"],
   ["POST", "/layers", admin, "write"],
   ["POST", "/layers/remote", admin],
+  // Starts empty (D-179): whoever may upload.
+  ["POST", "/layers/empty", publisher, "write"],
   ["POST", "/remote/probe", admin],
   ["GET", "/layers/:id", user, "read"],
   // Visibility also needs "Can make public" (D-170), checked by the service.
@@ -64,6 +66,11 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["DELETE", "/layers/:id", manage, "write"],
   // Where a remote layer's tiles come from, and its secret (rule 13).
   ["PATCH", "/layers/:id/remote", admin],
+  // Fields (D-178). A key adds, but never renames or removes.
+  ["POST", "/layers/:id/fields", manage, "write"],
+  ["PATCH", "/layers/:id/fields/:name", manage],
+  ["DELETE", "/layers/:id/fields/:name", manage],
+  ["GET", "/layers/:id/fields/:name/usage", manage, "read"],
   ["GET", "/layers/:id/feature-settings", manage, "read"],
   ["GET", "/layers/:id/attributes/:name/stats", manage, "read"],
   ["POST", "/layers/:id/refresh", manage, "write"],

@@ -10,6 +10,7 @@
  * catalog cache: a revoked right ends exports and downloads at once.
  */
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
 import { and, count, desc, eq, getTableColumns, gt, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
@@ -26,6 +27,7 @@ import type { JobService, JobStatus } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import { managesWholeUploadSql } from "../permissions/managed.js";
 import type { PermissionService } from "../permissions/service.js";
+import { layerBusy, refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
@@ -494,10 +496,19 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         }
         // The revision is read here, never from the catalog (D-044).
         const [current] = await tx
-          .select({ revision: schema.layers.revision })
+          .select({ revision: schema.layers.revision, attributes: schema.layers.attributes })
           .from(schema.layers)
-          .where(eq(schema.layers.id, layer.id));
+          .where(eq(schema.layers.id, layer.id))
+          // A field change (D-178) holds the row, or sees this export's job after it.
+          .for("key share");
         if (!current) throw layerNotFound(layerId);
+        await refuseFieldChange(tx, layer.id);
+        // The rules, filters and attributes above were checked against the catalog's names.
+        const names = (l: { attributes: readonly { name: string }[] }) =>
+          l.attributes.map((a) => a.name);
+        if (!isDeepStrictEqual(names(current), names(layer))) {
+          throw layerBusy("The layer's fields have just been changed. Try again.");
+        }
         const recorded = await deps.jobs.record(tx, {
           type: "export",
           payload: { export_id: id, rules: rules as unknown as Record<string, unknown>[] },

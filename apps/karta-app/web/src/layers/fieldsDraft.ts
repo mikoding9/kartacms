@@ -59,7 +59,8 @@ export const defaultRows = (layer: FieldsOf) => toRows({ ...layer, fields: [] })
 
 /**
  * Unsaved rows against the layer as it is now: a column that is gone goes, and a
- * new one joins at the end (Refresh can change them while the section is open).
+ * new one joins at the end with what is saved for it, so that a save never clears
+ * settings it has not seen (Refresh and field changes happen while the section is open).
  */
 export function reconcile(rows: FieldRow[], layer: FieldsOf): FieldRow[] {
   const current = defaultRows(layer);
@@ -71,8 +72,21 @@ export function reconcile(rows: FieldRow[], layer: FieldsOf): FieldRow[] {
       if (!now) return [];
       return now.type === row.type ? [row] : [{ ...row, type: now.type, kind: now.kind }];
     }),
-    ...current.filter((row) => !known.has(row.name)),
+    ...toRows(layer).filter((row) => !known.has(row.name)),
   ];
+}
+
+/**
+ * Unsaved rows after a field was renamed (D-178): what was typed moves to the new
+ * name. A row that already joined under the new name gives way to it.
+ */
+export function renameRow(rows: FieldRow[], from: string, to: string): FieldRow[] {
+  const old = rows.find((row) => row.name === from);
+  if (!old) return rows;
+  const renamed = { ...old, name: to };
+  return rows.some((row) => row.name === to)
+    ? rows.flatMap((row) => (row === old ? [] : row.name === to ? [renamed] : [row]))
+    : rows.map((row) => (row === old ? renamed : row));
 }
 
 /** A row as the API stores it: only what is set and suits the type. */

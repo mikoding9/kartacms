@@ -45,7 +45,7 @@ export async function assertMayRetry(
   }
   const own = job.createdBy === user.id;
   const rights = await uploadRights(tx, user);
-  if (own && (job.type === "vector_ingest" || job.type === "raster_build")) {
+  if (own && ["vector_ingest", "raster_build", "layer_create"].includes(job.type)) {
     // The team the worker will give the layers to.
     const teamId = (job.payload as { team_id?: unknown } | null)?.team_id;
     await assertUploadTeam(tx, rights, typeof teamId === "string" ? teamId : null);

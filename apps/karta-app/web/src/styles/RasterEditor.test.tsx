@@ -126,6 +126,25 @@ describe("Raster style editor", () => {
     expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
   });
 
+  it("keeps the edits when the style changed meanwhile", async () => {
+    stubFetch({
+      [`GET /api/layers/${layer.id}`]: { body: { layer } },
+      [`GET ${STYLES}`]: { body: { styles: [STYLE] } },
+      [`PATCH ${STYLES}/s-raster`]: {
+        status: 409,
+        body: { error: "style_changed", message: "Changed." },
+      },
+    });
+    renderAt(`/layers/${layer.id}/styles`, <LayerDetailPage id={layer.id} tab="styles" />);
+    const opacity = await screen.findByRole("slider", { name: "Opacity" });
+    fireEvent.change(opacity, { target: { value: "0.6" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(await screen.findByText(/This style changed since you opened it/)).toBeInTheDocument();
+    expect(opacity).toHaveValue("0.6");
+    await userEvent.click(screen.getByRole("button", { name: "Load the saved style" }));
+    await waitFor(() => expect(opacity).toHaveValue("1"));
+  });
+
   it("marks a property set by an expression and leaves it to the JSON", async () => {
     const spec: StyleSpec = {
       layers: [
@@ -182,6 +201,7 @@ describe("Raster style editor", () => {
     await waitFor(() =>
       expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
         spec: { ...relief, metadata: { "karta:legend": { title: "Height in m" } } },
+        updatedAt: STYLE.updatedAt,
       }),
     );
     unmount();

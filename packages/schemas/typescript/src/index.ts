@@ -3,6 +3,8 @@ export type * from "./generated/cleanup.ts";
 export type * from "./generated/drop_uploaded_table.ts";
 export type * from "./generated/export.ts";
 export type * from "./generated/glyph_build.ts";
+export type * from "./generated/layer_create.ts";
+export type * from "./generated/layer_fields.ts";
 export type * from "./generated/noop.ts";
 export type * from "./generated/raster_build.ts";
 export type * from "./generated/row_rule.ts";

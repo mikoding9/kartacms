@@ -65,7 +65,9 @@ export function DataSourceSection({ layer }: { layer: Layer }) {
       ) : error ? (
         <Alert title="The files could not be loaded">{error.message}</Alert>
       ) : !current ? (
-        <p className="text-sm text-neutral-600">No file is recorded for this layer.</p>
+        <p className="text-sm text-neutral-600">
+          This layer started empty, without a file. Replace data loads one in place of its features.
+        </p>
       ) : (
         <div className="space-y-4">
           <div>

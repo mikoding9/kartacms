@@ -2449,7 +2449,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, or several separated by commas.",
+            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, or several separated by commas.",
             "schema": {
               "type": "string"
             }
@@ -2855,7 +2855,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3562,7 +3562,7 @@
             }
           },
           "409": {
-            "description": "`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5273,7 +5273,7 @@
             }
           },
           "409": {
-            "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`layer_not_exportable`: Not a vector layer from a table or an upload.\n\n`too_many_exports`: The caller already has 3 unfinished exports.",
+            "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`layer_not_exportable`: Not a vector layer from a table or an upload.\n\n`too_many_exports`: The caller already has 3 unfinished exports.\n\n`layer_busy`: The layer's fields are being changed, or were a moment ago (D-178).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5651,6 +5651,552 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/fields": {
+      "post": {
+        "operationId": "addLayerField",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Add a field",
+        "description": "Queues a `layer_fields` job that adds a column to an uploaded layer's table, empty for every feature (D-178). Values that an earlier, removed field of that name left in the edit log are deleted. A published layer is then built again.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Trimmed; 1 to 63 bytes in UTF-8, unique on the layer whatever the case. Not `{`, `}` or a control character, nor a name PostgreSQL or the app keeps for itself."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "integer",
+                      "decimal",
+                      "boolean",
+                      "date",
+                      "datetime"
+                    ],
+                    "description": "In PostgreSQL: text, bigint, double precision, boolean, date and timestamp with time zone. It can't be changed afterwards."
+                  }
+                },
+                "required": [
+                  "name",
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin. None of the caller's teams manages the layer (D-169).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller can't read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`too_many_fields`: The layer would have more than 200 fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/fields/{name}": {
+      "patch": {
+        "operationId": "renameLayerField",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Rename a field",
+        "description": "Queues a `layer_fields` job that renames the column and, in the same transaction, everything that names it: styles, settings, the filters of maps, row rules and the edit log, where values that an earlier, removed field left under the new name are deleted (D-178). To change only what people read, give the field a label instead (`PATCH /layers/{id}`, `fields`).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The field's exact name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Trimmed; 1 to 63 bytes in UTF-8, unique on the layer whatever the case. Not `{`, `}` or a control character, nor a name PostgreSQL or the app keeps for itself."
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin. None of the caller's teams manages the layer (D-169).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller can't read.\n\n`field_not_found`: The layer has no such field. The key and the geometry are not fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "removeLayerField",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Remove a field",
+        "description": "Queues a `layer_fields` job that drops the column with its values, for good (D-178). Settings that name it are cleared, and exports made under a row rule on it can't be downloaded any more; its earlier values stay in the edit log, and styles stay, and the job's result lists those that name it. A published layer is then built again.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The field's exact name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin. None of the caller's teams manages the layer (D-169).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller can't read.\n\n`field_not_found`: The layer has no such field. The key and the geometry are not fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`field_in_use`: A row rule or a map's filter names the field, or it is the feature id. The answer has the `usage`, as `GET …/usage` gives it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`fields_not_supported`: Not an uploaded vector layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/fields/{name}/usage": {
+      "get": {
+        "operationId": "getLayerFieldUsage",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "What uses a field",
+        "description": "What names the field, to show before it is renamed or removed (D-178). Maps the caller can't open are only counted.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The field's exact name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What uses it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "styles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      },
+                      "description": "The layer's styles that name the field."
+                    },
+                    "maps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title"
+                        ]
+                      },
+                      "description": "Maps whose filter on the layer names it, that the caller can open."
+                    },
+                    "otherMaps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many more, that the caller can't open."
+                    },
+                    "rowRules": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many row rules name it."
+                    },
+                    "settings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "fields",
+                          "search",
+                          "time",
+                          "featureId"
+                        ]
+                      },
+                      "description": "The layer's settings that name it: `fields` (how it is shown, or the popup's title), `search`, `time`, `featureId`."
+                    }
+                  },
+                  "required": [
+                    "styles",
+                    "maps",
+                    "otherMaps",
+                    "rowRules",
+                    "settings"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin. None of the caller's teams manages the layer (D-169).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller can't read.\n\n`field_not_found`: The layer has no such field. The key and the geometry are not fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`fields_not_supported`: Not an uploaded vector layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7771,7 +8317,7 @@
             }
           },
           "409": {
-            "description": "`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`layer_busy`: A change of the layer's fields is queued or running (D-178).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9355,7 +9901,12 @@
                     "minLength": 1,
                     "maxLength": 100
                   },
-                  "spec": {}
+                  "spec": {},
+                  "updatedAt": {
+                    "description": "The style's `updatedAt` when it was read. With it, the change is refused if the style was changed since, by anyone or by a renamed field (D-178); without it, the last save wins.",
+                    "type": "string",
+                    "format": "date-time"
+                  }
                 },
                 "additionalProperties": false
               }
@@ -9422,7 +9973,7 @@
             }
           },
           "409": {
-            "description": "`style_name_taken`: The layer has another style of that name (case ignored).",
+            "description": "`style_name_taken`: The layer has another style of that name (case ignored).\n\n`style_changed`: `updatedAt` is not the style's: it was changed since it was read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9794,6 +10345,160 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read.\n\n`original_file_not_found`: Not an uploaded layer, or its file is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/empty": {
+      "post": {
+        "operationId": "createEmptyLayer",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Create an empty layer",
+        "description": "Queues a `layer_create` job that makes a table with these fields, and a private, live layer in WGS84 with the starting style (D-179). When it succeeds, the job's `layerId` holds the layer. Features are then added through the item API; a file can replace the layer's data later.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "teamId": {
+                    "description": "The team that gets the layer, in full read, export, write and manage (D-169). Required unless the caller is an admin, and then one of the caller's own.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "geometryType": {
+                    "type": "string",
+                    "enum": [
+                      "point",
+                      "line",
+                      "polygon"
+                    ],
+                    "description": "The table takes the multi form: MultiPoint and so on."
+                  },
+                  "fields": {
+                    "maxItems": 5000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "description": "Trimmed; 1 to 63 bytes in UTF-8, unique on the layer whatever the case. Not `{`, `}` or a control character, nor a name PostgreSQL or the app keeps for itself."
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "integer",
+                            "decimal",
+                            "boolean",
+                            "date",
+                            "datetime"
+                          ],
+                          "description": "In PostgreSQL: text, bigint, double precision, boolean, date and timestamp with time zone. It can't be changed afterwards."
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "In order; may be empty, and at most 200."
+                  }
+                },
+                "required": [
+                  "title",
+                  "geometryType",
+                  "fields"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: The caller isn't an admin or in the team `teamId`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`team_required`: Not an admin, and no `teamId`.\n\n`team_not_found`: An admin's `teamId` is no team.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`too_many_fields`: The layer would have more than 200 fields.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15865,7 +16570,7 @@
             }
           },
           "409": {
-            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17827,7 +18532,7 @@
           },
           "entityType": {
             "type": "string",
-            "description": "The kind of thing changed: `layer`, `map`, `style`, `user`, `team` (`role` before 0.4.0), `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `permission`, `map_access`, `settings`."
+            "description": "The kind of thing changed: `layer`, `map`, `style`, `user`, `team` (`role` before 0.4.0), `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `field`, `permission`, `map_access`, `settings`."
           },
           "entityId": {
             "type": [
@@ -18328,7 +19033,9 @@
               "vector_tile_build",
               "cleanup",
               "export",
-              "raster_build"
+              "raster_build",
+              "layer_fields",
+              "layer_create"
             ],
             "description": "What the job does; the payload schema of the same name is in packages/schemas/jobs."
           },

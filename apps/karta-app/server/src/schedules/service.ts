@@ -17,6 +17,7 @@ import { isAllowedHeaderName, isAllowedHeaderValue } from "../net/safe-fetch.js"
 import { type Downloader, OutboundError } from "../net/types.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
 import { managesLayerSql } from "../permissions/managed.js";
+import { refuseFieldChange } from "../registry/open-jobs.js";
 import { type SecretBox, SecretsUnavailable } from "../secrets.js";
 import { checkReplace } from "../uploads/service.js";
 import { nextRun, type Timing } from "./when.js";
@@ -265,6 +266,8 @@ export function createScheduleService(
           if (row && isRunning(row)) throw running();
           const { every, atMinute, atHour, onWeekday, enabled } = input;
           const timing = { every, atMinute, atHour, onWeekday };
+          // A reload would undo the field change that is under way (D-178).
+          if (isUpload && enabled !== false) await refuseFieldChange(tx, layerId);
           const wanted = isUpload ? source(row, input) : undefined;
           // Changing the header or the times neither approves an address nor
           // takes that back; a new one has only what was found of it above.

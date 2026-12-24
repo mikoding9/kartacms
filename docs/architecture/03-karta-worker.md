@@ -33,7 +33,8 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 - read/write on `jobs`, `builds`, `exports` and `tile_cache`;
 - INSERT and UPDATE on `layers`, `styles` and `uploads`;
-- SELECT, INSERT and DELETE on `permissions`: insert for the team an upload belongs to, on layers it creates only (D-169), delete for a replace that removes what no longer fits (D-117); SELECT on `teams.id`;
+- SELECT, INSERT and DELETE on `permissions`: insert for the team an upload belongs to, on layers it creates only (D-169), delete for a replace that removes what no longer fits (D-117), and UPDATE of `row_filter` for a renamed field (D-178); SELECT on `teams.id`;
+- for renamed fields too (D-178): UPDATE of `map_layers.filter`, `maps.revision` and the `before` and `after` of `feature_edits`, with SELECT on what that needs;
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
@@ -58,10 +59,25 @@ The worker writes the catalog rows for what it produces, in the same transaction
 - **The upload's team** (`team_id` in the payload of a `vector_ingest` or `raster_build` that makes new layers, D-169): `karta_worker/teams.py` gives it `read`, `export`, `manage` and, for vectors, `write` on each layer the job creates, in the transaction that creates them. It is the only place the worker inserts permission rows, and it never changes or removes one there. If the team is gone by then, the layers are for admins only and the result has `team_gone`. A replace gives nothing.
 - **A publisher's replace** has `keep_row_rules` in its payload: when the new data lacks a column that a row rule uses, the job fails and the layer is untouched, even with `allow_dropped_columns` (D-169). A schedule's replace also has `refuse_empty`: it fails when the new table has no rows and the old one has some (D-176).
 - **Build**: inserts the `builds` row, marks the previous build superseded, and sets `layers.current_build_id` and `mode = 'published'`, without bumping the revision. NOTIFY `{"entity": "layer", "id": ..., "action": "update"}` (D-078).
+- **Empty layer** (`layer_create`, D-179): makes the table in WGS84 with its key, spatial index and grants, and the layer through `karta.register_layer`, with the team's permissions, in one transaction.
+- **Field change** (`layer_fields`, D-178): see [below](#field-changes-d-178).
 - **Sprite build**: sets the sprite set's `storage_prefix` and bumps its `revision`. NOTIFY `{"entity": "sprite_set", "id": ..., "action": "update"}`.
 - **Glyph build**: sets the font's `name`, `status = 'ready'` and `storage_prefix`. NOTIFY `{"entity": "font", "id": ..., "action": "update"}`.
 - The starting styles, one per geometry type, are JSON files in the shared schemas package, the same files `karta-app` reads.
 - After creating a table in `karta_data`, the worker grants SELECT on it to `karta_app` if that role exists (D-050).
+
+## Field changes (D-178)
+
+`tasks/layer_fields.py` adds, renames or removes one column of an uploaded layer's table. One transaction holds the column, everything in the catalogue that names it, the new revision, the NOTIFYs and the end of the job, so a job that fails, is cancelled or dies changes nothing.
+
+- It locks the layer's row first, as feature edits, a replace and every settings change do, and checks everything again that `karta-app` checked. `ALTER TABLE` comes last, because live tiles wait from the moment it asks for the table. The lock is asked for with a one-second `lock_timeout`; when a long read holds the table, the transaction is rolled back and tried again after a pause, for up to ten minutes.
+- A build that is queued or running is waited for in the same way, since saving a feature of a published layer starts one.
+- **A name that goes to another field takes nothing along.** Exports made under a row rule on a removed field expire, since a download compares rules as text (D-113). Adding a field or renaming one first expires the exports whose rule has the new name, and deletes the values under that name from the edit log. A removed field's values otherwise stay in the edit log.
+- An added column is nullable without a default, so no row is rewritten.
+- **`field_names.py` lists every place in the catalogue that may name a field**: the layer's attributes, field, search, time and feature-id settings and popup title; styles; map filters; row rules; exports; and the edit log. A test fails when a column of the `karta` schema is in neither that list nor the one of columns that never do. A new column must be put in one of them.
+- Styles are rewritten where they read a field: expressions, the older function and filter syntax, and `{name}` in texts. `packages/schemas/rules/fixtures/style_fields.json` holds the cases that both sides are tested with.
+- Removing a field leaves styles as they are, as a replace does; the job's result lists those that name it.
+- A published layer is built again afterwards.
 
 ## Tasks
 
@@ -72,6 +88,8 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Raster processing | GDAL, `pmtiles` | Uploaded raster | Web Mercator COG and raster PMTiles, a `builds` row, the layer (D-102) | `karta-app` (upload, Reprocess) |
 | Export | GDAL `ogr2ogr` | PostGIS layer | Download file in storage | `karta-app` |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump, and a Hatchet schedule |
+| Empty layer | | | New table in `karta_data`, registered as a layer (D-179) | `karta-app` |
+| Field change | | The layer's catalogue rows | One column of its table, and what names it (D-178) | `karta-app` |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
 | Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, expired exports, and icon, sprite and font files nothing points at (D-081, D-157) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
 | Sprite build | spreet | Uploaded SVG icons | Sprite sheets in storage | `karta-app` |
@@ -121,7 +139,7 @@ Notes:
   - Since D-157, files under `sprites/` and `fonts/` that nothing points at: an icon's SVG or a font's source with no row, and the files of a sprite or glyph build that is not the current one. A file goes only when it is older than the grace period, its set or font is gone or has not changed for the grace period (the file's date is when it was built, not when it was replaced), and no `sprite_build` or `glyph_build` of it is queued or running. This is checked per icon, source or build directory, once per listed batch and again right before deleting. Keys of any other shape are logged and kept. The result adds `deleted_asset_files` and `asset_errors` (storage errors, which do not stop the run).
   - Since D-145, a step deletes audit entries older than `KARTA_AUDIT_RETENTION_DAYS` (default 365, 0 keeps them, at most 36 500) in one statement; a run limited to some items skips it. The result adds `deleted_audit_events`.
   - Since D-177, webhook deliveries made more than 30 days ago, except those still to be sent. A run limited to some items skips this too. The result adds `deleted_webhook_deliveries`.
-  - Since D-181, the last step treats `karta.feature_edits` as the audit entries, by `KARTA_EDIT_HISTORY_DAYS` (same default and limits). The result adds `deleted_feature_edits`. The worker may delete those rows and read their `created_at`, nothing else of them.
+  - Since D-181, the last step treats `karta.feature_edits` as the audit entries, by `KARTA_EDIT_HISTORY_DAYS` (same default and limits). The result adds `deleted_feature_edits`. The worker may delete those rows; it reads and rewrites their `before` and `after` only to keep them true when a field is renamed (D-178).
   - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
   - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).

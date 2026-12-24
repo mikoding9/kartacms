@@ -21,6 +21,7 @@ import { jobToJson } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import { assertManages, manageRequired } from "../permissions/manage.js";
 import { managesLayerSql, readsLayerSql } from "../permissions/managed.js";
+import { refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { createSemaphore } from "../semaphore.js";
 import { chunked } from "../storage/storage.js";
@@ -348,6 +349,7 @@ export async function checkReplace(
       "Data for this layer is already being replaced or built. Wait until it ends.",
     );
   }
+  await refuseFieldChange(tx, layerId);
 }
 
 /** Marks a stored upload as sent; undefined when it is no longer pending. */

@@ -18,6 +18,8 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   cleanup: "Cleanup",
   export: "Export",
   raster_build: "Raster processing",
+  layer_fields: "Field change",
+  layer_create: "Layer creation",
 };
 
 export function jobTypeLabel(type: string): string {

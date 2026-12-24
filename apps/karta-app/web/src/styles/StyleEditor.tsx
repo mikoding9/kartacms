@@ -16,7 +16,7 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { readLegendSettings } from "../legend/derive.ts";
@@ -39,6 +39,7 @@ import {
   visualState,
   withoutModel,
 } from "./model.ts";
+import { useSavedStyle } from "./savedStyle.tsx";
 import { canonicalJson, parseSpec, prettyJson } from "./spec.ts";
 import { VisualEditor } from "./VisualEditor.tsx";
 
@@ -181,6 +182,20 @@ export function StyleEditor({
     draft.edited && (candidate === null || canonicalJson(candidate) !== canonicalJson(saved.spec));
   const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty);
 
+  const stored = useSavedStyle({
+    style,
+    saved,
+    dirty,
+    setSaved,
+    show: (next) => {
+      setSaved(next);
+      setDraft(initialDraft(next, family, draft.mode, sourceLayers));
+      setSaveError(null);
+      setSwitchError(null);
+    },
+    onSaved,
+  });
+
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // The preview: the draft's layers, or the last ones that parsed.
@@ -291,15 +306,13 @@ export function StyleEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      const response = await api<{ style: Style }>(`/api/layers/${layer.id}/styles/${saved.id}`, {
-        method: "PATCH",
-        body: { spec: candidate },
-      });
+      const response = await stored.save(candidate);
       setSaved(response.style);
       setDraft(initialDraft(response.style, family, draft.mode, sourceLayers));
       toast.success("Saved. Maps using this style pick it up within a minute.");
       onSaved(response.style);
     } catch (error) {
+      if (stored.refuse(error)) return;
       if (error instanceof ApiError && error.code === "invalid_style") {
         setSaveError({ title: "The style is not valid", message: error.message });
       } else {
@@ -341,11 +354,12 @@ export function StyleEditor({
         save={
           canManage
             ? {
-                onDiscard: discard,
+                // What the edits started from is not the saved style any more.
+                onDiscard: stored.changed ? stored.load : discard,
                 canDiscard: draft.edited,
                 onSave: requestSave,
-                canSave: dirty && candidate !== null,
-                saving,
+                canSave: dirty && candidate !== null && !stored.changed,
+                saving: saving || stored.loading,
               }
             : undefined
         }
@@ -372,6 +386,7 @@ export function StyleEditor({
         }
         mapNote="The preview shows unsaved changes; other clients see the saved style."
       >
+        {stored.notice}
         {switchError && <Alert>{switchError}</Alert>}
         {saveError && (
           <Alert title={saveError.title}>

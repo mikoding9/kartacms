@@ -48,6 +48,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   create: { label: "Created", tone: "green" },
   update: { label: "Updated", tone: "blue" },
   delete: { label: "Deleted", tone: "red" },
+  rename: { label: "Renamed", tone: "blue" },
   add_member: { label: "Added a member", tone: "green" },
   remove_member: { label: "Removed a member", tone: "red" },
   set_visibility: { label: "Changed the visibility", tone: "amber" },
@@ -80,6 +81,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
 const ENTITY_TYPES: Record<string, string> = {
   layer: "Layer",
   map: "Map",
+  field: "Field",
   style: "Style",
   user: "User",
   team: "Team",
@@ -248,7 +250,7 @@ const namesIn = (value: unknown): string[] =>
 const roleLabel = (role: unknown) =>
   Object.entries(ROLES).find(([name]) => name === role)?.[1].label ?? String(role);
 
-/** What changed about someone's access, or who set a schedule, in words: the raw details carry ids and field names. */
+/** What changed about someone's access, a field's name, or who set a schedule, in words: the raw details carry ids and field names. */
 export function accessChanges(details: unknown): { label: string; text: string }[] {
   if (!isRecord(details)) return [];
   const { via, role } = details;
@@ -263,6 +265,7 @@ export function accessChanges(details: unknown): { label: string; text: string }
             : `${roleLabel(role.from)} → ${roleLabel(role.to)}`
           : "",
     },
+    { label: "New name", text: typeof details.newName === "string" ? details.newName : "" },
     { label: "Added to", text: namesIn(details.teamsAdded).join(", ") },
     { label: "Removed from", text: namesIn(details.teamsRemoved).join(", ") },
     { label: "Member", text: namesIn([details.member]).join(", ") },

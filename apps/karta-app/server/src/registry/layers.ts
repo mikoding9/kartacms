@@ -37,6 +37,7 @@ import {
 } from "./columns.js";
 import { RegistryError, type RegistryStatus } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
+import { refuseFieldChange } from "./open-jobs.js";
 import { jobSettings, type RasterSettingsInput, rasterSettingsProblems } from "./raster.js";
 import { allStartingStyles } from "./starting-styles.js";
 
@@ -629,6 +630,28 @@ export async function layersBeingReplaced(
   return new Set(rows.flatMap((r) => (r.layerId ? [r.layerId] : [])));
 }
 
+/**
+ * The route checks these settings before the layer is locked. A field renamed
+ * or removed in between (D-178) must not come back through them.
+ */
+function assertNamesKnown(layer: Layer, changes: LayerUpdate): void {
+  const names = [
+    changes.featureIdColumn,
+    changes.timeAttribute,
+    changes.popupTitle,
+    ...(changes.searchAttributes ?? []),
+    ...(changes.fields ?? []).map((f) => f.name),
+  ];
+  const known = new Set(layer.attributes.map((a) => a.name));
+  if (names.some((name) => typeof name === "string" && !known.has(name))) {
+    throw new RegistryError(
+      409,
+      "fields_changed",
+      "The layer's fields were changed while you were saving. Reload the page and try again.",
+    );
+  }
+}
+
 export function createLayerRegistry(
   db: Db,
   options: {
@@ -723,6 +746,7 @@ export function createLayerRegistry(
         // judges the layer as it is now.
         const management = await lockForChange(tx, actor, id);
         const current = management.layer;
+        assertNamesKnown(current, changes);
         const minZoom = changes.minZoom ?? current.minZoom;
         const maxZoom = changes.maxZoom ?? current.maxZoom;
         if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {
@@ -1062,6 +1086,8 @@ export function createLayerRegistry(
               : `The maximum zoom must be a whole number from ${limits.min} to ${limits.max}.`,
           );
         }
+        // A field change renames or drops columns the build reads (D-178).
+        await refuseFieldChange(tx, id);
         // A published file is read whole: the rules go now, with the request
         // that starts the build. A build that fails leaves the layer live
         // without them, so access stays narrower (D-086).

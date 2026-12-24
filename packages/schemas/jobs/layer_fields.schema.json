@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "layer_fields.schema.json",
+  "title": "LayerFieldsJob",
+  "description": "Payload of the task that adds, renames or removes one field of an uploaded layer (D-178). In one transaction the worker changes the column of the layer's table in the data schema, the layer's attributes and everything in the catalogue that names the field, and completes the job; a published layer is rebuilt afterwards. A failed or cancelled job changes nothing. The key and the geometry are not fields.",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "layer_id": {
+      "description": "The layer whose field changes.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "action": {
+      "description": "What to do with the field.",
+      "enum": ["add", "rename", "remove"]
+    },
+    "name": {
+      "description": "The field, by its exact name. For add, the new field's name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63
+    },
+    "new_name": {
+      "description": "The name a rename gives the field; only for rename.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63
+    },
+    "type": {
+      "description": "The type of an added field; only for add. They become text, bigint, double precision, boolean, date and timestamptz.",
+      "enum": ["text", "integer", "decimal", "boolean", "date", "datetime"]
+    }
+  },
+  "required": ["job_id", "layer_id", "action", "name"],
+  "additionalProperties": false
+}

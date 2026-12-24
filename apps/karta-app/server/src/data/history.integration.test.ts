@@ -773,7 +773,7 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
     expect(new Set(await all())).toEqual(new Set(["write_required"]));
   });
 
-  it("lets the worker delete old edits, and nothing else of the log", async () => {
+  it("lets the worker delete old edits, and never change who made one or when", async () => {
     const { id } = await schools();
     await patch(id, 1, { properties: { name: "A2" } });
     await sql(
@@ -786,7 +786,7 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
     );
     expect(await log(id)).toEqual([]);
     await expect(
-      testDb.query("karta_worker", "select before from karta.feature_edits"),
+      testDb.query("karta_worker", "update karta.feature_edits set user_id = null"),
     ).rejects.toThrow(/permission denied/);
   });
 });

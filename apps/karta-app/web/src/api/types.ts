@@ -582,7 +582,9 @@ export type JobType =
   | "vector_tile_build"
   | "cleanup"
   | "export"
-  | "raster_build";
+  | "raster_build"
+  | "layer_fields"
+  | "layer_create";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
@@ -703,6 +705,44 @@ export interface ReingestResult {
   skipped_features?: number;
   /** A raster replace: where the processing settings came from. */
   settings_source?: "given" | "kept" | "proposed";
+}
+
+/** The types a field of an uploaded layer can be made with (D-178). */
+export type FieldType = "text" | "integer" | "decimal" | "boolean" | "date" | "datetime";
+
+export interface NewField {
+  name: string;
+  type: FieldType;
+}
+
+/** GET /api/layers/:id/fields/:name/usage: what renaming or removing a field touches (D-178). */
+export interface FieldUsage {
+  styles: { id: string; name: string }[];
+  /** The maps whose filter uses it, of those the caller can open. */
+  maps: { id: string; title: string }[];
+  /** How many more there are. */
+  otherMaps: number;
+  rowRules: number;
+  settings: ("fields" | "search" | "time" | "featureId")[];
+}
+
+/** A finished `layer_fields` job's `result` (D-178). */
+export interface FieldChangeResult {
+  action: "add" | "rename" | "remove";
+  name: string;
+  new_name?: string;
+  /** After a remove: the styles that used the field. */
+  style_warnings?: { style_id: string; style_name: string; columns: string[] }[];
+  /** The rebuild of a published layer. */
+  build_job_id?: string | null;
+}
+
+/** POST /api/layers/empty (D-179). */
+export interface CreateEmptyLayerInput {
+  title: string;
+  teamId?: string;
+  geometryType: "point" | "line" | "polygon";
+  fields: NewField[];
 }
 
 /** A reference to a layer: where only a link is needed (D-111). */

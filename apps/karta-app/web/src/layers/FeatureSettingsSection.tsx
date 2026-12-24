@@ -11,7 +11,9 @@ import type { FeatureSettings, Layer, LayerUpdate } from "../api/types.ts";
 import { fieldLabel } from "../fields/layerFields.ts";
 import { Alert, Button, Checkbox, Fieldset, Spinner } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { FieldsChangedNotice } from "./FieldDialogs.tsx";
 import { FieldOption } from "./FieldName.tsx";
+import { useFieldChanges, useFieldsChanged, useFollowRename } from "./fieldChanges.ts";
 import { fieldOption } from "./fieldText.ts";
 import { Card, SelectField, useStoreLayer } from "./shared.tsx";
 
@@ -41,17 +43,33 @@ export function FeatureSettingsSection({ layer }: { layer: Layer }) {
 function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: FeatureSettings }) {
   const { mutate } = useSWRConfig();
   const storeLayer = useStoreLayer();
-  const [idColumn, setIdColumn] = useState(settings.featureIdColumn ?? "");
-  const [time, setTime] = useState(settings.timeAttribute ?? "");
+  // Null: not touched, so it follows what is saved. A chosen field that is gone counts as that.
+  const [idDraft, setIdColumn] = useState<string | null>(null);
+  const [timeDraft, setTime] = useState<string | null>(null);
+  const chosen = (draft: string | null, saved: string | null, candidates: string[]) =>
+    draft === "" || (draft !== null && candidates.includes(draft)) ? draft : (saved ?? "");
+  const idColumn = chosen(idDraft, settings.featureIdColumn, settings.idCandidates);
+  const time = chosen(timeDraft, settings.timeAttribute, settings.timeCandidates);
   const savedSearch = settings.searchAttributes ?? [];
   const searchCandidates = settings.searchCandidates ?? [];
-  const [search, setSearch] = useState<string[]>(savedSearch);
+  const [searchDraft, setSearch] = useState<string[] | null>(null);
+  const search = searchDraft ?? savedSearch;
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<{
     id?: string;
     time?: string;
     search?: string;
   }>({});
+
+  const [stale, setStale] = useState(false);
+  const fieldsChanged = useFieldsChanged(layer.id);
+  const { job: changing } = useFieldChanges(layer.id);
+  useFollowRename(layer, (from, to) => {
+    const follow = (name: string | null) => (name === from ? to : name);
+    setIdColumn(follow);
+    setTime(follow);
+    setSearch((current) => current?.map((name) => (name === from ? to : name)) ?? null);
+  });
 
   // The primary key is the default id when its kind allows it; then it is also a candidate.
   const pk = layer.primaryKey;
@@ -83,9 +101,10 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!dirty) return;
+    if (!dirty || changing) return;
     setBusy(true);
     setErrors({});
+    setStale(false);
     try {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
         method: "PATCH",
@@ -99,6 +118,16 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
       );
       void mutate(featureSettingsKey(layer.id));
     } catch (caught) {
+      const sent = [
+        ...(changes.featureIdColumn ? [changes.featureIdColumn] : []),
+        ...(changes.timeAttribute ? [changes.timeAttribute] : []),
+        ...(changes.searchAttributes ?? []),
+      ];
+      if (await fieldsChanged(caught, sent)) {
+        await mutate(featureSettingsKey(layer.id));
+        setStale(true);
+        return;
+      }
       const message =
         caught instanceof ApiError ? caught.message : "Something went wrong. Try again.";
       const code = caught instanceof ApiError ? caught.code : "";
@@ -172,9 +201,7 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
                   checked={checked}
                   disabled={!checked && search.length >= 10}
                   onCheckedChange={() => {
-                    setSearch((current) =>
-                      checked ? current.filter((n) => n !== name) : [...current, name],
-                    );
+                    setSearch(checked ? search.filter((n) => n !== name) : [...search, name]);
                   }}
                   className="items-center gap-1.5"
                 />
@@ -184,8 +211,21 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
         )}
         {errors.search && <p className="text-sm text-red-700">{errors.search}</p>}
       </Fieldset>
-      <div className="flex justify-end">
-        <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+      {stale && (
+        <FieldsChangedNotice
+          onLoad={() => {
+            setIdColumn(null);
+            setTime(null);
+            setSearch(null);
+            setStale(false);
+          }}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {dirty && changing && (
+          <p className="text-xs text-neutral-500">You can save when the field change is done.</p>
+        )}
+        <Button type="submit" variant="primary" busy={busy} disabled={!dirty || changing !== null}>
           Save
         </Button>
       </div>

@@ -238,16 +238,14 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
   });
 
   it("gives a layer's attributes in display order, with labels and descriptions (D-158)", async () => {
-    await registry.update(
+    // A refresh leaves the entry of a column that has gone (D-132); a save can't make one.
+    await testDb.query("superuser", "update karta.layers set fields = $2 where id = $1", [
       parks.id,
-      {
-        fields: [
-          { name: "gone", label: "Gone" },
-          { name: "name", label: "Park", description: "Its name" },
-        ],
-      },
-      null,
-    );
+      JSON.stringify([
+        { name: "gone", label: "Gone" },
+        { name: "name", label: "Park", description: "Its name" },
+      ]),
+    ]);
     expect((await catalogue.layer("city-parks"))?.attributes).toEqual([
       { name: "name", type: "text", label: "Park", description: "Its name" },
       { name: "id", type: "integer", label: null, description: null },

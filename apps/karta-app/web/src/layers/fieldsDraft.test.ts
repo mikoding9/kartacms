@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LayerField } from "../api/types.ts";
 import { makeLayer } from "../test/utils.tsx";
-import { moveRow, reconcile, toFields, toRows } from "./fieldsDraft.ts";
+import { moveRow, reconcile, renameRow, toFields, toRows } from "./fieldsDraft.ts";
 
 const attributes = [
   { name: "id", type: "integer" },
@@ -91,5 +91,29 @@ describe("the Fields section's model", () => {
       ["name", "", "text"],
       ["added", "", "text"],
     ]);
+  });
+
+  it("moves what is unsaved to a renamed field's new name (D-178)", () => {
+    const rows = toRows(plain).map((row) =>
+      row.name === "area" ? { ...row, label: "Area" } : row,
+    );
+    const after = renameRow(rows, "area", "size");
+    expect(after.map((row) => row.name)).toEqual(["id", "name", "size", "opened"]);
+    expect(after[2]?.label).toBe("Area");
+    // The new name had joined already: what was typed wins, in its place.
+    const joined = [...rows, { ...(rows[2] as (typeof rows)[number]), name: "size", label: "" }];
+    expect(renameRow(joined, "area", "size").map((row) => [row.name, row.label])).toEqual([
+      ["id", ""],
+      ["name", ""],
+      ["opened", ""],
+      ["size", "Area"],
+    ]);
+    expect(renameRow(rows, "gone", "x")).toBe(rows);
+  });
+
+  it("gives a field that joins its saved settings, so that a save keeps them", () => {
+    const draft = toRows(plain).filter((row) => row.name !== "area");
+    const now = withFields([{ name: "area", label: "Area" }]);
+    expect(reconcile(draft, now).find((row) => row.name === "area")?.label).toBe("Area");
   });
 });

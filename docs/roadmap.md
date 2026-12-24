@@ -335,6 +335,13 @@ Published data stays fresh without anyone reloading it, and other systems hear o
 1. A schedule per layer: reload from an address, or refresh a registered table.
 2. Webhooks with signed messages, retries and a list of deliveries.
 
+## Milestone 32: fields, and layers that start empty
+
+A missing column does not need a new file, and a short list of places does not need a desktop GIS (D-178, D-179).
+
+1. Add, rename and remove the fields of an uploaded layer.
+2. A layer can start empty.
+
 ## Milestone 34: restore a feature, undo while drawing
 
 A mistake in one feature is easy to put right (D-181).

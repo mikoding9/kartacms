@@ -12,7 +12,8 @@ import type { AuditService } from "./service.js";
 export interface AuditNote {
   title?: string | undefined;
   entityType?: string | undefined;
-  entityId?: string | undefined;
+  /** Null: the thing has no id yet, and the answer's is something else's. */
+  entityId?: string | null | undefined;
   action?: string | undefined;
   details?: Record<string, unknown> | undefined;
 }
@@ -37,6 +38,7 @@ const COLLECTIONS: Record<string, string> = {
   permissions: "permission",
   webhooks: "webhook",
   deliveries: "webhook_delivery",
+  fields: "field",
 };
 
 /** A collection whose meaning depends on its parent: a map's teams are who may open it. */
@@ -227,13 +229,14 @@ export function auditTrail(audit: AuditService, log: (message: string) => void) 
     if (note === false) return;
     try {
       const user = c.get("user");
+      const noId = note?.entityId === null;
       let entityId =
         note?.entityId ?? (described.idParam ? (params[described.idParam] ?? null) : null);
       if (described.entityType === "user" && route === "/api/me") entityId = user.id;
       let title = note?.title ?? null;
-      if (!title || !entityId) {
+      if (!title || (!entityId && !noId)) {
         const found = idAndTitle(await readBody(c.res));
-        entityId ??= found.id;
+        if (!noId) entityId ??= found.id;
         title ??= found.title;
       }
       title ??= titleBefore;

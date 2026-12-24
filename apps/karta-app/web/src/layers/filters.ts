@@ -195,6 +195,15 @@ function firstProblem(
   return [...errors.values()][0]?.[0] ?? "This filter does not fit the attribute";
 }
 
+/** The filters after a field was renamed (D-178). */
+export function renameInFilters(filters: Filters, from: string, to: string): Filters {
+  if (!filters.chips.some((chip) => chip.attr === from)) return filters;
+  return {
+    ...filters,
+    chips: filters.chips.map((chip) => (chip.attr === from ? { ...chip, attr: to } : chip)),
+  };
+}
+
 export interface FilterRule {
   /** What to ask for; null when nothing filters. */
   rule: RowRule | null;
