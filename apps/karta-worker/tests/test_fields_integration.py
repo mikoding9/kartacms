@@ -282,6 +282,17 @@ class Env:
         )
         return str(values["id"])
 
+    def photo_import(self, layer_id: str, id_column: str, field: str | None) -> None:
+        """A finished import of photos."""
+        self.q(
+            "INSERT INTO karta.attachment_imports (layer_id, source_table, id_column, field, "
+            "filename, status) VALUES (%s, %s, %s, %s, 'photos.zip', 'done')",
+            layer_id,
+            self.layer(layer_id)["source_table"],
+            id_column,
+            field,
+        )
+
     def id_columns(self, layer_id: str) -> dict[str, str]:
         rows = self.q("SELECT id, id_column FROM karta.attachments WHERE layer_id = %s", layer_id)
         return {str(r["id"]): r["id_column"] for r in rows}
@@ -607,6 +618,8 @@ def full_layer(env: Env, name: str = "kind") -> tuple[str, str]:
     env.export(layer_id, None, None, None)
     env.attach(layer_id, name)
     env.attach(layer_id, "karta_fid")
+    env.photo_import(layer_id, name, "size")
+    env.photo_import(layer_id, "karta_fid", name)
     return layer_id, map_id
 
 
@@ -649,6 +662,8 @@ def test_rename_reaches_every_place(env: Env) -> None:
         "filters": says["filter"],
     } in after["exports"]
     assert {a["id_column"] for a in after["attachments"]} == {ODD, "karta_fid"}
+    imports = {(i["id_column"], i["field"]) for i in after["attachment_imports"]}
+    assert imports == {(ODD, "size"), ("karta_fid", ODD)}
     assert {t: len(rows) for t, rows in after.items()} == {t: len(r) for t, r in before.items()}
     # An editor that holds the style or the map from before is told by these.
     now = {r["id"]: r["revision"] for r in env.q("SELECT id, revision FROM karta.maps")}

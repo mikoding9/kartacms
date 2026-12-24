@@ -210,7 +210,7 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       const limits = await send("/attachments/settings", { as: wes });
       expect(limits).toMatchObject({
         status: 200,
-        body: { maxBytes: 20 * 1024 ** 2, perFeature: 3 },
+        body: { maxBytes: 20 * 1024 ** 2, perFeature: 3, importMaxFiles: 10_000 },
       });
       expectDocumented("getAttachmentSettings", 200, limits.body);
     });

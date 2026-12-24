@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "attachment_import_read.schema.json",
+  "title": "AttachmentImportReadJob",
+  "description": "Payload of the first task of an import of photos: list what is in its zip, with each file's fingerprint and the names a field may give it (D-190). Carries ids only (D-061).",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "import_id": {
+      "description": "The id of the row in karta.attachment_imports.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["job_id", "import_id"],
+  "additionalProperties": false
+}

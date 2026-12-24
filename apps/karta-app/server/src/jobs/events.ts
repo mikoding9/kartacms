@@ -31,14 +31,26 @@ export type JobEvent = z.infer<typeof JobEventJson> & {
  * doing, so one that went well isn't news, even to the person who added it.
  */
 export const QUIET_JOB_TYPE = "attachment_process";
+/**
+ * The look into a zip of photos (D-190). Its preview waits for an answer, so it
+ * is news to the person who sent the zip, and to nobody else.
+ */
+export const OWN_NEWS_JOB_TYPE = "attachment_import_read";
 
 /**
  * Work that went well and that nobody needs to hear of: what nobody started, such
  * as a schedule's (D-176), and the look at each photo or PDF. `routine=false` of
- * `GET /api/jobs` leaves out the same jobs, in SQL (service.ts).
+ * `GET /api/jobs` leaves out the same jobs, in SQL (service.ts). `viewer`: whose
+ * news it would be; by default who started the job.
  */
-export const isRoutine = (job: Pick<JobEvent, "type" | "status" | "createdBy">): boolean =>
-  job.status === "succeeded" && (job.createdBy === null || job.type === QUIET_JOB_TYPE);
+export const isRoutine = (
+  job: Pick<JobEvent, "type" | "status" | "createdBy">,
+  viewer: string | null = job.createdBy,
+): boolean =>
+  job.status === "succeeded" &&
+  (job.createdBy === null ||
+    job.type === QUIET_JOB_TYPE ||
+    (job.type === OWN_NEWS_JOB_TYPE && job.createdBy !== viewer));
 
 /** A payload from the channel, or undefined when it is not one (never thrown). */
 export function parseJobEvent(payload: string | undefined): JobEvent | undefined {

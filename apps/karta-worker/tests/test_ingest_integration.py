@@ -43,7 +43,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from karta_job_types import DropUploadedTableJob, VectorIngestJob
-from karta_worker import gdal, grants
+from karta_worker import attachment_imports, gdal, grants
 from karta_worker.db import Database
 from karta_worker.queue import JobQueue, RunTask
 from karta_worker.storage import Storage
@@ -1157,6 +1157,12 @@ def test_attachments_go_with_the_data_only_when_agreed(env: Env) -> None:
                 layer_id,
             ) == {"n": 6}
 
+        env.q(
+            "INSERT INTO karta.attachment_imports (layer_id, source_table, id_column, filename, "
+            "status) VALUES (%s, %s, 'karta_fid', 'photos.zip', 'preview')",
+            layer_id,
+            before["source_table"],
+        )
         # The same numbers come back in the new table, for other features.
         upload_id = env.upload_data(points(3), "sites.geojson")
         _job, result = env.replace(
@@ -1170,6 +1176,10 @@ def test_attachments_go_with_the_data_only_when_agreed(env: Env) -> None:
             assert row["source_table"] != env.layer(layer_id)["source_table"]
         row = env.one("SELECT deleted_at FROM karta.attachments WHERE id = %s", earlier)
         assert row is not None and row["deleted_at"].isoformat().startswith("2026-01-01")
+
+        waited = env.one("SELECT * FROM karta.attachment_imports WHERE layer_id = %s", layer_id)
+        assert waited is not None
+        assert (waited["status"], waited["error"]) == ("failed", attachment_imports.REPLACED)
 
         # None that is live: nothing to agree to.
         after = env.layer(layer_id)

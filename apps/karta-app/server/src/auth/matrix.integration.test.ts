@@ -127,6 +127,21 @@ const EXPECTED: Record<string, string> = {
   restoreAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
   getAttachmentOriginal: "write_required write_required 2xx layer_not_found 2xx 2xx",
   getAttachmentSummary: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Many of them from a zip: who manages the layer.
+  listAttachmentImports: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  createAttachmentImport: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  getAttachmentImport: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  completeAttachmentImport:
+    "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  previewAttachmentImport:
+    "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  listAttachmentImportFiles:
+    "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Let through, and refused for a preview that is none.
+  startAttachmentImport:
+    "manage_required manage_required preview_changed layer_not_found manage_required preview_changed",
+  stopAttachmentImport: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  undoAttachmentImport: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   estimateExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
   createExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
   // Not a raster.
@@ -285,6 +300,7 @@ const STATUS: Record<string, number> = {
   map_not_found: 404,
   upload_not_found: 404,
   export_not_cancellable: 409,
+  preview_changed: 409,
   layer_not_raster: 409,
   layer_not_remote: 409,
   upload_not_multipart: 409,
@@ -632,6 +648,20 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     return { aid, data: dataToken(data) };
   }
 
+  /** An import of the layer's present data, at the step the route needs. */
+  async function newImport(layerId: string, operationId: string): Promise<string> {
+    // It turns attachments on, and says of which data they are.
+    const { aid } = await newAttachment(layerId);
+    const status = operationId === "undoAttachmentImport" ? "done" : "preview";
+    return idOf(
+      `insert into karta.attachment_imports (layer_id, source_table, id_column, filename, status, finished_at)
+       select layer_id, source_table, id_column, 'a.zip', $2::karta.attachment_import_status,
+         case when $2::text = 'done' then now() end
+       from karta.attachments where id = $1`,
+      [aid, status],
+    );
+  }
+
   const newPerson = async () => (await addPerson(testDb, `P${randomUUID()}`, "viewer")).id;
   const newTeam = async () => (await addTeam(testDb, `T${randomUUID()}`)).id;
 
@@ -673,8 +703,12 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
               ],
             )
           : "";
-        const attachment = route.path.includes("/attachments") ? await newAttachment(id) : {};
-        return { id, styleId, name: "name", teamId: readers.id, fid: "1", editId, ...attachment };
+        const attachment = /\/attachments|\/attachment-imports$/.test(route.path)
+          ? await newAttachment(id)
+          : {};
+        const iid = route.path.includes(":iid") ? await newImport(id, route.operationId) : "";
+        const ids = { styleId, teamId: readers.id, fid: "1", editId, iid, ...attachment };
+        return { id, name: "name", ...ids };
       }
       case "maps":
         return route.path.includes(":id") ? { id: await newMap(person), teamId: readers.id } : {};
@@ -783,6 +817,13 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         size: 9,
         contentType: "image/jpeg",
       },
+      createAttachmentImport: {
+        data: p.data,
+        filename: "photos.zip",
+        size: 9,
+        contentType: "application/zip",
+      },
+      startAttachmentImport: { field: "name", way: "name_has_value", fingerprint: "none" },
       orderAttachments: { data: p.data, ids: [p.aid] },
       updateAttachment: { caption: "Changed" },
       createLayerItem: { properties: { name: "C", region: "West" }, geometry: point },

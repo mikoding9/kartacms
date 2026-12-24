@@ -14,7 +14,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Protocol
 
 log = logging.getLogger(__name__)
@@ -195,11 +195,14 @@ class JobRecord:
             self.cancelled = True
             raise JobNotRunning(self.job_id)
 
-    def fail(self, message: str) -> bool:
-        """Mark the job ``failed`` with a short, safe message. False if it was not running."""
+    def fail(self, message: str, conn: _Connection | None = None) -> bool:
+        """Mark the job ``failed`` with a short, safe message. False if it was not running.
+
+        On ``conn`` it is part of the caller's transaction.
+        """
         text = safe_error(message)
-        with self._connect() as conn:
-            rowcount = conn.execute(FAIL_SQL, (text, self.job_id)).rowcount
+        with self._connect() if conn is None else nullcontext(conn) as c:
+            rowcount = c.execute(FAIL_SQL, (text, self.job_id)).rowcount
         if rowcount == 0:
             self.cancelled = True
             log.info("job %s was not running; failure not recorded: %s", self.job_id, text)

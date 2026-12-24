@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from karta_worker.tasks import attachment_process as task
+from karta_worker import attachment_files
 
 # A dev image from before 0.6.0 has none, and the worker still runs on it.
 pytest.importorskip("PIL")
@@ -33,7 +33,10 @@ def child(tmp: Path, data: bytes, form: str) -> tuple[dict[str, Any], list[Path]
     original.write_bytes(data)
     files = [tmp / "large.webp", tmp / "small.webp"]
     done = subprocess.run(  # noqa: S603
-        task.picture_args(form, original, *files), capture_output=True, text=True, check=False
+        attachment_files.picture_args(form, original, *files),
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout), files
@@ -333,10 +336,29 @@ def test_mpo(tmp_path: Path) -> None:
     """Two JPEGs in one file, as many phones write them."""
     data = saved(quarters(2400, 1200), "MPO", save_all=True, append_images=[quarters()])
     assert Image.open(io.BytesIO(data)).format == "MPO"
-    assert task.file_type(data) == "JPEG"
+    assert attachment_files.file_type(data) == "JPEG"
     said, large, _ = versions(tmp_path, data, "JPEG")
     assert said == {"width": 2400, "height": 1200}
     assert_upright(large)
+
+
+def scans(count: int, **options: Any) -> bytes:
+    """A progressive JPEG whose last scan is there again and again, up to ``count`` in all."""
+    data = saved(quarters(), "JPEG", progressive=True, **options)
+    last, had = data.rindex(b"\xff\xda"), data.count(b"\xff\xda")
+    return data[:last] + data[last:-2] * (count - had + 1) + data[-2:]
+
+
+def test_many_scans(tmp_path: Path) -> None:
+    versions(tmp_path, scans(200), "JPEG")
+    assert "too long to read" in refused(tmp_path / "..", scans(201), "JPEG")
+
+
+def test_only_scans_are_counted(tmp_path: Path) -> None:
+    """Not what looks like one in a comment, behind the end, or between restarts."""
+    data = saved(quarters(), "JPEG", restart_marker_blocks=1)
+    comment = b"\xff\xfe" + (1002).to_bytes(2, "big") + b"\xff\xda\0\2" * 250
+    versions(tmp_path, data[:2] + comment + data[2:] + b"\xff\xda\0\2" * 250, "JPEG")
 
 
 # --- What is refused -----------------------------------------------------------------

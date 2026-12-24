@@ -36,7 +36,8 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - SELECT, INSERT and DELETE on `permissions`: insert for the team an upload belongs to, on layers it creates only (D-169), delete for a replace that removes what no longer fits (D-117), and UPDATE of `row_filter` for a renamed field (D-178); SELECT on `teams.id`;
 - for renamed fields too (D-178): UPDATE of `map_layers.filter`, `maps.revision` and the `before` and `after` of `feature_edits`, with SELECT on what that needs;
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
-- SELECT, UPDATE and DELETE on `attachments` (D-186); it never adds one;
+- SELECT, INSERT, UPDATE and DELETE on `attachments` (D-186): it adds those that come from a zip (D-190);
+- SELECT, UPDATE and DELETE on `attachment_imports`, all of these and INSERT on `attachment_import_files`, and DELETE on `uploads`, for the zips (D-190);
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
 
@@ -91,6 +92,8 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Raster processing | GDAL, `pmtiles` | Uploaded raster | Web Mercator COG and raster PMTiles, a `builds` row, the layer (D-102) | `karta-app` (upload, Reprocess) |
 | Export | GDAL `ogr2ogr` | PostGIS layer | Download file in storage | `karta-app` |
 | Attachment | Pillow | Uploaded photo or PDF | Two WebP versions of a photo in storage, the `attachments` row (D-187) | `karta-app`, when the upload is complete |
+| Reading a zip of photos | | Zip in storage | The list of its files, with the names a field may give them (D-190) | `karta-app`, when the zip has arrived |
+| Import of photos | Pillow | The same zip, and the feature `karta-app` chose for each file | As for one attachment, many times (D-190) | `karta-app`, when the preview is accepted |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump, and a Hatchet schedule |
 | Empty layer | | | New table in `karta_data`, registered as a layer (D-179) | `karta-app` |
 | Field change | | The layer's catalogue rows | One column of its table, and what names it (D-178) | `karta-app` |
@@ -146,6 +149,7 @@ Notes:
   - Since D-181, the last step treats `karta.feature_edits` as the audit entries, by `KARTA_EDIT_HISTORY_DAYS` (same default and limits). The result adds `deleted_feature_edits`. The worker may delete those rows; it reads and rewrites their `before` and `after` only to keep them true when a field is renamed (D-178).
   - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
   - Since Milestone 37, attachments (D-187). Rows go, each with its files first, when they were deleted more than 30 days ago; when their layer is gone or they no longer belong to a feature, after the grace period, which starts at the replace or when the cleanup first sees them; and when they never became ready, 24 hours after their last change, unless a job for them is still open. The row is locked meanwhile, so nobody restores half of one. Then files under `attachments/` that no row points at, also beside those of an attachment in use (such as one sent to an upload's address after the check), older than the grace period and only while no job for that attachment is open. Storage errors are counted and the row stays for the next run. The result adds `deleted_attachments`, `deleted_attachment_files` and `attachment_errors`.
+  - Imports of photos (D-190): one that nobody answered for a day goes with its zip, unless a job for it is open; a finished one 30 days after its end, while what it added stays; and a zip that no import waits for, after the grace period. The record of a deleted zip, or of one that never arrived, goes after 8 days: until then `karta-app` deletes a file that comes late. An import that is `importing` but has had no open job for 10 minutes ends as `failed`. The result adds `deleted_attachment_imports` and `ended_attachment_imports`.
   - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).
 - Vector ingest (D-059):
@@ -197,6 +201,13 @@ Notes:
   - The versions go to `attachments/<layer id>/<attachment id>/large-<job id>-<attempt>.webp` and `small-…`. The bytes that were checked are stored beside them as `original-<job id>-<attempt>.<jpg, png, webp or pdf>`, with the content type that was found. `original_key` moves to that copy, and the uploaded object is deleted after the commit, so nothing sent to the upload's address after the check is ever served. The attempt is in the name because a job can be started twice; the run that ends second deletes only its own files.
   - The completing transaction sets the row `ready`, only while it still waits. Result `{kind, content_type, width, height}`. It has no NOTIFY and no revision: nothing in the catalogue changed.
   - **A refused file is a job that succeeded**, with `{refused: <message>}`: the row is `failed` with the message, and the original is deleted. Only a fault of ours fails the job; then the row is `failed` too, and the original stays until the cleanup.
+- Imports of photos (D-190, Milestone 37, `tasks/attachment_import_read.py` and `attachment_import.py`):
+  - The zip is read in place, through range requests, by code that trusts none of what its directory says (`untrusted_zip.py`). At most 10 000 files and 16 GB unpacked, counted while reading. A zip refused as a whole is a job that succeeded, with `{refused}`, and an import that `failed` with the message.
+  - Each file is held to `KARTA_ATTACHMENT_MAX_BYTES`, and each feature to `KARTA_ATTACHMENTS_PER_FEATURE`, so the worker needs both as `karta-app` has them.
+  - Adding uses the code of a single photo. Each file is settled in one short transaction that locks the layer, the import and the job, in this order, and checks that the data is the same, the feature is there, it lacks this content and has room. The file is marked `added` in the same transaction, so an attempt that breaks off is taken up by the next without adding anything twice.
+  - One import runs at a time, over all workers. An attempt ends itself before its 8 hours are over, and Hatchet starts the next, up to 5 times. The same when storage or the database is away: together the attempts bridge about 11 minutes.
+  - The names are given as they are written, in NFC; only PostgreSQL lowers them, in `karta-app`'s matching.
+  - When an import is over, its zip is deleted and the upload set to `aborted`. The row stays for 8 days, so that a file that comes late is deleted too.
 - spreet and build_pbf_glyphs run like the GDAL tools: a timeout, their own process group, and an environment built from scratch.
 
 ## Diagram: components

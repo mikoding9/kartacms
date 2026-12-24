@@ -25,12 +25,14 @@ export * from "./skeleton.tsx";
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+// Base UI's `data-disabled`: a button that keeps the focus while it is off isn't `:disabled`.
 const BUTTON: Record<ButtonVariant, string> = {
-  primary: "bg-primary-600 text-on-primary hover:bg-primary-700 disabled:bg-primary-300",
+  primary:
+    "bg-primary-600 text-on-primary not-data-disabled:hover:bg-primary-700 data-disabled:bg-primary-300",
   secondary:
-    "border border-neutral-300 bg-surface text-neutral-800 hover:bg-neutral-50 disabled:text-neutral-400",
-  danger: "bg-danger text-white hover:bg-danger-strong disabled:bg-red-300",
-  ghost: "text-neutral-700 hover:bg-neutral-100 disabled:text-neutral-400",
+    "border border-neutral-300 bg-surface text-neutral-800 not-data-disabled:hover:bg-neutral-50 data-disabled:text-neutral-400",
+  danger: "bg-danger text-white not-data-disabled:hover:bg-danger-strong data-disabled:bg-red-300",
+  ghost: "text-neutral-700 not-data-disabled:hover:bg-neutral-100 data-disabled:text-neutral-400",
 };
 
 export function Button({
@@ -54,7 +56,7 @@ export function Button({
       className={cx(
         "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
-        "disabled:cursor-not-allowed",
+        "data-disabled:cursor-not-allowed",
         BUTTON[variant],
         className,
       )}
@@ -157,9 +159,12 @@ export function TextArea({
 export function Alert({
   tone = "error",
   title,
+  live = true,
   children,
 }: {
   tone?: "error" | "info" | "success" | "warning";
+  /** False inside a region that is announced as a whole. */
+  live?: boolean;
   title?: string;
   children?: ReactNode;
 }) {
@@ -171,7 +176,7 @@ export function Alert({
   };
   return (
     <div
-      role={tone === "error" ? "alert" : "status"}
+      role={live ? (tone === "error" ? "alert" : "status") : undefined}
       className={cx("rounded-md border p-3 text-sm", tones[tone])}
     >
       {title && <p className="font-medium">{title}</p>}

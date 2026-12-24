@@ -210,6 +210,94 @@ describe("NotificationBell (D-145)", () => {
     expect(screen.queryByText("Photo or PDF finished")).toBeNull();
   });
 
+  describe("many photos from a zip (D-190)", () => {
+    const layerOf = { "GET /api/layers/l1": { body: { layer: { id: "l1", title: "Trees" } } } };
+    const read = {
+      type: "attachment_import_read",
+      layerId: "l1",
+      createdBy: ADMIN.id,
+      status: "succeeded",
+    } as const;
+
+    /** The bell at `path`, told that the zip was read; the layer's newest import is `newest`. */
+    async function told(path: string, newest: object, event: Record<string, unknown> = read) {
+      localStorage.setItem(seenKey(ADMIN.id), SEEN);
+      const { calls } = stubFetch({
+        ...layerOf,
+        "GET /api/me": { body: { user: ADMIN } },
+        "GET /api/jobs": { body: { jobs: [], total: 0 } },
+        "GET /api/layers/l1/attachment-imports": { body: { imports: [{ id: "i1", ...newest }] } },
+      });
+      renderBell(path);
+      await screen.findByRole("button", { name: "Notifications" });
+      act(() => FakeEventSource.latest().emit("job", jobEvent(event)));
+      return calls;
+    }
+
+    it("says that they are ready to check, and leads there", async () => {
+      await told("/maps", { status: "preview", error: null });
+      expect(await findToast("The photos for Trees are ready to check")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Check them" })).toHaveAttribute(
+        "href",
+        "/layers/l1/photos/i1",
+      );
+    });
+
+    it("says why a zip couldn't be used, though its job went well", async () => {
+      await told("/maps", { status: "failed", error: "Every file needs a password." });
+      expect(await findToast("The zip of photos for Trees couldn't be used")).toBeInTheDocument();
+      expect(await findToast(/Every file needs a password/)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["on the import's page", "/layers/l1/photos/i1", "preview", read],
+      ["once it was answered", "/maps", "importing", read],
+      ["to the others", "/maps", "preview", { ...read, routine: true }],
+    ])("says nothing %s", async (_when, path, status, event) => {
+      const calls = await told(path, { status, error: null }, event);
+      if (event === read) {
+        await vi.waitFor(() =>
+          expect(calls.some((call) => call.path.endsWith("/attachment-imports"))).toBe(true),
+        );
+      }
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(screen.queryByText(/ready to check/)).toBeNull();
+    });
+
+    it("lists them by the layer's name, but not a zip that was answered", async () => {
+      localStorage.setItem(seenKey(ADMIN.id), SEEN);
+      const zip = (id: string, layerId: string, more: Partial<Job> = {}) =>
+        job({ ...read, id, layerId, ...more });
+      stubFetch({
+        ...layerOf,
+        "GET /api/layers/l2": { body: { layer: { id: "l2", title: "Signs" } } },
+        "GET /api/me": { body: { user: ADMIN } },
+        "GET /api/jobs": {
+          body: {
+            jobs: [
+              zip("j1", "l1"),
+              zip("j2", "l2"),
+              zip("j3", "l2", {
+                type: "attachment_import",
+                createdAt: "2026-12-21T10:05:00Z",
+                result: { refused: "The data was replaced." },
+              }),
+            ],
+            total: 3,
+          },
+        },
+      });
+      renderBell();
+      await userEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+      expect(await screen.findByText("The photos for Trees are ready to check")).toBeVisible();
+      expect(await screen.findByText("The photo import for Signs failed")).toBeVisible();
+      const failed = screen.getByText("The data was replaced.");
+      expect(failed).toBeVisible();
+      expect(failed.closest("li")?.querySelector("svg")).toHaveClass("text-red-600");
+      expect(screen.queryByText("The photos for Signs are ready to check")).toBeNull();
+    });
+  });
+
   it("tells of failed schedules once each, and admins of webhooks turned off (D-176, D-177)", async () => {
     localStorage.setItem(seenKey(ADMIN.id), SEEN);
     const failure = (id: string, overrides: object) => ({

@@ -25,9 +25,9 @@ export interface UploadProgress {
   total: number;
 }
 
-export interface UploadFileOptions {
+export interface SendFileOptions {
   onProgress?: (progress: UploadProgress) => void;
-  /** Aborting cancels the upload: in-flight requests stop and the server is told. */
+  /** Aborting stops the requests under way. `uploadFile` also tells the server. */
   signal?: AbortSignal;
   /** Parts uploaded at the same time. */
   concurrency?: number;
@@ -35,6 +35,11 @@ export interface UploadFileOptions {
   partBatchSize?: number;
   /** How many times a failed part is tried again before giving up. */
   partRetries?: number;
+  /** Makes the XMLHttpRequest; tests pass a fake. */
+  createXhr?: () => XMLHttpRequest;
+}
+
+export interface UploadFileOptions extends SendFileOptions {
   /** What a .zip holds; the server tells other files apart by extension (M12). */
   kind?: "vector" | "raster";
   /** The team the upload and its layers belong to; only admins may leave it out (D-169). */
@@ -53,8 +58,6 @@ export interface UploadFileOptions {
   onAttachmentsLost?: (count: number) => Promise<boolean>;
   /** A CSV only: the SRID of its x/y columns; EPSG:4326 when absent (D-119). */
   sourceSrid?: number;
-  /** Makes the XMLHttpRequest; tests pass a fake. */
-  createXhr?: () => XMLHttpRequest;
 }
 
 /** A PUT to storage that failed; `status` is 0 for a network failure. */
@@ -129,7 +132,7 @@ export function checkFile(
   return null;
 }
 
-const abortError = () => new DOMException("The upload was cancelled.", "AbortError");
+export const abortError = () => new DOMException("The upload was cancelled.", "AbortError");
 
 export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
@@ -191,6 +194,58 @@ export function put(
 }
 
 /**
+ * Sends `file` to where the server said, in one PUT or in parts; resolves with the
+ * parts for the completion. Neither completes nor aborts the upload: the caller does.
+ */
+export async function sendFile(
+  file: File,
+  created: CreateUploadResponse,
+  options: SendFileOptions = {},
+): Promise<CompletedPart[] | undefined> {
+  const signal = options.signal ?? new AbortController().signal;
+  const createXhr = options.createXhr ?? (() => new XMLHttpRequest());
+  const report = options.onProgress ?? (() => {});
+  // Cancelled while the upload was being created.
+  if (signal.aborted) throw abortError();
+  report({ loaded: 0, total: file.size });
+
+  // Abort in-flight PUTs on the first failure too, not only on cancel.
+  const inner = new AbortController();
+  const forward = () => inner.abort();
+  signal.addEventListener("abort", forward);
+  try {
+    let parts: CompletedPart[] | undefined;
+    if (created.method === "single") {
+      await put(
+        createXhr,
+        created.url,
+        file,
+        created.headers,
+        (loaded) => report({ loaded, total: file.size }),
+        inner.signal,
+      );
+    } else {
+      const base = `/api/uploads/${encodeURIComponent(created.upload.id)}`;
+      parts = await uploadParts(file, created.partSize, created.partCount, base, {
+        createXhr,
+        report,
+        signal: inner.signal,
+        concurrency: options.concurrency ?? 4,
+        batchSize: Math.min(Math.max(options.partBatchSize ?? 20, 1), 100),
+        retries: options.partRetries ?? 2,
+      });
+    }
+    if (signal.aborted) throw abortError();
+    return parts;
+  } catch (error) {
+    inner.abort();
+    throw signal.aborted ? abortError() : error;
+  } finally {
+    signal.removeEventListener("abort", forward);
+  }
+}
+
+/**
  * Uploads `file` and returns the upload and its ingest job. Rejects with an
  * AbortError DOMException when cancelled through `signal`, otherwise with an
  * ApiError or StorageError; either way /abort has been called.
@@ -200,8 +255,6 @@ export async function uploadFile(
   options: UploadFileOptions = {},
 ): Promise<CompleteUploadResponse> {
   const signal = options.signal ?? new AbortController().signal;
-  const createXhr = options.createXhr ?? (() => new XMLHttpRequest());
-  const report = options.onProgress ?? (() => {});
   if (signal.aborted) throw abortError();
 
   const created = await api<CreateUploadResponse>("/api/uploads", {
@@ -214,37 +267,9 @@ export async function uploadFile(
     } satisfies CreateUploadInput,
   });
   const base = `/api/uploads/${encodeURIComponent(created.upload.id)}`;
-  report({ loaded: 0, total: file.size });
-
-  // Abort in-flight PUTs on the first failure too, not only on cancel.
-  const inner = new AbortController();
-  const forward = () => inner.abort();
-  signal.addEventListener("abort", forward);
 
   try {
-    // Cancelled while the upload was being created.
-    if (signal.aborted) throw abortError();
-    let parts: CompletedPart[] | undefined;
-    if (created.method === "single") {
-      await put(
-        createXhr,
-        created.url,
-        file,
-        created.headers,
-        (loaded) => report({ loaded, total: file.size }),
-        inner.signal,
-      );
-    } else {
-      parts = await uploadParts(file, created.partSize, created.partCount, base, {
-        createXhr,
-        report,
-        signal: inner.signal,
-        concurrency: options.concurrency ?? 4,
-        batchSize: Math.min(Math.max(options.partBatchSize ?? 20, 1), 100),
-        retries: options.partRetries ?? 2,
-      });
-    }
-    if (signal.aborted) throw abortError();
+    const parts = await sendFile(file, created, options);
     const body: CompleteUploadInput = {};
     if (parts) body.parts = parts;
     if (options.kind) body.kind = options.kind;
@@ -262,20 +287,17 @@ export async function uploadFile(
       if (!ask || !(error instanceof ApiError) || error.code !== "attachments_lost") throw error;
       // Refused before anything was changed: the file that was sent is still good.
       const count = typeof error.details.count === "number" ? error.details.count : 0;
-      const agreed = await Promise.race([ask(count), whenAborted(inner.signal)]);
+      const agreed = await Promise.race([ask(count), whenAborted(signal)]);
       if (!agreed) throw error;
       // Cancelled while the refusal was on its way: an answer already given doesn't count.
-      if (inner.signal.aborted) throw abortError();
+      if (signal.aborted) throw abortError();
       body.dropAttachments = true;
       return await complete();
     }
   } catch (error) {
-    inner.abort();
     // Best effort: the server also cleans up uploads left pending.
     await api(`${base}/abort`, { method: "POST" }).catch(() => undefined);
     throw signal.aborted ? abortError() : error;
-  } finally {
-    signal.removeEventListener("abort", forward);
   }
 }
 

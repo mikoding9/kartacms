@@ -47,6 +47,8 @@ FIELD_COLUMNS: dict[tuple[str, str], str] = {
     ("exports", "filters"): "exports",
     ("exports", "attributes"): "exports",
     ("attachments", "id_column"): "attachments",
+    ("attachment_imports", "id_column"): "imports of photos",
+    ("attachment_imports", "field"): "imports of photos",
 }
 
 # Columns of a type that could name a field, which don't, or which record what
@@ -103,6 +105,13 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("attachments", "large_key"): "a storage key",
     ("attachments", "small_key"): "a storage key",
     ("attachments", "error"): "text for people",
+    ("attachments", "content_hash"): "a hash",
+    ("attachment_imports", "source_table"): "a table",
+    ("attachment_imports", "filename"): "a file name",
+    ("attachment_imports", "error"): "text for people",
+    ("attachment_import_files", "value_names"): "what a field may say, not its name",
+    ("attachment_import_files", "folder_names"): "what a field may say, not its name",
+    ("attachment_import_files", "file_names"): "file names",
     ("maps", "opened_layer_ids"): "ids",
     ("maps", "view"): "a position",
     ("maps", "groups"): "groups of layers",

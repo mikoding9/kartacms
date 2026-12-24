@@ -284,6 +284,9 @@ export const attachmentDocs: RouteDoc[] = [
           perFeature: z.number().int().meta({
             description: "How many a feature can have (`KARTA_ATTACHMENTS_PER_FEATURE`).",
           }),
+          importMaxFiles: z.number().int().meta({
+            description: "The most files a zip of them can have (D-190).",
+          }),
         }),
       },
     },

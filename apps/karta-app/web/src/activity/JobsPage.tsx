@@ -16,6 +16,7 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import {
+  canRetryJob,
   excerpt,
   isJobActive,
   JOB_STATUS_OPTIONS,
@@ -134,7 +135,6 @@ const COLUMNS: TableColumn<Job>[] = [
 ];
 
 const JOB_WORDS = { noun: ["job", "jobs"] } as const;
-const isRetryable = (job: Job) => job.status === "failed" || job.status === "cancelled";
 
 /** The jobs bulk bar (D-145): cancel the queued or running ones, retry the failed or cancelled ones. */
 function JobsBulkActions({ selected, clear }: { selected: Job[]; clear: () => void }) {
@@ -142,7 +142,7 @@ function JobsBulkActions({ selected, clear }: { selected: Job[]; clear: () => vo
   const refresh = () =>
     mutate((key) => typeof key === "string" && /^\/api\/jobs(\?|\/|$)/.test(key));
   const active = selected.filter(isJobActive);
-  const retryable = selected.filter(isRetryable);
+  const retryable = selected.filter(canRetryJob);
   const post = (action: "cancel" | "retry") => (job: Job) =>
     api(`/api/jobs/${job.id}/${action}`, { method: "POST" });
   return (

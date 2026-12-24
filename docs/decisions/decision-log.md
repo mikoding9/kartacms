@@ -1831,3 +1831,22 @@ Reason: many organisations already have their photos in another system, and only
 - **HTML in a file** stays text. Turning it into Markdown while loading is a later step, if people ask for it.
 
 Reason: a description needs a list or a link now and then. HTML from data would let whoever writes a row imitate Karta's own screens on a public page, which the security policy ([D-182](#d-182)) doesn't stop.
+
+<a id="d-190"></a>
+**D-190. Many photos can be added at once, from a zip. Extends [D-186](#d-186) and [D-187](#d-187).**
+- **Who:** whoever manages the layer, since an import can touch every feature. The zip goes through the ordinary upload, with its size limit (`KARTA_UPLOAD_MAX_BYTES`), and isn't listed among the files.
+- **How a file finds its feature:** the person chooses one field, text or whole number, and Karta finds out which side was named after the other.
+  - *The file's name holds the field's value:* `A-12.jpg`, `A-12_1.jpg`, `A-12 (2).jpg`, or a folder `A-12/` with any names in it. The whole name wins over a shortened one, so `A-12_1` finds the feature `A-12_1` if there is one. When the name and the folder belong to different features, the file fits both.
+  - *Only the folder counts:* for photos numbered inside a folder for each feature. In `17/1.jpg` the `1` is a photo's number, not tree 1. A folder that holds the whole zip counts as well, since it may be the folder of one tree. When photos named only by a number lie in folders that no feature is called like, the preview warns.
+  - *The field holds the file's name,* as survey tools export it: `IMG_1234.jpg`, or several names separated by commas or semicolons. Here a name is never shortened.
+  - The way that matches most files is used, and the person can choose another one that would change something. Upper and lower case don't matter.
+- **A file that fits several features is added to none.** A missing photo is easier to notice than a wrong one.
+- **A preview first:** how many files match, with examples; which don't, and why. Nothing is added before the person says so, and nothing if the result has changed since they saw it.
+- **A feature that would get more than the limit gets none** of its files, and the preview says so. Karta doesn't choose which photos count.
+- **Safe to repeat:** a file whose content the feature already has is skipped, and doesn't count toward the limit. So a zip can be completed and sent again, also after a replace has removed the photos.
+- **The same rules as for one file:** type by content, size, and no metadata in what the public sees. A file that fails is listed and the others go on.
+- **Undo:** one import is taken back as a whole, for 30 days. What the person added by hand stays.
+- **The zip is an untrusted file:** at most 10 000 files and 16 GB unpacked, counted while reading; its paths are never used as paths; no zip in a zip, and no passwords. It is deleted when the import is over, or after a day without an answer.
+- Left out: captions from a table, and matching by the place a photo was taken, where a wrong guess is hard to notice.
+
+Reason: organisations arrive with years of photos in folders. Adding them one by one would mean they never do.

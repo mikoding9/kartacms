@@ -4,6 +4,7 @@ import useSWR, { type SWRResponse } from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { Job, JobStatus, Upload, UploadStatus } from "../api/types.ts";
 import { type JobEvent, useEventStreamConnected, useJobEvents } from "../notifications/events.ts";
+import { isPhotoImport } from "../photoImport/notices.ts";
 import { Badge, ProgressBar } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 
@@ -21,6 +22,8 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   layer_fields: "Field change",
   layer_create: "Layer creation",
   attachment_process: "Photo or PDF",
+  attachment_import_read: "Photo import check",
+  attachment_import: "Photo import",
 };
 
 export function jobTypeLabel(type: string): string {
@@ -79,6 +82,10 @@ export function UploadStatusBadge({ status }: { status: UploadStatus }) {
 
 export const isJobActive = (job: Pick<Job, "status">) =>
   job.status === "queued" || job.status === "running";
+
+/** A photo import that ended isn't taken up again: its zip is gone, and is sent again (D-190). */
+export const canRetryJob = (job: Pick<Job, "status" | "type">) =>
+  (job.status === "failed" || job.status === "cancelled") && !isPhotoImport(job.type);
 
 /** Poll every 2 s while something is still moving, and not at all once nothing is (D-061). */
 export const POLL_MS = 2000;

@@ -165,6 +165,24 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     expect(storage.completed[0]?.parts).toHaveLength(7);
   });
 
+  it("goes on with an upload whose parts storage has joined already", async () => {
+    const size = 70 * MiB;
+    const created = await uploads.create(
+      { filename: "joined.fgb", size, contentType: "application/octet-stream" },
+      admin,
+    );
+    const id = created.upload.id;
+    const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
+    // The parts are gone from storage; the server went away before it could say so here.
+    storage.multipart.delete((await row(id)).multipart_upload_id);
+    // Another size is not this file.
+    storage.objects.set(`uploads/${id}/joined.fgb`, 1);
+    expect(await apiError(uploads.complete(id, parts, admin))).toBe("409 upload_incomplete");
+    storage.objects.set(`uploads/${id}/joined.fgb`, size);
+    expect((await uploads.complete(id, parts, admin)).upload.status).toBe("uploaded");
+    expect((await row(id)).multipart_upload_id).toBeNull();
+  });
+
   it("fails a multipart upload whose completed size differs from the declared one", async () => {
     const created = await uploads.create(
       { filename: "big.zip", size: 70 * MiB, contentType: "application/zip" },

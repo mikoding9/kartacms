@@ -21,5 +21,11 @@ export const canHaveAttachments = (layer: Layer) =>
   layer.editBlock !== "not_upload" &&
   layer.editBlock !== "no_feature_id";
 
+/** Who sees the photos and files of a layer that doesn't keep them private. */
+export const layerAudience = (layer: Pick<Layer, "visibility">) =>
+  layer.visibility === "public"
+    ? "Anyone can see them, without signing in, because the layer is public."
+    : "Whoever sees the layer sees them, also through a shared map or a map's key.";
+
 export const useAttachmentSummary = (layerId: string | null) =>
   useSWR<AttachmentSummary, ApiError>(layerId === null ? null : attachmentSummaryKey(layerId));

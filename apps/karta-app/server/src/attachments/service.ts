@@ -39,6 +39,7 @@ import {
   belongsSql,
   dataToken,
   givenUpSql,
+  IMPORT_MAX_FILES,
   type LayerData,
   layerData,
   liveSql,
@@ -58,6 +59,8 @@ const a = schema.attachments;
 export interface AttachmentSettings {
   maxBytes: number;
   perFeature: number;
+  /** Of a zip that brings many (D-190). */
+  importMaxFiles: number;
 }
 
 export interface AttachmentService {
@@ -250,7 +253,7 @@ export function createAttachmentService(
   }
 
   return {
-    settings: () => ({ maxBytes, perFeature }),
+    settings: () => ({ maxBytes, perFeature, importMaxFiles: IMPORT_MAX_FILES }),
 
     async list(user, layerId, fid, token, { deleted } = {}) {
       const [layer] = UUID.test(layerId)

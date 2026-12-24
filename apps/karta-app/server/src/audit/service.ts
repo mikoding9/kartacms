@@ -95,6 +95,11 @@ const TITLES = {
     id: schema.attachments.id,
     title: schema.attachments.filename,
   },
+  attachment_import: {
+    table: schema.attachmentImports,
+    id: schema.attachmentImports.id,
+    title: schema.attachmentImports.filename,
+  },
 } as const;
 
 type Row = typeof schema.auditEvents.$inferSelect;

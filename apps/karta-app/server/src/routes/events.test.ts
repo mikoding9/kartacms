@@ -100,6 +100,17 @@ describe("GET /api/events (D-145)", () => {
     expect(text).toContain(`"status":"succeeded"`);
   });
 
+  it("tells who sent a zip of photos that it was read, and others only in passing (D-190)", async () => {
+    const hub = new JobEventHub();
+    const read = { ...job("j-read", EDITOR.id), type: "attachment_import_read" };
+    const [own, admin] = [await open(make(EDITOR, hub)), await open(make(ADMIN, hub))];
+    await own.until("retry: 5000");
+    await admin.until("retry: 5000");
+    hub.publish(read);
+    expect(await own.until("event: job")).toContain('"routine":false');
+    expect(await admin.until("event: job")).toContain('"routine":true');
+  });
+
   it("ends when the server stops, also one opened after that", async () => {
     const hub = new JobEventHub();
     const app = make(ADMIN, hub);

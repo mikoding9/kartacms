@@ -76,6 +76,9 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
           throw new Error("not used in these tests");
         },
         create: unused,
+        createZip: unused,
+        completeZip: unused,
+        dropZip: unused,
         signParts: unused,
         complete: unused,
         abort: unused,

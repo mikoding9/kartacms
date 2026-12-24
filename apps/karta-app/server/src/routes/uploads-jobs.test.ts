@@ -84,6 +84,13 @@ function make(
       url: "https://storage.test/put",
       headers: { "Content-Type": "application/octet-stream" },
     }),
+    createZip: async () => {
+      throw new Error("not used in these tests");
+    },
+    completeZip: async () => {
+      throw new Error("not used in these tests");
+    },
+    dropZip: record("dropZip", undefined),
     signParts: record("signParts", [{ partNumber: 1, url: "https://storage.test/p1" }]),
     complete: record("complete", {
       upload: { ...UPLOAD, status: "uploaded" as const },

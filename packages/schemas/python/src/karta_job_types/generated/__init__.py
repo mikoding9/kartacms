@@ -1,4 +1,6 @@
 # Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+from .attachment_import import *  # noqa: F403
+from .attachment_import_read import *  # noqa: F403
 from .attachment_process import *  # noqa: F403
 from .cleanup import *  # noqa: F403
 from .drop_uploaded_table import *  # noqa: F403

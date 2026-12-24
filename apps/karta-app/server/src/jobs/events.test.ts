@@ -28,6 +28,12 @@ describe("parseJobEvent (D-145)", () => {
     expect(routine({ status: "running", type: "attachment_process" })).toBe(false);
     expect(routine({ status: "failed", type: "attachment_process" })).toBe(false);
     expect(isRoutine({ ...EVENT, status: "succeeded" })).toBe(false);
+    // A zip that was read waits for the person who sent it, and nobody else (D-190).
+    const read = { ...EVENT, status: "succeeded", type: "attachment_import_read" };
+    expect(isRoutine(read)).toBe(false);
+    expect(isRoutine(read, EVENT.createdBy)).toBe(false);
+    expect(isRoutine(read, "someone else")).toBe(true);
+    expect(isRoutine({ ...read, type: "attachment_import" }, "someone else")).toBe(false);
   });
 
   it("returns undefined for anything else", () => {

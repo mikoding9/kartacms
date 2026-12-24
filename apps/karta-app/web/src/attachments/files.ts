@@ -5,6 +5,8 @@ import { formatBytes } from "../fields/bytes.ts";
 export interface AttachmentSettings {
   maxBytes: number;
   perFeature: number;
+  /** How many files a zip of photos can have (D-190). */
+  importMaxFiles: number;
 }
 
 export const SETTINGS_KEY = "/api/attachments/settings";
@@ -32,7 +34,7 @@ export function attachmentType(file: Pick<File, "name" | "type">): string {
 /** Why the file can't be attached, in the server's words; null when it can. */
 export function attachmentProblem(
   file: Pick<File, "name" | "type" | "size">,
-  settings: AttachmentSettings | undefined,
+  settings: Pick<AttachmentSettings, "maxBytes"> | undefined,
 ): string | null {
   if (/^image\/(heic|heif|avif)/i.test(file.type) || /\.(heic|heif|hif|avif)$/i.test(file.name)) {
     return "HEIC and AVIF photos can't be added. Save the photo as JPEG, then add that.";

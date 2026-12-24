@@ -37,7 +37,9 @@ export function createStatsService(db: Db): StatsService {
         db.select({ n: count() }).from(schema.users),
         db
           .select({ bytes: sql<string>`coalesce(sum(${schema.uploads.size}), 0)` })
-          .from(schema.uploads),
+          .from(schema.uploads)
+          // A zip of photos (D-190) goes once they are in: its bytes would count twice.
+          .where(eq(schema.uploads.forAttachments, false)),
         db
           .select({
             bytes: sql<string>`coalesce(sum(${schema.builds.size} + coalesce(${schema.builds.tilesSize}, 0)), 0)`,

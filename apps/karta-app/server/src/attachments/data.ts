@@ -145,14 +145,144 @@ export async function showWithFeature(
     );
 }
 
+const i = schema.attachmentImports;
+
+/** The most files a zip can have; the worker refuses one with more (untrusted_zip.py). */
+export const IMPORT_MAX_FILES = 10_000;
+
+/** The statuses in which an import keeps its layer from another one, as its unique index says. */
+export const ACTIVE_IMPORT = ["uploading", "reading", "preview", "importing"] as const;
+
+/** 409 import_active while photos are being added from a zip (D-190). Call it under the layer's lock. */
+export async function refuseImporting(
+  tx: DbOrTx,
+  layerId: string,
+  message = "Photos are being added to this layer from a zip. Wait until that is finished, or stop it.",
+): Promise<void> {
+  const [found] = await tx
+    .select({ id: i.id })
+    .from(i)
+    .where(and(eq(i.layerId, layerId), eq(i.status, "importing")));
+  if (found) throw new ApiError(409, "import_active", message, { importId: found.id });
+}
+
+/** The zip came broken and can't be sent on: its import ends, so that another can start. */
+export async function failWaitingImport(tx: DbOrTx, uploadId: string): Promise<void> {
+  await tx
+    .update(i)
+    .set({
+      status: "failed",
+      error: "The zip did not arrive whole. Send it again.",
+      finishedAt: sql`now()`,
+    })
+    .where(and(eq(i.uploadId, uploadId), eq(i.status, "uploading")));
+}
+
+/** What an import still has going, for whoever ends it: its open jobs, and its zip. */
+export interface ImportWork {
+  jobIds: string[];
+  uploadIds: string[];
+}
+
+/** Of one import, or of all of a layer's. Read it in the transaction that ends or deletes them. */
+export async function importWork(
+  tx: DbOrTx,
+  of: { layerId: string; importId?: string },
+): Promise<ImportWork> {
+  const imports = await tx
+    .select({ id: i.id, uploadId: i.uploadId })
+    .from(i)
+    .where(and(eq(i.layerId, of.layerId), of.importId ? eq(i.id, of.importId) : undefined));
+  if (imports.length === 0) return { jobIds: [], uploadIds: [] };
+  const jobs = await tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(
+        inArray(schema.jobs.type, ["attachment_import_read", "attachment_import"]),
+        inArray(schema.jobs.status, ["queued", "running"]),
+        inArray(
+          sql`${schema.jobs.payload}->>'import_id'`,
+          imports.map(({ id }) => id),
+        ),
+      ),
+    );
+  return {
+    jobIds: jobs.map(({ id }) => id),
+    uploadIds: imports.flatMap(({ uploadId }) => uploadId ?? []),
+  };
+}
+
 /** What people read on a file whose job ended without looking at it. */
 const NOT_PROCESSED = "The file could not be processed. Add it again.";
 
-/** Frees the attachment of an `attachment_process` job that will never finish it. */
-export async function failAttachment(
+const NOT_READ = "The zip could not be read. Send it again.";
+const READING_CANCELLED = "Reading the zip was cancelled. Send it again to go on.";
+const NOT_FINISHED =
+  "It ended before all files were added. Send the same zip again: files that are there already are skipped.";
+
+/** The import a job reads or adds; undefined for a job of another type. */
+function importOfJob(job: Pick<JobRow, "type" | "payload">): string | undefined {
+  if (job.type !== "attachment_import_read" && job.type !== "attachment_import") return undefined;
+  const id = (job.payload as { import_id?: unknown } | null)?.import_id;
+  return typeof id === "string" ? id : undefined;
+}
+
+/**
+ * Locks what an import's job works on, before the job itself is changed: the
+ * layer, then the import. The worker takes its locks in this order too, and
+ * the other way round each would wait for the other. Nothing for other jobs.
+ */
+export async function holdImport(tx: DbOrTx, job: Pick<JobRow, "type" | "payload">): Promise<void> {
+  const id = importOfJob(job);
+  if (id === undefined) return;
+  const [of] = await tx.select({ layerId: i.layerId }).from(i).where(eq(i.id, id));
+  if (!of) return;
+  await tx
+    .select({ id: schema.layers.id })
+    .from(schema.layers)
+    .where(eq(schema.layers.id, of.layerId))
+    .for("update");
+  await tx.select({ id: i.id }).from(i).where(eq(i.id, id)).for("update");
+}
+
+/** Frees what a job was working on that will never finish it: a photo or PDF, or an import. */
+export async function releaseAttachments(
   tx: DbOrTx,
   job: Pick<JobRow, "type" | "payload">,
+  options: { cancelled?: boolean } = {},
 ): Promise<void> {
+  await failAttachment(tx, job);
+  await endImport(tx, job, options.cancelled ?? false);
+}
+
+/**
+ * An import whose job was cancelled by hand was stopped, or, while the zip was still
+ * being read, says so; else it failed. What it added stays.
+ */
+async function endImport(
+  tx: DbOrTx,
+  job: Pick<JobRow, "type" | "payload">,
+  cancelled: boolean,
+): Promise<void> {
+  const id = importOfJob(job);
+  if (id === undefined) return;
+  const reads = job.type === "attachment_import_read";
+  await tx
+    .update(i)
+    .set({
+      ...(cancelled && !reads
+        ? { status: "stopped" }
+        : {
+            status: "failed",
+            error: cancelled ? READING_CANCELLED : reads ? NOT_READ : NOT_FINISHED,
+          }),
+      finishedAt: sql`now()`,
+    })
+    .where(and(eq(i.id, id), eq(i.status, reads ? "reading" : "importing")));
+}
+
+async function failAttachment(tx: DbOrTx, job: Pick<JobRow, "type" | "payload">): Promise<void> {
   const id = (job.payload as { attachment_id?: unknown } | null)?.attachment_id;
   if (job.type !== "attachment_process" || typeof id !== "string") return;
   await tx

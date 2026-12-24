@@ -1159,6 +1159,11 @@ export const layerDocs: RouteDoc[] = [
       },
       {
         status: 409,
+        code: "import_active",
+        when: "Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).",
+      },
+      {
+        status: 409,
         code: "layer_busy",
         when: "Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.",
       },

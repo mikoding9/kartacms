@@ -226,9 +226,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A download that broke, or whose connection failed, is tried again up to 3 times before it counts as a failure.
 - Admins are warned in the panel, and Prometheus has a metric, when the background work stands still.
 
-**Milestone 37: photos and PDFs on features, addresses and Markdown** (D-186 to D-189)
+**Milestone 37: photos and PDFs on features, addresses and Markdown** (D-186 to D-190)
 - The API adds, describes, orders, deletes and restores them on features of uploaded layers; the worker makes the versions that people see.
 - In the panel they are added and changed under the feature form, and shown in the feature's panel. Popups show them on the panel's maps and in the map viewer, with a large view.
+- Many can be added at once from a zip: Karta finds the field that matches the file names, shows which photo goes where before anything is added, and can take the whole import back for 30 days.
 - They follow the layer's access, through maps too, or are only for signed-in people who read the layer.
 - Replacing a layer's data removes them, and asks first. A layer has either attachments or a schedule that loads a file.
 - A field can lead to an address made from its value, as a link or an image, and a text field can be shown as Markdown.
@@ -239,6 +240,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Data and processing
 
+- Photos from a zip find their features by name only, by one field for the whole zip; not by the place they were taken, and without captions. One import runs at a time in the whole instance; others wait. [D-190]
 - A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused, because a cut-off file would look complete. [D-176]
 - A download that moves to another replica starts from the beginning: nothing goes on where it was cut. [D-185]
 - Rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. A choice's label is not shown for a whole number beyond ±(2^53 − 1) that arrives as a number. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout, and an export doesn't follow it. [D-180]

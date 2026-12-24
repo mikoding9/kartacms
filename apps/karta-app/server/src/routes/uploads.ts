@@ -39,16 +39,18 @@ const PartsBody = z.strictObject({
   partNumbers: z.array(z.number().int().min(1).max(10_000)).min(1).max(MAX_PARTS_PER_CALL),
 });
 
+/** Every part of a multipart upload, as storage answered it. */
+export const SentParts = z
+  .array(
+    z.strictObject({
+      partNumber: z.number().int().min(1).max(10_000),
+      etag: z.string().min(1).max(200),
+    }),
+  )
+  .max(10_000);
+
 const CompleteBody = z.strictObject({
-  parts: z
-    .array(
-      z.strictObject({
-        partNumber: z.number().int().min(1).max(10_000),
-        etag: z.string().min(1).max(200),
-      }),
-    )
-    .max(10_000)
-    .optional(),
+  parts: SentParts.optional(),
   // D-106: a zip is vector unless the panel says raster; raster extensions are raster.
   kind: z.enum(["vector", "raster"]).optional(),
   // Re-ingest (D-116, D-117): the upload replaces this layer's data.
@@ -177,6 +179,22 @@ export const UploadSchema = named(
   }),
 );
 
+/** How to send the file: the answer that starts an upload, of data or of a zip of photos. */
+export const StartedUploadSchema = z.union([
+  z.strictObject({
+    upload: UploadSchema,
+    method: z.literal("single"),
+    url: z.string().meta({ description: "A pre-signed PUT URL." }),
+    headers: z.strictObject({ "Content-Type": z.string() }),
+  }),
+  z.strictObject({
+    upload: UploadSchema,
+    method: z.literal("multipart"),
+    partSize: z.number().int().meta({ description: "Bytes per part; the last is smaller." }),
+    partCount: z.number().int(),
+  }),
+]);
+
 const uploadNotFound = { status: 404, code: "upload_not_found", when: "No such upload." } as const;
 const notPending = {
   status: 409,
@@ -264,23 +282,7 @@ export const uploadDocs: RouteDoc[] = [
     responses: {
       201: {
         description: "The upload, and how to send it.",
-        schema: z.union([
-          z.strictObject({
-            upload: UploadSchema,
-            method: z.literal("single"),
-            url: z.string().meta({ description: "A pre-signed PUT URL." }),
-            headers: z.strictObject({ "Content-Type": z.string() }),
-          }),
-          z.strictObject({
-            upload: UploadSchema,
-            method: z.literal("multipart"),
-            partSize: z
-              .number()
-              .int()
-              .meta({ description: "Bytes per part; the last is smaller." }),
-            partCount: z.number().int(),
-          }),
-        ]),
+        schema: StartedUploadSchema,
       },
     },
     errors: [
@@ -324,7 +326,7 @@ export const uploadDocs: RouteDoc[] = [
     operationId: "signUploadParts",
     tag: "Uploads",
     summary: "Get URLs for parts",
-    description: `Pre-signed PUT URLs for parts of a multipart upload, up to ${MAX_PARTS_PER_CALL} per call. Parts are numbered from 1.`,
+    description: `Pre-signed PUT URLs for parts of a multipart upload, up to ${MAX_PARTS_PER_CALL} per call. Parts are numbered from 1. Also for a zip of photos (D-190), by whoever manages its layer.`,
     auth: "publisher",
     params: UPLOAD_ID,
     body: PartsBody,
@@ -428,6 +430,16 @@ export const uploadDocs: RouteDoc[] = [
       },
       {
         status: 409,
+        code: "import_active",
+        when: "Photos from a zip are being added to the `replaceLayerId` layer (D-190).",
+      },
+      {
+        status: 409,
+        code: "upload_for_photos",
+        when: "The upload is a zip of photos (D-190), which has a route of its own.",
+      },
+      {
+        status: 409,
         code: "upload_incomplete",
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
       },
@@ -450,7 +462,7 @@ export const uploadDocs: RouteDoc[] = [
     tag: "Uploads",
     summary: "Abort an upload",
     description:
-      "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.",
+      "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change. Aborting a zip of photos (D-190) also ends its import; whoever manages the layer can.",
     auth: "publisher",
     params: UPLOAD_ID,
     responses: {

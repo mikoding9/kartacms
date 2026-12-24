@@ -28,6 +28,7 @@ import { AppShell } from "./layout/AppShell.tsx";
 import { MapEditorPage } from "./maps/MapEditorPage.tsx";
 import { MapsHomePage } from "./maps/MapsHomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
+import { PhotoImportPage } from "./photoImport/PhotoImportPage.tsx";
 import { BasemapsPage } from "./settings/BasemapsPage.tsx";
 import { CataloguePage } from "./settings/CataloguePage.tsx";
 import { WebhookPage } from "./settings/WebhookPage.tsx";
@@ -85,6 +86,17 @@ export function App() {
                 <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
                 <Route path="/layers/:id/data">
                   {(params) => <LayerDetailPage id={params.id} tab="data" />}
+                </Route>
+                <Route path="/layers/:id/photos/:importId?">
+                  {(params) => (
+                    <ManagersOnly>
+                      <PhotoImportPage
+                        key={params.id}
+                        layerId={params.id}
+                        importId={params.importId}
+                      />
+                    </ManagersOnly>
+                  )}
                 </Route>
                 <Route path="/layers/:id/publishing">
                   {(params) => <LayerDetailPage id={params.id} tab="publishing" />}
