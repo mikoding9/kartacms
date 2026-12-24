@@ -1126,13 +1126,19 @@ export interface CreatedLink {
   delivery: MailDelivery;
 }
 
+/** The provider people can sign in with; `type` is also its name for better-auth. */
+export interface SsoProvider {
+  type: "oidc" | "github" | "oauth2";
+  name: string;
+}
+
 /** GET /api/health: open, no session needed. `email` is true when the server sends email (D-120). */
 export interface HealthJson {
   status: string;
   version: string;
   email: boolean;
-  /** Single sign-on (D-137): the provider's name for the button, or null when off. */
-  sso?: { name: string } | null;
+  /** Sign-in with a provider (D-137, D-194): its name for the button, or null when off. */
+  sso?: SsoProvider | null;
   /** The public catalogue at /explore (D-148): its title, or null when it is off. */
   catalogue?: { title: string | null } | null;
 }

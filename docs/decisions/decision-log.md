@@ -1880,3 +1880,23 @@ Reason: teams with data in PostGIS want to correct a name or a boundary where th
 - **The audit log** holds each unlock and lock, with what the admin was shown. Each edit is in `karta.feature_edits`.
 
 Reason: on Karta's own tables nobody else writes and nothing hangs on them. Here both are normal.
+
+<a id="d-194"></a>
+**D-194. The one sign-in provider can speak plain OAuth 2.0, GitHub above all. Refines [D-137](#d-137) and [D-167](#d-167).**
+- **Still one provider at a time,** from the environment, beside passwords. Three kinds:
+  - `oidc`: as today.
+  - `github`: a client id and secret are enough.
+  - `oauth2`: any other provider, with its three addresses (authorize, token, profile) and the names of the profile's fields for id, email, "email is verified" and name.
+- **Settings are renamed from `KARTA_OIDC_*` to `KARTA_SSO_*`,** with `KARTA_SSO_TYPE`. The settings that all kinds share (name, create users, default role, role and team maps, trust email) then have one name each. A server that still has a `KARTA_OIDC_*` setting refuses to start and names the new one, so nobody loses sign-in without noticing.
+- **The redirect address** is `<app>/api/auth/callback/<type>`, so for `oidc` it stays as it is.
+- **Who someone is:** the provider's own unchanging id, never the login name or the email. For GitHub that is the numeric `id`: logins can be renamed and taken by someone else.
+- **Emails must be verified** before Karta links an existing account or makes a new one.
+  - *GitHub:* asked at `/user/emails` with the scope `user:email`, as the public profile often has none. Only the primary, verified address counts.
+  - *`oauth2`:* only when the profile's "verified" field says so. Without such a field sign-in is refused, unless the operator sets `KARTA_SSO_TRUST_EMAIL=true` for a provider whose addresses are its own.
+  - Without this, someone could enter another person's address at the provider and get their Karta account, an admin's too.
+- **PKCE and `state`** always, as today. An `oauth2` provider that refuses PKCE can turn it off with a setting.
+- **The provider's tokens are not kept.** Karta asks for the profile once, at sign-in. An id of the provider belongs to one person, and the database holds that too, so two first sign-ins at the same moment make one account.
+- **Groups** (role and team maps) work with `oauth2` when the profile holds them. GitHub sends none, so the maps can't be set with `github`: the server says so at start. GitHub organisations and teams are left for later.
+- **Addresses must be HTTPS,** except to localhost.
+
+Reason: GitHub is where many people who try Karta already have an account, and it issues no ID token for sign-in. Everything after the sign-in is the same as today.

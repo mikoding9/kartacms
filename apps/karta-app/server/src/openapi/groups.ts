@@ -60,10 +60,13 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
               status: z.literal("ok"),
               version: z.string(),
               email: z.boolean(),
-              sso: z.object({ name: z.string() }).nullable().meta({
-                description:
-                  "Sign-in through this provider: POST /api/auth/sign-in/social with provider `oidc`.",
-              }),
+              sso: z
+                .object({ type: z.enum(["oidc", "github", "oauth2"]), name: z.string() })
+                .nullable()
+                .meta({
+                  description:
+                    "Sign-in through this provider: POST /api/auth/sign-in/social with `type` as the provider.",
+                }),
               catalogue: z.object({ title: z.string().nullable() }).nullable().meta({
                 description: "The public catalogue at /explore, with its title; null when off.",
               }),

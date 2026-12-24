@@ -1,10 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
-import type { OidcSettings } from "../config.js";
+import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { createSignInClaims, oidcHooks, oidcPlugin, type SignOnChange } from "./oidc.js";
+import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 
 export interface AuthOptions {
   db: Db;
@@ -12,8 +12,8 @@ export interface AuthOptions {
   secret: string;
   /** The public app URL: cookies are Secure only when it is HTTPS. */
   publicAppUrl: string;
-  /** Sign-in with one OpenID Connect provider (D-137); undefined: off. */
-  oidc?: OidcSettings | undefined;
+  /** Sign-in with one provider (D-137, D-194); undefined: off. */
+  sso?: SsoSettings | undefined;
   log?: ((message: string) => void) | undefined;
   /**
    * Called after a session starts, by password or single sign-on, with the
@@ -35,32 +35,27 @@ export const MIN_PASSWORD_LENGTH = 12;
  * sessions, tables in the karta schema. Sign-up is disabled: the first admin
  * comes from the environment, and later users are created by admins.
  * Sessions are for /api only; they never go on the tile path (D-044). With
- * `oidc`, one OpenID Connect provider is another way to the same session (D-137).
+ * `sso`, one provider is another way to the same session (D-137, D-194).
  */
 export function createAuth({
   db,
   secret,
   publicAppUrl,
-  oidc,
+  sso: settings,
   log,
   onSignIn,
   onSignOnChange,
 }: AuthOptions) {
   const claims = createSignInClaims();
-  const sso = oidc
-    ? oidcHooks(
-        oidc,
-        claims,
-        db,
-        log ?? ((m) => console.warn(`[karta-app] ${m}`)),
-        async (userId, change) => {
-          await onSignOnChange?.(userId, change).catch((error) =>
-            (log ?? console.warn)(
-              `audit: could not record a change by single sign-on: ${(error as Error).message}`,
-            ),
-          );
-        },
-      )
+  const warn = log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
+  const sso = settings
+    ? ssoHooks(settings, claims, db, warn, async (userId, change) => {
+        await onSignOnChange?.(userId, change).catch((error) =>
+          (log ?? console.warn)(
+            `audit: could not record a change by single sign-on: ${(error as Error).message}`,
+          ),
+        );
+      })
     : undefined;
   const auth = betterAuth({
     appName: "kartaCMS",
@@ -86,8 +81,10 @@ export function createAuth({
       disableSignUp: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
     },
-    plugins: oidc ? [oidcPlugin(oidc, claims)] : [],
+    plugins: settings ? [ssoPlugin(settings, claims, warn)] : [],
     account: {
+      // Its tokens are not kept, so there is nothing to update (D-194).
+      updateAccountOnSignIn: false,
       accountLinking: {
         // An existing user is linked on their first sign-in through the provider
         // when it vouches for the email (D-137). The local address was entered
@@ -99,8 +96,7 @@ export function createAuth({
     user: {
       ...(sso
         ? {
-            validateUserInfo: ({ user, source }) =>
-              sso.refuseLink(user.id === undefined ? undefined : String(user.id), source.action),
+            validateUserInfo: ({ user, source }) => sso.refuseUser(user, source.action),
           }
         : {}),
       additionalFields: {
@@ -126,6 +122,7 @@ export function createAuth({
                 after: (user) => sso.afterUserCreate(user),
               },
             },
+            account: { create: { before: async () => sso.dropTokens() } },
           }
         : {}),
       session: {

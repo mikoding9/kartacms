@@ -70,10 +70,12 @@ export const authDocs: RouteDoc[] = [
     tag: "Authentication",
     summary: "Sign in with single sign-on",
     description:
-      "Starts a sign-in through the operator's OpenID Connect provider (D-137), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/oidc`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.",
+      "Starts a sign-in through the operator's provider (D-137, D-194), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/<type>`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email, or the user is linked to another account there), `email_not_verified` (a new person whose email the provider did not confirm), `email_not_found` (the provider gave no email), `unable_to_get_user_info` or `invalid_code` (the provider failed), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.",
     auth: "public",
     body: z.object({
-      provider: z.literal("oidc"),
+      provider: z
+        .enum(["oidc", "github", "oauth2"])
+        .meta({ description: "`sso.type` of `GET /api/health`." }),
       callbackURL: z.string().optional().meta({ description: "A path of this app; default /." }),
       errorCallbackURL: z.string().optional(),
     }),

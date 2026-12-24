@@ -1,11 +1,12 @@
 /**
- * A stand-in OpenID Connect provider for tests (D-137): discovery, an
+ * A stand-in sign-in provider for tests (D-137, D-194): OpenID Connect with discovery, an
  * authorization endpoint that signs the next user in at once, a token endpoint
  * that checks the client, the code and PKCE, and RS256 ID tokens with the
- * nonce, verifiable through its JWKS. Node only, on 127.0.0.1.
+ * nonce, verifiable through its JWKS. As a plain OAuth 2.0 provider it answers
+ * `profile` at /user and `emails` at /emails, as GitHub does. Node only, on 127.0.0.1.
  */
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface ProviderUser {
@@ -23,6 +24,15 @@ export interface TestProvider {
   clientSecret: string;
   /** Who the next authorization signs in. */
   user: ProviderUser;
+  /** What /user and /emails answer to an access token; `profile` replaces `user` there. */
+  profile: unknown;
+  emails: unknown;
+  /** False: refuses PKCE, as some old providers do. */
+  pkce: boolean;
+  /** Takes over an answer, to misbehave: true when it did. */
+  intercept: ((path: string, res: ServerResponse) => boolean) | undefined;
+  /** The access tokens it gave out. */
+  tokens: Set<string>;
   close(): Promise<void>;
 }
 
@@ -64,6 +74,13 @@ export async function startTestProvider(
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if (provider.intercept?.(url.pathname, res)) return;
+    if (req.method === "GET" && (url.pathname === "/user" || url.pathname === "/emails")) {
+      if (!provider.tokens.has(req.headers.authorization?.replace(/^Bearer /, "") ?? "")) {
+        return json(401, { message: "Bad credentials" });
+      }
+      return json(200, url.pathname === "/user" ? provider.profile : provider.emails);
+    }
     if (req.method === "GET" && url.pathname === "/.well-known/openid-configuration") {
       return json(200, {
         issuer,
@@ -119,11 +136,16 @@ export async function startTestProvider(
         }
         const verifier = form.get("code_verifier") ?? "";
         const challenge = createHash("sha256").update(verifier).digest("base64url");
-        if (!grant.challenge || grant.challenge !== challenge) {
+        if (!provider.pkce && (grant.challenge || form.has("code_verifier"))) {
+          return json(400, { error: "invalid_request", error_description: "no PKCE" });
+        }
+        if (provider.pkce && (!grant.challenge || grant.challenge !== challenge)) {
           return json(400, { error: "invalid_grant", error_description: "PKCE" });
         }
+        const token = randomUUID();
+        provider.tokens.add(token);
         return json(200, {
-          access_token: randomUUID(),
+          access_token: token,
           token_type: "Bearer",
           expires_in: 300,
           id_token: idToken(grant.user, grant.nonce),
@@ -141,7 +163,16 @@ export async function startTestProvider(
     clientId,
     clientSecret,
     user: { sub: "nobody", email: "nobody@example.test" },
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    profile: {},
+    emails: [],
+    pkce: true,
+    intercept: undefined,
+    tokens: new Set(),
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
   };
   return provider;
 }

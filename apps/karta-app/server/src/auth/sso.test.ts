@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { claimValues, createSignInClaims, mappedRole, mappedTeams } from "./oidc.js";
 import type { UserRole } from "./roles.js";
+import { claimValues, createSignInClaims, mappedRole, mappedTeams } from "./sso.js";
 
 describe("claimValues", () => {
   const claims = {

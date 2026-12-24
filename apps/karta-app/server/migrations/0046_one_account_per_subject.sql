@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "accounts_provider_account_idx" ON "karta"."accounts" USING btree ("provider_id","account_id");

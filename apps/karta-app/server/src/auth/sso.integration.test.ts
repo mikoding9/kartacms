@@ -1,15 +1,16 @@
+import type { ServerResponse } from "node:http";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { OidcSettings } from "../config.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { GitHubSettings, OAuth2Settings, OidcSettings, SsoSettings } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { setupDatabase } from "../db/setup.js";
-import { startTestProvider, type TestProvider } from "../testing/oidc-provider.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { startTestProvider, type TestProvider } from "../testing/sso-provider.js";
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
-import type { SignOnChange } from "./oidc.js";
 import { MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
+import type { SignOnChange } from "./sso.js";
 
 const APP_URL = "http://localhost:5173";
 const ADMIN = { email: "admin@example.test", password: "correct horse battery" };
@@ -27,6 +28,7 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
   const logs: string[] = [];
 
   const settings = (over: Partial<OidcSettings> = {}): OidcSettings => ({
+    type: "oidc",
     issuer: provider.issuer,
     clientId: provider.clientId,
     clientSecret: provider.clientSecret,
@@ -40,12 +42,13 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
     ...over,
   });
   const changes: (SignOnChange & { userId: string })[] = [];
-  const authWith = (over: Partial<OidcSettings> = {}) =>
+  const authWith = (over: Partial<OidcSettings> = {}) => authFor(settings(over));
+  const authFor = (sso: SsoSettings) =>
     createAuth({
       db,
       secret: "s".repeat(40),
       publicAppUrl: APP_URL,
-      oidc: settings(over),
+      sso,
       log: (m) => logs.push(m),
       onSignOnChange: async (userId, change) => {
         changes.push({ userId, ...change });
@@ -56,20 +59,24 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
    * The whole redirect dance: Karta → provider → Karta's callback. The result
    * is where the callback sends the browser, and the session cookie if any.
    */
-  async function ssoSignIn(auth: Auth): Promise<{ location: string; cookie: string }> {
+  async function ssoSignIn(
+    auth: Auth,
+    type: SsoSettings["type"] = "oidc",
+    pkce = true,
+  ): Promise<{ location: string; cookie: string }> {
     const start = await auth.handler(
       new Request(`${APP_URL}/api/auth/sign-in/social`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: APP_URL },
-        body: JSON.stringify({ provider: "oidc", callbackURL: "/", errorCallbackURL: "/login" }),
+        body: JSON.stringify({ provider: type, callbackURL: "/", errorCallbackURL: "/login" }),
       }),
     );
     expect(start.status).toBe(200);
     const { url } = (await start.json()) as { url: string };
     expect(url.startsWith(`${provider.issuer}/authorize?`)).toBe(true);
     const authorize = new URL(url);
-    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(authorize.searchParams.get("redirect_uri")).toBe(`${APP_URL}/api/auth/callback/oidc`);
+    expect(authorize.searchParams.get("code_challenge_method")).toBe(pkce ? "S256" : null);
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${APP_URL}/api/auth/callback/${type}`);
     const atProvider = await fetch(url, { redirect: "manual" });
     expect(atProvider.status).toBe(302);
     const callback = atProvider.headers.get("location") ?? "";
@@ -467,6 +474,216 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
         { userId, action: "create", role: "editor" },
         { userId, action: "update", teamsAdded: [{ name: "Survey" }] },
       ]);
+    });
+  });
+
+  describe("plain OAuth 2.0 (D-194)", () => {
+    const plain = () => ({
+      authorizeUrl: `${provider.issuer}/authorize`,
+      tokenUrl: `${provider.issuer}/token`,
+      profileUrl: `${provider.issuer}/user`,
+      pkce: true,
+    });
+    const common = () => {
+      const { type: _type, issuer: _issuer, ...rest } = settings();
+      return { ...rest, createUsers: true, defaultRole: "viewer" as const };
+    };
+    const github = (over: Partial<GitHubSettings> = {}): GitHubSettings => ({
+      ...common(),
+      ...plain(),
+      type: "github",
+      name: "GitHub",
+      emailsUrl: `${provider.issuer}/emails`,
+      scopes: ["user:email"],
+      ...over,
+    });
+    const oauth2 = (over: Partial<OAuth2Settings> = {}): OAuth2Settings => ({
+      ...common(),
+      ...plain(),
+      type: "oauth2",
+      scopes: [],
+      fields: { id: "id", email: "email", emailVerified: "email_verified", name: "name" },
+      ...over,
+    });
+    const errorOf = ({ location }: { location: string }) =>
+      new URL(location, APP_URL).searchParams.get("error");
+    const accountsOf = async (email: string) =>
+      (
+        await testDb.query(
+          "karta_app",
+          `select a.provider_id, a.account_id, a.access_token, a.refresh_token, a.id_token
+           from karta.accounts a join karta.users u on u.id = a.user_id where u.email = $1`,
+          [email],
+        )
+      ).rows;
+    const mail = (email: string, primary = true, verified = true) => ({ email, primary, verified });
+    afterEach(() => {
+      provider.intercept = undefined;
+      provider.pkce = true;
+      expect(logs.filter((line) => [...provider.tokens].some((t) => line.includes(t)))).toEqual([]);
+    });
+
+    it("signs in with GitHub: the hidden primary address, and the numeric id", async () => {
+      provider.profile = { id: 583231, login: "octo", name: "Octo Cat", email: null };
+      provider.emails = [mail("old@octo.test", false), mail("Octo@octo.test")];
+      const auth = authFor(github());
+      const { location, cookie } = await ssoSignIn(auth, "github");
+      expect(location).toBe("/");
+      const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+      expect(session?.user).toMatchObject({ email: "octo@octo.test", name: "Octo Cat" });
+      // The provider's tokens are not kept.
+      expect(await accountsOf("octo@octo.test")).toEqual([
+        {
+          provider_id: "github",
+          account_id: "583231",
+          access_token: null,
+          refresh_token: null,
+          id_token: null,
+        },
+      ]);
+    });
+
+    it("knows a person by the id: a new login and address are theirs, an old login is not", async () => {
+      provider.profile = { id: 583231, login: "renamed" };
+      provider.emails = [mail("new@octo.test")];
+      const auth = authFor(github());
+      const { cookie } = await ssoSignIn(auth, "github");
+      const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+      expect(session?.user.email).toBe("octo@octo.test");
+      // Someone else takes the login that became free, and even the address.
+      provider.profile = { id: 999, login: "octo" };
+      provider.emails = [mail("octo@octo.test")];
+      expect(errorOf(await ssoSignIn(auth, "github"))).toBe("account_not_linked");
+      expect(await accountsOf("octo@octo.test")).toHaveLength(1);
+    });
+
+    it("never links or makes an account by an address GitHub hasn't verified", async () => {
+      const before = await userNamed(ADMIN.email);
+      provider.profile = { id: 666, login: "mallory", email: ADMIN.email };
+      provider.emails = [mail(ADMIN.email, true, false), mail("mallory@evil.test", false)];
+      expect(errorOf(await ssoSignIn(authFor(github()), "github"))).toBe("account_not_linked");
+      provider.emails = [mail("nobody-yet@octo.test", true, false)];
+      expect(errorOf(await ssoSignIn(authFor(github()), "github"))).toBe("email_not_verified");
+      provider.emails = [];
+      expect(errorOf(await ssoSignIn(authFor(github()), "github"))).toBe("email_not_found");
+      expect(await userNamed(ADMIN.email)).toEqual(before);
+      expect(await userNamed("nobody-yet@octo.test")).toBeUndefined();
+      expect(await userNamed("mallory@evil.test")).toBeUndefined();
+    });
+
+    it("refuses strangers while accounts just in time are off", async () => {
+      provider.profile = { id: 1, login: "stranger" };
+      provider.emails = [mail("stranger@octo.test")];
+      const auth = authFor(github({ createUsers: false, defaultRole: undefined }));
+      expect(errorOf(await ssoSignIn(auth, "github"))).toBe("signup_disabled");
+    });
+
+    it("reads any provider's profile, nested fields, groups and all", async () => {
+      provider.profile = {
+        data: { uid: "u-1", mail: "nested@example.test", ok: "true", full: "Nes Ted" },
+        groups: ["gis"],
+      };
+      const auth = authFor(
+        oauth2({
+          fields: {
+            id: "data.uid",
+            email: "data.mail",
+            emailVerified: "data.ok",
+            name: "data.full",
+          },
+          roleMapping: { claim: "groups", map: [["gis", "editor"]] },
+        }),
+      );
+      expect((await ssoSignIn(auth, "oauth2")).location).toBe("/");
+      expect((await userNamed("nested@example.test"))?.role).toBe("editor");
+      expect(await accountsOf("nested@example.test")).toMatchObject([
+        { provider_id: "oauth2", account_id: "u-1", access_token: null },
+      ]);
+      // The groups are read again each time.
+      provider.profile = { ...(provider.profile as object), groups: [] };
+      expect((await ssoSignIn(auth, "oauth2")).location).toBe("/");
+      expect((await userNamed("nested@example.test"))?.role).toBe("viewer");
+    });
+
+    it("takes an unverified address only from a provider the operator trusts", async () => {
+      provider.profile = { id: 7, email: "own@example.test", name: "Own" };
+      expect(errorOf(await ssoSignIn(authFor(oauth2()), "oauth2"))).toBe("email_not_verified");
+      provider.profile = { id: 7, email: "own@example.test", email_verified: false };
+      expect(errorOf(await ssoSignIn(authFor(oauth2()), "oauth2"))).toBe("email_not_verified");
+      provider.profile = { id: 7, email: "own@example.test" };
+      const trusted = authFor(oauth2({ trustEmail: true }));
+      expect((await ssoSignIn(trusted, "oauth2")).location).toBe("/");
+    });
+
+    it("signs in without PKCE where a provider refuses it", async () => {
+      provider.pkce = false;
+      provider.profile = { id: "p", email: "plain@example.test", email_verified: true };
+      expect((await ssoSignIn(authFor(oauth2({ pkce: false })), "oauth2", false)).location).toBe(
+        "/",
+      );
+    });
+
+    it("refuses a profile without a usable id", async () => {
+      for (const id of [undefined, null, "", 1.5, 2 ** 53, {}, true]) {
+        provider.profile = { id, email: "noid@example.test", email_verified: true };
+        expect(errorOf(await ssoSignIn(authFor(oauth2()), "oauth2"))).toBe(
+          "unable_to_get_user_info",
+        );
+      }
+      expect(await userNamed("noid@example.test")).toBeUndefined();
+    });
+
+    it("refuses the sign-in when the provider fails, whatever it answers", async () => {
+      const answers: [path: string, answer: (res: ServerResponse) => void, error: string][] = [
+        [
+          "/token",
+          (r) => r.writeHead(200).end('{"error":"bad_verification_code"}'),
+          "invalid_code",
+        ],
+        ["/token", (r) => r.writeHead(500).end("oops"), "invalid_code"],
+        ["/user", (r) => r.writeHead(200).end("<html>Sign in</html>"), "unable_to_get_user_info"],
+        ["/user", (r) => r.writeHead(200).end("[]"), "unable_to_get_user_info"],
+        [
+          "/user",
+          (r) => r.writeHead(302, { location: "/emails" }).end(),
+          "unable_to_get_user_info",
+        ],
+        ["/user", (r) => r.destroy(), "unable_to_get_user_info"],
+        ["/user", (r) => r.end(`"${"x".repeat(2 ** 21)}"`), "unable_to_get_user_info"],
+        ["/emails", (r) => r.writeHead(404).end("{}"), "unable_to_get_user_info"],
+      ];
+      provider.profile = { id: 583231, login: "octo" };
+      provider.emails = [mail("octo@octo.test")];
+      const auth = authFor(github());
+      for (const [path, answer, error] of answers) {
+        provider.intercept = (asked, res) => {
+          if (asked !== path) return false;
+          answer(res);
+          return true;
+        };
+        const result = await ssoSignIn(auth, "github");
+        expect(errorOf(result), path).toBe(error);
+        expect(result.cookie).toBe("");
+      }
+    });
+
+    it("makes one account when a person signs in twice at the same time", async () => {
+      provider.profile = { id: 42, login: "twice" };
+      provider.emails = [mail("twice@octo.test")];
+      const auth = authFor(github());
+      const both = await Promise.all([ssoSignIn(auth, "github"), ssoSignIn(auth, "github")]);
+      expect(both.some((r) => r.location === "/")).toBe(true);
+      expect(await accountsOf("twice@octo.test")).toHaveLength(1);
+      expect((await ssoSignIn(auth, "github")).location).toBe("/");
+    });
+
+    it("refuses a callback with another state", async () => {
+      const auth = authFor(github());
+      const forged = await auth.handler(
+        new Request(`${APP_URL}/api/auth/callback/github?code=x&state=forged`),
+      );
+      expect(forged.headers.get("location")).toMatch(/error=/);
+      expect(forged.headers.getSetCookie().some((c) => c.includes("session_token=ey"))).toBe(false);
     });
   });
 });

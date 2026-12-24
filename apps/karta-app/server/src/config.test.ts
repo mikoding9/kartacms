@@ -343,29 +343,33 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, KARTA_TRUST_PROXY: "yes" })).toThrow(/KARTA_TRUST_PROXY/);
   });
 
-  describe("single sign-on (D-137)", () => {
+  describe("single sign-on (D-137, D-194)", () => {
     const sso = {
-      KARTA_OIDC_ISSUER: "https://login.example.org/realms/main/",
-      KARTA_OIDC_CLIENT_ID: "karta",
-      KARTA_OIDC_CLIENT_SECRET: "s3cret",
+      KARTA_SSO_TYPE: "oidc",
+      KARTA_SSO_ISSUER: "https://login.example.org/realms/main/",
+      KARTA_SSO_CLIENT_ID: "karta",
+      KARTA_SSO_CLIENT_SECRET: "s3cret",
     };
 
     it("is off unless issuer, client id and secret are all set", () => {
-      expect(loadConfig(base).oidc).toBeUndefined();
-      expect(loadConfig({ ...base, KARTA_OIDC_ISSUER: "", KARTA_OIDC_CLIENT_ID: "" }).oidc).toBe(
+      expect(loadConfig(base).sso).toBeUndefined();
+      expect(loadConfig({ ...base, KARTA_SSO_ISSUER: "", KARTA_SSO_CLIENT_ID: "" }).sso).toBe(
         undefined,
       );
       expect(() =>
         loadConfig({
           ...base,
-          KARTA_OIDC_ISSUER: sso.KARTA_OIDC_ISSUER,
-          KARTA_OIDC_CLIENT_ID: "k",
+          KARTA_SSO_ISSUER: sso.KARTA_SSO_ISSUER,
+          KARTA_SSO_CLIENT_ID: "k",
         }),
-      ).toThrow(/together, or none/);
+      ).toThrow(/set it to oidc, github or oauth2/);
+      const { KARTA_SSO_CLIENT_SECRET: _, ...without } = sso;
+      expect(() => loadConfig({ ...base, ...without })).toThrow(/KARTA_SSO_CLIENT_SECRET/);
     });
 
     it("has safe defaults", () => {
-      expect(loadConfig({ ...base, ...sso }).oidc).toEqual({
+      expect(loadConfig({ ...base, ...sso }).sso).toEqual({
+        type: "oidc",
         issuer: "https://login.example.org/realms/main",
         clientId: "karta",
         clientSecret: "s3cret",
@@ -380,19 +384,19 @@ describe("loadConfig", () => {
     });
 
     it("reads the options", () => {
-      const oidc = loadConfig({
+      const settings = loadConfig({
         ...base,
         ...sso,
-        KARTA_OIDC_NAME: " Keycloak ",
-        KARTA_OIDC_SCOPES: "openid email profile groups",
-        KARTA_OIDC_TRUST_EMAIL: "true",
-        KARTA_OIDC_CREATE_USERS: "true",
-        KARTA_OIDC_DEFAULT_ROLE: "Viewer",
-        KARTA_OIDC_ROLE_CLAIM: "realm_access.roles",
-        KARTA_OIDC_ROLE_MAP: '{"gis-admins":"Admin","gis-team":" Editor "}',
-        KARTA_OIDC_TEAM_MAP: '{"forestry":" Forestry ","roads":"Roads and bridges"}',
-      }).oidc;
-      expect(oidc).toMatchObject({
+        KARTA_SSO_NAME: " Keycloak ",
+        KARTA_SSO_SCOPES: "openid email profile groups",
+        KARTA_SSO_TRUST_EMAIL: "true",
+        KARTA_SSO_CREATE_USERS: "true",
+        KARTA_SSO_DEFAULT_ROLE: "Viewer",
+        KARTA_SSO_ROLE_CLAIM: "realm_access.roles",
+        KARTA_SSO_ROLE_MAP: '{"gis-admins":"Admin","gis-team":" Editor "}',
+        KARTA_SSO_TEAM_MAP: '{"forestry":" Forestry ","roads":"Roads and bridges"}',
+      }).sso;
+      expect(settings).toMatchObject({
         name: "Keycloak",
         scopes: ["openid", "email", "profile", "groups"],
         trustEmail: true,
@@ -417,24 +421,24 @@ describe("loadConfig", () => {
 
     it("refuses inconsistent or malformed options", () => {
       const bad: [Record<string, string>, RegExp][] = [
-        [{ KARTA_OIDC_ISSUER: "login.example.org" }, /KARTA_OIDC_ISSUER/],
-        [{ KARTA_OIDC_SCOPES: "email profile" }, /must include "openid"/],
-        [{ KARTA_OIDC_CREATE_USERS: "true" }, /KARTA_OIDC_DEFAULT_ROLE or KARTA_OIDC_ROLE_MAP/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups" }, /KARTA_OIDC_ROLE_CLAIM/],
-        [{ KARTA_OIDC_ROLE_MAP: '{"x":"viewer"}' }, /KARTA_OIDC_ROLE_CLAIM/],
-        [{ KARTA_OIDC_TEAM_MAP: '{"x":"Forestry"}' }, /KARTA_OIDC_ROLE_CLAIM/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_TEAM_MAP: '{"x":""}' }, /team name/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_TEAM_MAP: "x" }, /JSON object/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "a b", KARTA_OIDC_ROLE_MAP: '{"x":"Viewer"}' }, /dotted path/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: "[]" }, /JSON object/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: "{}" }, /at least one group/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: '{"x":1}' }, /other than a role/],
+        [{ KARTA_SSO_ISSUER: "login.example.org" }, /KARTA_SSO_ISSUER/],
+        [{ KARTA_SSO_SCOPES: "email profile" }, /must include "openid"/],
+        [{ KARTA_SSO_CREATE_USERS: "true" }, /KARTA_SSO_DEFAULT_ROLE or KARTA_SSO_ROLE_MAP/],
+        [{ KARTA_SSO_ROLE_CLAIM: "groups" }, /KARTA_SSO_ROLE_CLAIM/],
+        [{ KARTA_SSO_ROLE_MAP: '{"x":"viewer"}' }, /KARTA_SSO_ROLE_CLAIM/],
+        [{ KARTA_SSO_TEAM_MAP: '{"x":"Forestry"}' }, /KARTA_SSO_ROLE_CLAIM/],
+        [{ KARTA_SSO_ROLE_CLAIM: "groups", KARTA_SSO_TEAM_MAP: '{"x":""}' }, /team name/],
+        [{ KARTA_SSO_ROLE_CLAIM: "groups", KARTA_SSO_TEAM_MAP: "x" }, /JSON object/],
+        [{ KARTA_SSO_ROLE_CLAIM: "a b", KARTA_SSO_ROLE_MAP: '{"x":"Viewer"}' }, /dotted path/],
+        [{ KARTA_SSO_ROLE_CLAIM: "groups", KARTA_SSO_ROLE_MAP: "[]" }, /JSON object/],
+        [{ KARTA_SSO_ROLE_CLAIM: "groups", KARTA_SSO_ROLE_MAP: "{}" }, /at least one group/],
+        [{ KARTA_SSO_ROLE_CLAIM: "groups", KARTA_SSO_ROLE_MAP: '{"x":1}' }, /other than a role/],
         [
-          { KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: '{"x":"Foresters"}' },
-          /"x" to "Foresters", which is not a role: use admin, publisher, editor, viewer.*KARTA_OIDC_TEAM_MAP/,
+          { KARTA_SSO_ROLE_CLAIM: "groups", KARTA_SSO_ROLE_MAP: '{"x":"Foresters"}' },
+          /"x" to "Foresters", which is not a role: use admin, publisher, editor, viewer.*KARTA_SSO_TEAM_MAP/,
         ],
-        [{ KARTA_OIDC_DEFAULT_ROLE: "Foresters" }, /"Foresters" is not a role/],
-        [{ KARTA_OIDC_DEFAULT_ROLE: "Admin" }, /cannot be admin/],
+        [{ KARTA_SSO_DEFAULT_ROLE: "Foresters" }, /"Foresters" is not a role/],
+        [{ KARTA_SSO_DEFAULT_ROLE: "Admin" }, /cannot be admin/],
       ];
       for (const [env, message] of bad) {
         expect(() => loadConfig({ ...base, ...sso, ...env })).toThrow(message);
@@ -442,24 +446,93 @@ describe("loadConfig", () => {
     });
 
     it("takes a team map without a role map, which leaves roles as set in Karta", () => {
-      const oidc = loadConfig({
+      const settings = loadConfig({
         ...base,
         ...sso,
-        KARTA_OIDC_ROLE_CLAIM: "groups",
-        KARTA_OIDC_TEAM_MAP: '{"forestry":"Forestry"}',
-      }).oidc;
-      expect(oidc?.roleMapping).toBeUndefined();
-      expect(oidc?.teamMapping).toEqual({ claim: "groups", map: [["forestry", "Forestry"]] });
+        KARTA_SSO_ROLE_CLAIM: "groups",
+        KARTA_SSO_TEAM_MAP: '{"forestry":"Forestry"}',
+      }).sso;
+      expect(settings?.roleMapping).toBeUndefined();
+      expect(settings?.teamMapping).toEqual({ claim: "groups", map: [["forestry", "Forestry"]] });
+    });
+
+    it("needs little for GitHub, and nothing that doesn't go with it", () => {
+      const github = {
+        ...base,
+        KARTA_SSO_TYPE: "github",
+        KARTA_SSO_CLIENT_ID: "id",
+        KARTA_SSO_CLIENT_SECRET: "s3cret",
+      };
+      expect(loadConfig(github).sso).toMatchObject({
+        type: "github",
+        name: "GitHub",
+        profileUrl: "https://api.github.com/user",
+        scopes: ["user:email"],
+        pkce: true,
+      });
+      const bad = {
+        KARTA_SSO_ISSUER: "https://github.com",
+        KARTA_SSO_SCOPES: "repo",
+        KARTA_SSO_TRUST_EMAIL: "true",
+        KARTA_SSO_PKCE: "false",
+        KARTA_SSO_TOKEN_URL: "https://github.com/x",
+        KARTA_SSO_ROLE_CLAIM: "groups",
+      };
+      for (const [name, value] of Object.entries(bad)) {
+        expect(() => loadConfig({ ...github, [name]: value }), name).toThrow(name);
+      }
+      expect(() =>
+        loadConfig({
+          ...github,
+          KARTA_SSO_ROLE_CLAIM: "g",
+          KARTA_SSO_TEAM_MAP: '{"a":"b"}',
+        }),
+      ).toThrow(/KARTA_SSO_TEAM_MAP/);
+    });
+
+    it("takes any OAuth 2.0 provider by its addresses, over HTTPS", () => {
+      const oauth2 = {
+        ...base,
+        KARTA_SSO_TYPE: "oauth2",
+        KARTA_SSO_CLIENT_ID: "id",
+        KARTA_SSO_CLIENT_SECRET: "s3cret",
+        KARTA_SSO_AUTHORIZE_URL: "https://id.example.org/authorize",
+        KARTA_SSO_TOKEN_URL: "https://id.example.org/token",
+        KARTA_SSO_PROFILE_URL: "https://id.example.org/me",
+      };
+      expect(loadConfig(oauth2).sso).toMatchObject({
+        type: "oauth2",
+        scopes: [],
+        fields: { id: "id", email: "email", emailVerified: "email_verified", name: "name" },
+      });
+      expect(
+        loadConfig({ ...oauth2, KARTA_SSO_FIELD_ID: "user.id", KARTA_SSO_PKCE: "false" }).sso,
+      ).toMatchObject({ pkce: false, fields: { id: "user.id" } });
+      expect(() => loadConfig({ ...oauth2, KARTA_SSO_TOKEN_URL: "" })).toThrow(
+        /KARTA_SSO_TOKEN_URL/,
+      );
+      expect(() =>
+        loadConfig({ ...oauth2, KARTA_SSO_TOKEN_URL: "http://id.example.org/token" }),
+      ).toThrow(/must be HTTPS/);
+      const local = { ...oauth2, KARTA_SSO_TOKEN_URL: "http://localhost:9000/token" };
+      expect(loadConfig(local).sso).toBeDefined();
+    });
+
+    it("refuses the names of 0.5.0, and says the new ones", () => {
+      expect(() =>
+        loadConfig({ ...base, KARTA_OIDC_ISSUER: "https://x.example", KARTA_OIDC_NAME: "" }),
+      ).toThrow(/KARTA_OIDC_ISSUER is now KARTA_SSO_ISSUER[\s\S]*KARTA_SSO_TYPE=oidc/);
+      expect(loadConfig({ ...base, KARTA_OIDC_ISSUER: "" }).sso).toBeUndefined();
     });
 
     it("never quotes the client secret in an error", () => {
       let message = "";
       try {
-        loadConfig({ ...base, ...sso, KARTA_OIDC_ISSUER: "not a url" });
+        loadConfig({ ...base, ...sso, KARTA_SSO_ISSUER: "not a url" });
       } catch (error) {
         message = (error as Error).message;
       }
-      expect(message).toMatch(/KARTA_OIDC_ISSUER/);
+      expect(message).toMatch(/KARTA_SSO_ISSUER/);
       expect(message).not.toContain("s3cret");
     });
   });

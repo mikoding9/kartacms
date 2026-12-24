@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     db,
     secret: config.authSecret,
     publicAppUrl: config.publicAppUrl,
-    oidc: config.oidc,
+    sso: config.sso,
     onSignIn: (userId, path) => audit.recordSignIn(userId, path),
     onSignOnChange: (userId, { action, ...details }) =>
       audit.recordSignOnChange(userId, action, details),
@@ -254,7 +254,7 @@ async function main(): Promise<void> {
         mailer,
       }),
       email: mailer !== null,
-      sso: config.oidc ? { name: config.oidc.name } : undefined,
+      sso: config.sso ? { type: config.sso.type, name: config.sso.name } : undefined,
       // In memory, per replica (D-121); the client address follows KARTA_TRUST_PROXY.
       rateLimits: createRateLimits(),
       clientAddress: clientAddress(config.trustProxy),

@@ -1102,7 +1102,11 @@ export const accounts = karta.table(
     password: text("password"),
     ...timestamps,
   },
-  (t) => [index("accounts_user_id_idx").on(t.userId)],
+  (t) => [
+    index("accounts_user_id_idx").on(t.userId),
+    // One person per account at the provider, also when two first sign-ins race (D-194).
+    uniqueIndex("accounts_provider_account_idx").on(t.providerId, t.accountId),
+  ],
 );
 
 export const verifications = karta.table(

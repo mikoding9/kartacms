@@ -121,7 +121,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The bundled PostgreSQL is `imresamu/postgis` (Alpine, PostgreSQL 18.7, PostGIS 3.6.1); kartaCMS no longer publishes a PostGIS image.
 
 **Milestone 22d: single sign-on with OpenID Connect** (D-137)
-- With `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
+- With `KARTA_SSO_ISSUER`, `KARTA_SSO_CLIENT_ID` and `KARTA_SSO_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
 - Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never Admin.
 - Optional groups-to-roles mapping, re-read at every sign-in through the provider; it never demotes the last active admin.
 - An integration test signs in through a stand-in provider: linking, refusals, accounts just in time and role mapping.
@@ -173,7 +173,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A person has one of four fixed roles, which says what they may do: Admin, Publisher, Editor or Viewer. Teams, made by admins, say with which layers and maps: permissions, row rules and map shares belong to them. A person can be in up to 20 teams, or none.
 - Someone in several teams gets what any of them allows: the whole layer wins over a row rule, and row rules join with OR. Editing and exporting follow only the teams that grant them, so a row can be readable and not editable; the Data tab says so.
 - People has the tabs Users and Teams. A team's page shows its members, layers and shared maps. Permissions, Share and "View as a team" work with teams.
-- Single sign-on can set the role (`KARTA_OIDC_ROLE_MAP`) and the teams (`KARTA_OIDC_TEAM_MAP`).
+- Single sign-on can set the role (`KARTA_SSO_ROLE_MAP`) and the teams (`KARTA_SSO_TEAM_MAP`).
 - A 0.3.0 database is carried over: every role that was not an admin role becomes a team with the same permissions, map shares and people.
 - An admin's share of a map grants named layers, so a team that loses its permission on a layer loses it on the shared map too, until an admin shares it again.
 
@@ -238,6 +238,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - An admin can unlock a registered table, once its owner has granted `UPDATE`. People with edit permission then change its existing features, and never add or delete any.
 - The unlock shows which fields can change and why the others can't, the table's triggers, and who can edit straight away. It pauses when the table no longer fits, and locks again when the table was made again.
 - What triggers make of a change is what people get and what is logged. A restore puts back only what Karta changed.
+
+**Milestone 39: sign-in with GitHub and OAuth 2.0** (D-194)
+- The one sign-in provider can be GitHub, or another that speaks plain OAuth 2.0, where it had to speak OpenID Connect. Settings are named `KARTA_SSO_*`.
+- People are known by the provider's own id. Only verified email addresses link or make an account, and the provider's tokens are not kept.
 
 ## Known limitations and open items
 
@@ -340,7 +344,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Security hardening
 
-- Single sign-on (D-137, D-167): one provider; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it.
+- Single sign-on (D-137, D-167, D-194): one provider; GitHub organisations and teams give no role or team; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it.
 - Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]
