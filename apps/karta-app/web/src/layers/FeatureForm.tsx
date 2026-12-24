@@ -81,6 +81,10 @@ export function FeatureForm({
   const editable = attributes.filter((attribute) => attribute.name !== featureId);
   // The form is mounted again for another item (its key), so the first values hold.
   const rules = layerRules(layer, featureId);
+  // The defaults this form opened with and shows, as the rules hold them.
+  const [defaults] = useState(
+    () => new Map([...rules].map(([name, own]) => [name, own.default] as const)),
+  );
   const [initial, setInitial] = useState<Draft>(() =>
     firstDraft(editable, item ? item.properties : null, rules),
   );
@@ -184,8 +188,12 @@ export function FeatureForm({
       }
       const problem = valueProblems(attribute, rules.get(attribute.name), value.value);
       if (problem) errors[attribute.name] = problem;
-      // What a new feature was not given is left to the server, the defaults too.
       if (!same) properties[attribute.name] = value.value;
+      else if (!field.empty) {
+        // An untouched default, whole: the field may show less of it (a moment's
+        // fraction), and the rule may have changed since the form opened.
+        properties[attribute.name] = defaults.get(attribute.name) ?? value.value;
+      }
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
