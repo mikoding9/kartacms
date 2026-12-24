@@ -29,6 +29,7 @@ import { createApiKeyService } from "./keys/service.js";
 import { createMailer } from "./mail/mailer.js";
 import { advisoryLock, SCHEDULE_LOCK_KEY, startMaintenance } from "./maintenance.js";
 import { createMapService } from "./maps/service.js";
+import { createMetrics } from "./metrics/metrics.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
@@ -189,10 +190,15 @@ async function main(): Promise<void> {
   });
   const registry = createLayerRegistry(db, { dataSchema: config.dataSchema, jobs });
   let scheduleRunner: ScheduleRunner | undefined;
+  // For the operator's Prometheus (D-183): nothing is counted without a token.
+  const metrics = config.metricsToken
+    ? createMetrics({ token: config.metricsToken, role: config.serverRole, db, catalog, log })
+    : undefined;
 
   const app = createApp({
     serverRole: config.serverRole,
     webDist: config.webDist,
+    metrics,
     api: {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
@@ -265,6 +271,7 @@ async function main(): Promise<void> {
     pub: {
       catalog,
       tokens,
+      countTile: metrics?.countTile,
       // Remote basemap styles, fetched through the outbound guard (rule 13).
       basemapStyles: createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
         ttlMs: 10 * 60_000,
@@ -311,6 +318,7 @@ async function main(): Promise<void> {
       }),
       rasterTiles: rasters,
       tokens,
+      countTile: metrics?.countTile,
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       bundledFonts: glyphs.fonts,

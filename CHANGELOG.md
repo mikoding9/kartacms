@@ -16,6 +16,9 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **A layer can start empty** (D-179): choose a geometry type and fields, then draw.
 - **Restore one feature** (D-181): each edit in a layer's history can be undone, which also brings back a deleted feature. A feature has its own history in its panel. Edits made before this version can't be restored. The history is kept for `KARTA_EDIT_HISTORY_DAYS`, 365 by default.
 - **Undo and redo while drawing** (D-181), with buttons and with Ctrl or ⌘ + Z.
+- **A Content Security Policy** (D-182): pages run only Karta's own scripts, and only the map viewer can be embedded in other sites. A script that a proxy adds to the pages, such as an analytics tag, is blocked.
+- **Metrics for Prometheus** (D-183) at `/api/metrics`, once `KARTA_METRICS_TOKEN` is set. See [`docs/operations.md`](docs/operations.md).
+- The edit history names the API key that an edit was made with.
 - `GET /api/jobs?routine=false` leaves out successful jobs that nobody started.
 
 ### Fixed

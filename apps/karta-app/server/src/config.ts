@@ -79,6 +79,8 @@ export interface Config {
   exports: ExportSettings;
   /** Outgoing email (D-120); undefined: email is off. */
   mail: MailSettings | undefined;
+  /** The bearer token of `GET /api/metrics` (D-183); undefined: there is no such route. Never log it. */
+  metricsToken: string | undefined;
   /** The client address is the last X-Forwarded-For entry (D-121): only behind a proxy. */
   trustProxy: boolean;
   /** Sign-in with one OpenID Connect provider (D-137); undefined: off. */
@@ -365,6 +367,17 @@ const EnvSchema = z
     KARTA_SMTP_URL: smtpUrl,
     KARTA_MAIL_FROM: mailFrom,
     // Only behind a proxy that sets X-Forwarded-For (D-121).
+    // D-183. Empty counts as unset. The messages never quote the value.
+    KARTA_METRICS_TOKEN: z
+      .string()
+      .optional()
+      .transform((v) => emptyAsUnset(v)?.trim())
+      .refine((v) => v === undefined || v.length >= 16, {
+        message: "must be at least 16 characters (e.g. openssl rand -hex 32)",
+      })
+      .refine((v) => v === undefined || /^[\x21-\x7e]+$/.test(v), {
+        message: "must be printable ASCII without spaces: it travels in a header",
+      }),
     KARTA_TRUST_PROXY: bool.default(false),
     // Single sign-on (D-137): issuer, client id and secret, all or none.
     KARTA_OIDC_ISSUER: z
@@ -624,6 +637,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       e.KARTA_SMTP_URL && e.KARTA_MAIL_FROM
         ? { smtpUrl: e.KARTA_SMTP_URL, from: e.KARTA_MAIL_FROM.trim() }
         : undefined,
+    metricsToken: e.KARTA_METRICS_TOKEN,
     trustProxy: e.KARTA_TRUST_PROXY,
     oidc:
       e.KARTA_OIDC_ISSUER && e.KARTA_OIDC_CLIENT_ID && e.KARTA_OIDC_CLIENT_SECRET

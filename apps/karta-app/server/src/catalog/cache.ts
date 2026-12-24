@@ -614,6 +614,11 @@ export class CatalogCache {
     return this.listener !== undefined;
   }
 
+  /** How long ago the snapshot was read; undefined before the first one. */
+  ageMs(): number | undefined {
+    return this.snapshot && this.now() - this.loadedAt;
+  }
+
   /** Marks the snapshot stale and reloads it in the background. */
   invalidate(): void {
     this.generation++;

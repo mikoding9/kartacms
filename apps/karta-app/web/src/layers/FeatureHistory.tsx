@@ -67,6 +67,7 @@ function FeatureEdits({ layerId, featureId, fields, onRestored }: FeatureHistory
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-neutral-600">
               <Badge tone={ACTION_TONE[edit.action]}>{EDIT_ACTION_LABEL[edit.action]}</Badge>
               <span className="text-neutral-900">{edit.user?.name ?? "Deleted user"}</span>
+              {edit.key && <span>with key “{edit.key.name}”</span>}
               <time dateTime={edit.createdAt}>{formatDateTime(edit.createdAt)}</time>
               <Button
                 variant="ghost"

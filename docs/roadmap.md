@@ -350,6 +350,14 @@ A mistake in one feature is easy to put right (D-181).
 2. How long the history is kept.
 3. Undo and redo while drawing.
 
+## Milestone 35: hardening
+
+What an operator needs before trusting an instance with more people (D-182, D-183).
+
+1. A Content Security Policy.
+2. Metrics for Prometheus.
+3. Retries after a deadlock, and the API key in the edit history.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

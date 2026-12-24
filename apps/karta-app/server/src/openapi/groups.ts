@@ -69,6 +69,25 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
   },
 });
 
+/** `GET /api/metrics`, mounted in app.ts: every role has it, also one without /api. */
+const metricsDoc: RouteDoc = {
+  method: "get",
+  path: "/metrics",
+  operationId: "metrics",
+  tag: "Service",
+  summary: "Metrics for Prometheus",
+  description:
+    "For whoever runs the server (D-183): there only when `KARTA_METRICS_TOKEN` is set, and only with that token as `Authorization: Bearer`. The numbers are this replica's own, except those of jobs, schedules and webhooks. See the operations guide.",
+  auth: "public",
+  responses: {
+    200: {
+      description: "The Prometheus text format, version 0.0.4.",
+      contentType: "text/plain",
+    },
+  },
+  errors: [{ status: 401, code: "invalid_token", when: "No metrics token, or a wrong one." }],
+};
+
 /** `GET /api/openapi.json` and `GET /pub/openapi.json`. */
 const documentDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
   method: "get",
@@ -163,6 +182,7 @@ export const API_GROUP: DocGroup = {
   get routes(): RouteDoc[] {
     return [
       healthDoc("/api"),
+      metricsDoc,
       documentDoc("/api"),
       ...authDocs,
       ...userDocs,

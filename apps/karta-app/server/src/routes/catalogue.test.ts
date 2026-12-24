@@ -127,6 +127,8 @@ describe("GET /pub/catalogue (D-122)", () => {
       "type=style",
       "sort=newest",
       `q=${"a".repeat(201)}`,
+      "q=%00",
+      "keyword=a%00",
       "other=1",
     ]) {
       const res = await pub().request(`/pub/catalogue?${query}`);

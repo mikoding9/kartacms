@@ -12,6 +12,7 @@ import { asc, count, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import {
@@ -155,7 +156,8 @@ export function createBasemapService(db: Db, fetchers: BasemapFetchers): Basemap
 
     async remove(id) {
       if (!UUID.test(id)) throw notFound(id);
-      await db.transaction(async (tx) => {
+      // Maps that show it are locked after it; a map being saved locks them the other way round.
+      await transact(db, async (tx) => {
         await tx.execute(LOCK);
         const [row] = await tx
           .select({ isDefault: schema.basemaps.isDefault })

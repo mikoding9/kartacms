@@ -70,6 +70,7 @@ describe("mapUpstreamTile", () => {
       status: 200,
       headers: {
         "Content-Type": "image/png",
+        "X-Content-Type-Options": "nosniff",
         ETag: '"abc"',
         "Cache-Control": "private, max-age=60",
         Vary: "Authorization",
@@ -87,6 +88,7 @@ describe("mapUpstreamTile", () => {
       );
       expect(res?.headers).toEqual({
         "Content-Type": "application/vnd.mapbox-vector-tile",
+        "X-Content-Type-Options": "nosniff",
         ETag: bytesEtag(MVT_BYTES),
         "Cache-Control": "public, no-cache",
       });

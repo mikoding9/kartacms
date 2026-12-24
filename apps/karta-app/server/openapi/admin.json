@@ -4518,6 +4518,29 @@
                             ],
                             "description": "Who saved it; null once that user is deleted."
                           },
+                          "key": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "prefix": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "prefix"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The API key it was saved with, by its name and prefix then (D-173); kept when the key is gone. Null for a session."
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -4644,6 +4667,7 @@
                           "featureId",
                           "action",
                           "user",
+                          "key",
                           "createdAt",
                           "before",
                           "after",
@@ -7424,6 +7448,25 @@
                             ],
                             "description": "Who saved it; null once that user is deleted."
                           },
+                          "key": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The API key it was saved with, by its name then. Null for a session."
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -7550,6 +7593,7 @@
                           "featureId",
                           "action",
                           "user",
+                          "key",
                           "createdAt",
                           "before",
                           "after",
@@ -12915,6 +12959,40 @@
             "sessionCookie": []
           }
         ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "metrics",
+        "tags": [
+          "Service"
+        ],
+        "summary": "Metrics for Prometheus",
+        "description": "For whoever runs the server (D-183): there only when `KARTA_METRICS_TOKEN` is set, and only with that token as `Authorization: Bearer`. The numbers are this replica's own, except those of jobs, schedules and webhooks. See the operations guide.",
+        "responses": {
+          "200": {
+            "description": "The Prometheus text format, version 0.0.4.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: No metrics token, or a wrong one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/openapi.json": {

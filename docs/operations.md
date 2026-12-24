@@ -1,4 +1,4 @@
-# Operations: backup, restore and upgrade
+# Operations: backup, restore, upgrade and monitoring
 
 This page is for whoever runs kartaCMS with Compose ([deployment option A](architecture/05-deployment.md#option-a-one-machine-docker-compose-production), `deploy/compose.yaml`, from a checkout or a release's deploy bundle, or a [split setup](architecture/05-deployment.md#option-a-split-services-elsewhere)). Run every command from the directory that holds the Compose files and `.env`; `COMPOSE_FILE` in `.env` says which services run there. The scripts back up and restore the bundled PostgreSQL, and storage wherever it is; a PostgreSQL someone else runs is backed up with their tools (below). Decisions D-130 and D-131 explain the reasoning.
 
@@ -102,3 +102,70 @@ From 0.3.0, the first start turns roles into teams (D-165), which can't be undon
 6. Check: `curl -s https://<app>/api/health` reports the new version, and the panel's Jobs page shows the worker picking up work. `scripts/prod-smoke.sh <app-url> <storage-url>` checks the whole stack; it creates and deletes its own test data.
 
 **A new PostgreSQL major version** (the changelog says so when the PostgreSQL image moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), take the new version's files, and restore.
+
+## Monitor
+
+`GET /api/health` (`/pub/health` on a `tiles` replica) says that a replica is up. For more, `karta-app` reports metrics in Prometheus form (D-183).
+
+1. Set `KARTA_METRICS_TOKEN` in `.env` to a random text of at least 16 characters (`openssl rand -hex 32`) and start `karta-app` again. Without it, `/api/metrics` doesn't exist.
+2. Let Prometheus read **each replica by its own address**, not through the load balancer: every replica counts its own requests.
+
+   ```yaml
+   scrape_configs:
+     - job_name: karta
+       metrics_path: /api/metrics
+       authorization:
+         credentials_file: /etc/prometheus/karta-token   # the token, nothing else
+       static_configs:
+         - targets: ["karta-app:3000"]
+   ```
+
+   The route is also reachable at the public address, with the token. To close it there, refuse `/api/metrics` in your proxy.
+3. Try it: `curl -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/metrics`.
+
+What it reports:
+
+| Metric | What it says |
+|---|---|
+| `karta_http_requests_total{route,method,status}` | Requests answered. `route` is a pattern such as `/api/layers/:id`, never the address asked for; the panel's pages and files are `/*` |
+| `karta_http_request_duration_seconds{route,method}` | Histogram of the time to the start of the answer; a download or a stream goes on after it |
+| `karta_tiles_total{source,cache}` | Tiles answered. `source`: `live`, `cached`, `published`, `raster` (an uploaded raster) or `remote` (the proxy). `cache`: `hit`, `miss` or `stale` for cached layers, else `none` |
+| `karta_db_pool_connections{state}`, `karta_db_pool_max_connections`, `karta_db_pool_waiting` | The replica's database pool, and queries waiting for a connection |
+| `karta_catalog_age_seconds`, `karta_catalog_listening` | How old the catalogue in memory is, and whether changes to it arrive at once. Without requests the age grows, which is harmless. Not on `api` replicas |
+| `karta_jobs{type,state}` | Jobs on record. The worker is seen through these |
+| `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
+| `karta_webhook_messages_waiting` | Webhook messages not delivered yet |
+| `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules or webhooks; their numbers are then missing |
+| `process_*`, `nodejs_*`, `karta_build_info{version,role}` | Memory, CPU, how late the event loop runs, the version and the role |
+
+Jobs, schedules and webhooks come from the database, so every replica with the role `all` or `api` reports the same number: use `max`, not `sum`. `tiles` replicas leave them out. No metric names a layer, a map, a person, an address or a key.
+
+Alerts worth having:
+
+```yaml
+groups:
+  - name: karta
+    rules:
+      - alert: KartaDown
+        expr: up{job="karta"} == 0
+        for: 2m
+      - alert: KartaErrors   # more than 5 % of the answers are server errors
+        expr: |
+          sum(rate(karta_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(karta_http_requests_total[5m])) > 0.05
+        for: 10m
+      - alert: KartaDatabaseBusy   # requests wait for a connection
+        expr: karta_db_pool_waiting > 0
+        for: 5m
+      - alert: KartaJobsNotStarting   # no worker, or no Hatchet
+        expr: sum(max by (type) (karta_jobs{state="queued"})) > 0 and sum(max by (type) (karta_jobs{state="running"}) or vector(0)) == 0
+        for: 15m
+      - alert: KartaScheduleStopped
+        expr: max(karta_schedules{state="stopped"}) > 0
+      - alert: KartaMetricsIncomplete   # the numbers behind the two alerts above are missing
+        expr: karta_metrics_source_up == 0
+        for: 10m
+      - alert: KartaCatalogNotListening   # changes take up to KARTA_CATALOG_TTL_SECONDS to show
+        expr: karta_catalog_listening == 0
+        for: 10m
+```

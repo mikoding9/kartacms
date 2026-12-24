@@ -1706,3 +1706,24 @@ Reason: a list of twenty sites should not need a desktop GIS to begin, and a mis
 - **Kept for** `KARTA_EDIT_HISTORY_DAYS`, 365 by default, 0 for ever.
 - There are no versions of a whole dataset, and no branches: replacing a file has the earlier files for that.
 - **While drawing,** undo and redo (Ctrl or ⌘ + Z, with Shift to redo, and buttons) step through the shape's points before it is saved.
+
+## Decisions from the Milestone 35 plan
+
+<a id="d-182"></a>
+**D-182. The panel, the viewer and the catalogue send a full Content Security Policy.**
+- **Scripts only from karta-app itself,** and the one inline script by its hash; no `eval`, no plugins, no `<base>`, forms only to karta-app. A script put into a title, a style or a basemap's attribution so can't run.
+- **Pictures and requests may go to any http(s) address:** basemaps, remote layers, storage and pictures in popups come from wherever people choose. Styles allow inline ones, which MapLibre and Base UI need.
+- **Workers** from karta-app and `blob:`, as MapLibre starts its own.
+- Framing stays as it was: the viewer anywhere, the panel nowhere.
+- There is no setting for it. A reverse proxy can add a stricter one.
+
+Reason: Karta shows text and styles that many people write to readers who are signed in; the policy is the second lock behind escaping.
+
+<a id="d-183"></a>
+**D-183. karta-app reports its health in Prometheus form.**
+- **`GET /api/metrics`,** only when `KARTA_METRICS_TOKEN` is set, with that token as a bearer token; otherwise it doesn't exist. It is there in every role, as `/api/health` is.
+- Requests by route pattern, method and status with their duration, tiles by mode and cache result, the database pool, jobs by type and state, the age of the catalogue, failed schedules, webhook messages waiting, and the process's memory and event loop.
+- **No names:** no layer, map, person, address or key in a label. It keeps the number of series small and the numbers harmless.
+- Each replica reports itself. The worker is seen through its jobs.
+
+Reason: people who run Karta for others need to see trouble before their readers do.

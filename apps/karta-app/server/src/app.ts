@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
 import type { ServerRole } from "./config.js";
 import { errorJson } from "./errors.js";
+import type { Metrics } from "./metrics/metrics.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
@@ -20,6 +21,8 @@ export interface AppOptions {
    * them, the root files are not served and the viewer page goes out as built.
    */
   pages?: PageDeps | undefined;
+  /** `GET /api/metrics` (D-183), in every role; without it nothing is counted. */
+  metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
 
 /**
@@ -30,6 +33,22 @@ export interface AppOptions {
  */
 export function createApp(options: AppOptions): Hono {
   const app = new Hono();
+  // The security policy trusts this address for scripts (D-182), so nothing that
+  // isn't one may be guessed to be: tiles, exports, JSON, other people's pictures.
+  app.use("*", async (c, next) => {
+    await next();
+    try {
+      c.res.headers.set("X-Content-Type-Options", "nosniff");
+    } catch {
+      // A response whose headers can't be changed, such as one that was fetched.
+      c.header("X-Content-Type-Options", "nosniff");
+    }
+  });
+  if (options.metrics) {
+    app.use("*", options.metrics.middleware);
+    // Before the groups: a tiles replica serves no /api, and no session is needed.
+    app.get("/api/metrics", options.metrics.handler);
+  }
   const servesApi = options.serverRole !== "tiles";
   const servesTiles = options.serverRole !== "api";
 

@@ -799,7 +799,7 @@ export function createUploadService(
       const mayUpload = async (tx: DbOrTx) =>
         assertUploadTeam(tx, await uploadRights(tx, user), teamId);
       // Before storage is touched, and again with the row.
-      await db.transaction(mayUpload);
+      await transact(db, mayUpload);
       const id = randomUUID();
       // Relative to the storage prefix (rule 5); never built from the raw name.
       const storageKey = `uploads/${id}/${plan.storageName}`;
@@ -809,7 +809,7 @@ export function createUploadService(
           : null;
       let row: UploadRow | undefined;
       try {
-        [row] = await db.transaction(async (tx) => {
+        [row] = await transact(db, async (tx) => {
           await mayUpload(tx);
           return tx
             .insert(schema.uploads)
@@ -846,7 +846,7 @@ export function createUploadService(
     },
 
     async signParts(id, partNumbers, user) {
-      await db.transaction((tx) => check(tx, id, user, "send"));
+      await transact(db, (tx) => check(tx, id, user, "send"));
       const upload = await load(id);
       if (upload.status !== "pending") throw notPending(upload);
       if (!upload.multipartUploadId) {
@@ -878,7 +878,7 @@ export function createUploadService(
     },
 
     async complete(givenId, parts, user, askedKind, replace, sourceSrid) {
-      await db.transaction((tx) => check(tx, givenId, user, "send"));
+      await transact(db, (tx) => check(tx, givenId, user, "send"));
       const upload = await load(givenId);
       // The row's own id, never the URL's: the job's payload is compared as text.
       const id = upload.id;
@@ -1195,7 +1195,7 @@ export function createUploadService(
 
     async checkUnused(id, exceptLayer, user) {
       const upload = await load(id);
-      const { isAdmin, publisher, teamIds } = await db.transaction((tx) => uploadRights(tx, user));
+      const { isAdmin, publisher, teamIds } = await transact(db, (tx) => uploadRights(tx, user));
       // They manage the layer, so the file's existence is no news to them.
       if (!isAdmin && !(publisher && upload.teamId !== null && teamIds.has(upload.teamId))) {
         throw new ApiError(
@@ -1313,7 +1313,7 @@ export function createUploadService(
     },
 
     async get(id, user) {
-      await db.transaction((tx) => check(tx, id, user, "read"));
+      await transact(db, (tx) => check(tx, id, user, "read"));
       const upload = await load(id);
       const { isAdmin, id: userId } = user;
       const [jobRows, layers] = await Promise.all([

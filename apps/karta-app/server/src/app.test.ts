@@ -173,6 +173,25 @@ describe("createApp: role flag (D-053)", () => {
   });
 });
 
+describe("createApp: metrics (D-183)", () => {
+  const metrics = {
+    middleware: async (_: unknown, next: () => Promise<void>) => next(),
+    handler: async () => new Response("numbers"),
+  } as AppOptions["metrics"];
+
+  it("are there in every role, without a session, and only when set up", async () => {
+    for (const serverRole of ["all", "api", "tiles"] as const) {
+      expect(await status(make({ serverRole, metrics }), "/api/metrics"), serverRole).toBe(200);
+    }
+    expect(await status(make({ serverRole: "all" }), "/api/metrics")).toBe(401);
+    const none = await make({ serverRole: "all" }).request("/api/metrics", {
+      headers: { "x-test-user": "admin" },
+    });
+    expect(none.status).toBe(404);
+    expect(await status(make({ serverRole: "tiles" }), "/api/metrics")).toBe(404);
+  });
+});
+
 describe("createApp: SPA fallback, mounted last", () => {
   const dist = mkdtempSync(join(tmpdir(), "karta-web-"));
   writeFileSync(join(dist, "index.html"), "<!doctype html><title>kartaCMS</title>");
@@ -195,6 +214,13 @@ describe("createApp: SPA fallback, mounted last", () => {
     expect(await asset.text()).toBe("console.log(2)");
     expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect((await app.request("/app.js")).headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("lets no answer be taken for a script that it isn't (D-182)", async () => {
+    for (const path of ["/", "/app.js", "/api/health", "/api/none", "/pub/health", "/ogc/none"]) {
+      const res = await app.request(path);
+      expect(res.headers.get("x-content-type-options"), path).toBe("nosniff");
+    }
   });
 
   it("answers a missing file with 404, never with index.html", async () => {
@@ -234,7 +260,7 @@ describe("createApp: the shared map viewer (D-073)", () => {
       expect(res.status, path).toBe(200);
       expect(await res.text(), path).toContain("<title>Viewer</title>");
       expect(res.headers.get("cache-control"), path).toBe("no-cache");
-      expect(res.headers.get("content-security-policy"), path).toBe("frame-ancestors *");
+      expect(res.headers.get("content-security-policy"), path).toContain("frame-ancestors *");
       expect(res.headers.get("x-frame-options"), path).toBeNull();
     }
   });
@@ -257,11 +283,11 @@ describe("createApp: the shared map viewer (D-073)", () => {
     for (const path of ["/", "/maps", "/maps/x/edit", "/index.html", "/mx"]) {
       const res = await app.request(path);
       expect(await res.text(), path).toContain("<title>kartaCMS</title>");
-      expect(res.headers.get("content-security-policy"), path).toBe(ADMIN_HEADERS.csp);
+      expect(res.headers.get("content-security-policy"), path).toContain(ADMIN_HEADERS.csp);
       expect(res.headers.get("x-frame-options"), path).toBe(ADMIN_HEADERS.xfo);
     }
     const viewerByName = await app.request("/viewer.html");
-    expect(viewerByName.headers.get("content-security-policy")).toBe("frame-ancestors *");
+    expect(viewerByName.headers.get("content-security-policy")).toContain("frame-ancestors *");
     const asset = await app.request("/assets/viewer-Cd34.js");
     expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(asset.headers.get("content-security-policy")).toBeNull();
@@ -318,7 +344,7 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
     expect(html).toContain('content="Parks &amp; &#39;rec&#39;"');
     expect(html).toContain("http://localhost:5173/pub/thumbnails/t1");
     expect(html).toContain('<meta name="robots" content="noindex" />');
-    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors *");
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors *");
   });
 
   it("answers /explore pages with viewer.html: 404 while off, filled in while on", async () => {

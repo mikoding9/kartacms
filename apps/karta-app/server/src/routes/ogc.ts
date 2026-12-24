@@ -7,6 +7,7 @@ import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.j
 import { featureCrs } from "../data/crs.js";
 import { ParamError } from "../data/params.js";
 import type { DataService } from "../data/service.js";
+import type { CountTile } from "../metrics/requests.js";
 import {
   featureCollectionFields,
   featureCollectionText,
@@ -78,6 +79,8 @@ export interface OgcDeps {
    */
   rasterTiles?: RasterTileReader | undefined;
   tokens: TileTokenService;
+  /** Counts the tiles answered (D-183); absent: not counted. */
+  countTile?: CountTile | undefined;
   /** Public URL of /ogc, e.g. http://localhost:5173/ogc, no trailing slash. */
   baseUrl: string;
   /** Public URL of /pub, for the sprites and glyphs in styles (D-066). */
@@ -578,6 +581,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       // Deleted since the catalog last loaded, or published without a build:
       // as unknown as any other layer.
       if (!tile) return notFound(c);
+      deps.countTile?.(layer.mode, tile.cache);
       const { bytes } = tile;
       const headers: Record<string, string> = {
         ETag: tile.etag,
@@ -670,6 +674,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       const tile = await deps.rasterTiles?.(layer, z, x, y, c.req.header("If-None-Match"));
       // A tile the build does not hold is 404 (D-079).
       if (!tile) return exception(c, 404, "NotFound", "The tileset has no such tile.");
+      deps.countTile?.("raster");
       const answer = rasterTileAnswer(tile, layer, via);
       if (answer.body === null) return c.body(null, 304, answer.headers);
       return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);

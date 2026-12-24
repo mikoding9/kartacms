@@ -21,6 +21,7 @@ import type { FeatureQuery } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobService, JobStatus } from "../jobs/service.js";
@@ -471,7 +472,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       // The payload's rules, both checked against the layer (D-098, D-099).
       const rules = [rule, filters].filter((r): r is RowRule => r !== null);
 
-      const job = await db.transaction(async (tx) => {
+      const job = await transact(db, async (tx) => {
         // One request at a time per user, so the limit holds under concurrency.
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`karta.exports:${user.id}`}::text, 0))`,

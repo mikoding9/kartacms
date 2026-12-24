@@ -28,6 +28,9 @@ const UNDESCRIBED: Record<string, string> = {
   "POST /api/auth/*": "better-auth",
 };
 
+/** Described, but mounted beside the groups, in app.ts (D-183). */
+const ELSEWHERE = new Set(["GET /api/metrics"]);
+
 /** "METHOD /prefix/path" for every handler mounted in a group (middleware excluded). */
 function mounted(prefix: string, routes: Hono): Set<string> {
   const out = new Set<string>();
@@ -63,7 +66,8 @@ describe.each(groups)("$prefix", (group, routes) => {
   it("has a route for every description", () => {
     // A description under a mounted wildcard (better-auth's /api/auth/*) counts as mounted.
     const wildcards = mountedSorted.filter((r) => r.endsWith("/*")).map((r) => r.slice(0, -1));
-    const served = (r: string) => have.has(r) || wildcards.some((w) => r.startsWith(w));
+    const served = (r: string) =>
+      have.has(r) || ELSEWHERE.has(r) || wildcards.some((w) => r.startsWith(w));
     const stale = [...want].filter((r) => !served(r)).sort();
     expect(stale).toEqual([]);
   });

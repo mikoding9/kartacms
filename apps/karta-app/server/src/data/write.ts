@@ -29,6 +29,7 @@ import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../ca
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobRow, JobService } from "../jobs/service.js";
@@ -123,7 +124,7 @@ export interface EditInput {
   geometry?: unknown;
 }
 
-export type EditUser = Pick<CurrentUser, "id" | "role" | "isAdmin" | "teams">;
+export type EditUser = Pick<CurrentUser, "id" | "role" | "isAdmin" | "teams" | "key">;
 
 export interface FeatureEditService extends EditHistory {
   /**
@@ -510,6 +511,8 @@ export function createFeatureEditService(
       featureId: sql`${(edit.after ?? edit.before)?.item}::jsonb ->> 'id'`,
       action: edit.action,
       userId: user.id,
+      keyName: user.key?.name ?? null,
+      keyPrefix: user.key?.prefix ?? null,
       before: featureJsonb(edit.before?.item ?? null),
       after: featureJsonb(edit.after?.item ?? null),
       beforeGeometry: stored(edit.before),
@@ -559,11 +562,11 @@ export function createFeatureEditService(
     return { revision: bumped.revision, job: recorded?.created ? recorded.job : undefined };
   }
 
-  /** Runs the write in one transaction; enqueues its job after commit. */
+  /** Runs the write in one transaction, again after a deadlock; enqueues its job after commit. */
   async function write<T extends { revision: number; job?: JobRow | undefined }>(
     work: (tx: Tx) => Promise<T>,
   ): Promise<Omit<T, "job">> {
-    const { job, ...result } = await db.transaction(work);
+    const { job, ...result } = await transact(db, work);
     // After commit (D-061). A failure is recorded on the job, which can be retried.
     if (job) await options.jobs.enqueue(job);
     return result;

@@ -480,6 +480,9 @@ export const featureEdits = karta.table(
     action: featureEditAction("action").notNull(),
     // Null once the user is deleted; the edit stays in the log.
     userId: uuid("user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    // The API key it was made with, as in the audit log (D-173); null for a session.
+    keyName: text("key_name"),
+    keyPrefix: text("key_prefix"),
     before: jsonb("before"),
     after: jsonb("after"),
     // What a restore needs beside `before` (D-181). The geometry before the edit as

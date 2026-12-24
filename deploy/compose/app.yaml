@@ -76,6 +76,8 @@ services:
       # Email (D-120): both set, or both empty (email off). Empty counts as unset.
       KARTA_SMTP_URL: ${KARTA_SMTP_URL:-}
       KARTA_MAIL_FROM: ${KARTA_MAIL_FROM:-}
+      # GET /api/metrics for Prometheus (D-183). Empty: there is no such route.
+      KARTA_METRICS_TOKEN: ${KARTA_METRICS_TOKEN:-}
       # A proxy is in front (Caddy, or your own), so the client address is the
       # last X-Forwarded-For entry (D-121). Set it to false only if clients
       # reach karta-app directly.

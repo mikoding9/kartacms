@@ -13,6 +13,7 @@ import type { DataService } from "../data/service.js";
 import { errorJson } from "../errors.js";
 import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geocoder.js";
 import { groupsInUse } from "../maps/arrange.js";
+import type { CountTile } from "../metrics/requests.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
@@ -54,6 +55,8 @@ import { MapGroupSchema } from "./maps.js";
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
   tokens: TileTokenService;
+  /** Counts the tiles answered (D-183); absent: not counted. */
+  countTile?: CountTile | undefined;
   basemapStyles: BasemapStyleCache;
   /** Public URL of /ogc, where the tiles are. */
   ogcBaseUrl: string;
@@ -557,6 +560,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       );
       // Above the build's maximum zoom, or a tile it does not hold (D-079).
       if (!found) return c.json(tileNotFound(), 404);
+      deps.countTile?.("raster");
       const answer = rasterTileAnswer(found, layer, via);
       if (answer.body === null) return c.body(null, 304, answer.headers);
       return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);
@@ -581,6 +585,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       publicRead: isPublicRead(layer, via),
     });
     const { status, headers, body } = result;
+    if (status < 400) deps.countTile?.("remote");
     if (body === null) return c.body(null, status as 204 | 304, headers);
     if (body instanceof Uint8Array) {
       return c.body(body as Uint8Array<ArrayBuffer>, status as 200, headers);
