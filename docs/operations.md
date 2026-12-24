@@ -199,4 +199,4 @@ Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; f
 | `app_schedule_run` | One download or refresh. Failed here means that the schedule's run failed; the reason is on the layer |
 | `app_upload_cleanup` | Every 10 minutes: files of uploads that were given up, and of old schedules |
 
-The other tasks are `karta-worker`'s, and are listed in Karta under Activity › Jobs. A run of a schedule can be cancelled in the dashboard, and then shows as cancelled on the layer. The tasks name ids only, never an address. Karta's own tables stay the record: what the dashboard forgets is not lost.
+The other tasks are `karta-worker`'s, and are listed in Karta under Activity › Jobs. A run of a schedule can be cancelled in the dashboard, and then shows as cancelled on the layer; one that was still waiting may take 25 minutes to show it. Rounds that Hatchet merged into one show as cancelled, which is normal. The tasks name ids only, never an address. Karta's own tables stay the record: what the dashboard forgets is not lost.

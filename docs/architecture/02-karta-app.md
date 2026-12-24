@@ -28,6 +28,7 @@ At least one replica must have `background` or `all`. Replicas without it hold n
 - **Not in Hatchet**: sending webhook messages, and the checks for lost jobs and lost runs, which must notice when Hatchet loses one.
 - **What Hatchet shows** holds no address and no host name: a run's input is two ids, and the limit per host uses a keyed hash.
 - **When a replica stops**, it gives up its downloads and hands the runs back, so that another replica starts them again. It doesn't wait for them.
+- **A run that is lost is noticed.** One that was claimed but never reached Hatchet is given back by a round after 2 minutes. One without a job that nobody has spoken for in 15 minutes, and that Hatchet has ended or doesn't know, is failed; or cancelled, when it was cancelled in Hatchet while it waited. Neither check decides anything while Hatchet can't be asked.
 - **When Hatchet can't be reached**, the process keeps serving and connects again by itself.
 - **`GET /api/background`** (admins) answers `{ lastRoundAt, stalled }`. `stalled` means that no round has run for more than 5 minutes; the panel then warns admins.
 
