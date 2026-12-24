@@ -1765,3 +1765,36 @@ Reason: a change to the product and to its documentation can go in one pull requ
 - **When nothing runs in the background,** admins get a warning in the panel, and `karta_background_last_round_timestamp_seconds` tells Prometheus. The round itself writes the time, so it proves that Hatchet, the worker and the database work together.
 
 Reason: Hatchet is a hard dependency, and D-176 had added a second scheduler beside it. A long download in a replica that answers requests starts again whenever that replica is stopped, which an orchestrator does often. Letting the Python worker download, or call an endpoint that does, would double the guard or still send the bytes through a web replica.
+
+## Decisions from the Milestone 37 plan
+
+<a id="d-186"></a>
+**D-186. Features of uploaded layers can have attachments: photos and PDFs. Extends [D-125](#d-125); refines [D-117](#d-117), [D-176](#d-176) and [D-181](#d-181).**
+- **Which:** layers whose table Karta owns, once someone who manages the layer turns attachments on. Files are JPEG, PNG, WebP or PDF, at most 20 MB each and 20 per feature (`KARTA_ATTACHMENT_MAX_BYTES`, `KARTA_ATTACHMENTS_PER_FEATURE`). Each has an optional caption, also used as the picture's alternative text.
+- **Who:** whoever may edit the feature adds, changes and deletes; row rules count as for an edit (D-166). Whoever may read the feature sees them.
+- **Public or private:** they follow the layer, through shared maps too. With "Keep attachments private" on, only signed-in people who may read the layer themselves see them; not visitors, map keys or shared links.
+- **Not in the tiles:** a popup asks for them, and only on layers where they are on. So adding a photo needs no rebuild and doesn't bump the revision (rule 4 keeps its four causes).
+- **Replacing the layer's file removes all its attachments**. They are bound to the feature's own number (`karta_fid`), and a new file gets new numbers. Editing features in Karta, changing fields and rebuilding don't touch them.
+  - *Said early:* when someone turns attachments on, and beside the first file they add.
+  - *Asked at the replace:* it is refused with `409 attachments_lost`, with their number, until the request says `dropAttachments: true`. The panel shows the number and asks.
+  - *A scheduled reload can't ask,* so a layer has either attachments or a schedule that loads a file: turning on the second is refused, with the reason.
+  - *Later, perhaps:* carrying them over by a field the person chooses (such as a tree's code) can be added later without changing the API. Until then, the photos can be added again from a zip (a later step).
+- **Never on the wrong feature:** every load has a table of its own, and a feature's number means something only in it. So an attachment names its table, a map's style and an open form carry a fingerprint of the table they show, and a request with another one gets nothing. A published layer shows its old tiles until the rebuild is done; a build therefore records its table too.
+- **Changing the layer's feature id column** is refused while it has attachments.
+- **Deleted is hidden at once, and the file kept for 30 days,** so restoring a feature (D-181) in that time brings its photos back. "Delete for good" removes the files right away, for a picture that should never have been there.
+- **Who added or deleted one, and when,** is told to those who may edit the feature, for as long as the file is kept. It isn't an edit of the feature, so it has no entry in the edit log. Exports and `/ogc` don't hold attachments.
+
+Reason: people waiting for this publish inspections, sites and assets, where the picture is half the record.
+
+<a id="d-187"></a>
+**D-187. A photo is shown in versions Karta makes; the original is for those who edit. Extends [D-059](#d-059).**
+- **Upload** as other files: a signed address straight to storage, then a job. A file shows once its job is done.
+- **The worker** decides the type from the content, not the name; refuses pictures above 50 megapixels; turns the photo upright; and writes two WebP versions, 400 and 2000 pixels on the long side. **They carry no metadata:** no location, camera or time.
+- **The original** is kept as it came, location included, and only people who may edit the feature can download it.
+- **PDFs** are served as they are, as a download and never shown inside Karta's pages. Their own metadata (author, title) is not removed, and the form says so.
+- **Files** have new keys that are never reused, `attachments/<layer>/<attachment>/…`, and are reached through short-lived signed addresses. Someone who was given such an address can use it until it runs out (5 minutes by default).
+- The hourly clean-up deletes what nothing points at. The backup already holds the prefix.
+- **HEIC, the iPhone's format, is refused** with a hint to save as JPEG: its decoder adds a dependency with patent questions.
+- New dependency: Pillow, in the worker only.
+
+Reason: a photo from a phone holds the place it was taken, often someone's home. What the public gets must be made by Karta, not passed on.

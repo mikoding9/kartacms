@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "attachment_process.schema.json",
+  "title": "AttachmentProcessJob",
+  "description": "Payload of the attachment task: look at one uploaded photo or PDF, and make the versions of a photo that people see, without metadata (D-187). Carries ids only (D-061).",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "attachment_id": {
+      "description": "The id of the row in karta.attachments.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["job_id", "attachment_id"],
+  "additionalProperties": false
+}
