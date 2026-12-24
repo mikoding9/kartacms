@@ -190,8 +190,12 @@ def test_style_columns_expressions_and_editor() -> None:
             "other": {"attribute": "not-scanned"},
         },
     }
-    # ["get", name, object] reads an object, not the feature: not a column.
-    assert vi.style_columns(spec) == {"kind", "status", "category", "size", "landuse", "title"}
+    # ["get", name, ["properties"]] reads the feature, as ["get", name] does.
+    fields = {"kind", "status", "category", "size", "label", "landuse", "title"}
+    assert vi.style_columns(spec) == fields
+    # ["get", name, object] reads another object: not a column.
+    other = {"layers": [{"layout": {"text-field": ["get", "x", ["literal", {"x": "a"}]]}}]}
+    assert vi.style_columns(other) == set()
     assert vi.style_columns({}) == set()
     # Nested expressions are walked too.
     layer = {"id": "a", "type": "line", "paint": {"line-width": ["+", 1, ["get", "deep"]]}}
