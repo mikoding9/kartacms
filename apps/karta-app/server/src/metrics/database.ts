@@ -84,7 +84,7 @@ export function databaseSources(db: Db): Source[] {
         return [
           {
             name: "karta_background_last_round_timestamp_seconds",
-            help: "When a background round last ran, in Unix time; nothing before the first. One runs each minute: an old time means that schedules, webhooks and clean-up may stand still.",
+            help: "When the background work last ran, in Unix time; nothing before the first time. It is written each minute: an old time means that schedules, webhooks and clean-up may stand still.",
             type: "gauge",
             samples: typeof row?.at === "number" ? [{ value: row.at }] : [],
           },

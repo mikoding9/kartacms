@@ -221,7 +221,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The edit history names the API key an edit was made with.
 
 **Milestone 36: background work in Hatchet** (D-185)
-- Schedules' downloads and the clean-up of uploads run in Hatchet, on replicas of karta-app with the role `background`. Webhook messages are sent there too. `KARTA_SERVER_ROLE` takes a list; `all`, the default, still does everything.
+- Schedules' downloads run in Hatchet, on replicas of karta-app with the role `background`. Webhook messages are sent and uploads cleaned up there too, on timers (D-191). `KARTA_SERVER_ROLE` takes a list; `all`, the default, still does everything.
 - Replicas that answer requests hold no long work, so they can be stopped and scaled at any time. A background replica that is stopped hands its downloads to another. `deploy/compose.background.yaml` runs them apart.
 - A download that broke, or whose connection failed, is tried again up to 3 times before it counts as a failure.
 - Admins are warned in the panel, and Prometheus has a metric, when the background work stands still.

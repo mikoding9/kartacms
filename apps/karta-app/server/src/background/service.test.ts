@@ -1,82 +1,72 @@
-/** The background tasks, as Hatchet is told of them, and how a replica starts and stops (D-185). */
+/** The background work: what Hatchet is told, and the rounds of a replica (D-185, D-191). */
 import { HatchetClient } from "@hatchet-dev/typescript-sdk/v1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HatchetSettings } from "../config.js";
 import { isAboutConnection, outageLog, shownError, startHatchetWorker } from "./hatchet.js";
-import { type BackgroundOptions, backgroundTasks, roundWaker, startBackground } from "./service.js";
-import { type TaskContext, TaskFailed, TaskTryAgain } from "./tasks.js";
-
-const context = (signal = new AbortController().signal): TaskContext => ({
-  runId: "r",
-  retries: 0,
-  signal,
-});
+import {
+  type BackgroundOptions,
+  backgroundTasks,
+  startBackground,
+  uploadCleanup,
+} from "./service.js";
+import { TaskFailed, TaskTryAgain } from "./tasks.js";
 
 function make(values: Partial<BackgroundOptions> = {}) {
-  const log = vi.fn();
-  const options: BackgroundOptions = {
-    queue: { enqueue: vi.fn(async () => "id") },
-    runner: {
-      round: vi.fn(async () => {}),
-      run: vi.fn(async () => ({ outcome: "ok" })),
-      stop: vi.fn(async () => false),
+  const log = vi.fn<(message: string) => void>();
+  const runner = {
+    round: vi.fn(async () => {}),
+    run: vi.fn(async () => ({ outcome: "ok" })),
+    stop: vi.fn(async () => {}),
+  };
+  const recordWorking = vi.fn(async () => {});
+  const worker = { check: vi.fn(async () => {}), stop: vi.fn(async () => {}) };
+  let connected = () => {};
+  const background = startBackground(
+    { runner, recordWorking, downloadTimeoutMs: 1_000, log, ...values },
+    (_, onConnected) => {
+      connected = onConnected;
+      return worker;
     },
-    uploads: {
+  );
+  return { background, runner, recordWorking, worker, log, connect: () => connected() };
+}
+
+describe("the task for Hatchet", () => {
+  it("limits the runs to four, and first to one for each host, by its hash", () => {
+    const { runner } = make();
+    const tasks = backgroundTasks({ runner, downloadTimeoutMs: 12 * 60 * 60_000 });
+    // Whatever Hatchet starts by the clock counts as a run, also when nothing is due (D-191).
+    expect(tasks.map((t) => t.name)).toEqual(["app_schedule_run"]);
+    const [run] = tasks;
+    expect(run?.limits).toEqual([
+      { key: "additional_metadata.host", max: 1 },
+      { key: "'app_schedule_run'", max: 4 },
+    ]);
+    // The download ends by its own limit, never by Hatchet's.
+    expect(run?.timeoutSeconds).toBeGreaterThan(12 * 60 * 60);
+    expect(run?.retries).toBe(3);
+  });
+});
+
+describe("the clean-up of uploads", () => {
+  it("is three passes, which end when the process stops", async () => {
+    const uploads = {
       abortAbandoned: vi.fn(async () => 0),
       deleteLateFiles: vi.fn(async () => 0),
       deleteLeftScheduled: vi.fn(async () => 0),
-    },
-    downloadTimeoutMs: 12 * 60 * 60_000,
-    log,
-    ...values,
-  };
-  const task = (name: string) => {
-    const found = backgroundTasks(options, new AbortController().signal).find(
-      (t) => t.name === name,
-    );
-    if (!found) throw new Error(`no task ${name}`);
-    return found;
-  };
-  return { options, task, log };
-}
-
-describe("the background tasks", () => {
-  it("limit the runs to four, and first to one for each host, by its hash", () => {
-    const { task } = make();
-    const run = task("app_schedule_run");
-    expect(run.limits).toEqual([
-      { key: "additional_metadata.host", max: 1, others: "wait" },
-      { key: "'app_schedule_run'", max: 4, others: "wait" },
-    ]);
-    expect(run.cron).toBeUndefined();
-    // The download ends by its own limit, never by Hatchet's.
-    expect(run.timeoutSeconds).toBeGreaterThan(12 * 60 * 60);
-    expect(run.retries).toBe(3);
-  });
-
-  it("run a round each minute, never two at once, and one more when asked meanwhile", () => {
-    const round = make().task("app_schedule_round");
-    expect(round).toMatchObject({ cron: "* * * * *", retries: 0 });
-    expect(round.limits).toEqual([{ key: "'app_schedule_round'", max: 1, others: "newest_waits" }]);
-  });
-
-  it("clean up in passes: one that fails doesn't stop the others", async () => {
-    const { options, task, log } = make();
-    vi.mocked(options.uploads.abortAbandoned).mockRejectedValue(new Error("no storage"));
-    expect(await task("app_upload_cleanup").run({}, context())).toEqual({
-      failed: "abandoned uploads",
+    };
+    const { signal } = new AbortController();
+    for (const pass of Object.values(uploadCleanup(uploads))) await pass(signal);
+    expect(uploads.abortAbandoned).toHaveBeenCalledExactlyOnceWith({
+      olderThanMs: 24 * 60 * 60_000,
+      signal,
     });
-    expect(options.uploads.deleteLateFiles).toHaveBeenCalledOnce();
-    expect(options.uploads.deleteLeftScheduled).toHaveBeenCalledOnce();
-    expect(log.mock.calls.flat()).toEqual(["Clean-up: abandoned uploads failed: no storage"]);
-
-    const cancelled = make();
-    await cancelled.task("app_upload_cleanup").run({}, context(AbortSignal.abort()));
-    expect(cancelled.options.uploads.abortAbandoned).not.toHaveBeenCalled();
+    expect(uploads.deleteLateFiles).toHaveBeenCalledExactlyOnceWith({ signal });
+    expect(uploads.deleteLeftScheduled).toHaveBeenCalledExactlyOnceWith({ signal });
   });
 });
 
-describe("a replica that stops", () => {
+describe("the rounds of a replica", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -84,69 +74,106 @@ describe("a replica that stops", () => {
     vi.useRealTimers();
   });
 
-  it("gives its runs back, leaves Hatchet, and then asks for a round", async () => {
+  it("come every 15 seconds, and at once when it is connected or woken", async () => {
+    const { background, runner, connect } = make();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(runner.round).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runner.round).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(runner.round).toHaveBeenCalledTimes(3);
+    connect();
+    expect(runner.round).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(5_000);
+    background.wake();
+    expect(runner.round).toHaveBeenCalledTimes(5);
+    // The timer counts from the last one: a wake-up leaves no second timer behind.
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(runner.round).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runner.round).toHaveBeenCalledTimes(6);
+  });
+
+  it("never overlap, and drop no wake-up: those meanwhile come to one more", async () => {
+    const { background, runner } = make();
+    const ends: (() => void)[] = [];
+    runner.round.mockImplementation(() => new Promise((resolve) => ends.push(resolve)));
+    background.wake();
+    background.wake();
+    background.wake();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runner.round).toHaveBeenCalledTimes(1);
+    ends[0]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runner.round).toHaveBeenCalledTimes(2);
+    ends[1]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runner.round).toHaveBeenCalledTimes(2);
+  });
+
+  it("wait a minute after one that failed, and say the same failure once", async () => {
+    const { runner, recordWorking, log } = make();
+    runner.round.mockRejectedValue(new Error("no Hatchet"));
+    await vi.advanceTimersByTimeAsync(15_000 + 3 * 60_000);
+    expect(runner.round).toHaveBeenCalledTimes(4);
+    expect(log.mock.calls.flat()).toEqual([
+      "Schedules: a round failed; it is tried again: no Hatchet",
+    ]);
+    expect(recordWorking).not.toHaveBeenCalled();
+    // After one that worked, it is news again.
+    runner.round.mockResolvedValueOnce();
+    await vi.advanceTimersByTimeAsync(60_000 + 15_000);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it("say once a minute that the work runs, and only while Hatchet has the worker", async () => {
+    const { worker, recordWorking, runner, connect } = make();
+    connect();
+    await vi.advanceTimersByTimeAsync(0);
+    // Hatchet calls a worker inactive until its first heartbeat, so it isn't asked at once.
+    expect(runner.round).toHaveBeenCalledTimes(1);
+    expect(worker.check).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(74_999);
+    expect(recordWorking).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(recordWorking).toHaveBeenCalledTimes(2);
+
+    worker.check.mockRejectedValue(new Error("away"));
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(recordWorking).toHaveBeenCalledTimes(2);
+    // Runs that have ended are still settled.
+    expect(runner.round.mock.calls.length).toBeGreaterThan(20);
+    worker.check.mockResolvedValue();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(recordWorking).toHaveBeenCalledTimes(3);
+  });
+
+  it("end when it stops: first the runs are given back, then it leaves Hatchet", async () => {
+    const { background, runner, worker } = make();
     const order: string[] = [];
-    const { options } = make({
-      queue: {
-        enqueue: async (task) => {
-          order.push(task);
-          return "id";
-        },
-      },
-    });
-    options.runner.stop = async () => {
-      order.push("runs");
-      return true;
-    };
-    const stop = async () => {
-      order.push("worker");
-    };
-    await startBackground(options, () => ({ stop })).stop();
-    expect(order).toEqual(["runs", "worker", "app_schedule_round"]);
-
-    order.length = 0;
-    options.runner.stop = async () => false;
-    await startBackground(options, () => ({ stop })).stop();
-    expect(order).toEqual(["worker"]);
-  });
-
-  it("doesn't wait for a Hatchet that is away", async () => {
-    const { options } = make({ queue: { enqueue: () => new Promise(() => {}) } });
-    options.runner.stop = async () => true;
+    runner.stop.mockImplementation(async () => void order.push("runs"));
+    worker.stop.mockImplementation(async () => void order.push("worker"));
+    let end = () => {};
+    runner.round.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          end = resolve;
+        }),
+    );
+    background.wake();
+    background.wake();
     const stopped = vi.fn();
-    void startBackground(options, () => ({ stop: async () => {} }))
-      .stop()
-      .then(stopped);
-    await vi.advanceTimersByTimeAsync(1_000);
+    void background.stop().then(stopped);
+    await vi.advanceTimersByTimeAsync(0);
+    // The database closes after this, so a round under way comes first.
+    expect(order).toEqual(["runs", "worker"]);
+    expect(stopped).not.toHaveBeenCalled();
+    end();
+    await vi.advanceTimersByTimeAsync(0);
     expect(stopped).toHaveBeenCalled();
-  });
-
-  it("asks for a round each time it is connected to Hatchet, and not before", () => {
-    const { options } = make();
-    let connected = () => {};
-    startBackground(options, (_, onConnected) => {
-      connected = onConnected;
-      return { stop: async () => {} };
-    });
-    expect(options.queue.enqueue).not.toHaveBeenCalled();
-    connected();
-    expect(options.queue.enqueue).toHaveBeenCalledExactlyOnceWith("app_schedule_round", {});
-  });
-
-  it("ends a clean-up under way", async () => {
-    let signal: AbortSignal | undefined;
-    const { options } = make();
-    options.uploads.abortAbandoned = async (o) => {
-      signal = o.signal;
-      return 0;
-    };
-    const background = startBackground(options, (tasks) => {
-      void tasks.find((t) => t.name === "app_upload_cleanup")?.run({}, context());
-      return { stop: async () => {} };
-    });
-    expect(signal?.aborted).toBe(false);
-    await background.stop();
-    expect(signal?.aborted).toBe(true);
+    background.wake();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(runner.round).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -179,32 +206,39 @@ describe("the worker", () => {
   });
 });
 
-describe("roundWaker", () => {
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
-
-  it("drops no wake-up: what is asked for meanwhile comes to one more round", async () => {
-    const answers: (() => void)[] = [];
-    const enqueue = vi.fn(
-      () => new Promise<string>((resolve) => answers.push(() => resolve("id"))),
-    );
-    const wake = roundWaker({ enqueue }, vi.fn());
-    wake();
-    wake();
-    wake();
-    expect(enqueue).toHaveBeenCalledTimes(1);
-    answers[0]?.();
-    await settle();
-    expect(enqueue).toHaveBeenCalledTimes(2);
-    answers[1]?.();
-    await settle();
-    expect(enqueue).toHaveBeenCalledTimes(2);
-  });
-
-  it("only logs when Hatchet is away", async () => {
+describe("asking Hatchet for the worker", () => {
+  it("passes only when Hatchet calls it active", async () => {
+    const internal: { workerId?: string } = {};
+    const worker = {
+      _internal: internal,
+      start: () => new Promise<void>(() => {}),
+      stop: async () => {},
+      waitUntilReady: () => new Promise<void>(() => {}),
+    };
+    const get = vi.fn(async () => ({ status: "ACTIVE" }));
+    const init = vi.spyOn(HatchetClient, "init").mockReturnValue({
+      worker: async () => worker,
+      workers: { get },
+    } as unknown as HatchetClient);
     const log = vi.fn();
-    roundWaker({ enqueue: () => Promise.reject(new Error("no Hatchet")) }, log)();
-    await settle();
-    expect(log.mock.calls.flat().join()).toMatch(/no Hatchet/);
+    const started = startHatchetWorker(
+      { token: "x".repeat(32), hostPort: "127.0.0.1:1", tlsStrategy: "none" } as HatchetSettings,
+      { tasks: [], slots: 1, onConnected: () => {}, log },
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    await expect(started.check()).rejects.toThrow("not connected");
+    internal.workerId = "w1";
+    await started.check();
+    expect(get).toHaveBeenCalledWith("w1");
+    get.mockResolvedValue({ status: "INACTIVE" });
+    await expect(started.check()).rejects.toThrow("INACTIVE");
+    expect(log.mock.calls.flat()).toEqual([
+      expect.stringMatching(/no connection to Hatchet.*not connected/),
+      "Background: connected again to Hatchet.",
+      expect.stringMatching(/no connection to Hatchet.*INACTIVE/),
+    ]);
+    await started.stop();
+    init.mockRestore();
   });
 });
 

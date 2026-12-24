@@ -20,10 +20,8 @@ const STOP_TIMEOUT_MS = 2_500;
 /** The SDK tries again by itself first, every few seconds. After so long without a word it is back. */
 const OUTAGE_OVER_AFTER_MS = 5 * 60_000;
 
-const STRATEGIES = {
-  wait: ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
-  newest_waits: ConcurrencyLimitStrategy.CANCEL_QUEUED_EXCEPT_NEWEST,
-} as const;
+/** How long Hatchet may take to say how this worker is. */
+const CHECK_TIMEOUT_MS = 10_000;
 
 export interface HatchetWorkerOptions {
   tasks: BackgroundTask[];
@@ -62,9 +60,7 @@ export function outageLog(log: (message: string) => void, now: () => number = Da
       lastWord = now();
       if (!isNew) return;
       downSince = lastWord;
-      log(
-        `Background: no connection to Hatchet; schedules and clean-up wait, and it is tried again: ${why}`,
-      );
+      log(`Background: no connection to Hatchet; schedules wait, and it is tried again: ${why}`);
     },
     up(): void {
       if (downSince === undefined && wasUp) return;
@@ -115,15 +111,14 @@ export function startHatchetWorker(
   const declare = (hatchet: HatchetClient, task: BackgroundTask) =>
     hatchet.task({
       name: task.name,
-      ...(task.cron ? { onCrons: [task.cron] } : {}),
       retries: task.retries,
       ...(task.backoff ? { backoff: task.backoff } : {}),
       executionTimeout: `${task.timeoutSeconds}s`,
       scheduleTimeout: `${task.waitSeconds}s`,
-      concurrency: task.limits.map(({ key, max, others }) => ({
+      concurrency: task.limits.map(({ key, max }) => ({
         expression: key,
         maxRuns: max,
-        limitStrategy: STRATEGIES[others],
+        limitStrategy: ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
       })),
       fn: async (input: object, ctx) => {
         outage.up();
@@ -201,6 +196,24 @@ export function startHatchetWorker(
   void keepListening();
 
   return {
+    async check() {
+      try {
+        const id = worker?._internal.workerId;
+        if (!id) throw new Error("this worker is not connected");
+        const { status } = await Promise.race([
+          connect().workers.get(id),
+          sleep(CHECK_TIMEOUT_MS, undefined, { ref: false }).then(() => {
+            throw new Error("Hatchet did not say how this worker is");
+          }),
+        ]);
+        if (status !== "ACTIVE") throw new Error(`Hatchet calls this worker ${status}`);
+      } catch (e) {
+        if (!stopping.signal.aborted) outage.down(reason(e));
+        throw e;
+      }
+      outage.up();
+    },
+
     async stop() {
       stopping.abort();
       await Promise.race([

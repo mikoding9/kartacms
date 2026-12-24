@@ -1,7 +1,8 @@
 /**
- * Runs the schedules (D-176), as tasks of the background worker (D-185). A round
- * each minute settles the runs whose jobs have ended, and gives those that are
- * due to Hatchet, which starts them one by one, on any replica.
+ * Runs the schedules (D-176) in the background (D-185). Every few seconds a round
+ * settles the runs whose jobs have ended, and gives those that are due to Hatchet,
+ * which starts them one by one, on any replica. Rounds need no lock (D-191): each
+ * change holds only while the row is as the round found it.
  *
  * A run is a row's `run_id`. Hatchet starts it again elsewhere when a worker
  * goes silent, and one that was only frozen carries on when it wakes. So each
@@ -34,7 +35,6 @@ import {
   sql,
 } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
-import { recordRound } from "../background/status.js";
 import {
   HOST_KEY,
   RUN_TASK,
@@ -100,10 +100,9 @@ export interface ScheduleRunner {
   failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /**
    * Starts nothing more, gives the downloads under way back, to begin again on
-   * another replica, and waits a few seconds for them to let go. Resolves to
-   * whether there was any.
+   * another replica, and waits a few seconds for them to let go.
    */
-  stop(): Promise<boolean>;
+  stop(): Promise<void>;
 }
 
 export interface ScheduleRunnerOptions {
@@ -244,12 +243,9 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   const quietFor = (seconds: number) =>
     or(isNull(s.runSeenAt), lt(s.runSeenAt, sql`now() - make_interval(secs => ${seconds})`));
 
-  /** Whether this process has given back a run that it had begun. */
-  let gaveBack = false;
-
   /** Takes runs without a job from their rows, which want one again: the next round sees to it. */
   async function giveBack(which: SQL | undefined): Promise<void> {
-    const given = await db
+    await db
       .update(s)
       .set({
         runId: null,
@@ -260,9 +256,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         lastStatus: null,
         runRequestedAt: sql`now()`,
       })
-      .where(and(which, isNotNull(s.runId), isNull(s.jobId)))
-      .returning({ layerId: s.layerId });
-    if (stopping && given.length > 0) gaveBack = true;
+      .where(and(which, isNotNull(s.runId), isNull(s.jobId)));
   }
 
   /** In the audit log as the schedule's own doing, with who set it. */
@@ -799,7 +793,6 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   return {
     async round() {
       if (stopping) return;
-      await recordRound(db);
       await giveBack(
         and(isNull(s.runToken), isNull(s.hatchetRunId), quietFor(NEVER_SENT_AFTER_SECONDS)),
       );
@@ -913,7 +906,6 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       });
       await Promise.race([Promise.allSettled(letGo), grace]);
       clearTimeout(timer);
-      return gaveBack;
     },
   };
 }

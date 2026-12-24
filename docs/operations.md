@@ -137,7 +137,7 @@ What it reports:
 | `karta_jobs{type,state}` | Jobs on record. The worker is seen through these |
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
 | `karta_webhook_messages_waiting` | Webhook messages not delivered yet |
-| `karta_background_last_round_timestamp_seconds` | When the background work last ran, which it does every minute (D-185). Missing until the first time |
+| `karta_background_last_round_timestamp_seconds` | When the background work last ran with Hatchet at hand; written every minute (D-185, D-191). Missing until the first time |
 | `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules or webhooks; their numbers are then missing |
 | `process_*`, `nodejs_*`, `karta_build_info{version,role}` | Memory, CPU, how late the event loop runs, the version and the role |
 
@@ -183,7 +183,7 @@ groups:
 Schedules, webhook messages and clean-up run in the background, on the replicas of `karta-app` with the role `background` or `all` (D-185). When nothing has run for five minutes, admins see "Background work has stopped" in the panel, and the metric above grows old. After a pause, a replica that starts has two minutes before the panel says so again; one that starts over and over gets them only once. Maps, layers and sign-in are not affected. Check, in this order:
 
 1. **Does such a replica run?** `docker compose ps`. With `KARTA_SERVER_ROLE=api,tiles` in `.env`, there must be a `karta-background` (`deploy/compose.background.yaml` in `COMPOSE_FILE`).
-2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It logs once when it loses Hatchet, and connects again by itself.
+2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It logs once when it loses Hatchet, and connects again by itself. "Hatchet calls this worker PAUSED" means that someone paused it in the dashboard.
 3. **Does Hatchet run?** `docker compose ps hatchet-lite` and its log. If uploads stay queued too, it is Hatchet.
 4. **Is the token right?** After Hatchet's database was made anew, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
 
@@ -195,8 +195,6 @@ Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; f
 
 | Task | What it is |
 |---|---|
-| `app_schedule_round` | Every minute: which schedules are due, and which have ended |
 | `app_schedule_run` | One download or refresh. Failed here means that the schedule's run failed; the reason is on the layer |
-| `app_upload_cleanup` | Every 10 minutes: files of uploads that were given up, and of old schedules |
 
-The other tasks are `karta-worker`'s, and are listed in Karta under Activity › Jobs. A run of a schedule can be cancelled in the dashboard, and then shows as cancelled on the layer; one that was still waiting may take 25 minutes to show it. Rounds that Hatchet merged into one show as cancelled, which is normal. The tasks name ids only, never an address. Karta's own tables stay the record: what the dashboard forgets is not lost.
+The other tasks are `karta-worker`'s, and are listed in Karta under Activity › Jobs. A run of a schedule can be cancelled in the dashboard, and then shows as cancelled on the layer; one that was still waiting may take 25 minutes to show it. The tasks name ids only, never an address. Karta's own tables stay the record: what the dashboard forgets is not lost.

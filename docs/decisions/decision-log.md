@@ -1768,6 +1768,16 @@ Reason: a change to the product and to its documentation can go in one pull requ
 
 Reason: Hatchet is a hard dependency, and D-176 had added a second scheduler beside it. A long download in a replica that answers requests starts again whenever that replica is stopped, which an orchestrator does often. Letting the Python worker download, or call an endpoint that does, would double the guard or still send the bytes through a web replica.
 
+<a id="d-191"></a>
+**D-191. Hatchet runs karta-app's downloads; what only looks for work is a timer. Refines [D-185](#d-185).**
+- **Timers in `karta-app` again,** on replicas with `background`: the round that finds the schedules that are due, now every 15 seconds, and the clean-up of uploads, every 10 minutes.
+- **Hatchet keeps `app_schedule_run`:** a download is slow and can fail, and gets its retries, the limit per host, and another replica when its own dies.
+- **Rounds need no lock:** a run is claimed in its row, and everything written about it holds only while the row still has it. The clean-up has an advisory lock of its own, so a long one doesn't hold up the checks for lost jobs.
+- **The warning proves as much as before.** The round went through Hatchet and so showed that it worked. Now a replica asks Hatchet once a minute whether it has this worker, and writes the time only when it does and the last round worked. Asking is no run.
+- **What gets slower:** where another replica answers the request, "Reload now" starts within 15 seconds and not at once, and so does a run that a stopping replica hands back.
+
+Reason: the two tasks made about 47,500 runs a month in every Karta, nearly all of which found nothing to do. Hatchet Cloud counts runs, and one Hatchet shared by many instances would do mostly this. A timer costs one small query, and a Hatchet that is away no longer stops the clean-up.
+
 ## Decisions from the Milestone 37 plan
 
 <a id="d-186"></a>

@@ -5,8 +5,9 @@
  */
 import pg from "pg";
 
-/** Key of the advisory lock held during a round. Any fixed bigint, unlike the other locks'. */
-const MAINTENANCE_LOCK_KEY = "7205759403792804";
+/** Keys of the advisory locks held during a round. Any fixed bigints, unlike the other locks'. */
+export const MAINTENANCE_LOCK_KEY = "7205759403792804";
+export const CLEANUP_LOCK_KEY = "7205759403792806";
 
 const FIRST_DELAY_MS = 60_000;
 const INTERVAL_MS = 10 * 60_000;
@@ -18,7 +19,7 @@ export type TryLock = () => Promise<(() => Promise<void>) | null>;
  * A lock on a connection of its own, opened for one round: closing it releases
  * the lock whatever happened, and it needs none of the pool's connections.
  */
-export function advisoryLock(url: string): TryLock {
+export function advisoryLock(url: string, key = MAINTENANCE_LOCK_KEY): TryLock {
   return async () => {
     const client = new pg.Client({
       connectionString: url,
@@ -34,7 +35,7 @@ export function advisoryLock(url: string): TryLock {
       await client.connect();
       const { rows } = await client.query<{ locked: boolean }>(
         "select pg_try_advisory_lock($1) as locked",
-        [MAINTENANCE_LOCK_KEY],
+        [key],
       );
       if (rows[0]?.locked) return release;
     } catch (e) {

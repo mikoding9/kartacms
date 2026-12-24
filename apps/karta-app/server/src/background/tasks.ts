@@ -1,11 +1,9 @@
 /**
- * What runs in the background (D-185), said without Hatchet: ./hatchet.ts gives
- * these to its worker, and tests call them.
+ * What Hatchet runs for karta-app (D-185, D-191), said without Hatchet:
+ * ./hatchet.ts gives these to its worker, and tests call them.
  */
 
-export const ROUND_TASK = "app_schedule_round";
 export const RUN_TASK = "app_schedule_run";
-export const CLEANUP_TASK = "app_upload_cleanup";
 
 /** The metadata key of what a run's host is known by in Hatchet: a hash, never its name. */
 export const HOST_KEY = "host";
@@ -24,18 +22,15 @@ export class TaskFailed extends Error {}
 /** It may work in a while. The message is shown in Hatchet. */
 export class TaskTryAgain extends Error {}
 
-/** At most `max` runs with the same key at once, over all workers. */
+/** At most `max` runs with the same key at once, over all workers; the others wait their turn. */
 export interface TaskLimit {
   /** A CEL expression over the run's `input` and `additional_metadata`. */
   key: string;
   max: number;
-  /** What the others do: all wait for their turn, or only the newest of them. */
-  others: "wait" | "newest_waits";
 }
 
 export interface BackgroundTask {
   name: string;
-  cron?: string;
   /** In this order: a run takes its place in the second only when it has one in the first. */
   limits: TaskLimit[];
   /** How often an error is tried again, with these pauses. */
@@ -51,6 +46,8 @@ export interface BackgroundTask {
 
 /** A worker that takes these tasks, and connects again by itself. */
 export interface BackgroundWorker {
+  /** Resolves when Hatchet says that this worker takes runs; rejects with the reason when not. */
+  check(): Promise<void>;
   /** Takes no more tasks and signs off. Resolves within a few seconds. */
   stop(): Promise<void>;
 }

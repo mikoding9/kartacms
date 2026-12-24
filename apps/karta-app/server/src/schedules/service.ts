@@ -146,7 +146,7 @@ export function createScheduleService(
   options: {
     downloader: Pick<Downloader, "check">;
     secrets: Pick<SecretBox, "encrypt">;
-    /** Asks for a round of the background work, on whichever replica does it. */
+    /** Begins a round at once where this replica does them; elsewhere the next is seconds away. */
     wake?: (() => void) | undefined;
   },
 ): ScheduleService {

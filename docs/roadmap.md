@@ -371,7 +371,7 @@ What an operator needs before trusting an instance with more people (D-182, D-18
 Replicas that answer requests can come and go, because nothing long runs in them (D-185).
 
 1. The role `background`, and roles as a list.
-2. Schedules and the clean-up of uploads as Hatchet tasks, with a run that belongs to whoever claimed it last.
+2. The runs of schedules as Hatchet tasks, each belonging to whoever claimed it last. Finding what is due and the clean-up of uploads are timers (D-191).
 3. A warning for admins, a metric, and Hatchet's dashboard explained.
 4. A Compose preset for background work apart from requests, and a CI test that stops a replica in the middle of a download.
 

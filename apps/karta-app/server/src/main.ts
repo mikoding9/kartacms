@@ -12,8 +12,8 @@ import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
 import { startHatchetWorker } from "./background/hatchet.js";
-import { roundWaker, startBackground, WORKER_SLOTS } from "./background/service.js";
-import { createBackgroundStatusService, recordStart } from "./background/status.js";
+import { type Background, MAX_RUNS, startBackground, uploadCleanup } from "./background/service.js";
+import { createBackgroundStatusService, recordRound, recordStart } from "./background/status.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { createCatalogueService } from "./catalogue/service.js";
@@ -34,7 +34,7 @@ import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createMailer } from "./mail/mailer.js";
-import { advisoryLock, startMaintenance } from "./maintenance.js";
+import { advisoryLock, CLEANUP_LOCK_KEY, startMaintenance } from "./maintenance.js";
 import { createMapService } from "./maps/service.js";
 import { createMetrics } from "./metrics/metrics.js";
 import { clientAddress } from "./net/client-address.js";
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
     audit,
     log,
   });
-  const wakeSchedules = roundWaker(queue, log);
+  let background: Background | undefined;
   // For the operator's Prometheus (D-183): nothing is counted without a token.
   const metrics = config.metricsToken
     ? createMetrics({ token: config.metricsToken, role, db, catalog, log })
@@ -228,7 +228,7 @@ async function main(): Promise<void> {
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
       registry,
-      schedules: createScheduleService(db, { downloader, secrets, wake: wakeSchedules }),
+      schedules: createScheduleService(db, { downloader, secrets, wake: () => background?.wake() }),
       background: createBackgroundStatusService(db),
       fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
       uploads,
@@ -378,34 +378,41 @@ async function main(): Promise<void> {
         })
       : undefined;
 
-  // The background work (D-185). Its replicas share it: Hatchet deals out the
-  // tasks, and the webhooks' messages are claimed one by one.
+  // The background work (D-185, D-191). Its replicas share it: Hatchet deals out the
+  // downloads, the schedules that are due and the webhooks' messages are claimed one
+  // by one, and one replica at a time cleans up.
   const { hatchet } = config;
   if (role.background) {
     await recordStart(db).catch((e: unknown) =>
       log(`Background: could not record the start: ${describe(e)}`),
     );
   }
-  const background =
-    role.background && hatchet
-      ? startBackground(
-          {
-            queue,
-            runner: scheduleRunner,
-            uploads,
-            downloadTimeoutMs: config.scheduleTimeoutMs,
-            log,
-          },
-          (tasks, onConnected) =>
-            startHatchetWorker(hatchet, { tasks, slots: WORKER_SLOTS, onConnected, log }),
-        )
-      : undefined;
+  if (role.background && hatchet) {
+    background = startBackground(
+      {
+        runner: scheduleRunner,
+        recordWorking: () => recordRound(db),
+        downloadTimeoutMs: config.scheduleTimeoutMs,
+        log,
+      },
+      (tasks, onConnected) =>
+        startHatchetWorker(hatchet, { tasks, slots: MAX_RUNS, onConnected, log }),
+    );
+  }
+  // Apart from the checks above: it may take long, and has its own lock.
+  const cleanup = role.background
+    ? startMaintenance({
+        lock: advisoryLock(config.listenDatabaseUrl, CLEANUP_LOCK_KEY),
+        tasks: uploadCleanup(uploads),
+        log,
+      })
+    : undefined;
   if (role.background) {
     webhookSender.start();
     // A run ends with its job, which nobody started: no need to wait for the next round.
     jobEvents.subscribe((job) => {
       if (job.createdBy === null && job.layerId !== null && job.finishedAt !== null) {
-        wakeSchedules();
+        background?.wake();
       }
     });
   }
@@ -420,6 +427,7 @@ async function main(): Promise<void> {
         "job events": () => jobEvents.stop(),
         catalog: () => catalog.stop(),
         maintenance: () => maintenance?.stop(),
+        "clean-up": () => cleanup?.stop(),
         "background work": () => background?.stop(),
         webhooks: () => webhookSender.stop(),
       },
