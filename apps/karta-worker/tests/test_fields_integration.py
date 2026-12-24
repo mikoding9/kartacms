@@ -541,7 +541,14 @@ def named(name: str) -> dict[str, Any]:
             ],
             "metadata": {"karta:editor": {"categorized": {"attribute": name}, "scale": 1.0}},
         },
-        "fields": [{"name": name, "label": "kind"}, {"name": "size", "popup": False}],
+        "fields": [
+            {
+                "name": name,
+                "label": "kind",
+                "rules": {"choices": [{"value": "kind", "label": "kind"}], "default": "kind"},
+            },
+            {"name": "size", "popup": False},
+        ],
         "history": {name: "kind", "size": 2.5, "gone": None},
     }
 
