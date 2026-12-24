@@ -55,7 +55,14 @@ import {
 
 const a = schema.attachments;
 
+export interface AttachmentSettings {
+  maxBytes: number;
+  perFeature: number;
+}
+
 export interface AttachmentService {
+  /** The limits, for a form that checks a file before sending it. */
+  settings(): AttachmentSettings;
   /** A feature's attachments; none when `data` is of other data than the layer has now. */
   list(
     user: EditUser,
@@ -243,6 +250,8 @@ export function createAttachmentService(
   }
 
   return {
+    settings: () => ({ maxBytes, perFeature }),
+
     async list(user, layerId, fid, token, { deleted } = {}) {
       const [layer] = UUID.test(layerId)
         ? await db.select().from(schema.layers).where(eq(schema.layers.id, layerId))

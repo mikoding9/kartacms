@@ -8,6 +8,7 @@
  * A .csv takes the coordinate system of its x/y columns (D-119).
  * A publisher's file belongs to a team of theirs that manages the layer (D-169),
  * and only an admin removes a row rule, so a publisher is told what then stops.
+ * The new data removes the features' photos and files, so that is asked first (D-186).
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useId, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import {
 import { useTeams } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
+import { filesText } from "../attachments/files.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
@@ -38,14 +40,27 @@ import {
   type UploadProgress,
   uploadFile,
 } from "../uploads/uploadFile.ts";
+import { canHaveAttachments, useAttachmentSummary } from "./attachmentSummary.ts";
 import { layerMessage } from "./messages.ts";
 import { useReloadLayerData } from "./shared.tsx";
 
 const SETTINGS_KEY = "/api/uploads/settings";
 
+/** Photos and files were added while the file was being sent: asked again, with their number (D-186). */
+interface Lost {
+  count: number;
+  answer: (agreed: boolean) => void;
+}
+
 type Phase =
   | { phase: "form" }
-  | { phase: "uploading"; file: File; progress: UploadProgress; cancelling: boolean }
+  | {
+      phase: "uploading";
+      file: File;
+      progress: UploadProgress;
+      cancelling: boolean;
+      lost: Lost | null;
+    }
   | { phase: "job"; jobId: string };
 
 /** The extensions a layer of this kind takes; a .zip is allowed for both (its kind is sent). */
@@ -93,6 +108,14 @@ export function ReplaceDataDialog({
   const [error, setError] = useState<string | null>(null);
   const [sourceTable, setSourceTable] = useState("");
   const [allowDropped, setAllowDropped] = useState(false);
+  // Counted each time the dialog opens. If that fails, the server still refuses and says how many.
+  const canLoseFiles = canHaveAttachments(layer);
+  const summary = useAttachmentSummary(open && canLoseFiles ? layer.id : null);
+  const fileCount = summary.data?.count ?? 0;
+  const [agreedCount, setAgreedCount] = useState<number | null>(null);
+  // Agreed to losing this many: with another number the tick is gone.
+  const dropFiles = fileCount > 0 && agreedCount === fileCount;
+  const counted = !canLoseFiles || summary.data !== undefined || summary.error !== undefined;
   const [srid, setSrid] = useState("");
   const [sridError, setSridError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -130,6 +153,7 @@ export function ReplaceDataDialog({
     setError(null);
     setSourceTable("");
     setAllowDropped(false);
+    setAgreedCount(null);
     setSrid("");
     setSridError(null);
   }
@@ -167,6 +191,7 @@ export function ReplaceDataDialog({
       file,
       progress: { loaded: 0, total: file.size },
       cancelling: false,
+      lost: null,
     });
     try {
       const table = sourceTable.trim();
@@ -177,6 +202,19 @@ export function ReplaceDataDialog({
         ...(extensionOf(file.name) === ".zip" ? { kind: layer.kind } : {}),
         ...(vector && table ? { sourceTable: table } : {}),
         ...(vector && allowDropped ? { allowDroppedColumns: true } : {}),
+        ...(dropFiles ? { dropAttachments: true } : {}),
+        onAttachmentsLost: (count) =>
+          new Promise((resolve) => {
+            const answer = (agreed: boolean) => {
+              setState((current) =>
+                current.phase === "uploading" ? { ...current, lost: null } : current,
+              );
+              resolve(agreed);
+            };
+            setState((current) =>
+              current.phase === "uploading" ? { ...current, lost: { count, answer } } : current,
+            );
+          }),
         ...(sourceSrid !== undefined ? { sourceSrid } : {}),
         onProgress: (progress) =>
           setState((current) =>
@@ -198,6 +236,11 @@ export function ReplaceDataDialog({
         setError(null);
         return;
       }
+      // They chose to keep the photos and files.
+      if (caught instanceof ApiError && caught.code === "attachments_lost") {
+        void summary.mutate();
+        return;
+      }
       // An SRID PostGIS does not know: say so beside the field.
       if (caught instanceof ApiError && caught.code === "srid_not_found") {
         setSridError(caught.message);
@@ -209,7 +252,7 @@ export function ReplaceDataDialog({
 
   function cancelUpload() {
     if (state.phase !== "uploading") return;
-    setState({ ...state, cancelling: true });
+    setState({ ...state, cancelling: true, lost: null });
     controller.current?.abort();
   }
 
@@ -252,6 +295,20 @@ export function ReplaceDataDialog({
                 label="Upload progress"
                 valueText={`${formatBytes(state.progress.loaded)} of ${formatBytes(state.progress.total)}`}
               />
+              {state.lost && (
+                <Alert tone="warning" title="Photos and files would be removed">
+                  <p>
+                    The layer's features have {filesText(state.lost.count)} by now. The new data
+                    removes all of them, and they can't be restored. The new file is already sent.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button variant="danger" onClick={() => state.lost?.answer(true)}>
+                      Remove them and replace
+                    </Button>
+                    <Button onClick={() => state.lost?.answer(false)}>Keep them</Button>
+                  </div>
+                </Alert>
+              )}
             </div>
           ) : settings.isLoading ? (
             <div className="flex justify-center py-6">
@@ -349,11 +406,29 @@ export function ReplaceDataDialog({
                 {modeNote(layer)}
               </p>
 
+              {fileCount > 0 && (
+                <Alert tone="warning" title="Photos and files are removed">
+                  <p className="mb-2">
+                    The layer's features have {filesText(fileCount)}. The new data removes all of
+                    them, and they can't be restored.
+                  </p>
+                  <Checkbox
+                    label={`Remove ${filesText(fileCount)}`}
+                    checked={dropFiles}
+                    onCheckedChange={(checked) => setAgreedCount(checked ? fileCount : null)}
+                  />
+                </Alert>
+              )}
+
               {error && <Alert title="The data could not be replaced">{error}</Alert>}
 
               <div className="flex justify-end gap-2">
                 <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
-                <Button type="submit" variant="primary" disabled={!file}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={!file || !counted || (fileCount > 0 && !dropFiles)}
+                >
                   Upload and replace
                 </Button>
               </div>

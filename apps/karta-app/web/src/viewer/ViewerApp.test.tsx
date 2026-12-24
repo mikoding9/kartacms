@@ -50,6 +50,14 @@ vi.mock("maplibre-gl", () => {
     options: unknown;
     content: HTMLElement | null = null;
     removed = false;
+    closing: (() => void)[] = [];
+    on(_type: string, listener: () => void) {
+      this.closing.push(listener);
+      return this;
+    }
+    getLngLat() {
+      return { lng: 0, lat: 0 };
+    }
     constructor(options: unknown) {
       this.options = options;
       fake.popups.push(this);
@@ -66,6 +74,7 @@ vi.mock("maplibre-gl", () => {
     }
     remove() {
       this.removed = true;
+      for (const listener of this.closing) listener();
       return this;
     }
   }
@@ -466,6 +475,141 @@ describe("ViewerApp", () => {
     map.fire("click", { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } });
     expect(popup.removed).toBe(true);
     expect(fake.popups).toHaveLength(1);
+  });
+
+  describe("photos and files (D-186)", () => {
+    const PHOTO = {
+      id: "a1",
+      kind: "image",
+      status: "ready",
+      filename: null,
+      caption: "Old oak",
+      size: 10,
+      width: 1,
+      height: 1,
+      small: "https://files.example/s",
+      large: "https://files.example/l",
+      file: null,
+      error: null,
+      createdAt: "2026-12-24T00:00:00Z",
+    };
+    const [parks, roads] = STYLE.metadata["karta:layers"];
+    const style = {
+      ...STYLE,
+      metadata: {
+        ...STYLE.metadata,
+        "karta:search": { features: true, places: false },
+        "karta:layers": [
+          { ...parks, attachments: { data: "d1", idAttribute: null } },
+          { ...roads, attachments: "later" },
+        ],
+      },
+    };
+    const PATH = "GET /pub/maps/city/layers/parks/items/7/attachments";
+    const click = (map: FakeMapT, feature: Record<string, unknown>) => {
+      map.queryRenderedFeatures.mockReturnValue([{ properties: {}, ...feature }]);
+      map.fire("click", { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } });
+      return fake.popups.at(-1) as FakePopupT;
+    };
+
+    it("asks for a clicked feature's with the map token, and shows them", async () => {
+      const { fetch, calls } = fakeFetch({
+        "POST /api/tile-tokens": tokenRoute(),
+        "GET /pub/maps/city/style.json": { status: 200, body: style },
+        [PATH]: { status: 200, body: { attachments: [PHOTO] } },
+      });
+      render(<ViewerApp location={at("/m/city", `#key=${KEY}`, "?embed=1")} fetch={fetch} />);
+      const popup = click(await createdMap(), { id: 7, layer: { id: "karta:parks:line" } });
+      await waitFor(() =>
+        expect(
+          popup.content?.querySelector('button[aria-label="Open photo 1 of 1: Old oak"]'),
+        ).not.toBeNull(),
+      );
+      const call = calls.at(-1);
+      expect(call?.url).toBe("/pub/maps/city/layers/parks/items/7/attachments?data=d1");
+      expect(call?.headers.authorization).toBe("Bearer token-1");
+      expect(call?.credentials).toBe("omit");
+    });
+
+    it("asks for nothing without a hint it knows or a safe id, and a refusal leaves the popup", async () => {
+      const { fetch, calls } = fakeFetch({
+        "GET /pub/maps/city/style.json": { status: 200, body: style },
+        [PATH]: { status: 429, body: {} },
+      });
+      render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+      const map = await createdMap();
+      click(map, { id: 7, layer: { id: "karta:roads:a" } });
+      click(map, { id: 2 ** 60, layer: { id: "karta:parks:fill" } });
+      click(map, { layer: { id: "karta:parks:fill" } });
+      expect(calls).toHaveLength(1);
+      const popup = click(map, { id: 7, layer: { id: "karta:parks:fill" } });
+      expect(popup.content?.querySelector(".karta-popup-attachments")).not.toBeNull();
+      await waitFor(() =>
+        expect(popup.content?.querySelector(".karta-popup-attachments")).toBeNull(),
+      );
+      expect(popup.content?.textContent).toContain("Parks");
+    });
+
+    it("asks for a search hit's, and opens no popup when something else was clicked meanwhile", async () => {
+      let answer: (() => void) | undefined;
+      const { fetch: plain, calls } = fakeFetch({
+        "GET /pub/maps/city/style.json": { status: 200, body: style },
+        "GET /pub/maps/city/search": {
+          status: 200,
+          body: {
+            results: [
+              {
+                layerId: "l-parks",
+                layerSlug: "parks",
+                layerTitle: "Parks",
+                featureId: 7,
+                attribute: "name",
+                value: "Mauerpark",
+                bbox: [13.4, 52.54, 13.41, 52.55],
+              },
+            ],
+          },
+        },
+        "GET /ogc/collections/parks/items/7": { status: 200, body: { properties: { id: 7 } } },
+        [PATH]: { status: 200, body: { attachments: [PHOTO] } },
+      });
+      let hold = false;
+      const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (hold && String(input).startsWith("/ogc/")) {
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+        }
+        return plain(input, init);
+      }) as typeof globalThis.fetch;
+      render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+      const map = await createdMap();
+      const pick = async () => {
+        const box = screen.getByRole("combobox");
+        await userEvent.clear(box);
+        await userEvent.type(box, "Mauer");
+        const list = await screen.findByRole("listbox", { name: "Search results" });
+        fireEvent.mouseDown(within(list).getAllByRole("option")[0] as HTMLElement);
+      };
+      await pick();
+      await waitFor(() =>
+        expect(
+          (fake.popups[0] as FakePopupT | undefined)?.content?.querySelector("button"),
+        ).toBeTruthy(),
+      );
+      expect(calls.at(-1)?.url).toBe("/pub/maps/city/layers/parks/items/7/attachments?data=d1");
+
+      hold = true;
+      await pick();
+      await waitFor(() => expect(answer).toBeDefined());
+      click(map, { layer: { id: "karta:roads:a" } });
+      expect(fake.popups).toHaveLength(2);
+      await act(async () => {
+        answer?.();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(fake.popups).toHaveLength(2);
+    });
   });
 
   describe("search (D-134, D-135)", () => {

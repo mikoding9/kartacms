@@ -41,18 +41,22 @@ export function popupContent({
   subtitle,
   properties,
   fields,
+  extra,
   maxRows = MAX_ROWS,
 }: {
   title: string;
   subtitle?: string;
   properties: Properties;
   fields: readonly FieldView[];
+  /** Shown under the title: the feature's photos and files (attachments/popup.ts). */
+  extra?: HTMLElement | undefined;
   maxRows?: number;
 }): HTMLElement {
   const root = document.createElement("div");
   root.className = "karta-popup";
   root.append(element("p", "karta-popup-title", title));
   if (subtitle) root.append(element("p", "karta-popup-note", subtitle));
+  if (extra) root.append(extra);
 
   const byName = new Map(fields.map((field) => [field.name, field]));
   const values = properties ?? {};

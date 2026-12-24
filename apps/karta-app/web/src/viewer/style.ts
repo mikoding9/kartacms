@@ -5,6 +5,7 @@
  */
 import type { StyleSpecification } from "maplibre-gl";
 import type { StyleLayer } from "../api/types.ts";
+import { type AttachmentHint, readAttachmentHint } from "../attachments/popupFeature.ts";
 import { APP_NAME } from "../brand/name.ts";
 import type { FieldView } from "../fields/format.ts";
 import { deriveLegend, readLegendSettings } from "../legend/derive.ts";
@@ -29,6 +30,8 @@ export interface ViewerLayer {
   legend: LegendSettings | null;
   /** The group it stands in (D-174). */
   group: string | null;
+  /** Set where the features may have photos and files, for the popup to ask (D-186). */
+  attachments: AttachmentHint | null;
 }
 
 /** A group's heading in the layer list, from `metadata["karta:groups"]`. */
@@ -72,6 +75,7 @@ function readLayer(value: unknown): ViewerLayer | null {
     popupTitle: typeof popupTitle === "string" ? popupTitle : null,
     legend: readLegendSettings(legend),
     group: typeof group === "string" ? group : null,
+    attachments: readAttachmentHint(value.attachments),
   };
 }
 

@@ -81,6 +81,9 @@ export function attachmentRoutes(attachments: AttachmentService | undefined): Ho
   routes.use("/layers/:id/attachments/*", noStore);
   routes.use("/layers/:id/items/:fid/attachments/*", noStore);
 
+  // Not in the upload settings: those are for publishers, and an editor adds photos too.
+  routes.get("/attachments/settings", (c) => c.json(service().settings()));
+
   routes.get("/layers/:id/items/:fid/attachments", async (c) => {
     const { data, deleted } = query(c, ListQuery);
     const { id, fid } = c.req.param();
@@ -264,6 +267,27 @@ const tooMany: ErrorDoc = {
 };
 
 export const attachmentDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/attachments/settings",
+    operationId: "getAttachmentSettings",
+    tag: "Items",
+    summary: "Get attachment limits",
+    auth: "user",
+    responses: {
+      200: {
+        description: "The limits.",
+        schema: z.strictObject({
+          maxBytes: z.number().int().meta({
+            description: "The most bytes a file can have (`KARTA_ATTACHMENT_MAX_BYTES`).",
+          }),
+          perFeature: z.number().int().meta({
+            description: "How many a feature can have (`KARTA_ATTACHMENTS_PER_FEATURE`).",
+          }),
+        }),
+      },
+    },
+  },
   {
     method: "get",
     path: "/layers/:id/items/:fid/attachments",

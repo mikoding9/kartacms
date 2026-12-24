@@ -389,6 +389,8 @@ export type LayerUpdate = {
   timeAttribute?: string | null;
   /** Admin only. At most 10 of `searchCandidates` (D-134). */
   searchAttributes?: string[];
+  /** Photos and PDFs on the features (D-186); what is left out stays as it is. */
+  attachments?: { enabled?: boolean; private?: boolean };
 } & RowRuleDrop;
 
 /** GET /api/layers/:id/feature-settings (admin). */
@@ -450,9 +452,15 @@ export interface Item {
   editable: boolean;
 }
 
-/** POST /api/layers/:id/items and PATCH /api/layers/:id/items/:fid. */
-export interface ItemWriteResult {
+/** GET /api/layers/:id/items/:fid */
+export interface ItemAnswer {
   item: Item;
+  /** Where attachments are on: which data the feature is of (D-186). */
+  data?: string;
+}
+
+/** POST /api/layers/:id/items and PATCH /api/layers/:id/items/:fid. */
+export interface ItemWriteResult extends ItemAnswer {
   /** The layer's revision after the edit. */
   revision: number;
 }
@@ -677,6 +685,8 @@ export interface CompleteUploadInput {
   sourceTable?: string;
   /** Vector replace only: remove row rules and settings the new columns no longer fit (D-117). */
   allowDroppedColumns?: boolean;
+  /** Vector replace only: go ahead although the features' photos and files are lost (D-186). */
+  dropAttachments?: boolean;
   /** A CSV only: the SRID of its coordinates, 1–999999; EPSG:4326 when absent (D-119). */
   sourceSrid?: number;
 }

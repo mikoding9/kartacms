@@ -46,6 +46,8 @@ import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
 import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
 import { StylesTab } from "../styles/StylesTab.tsx";
+import { AttachmentsSection } from "./AttachmentsSection.tsx";
+import { canHaveAttachments } from "./attachmentSummary.ts";
 import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
 import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
@@ -362,6 +364,9 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           )}
           {canManage && isSchedulable(layer) && (
             <ScheduleSection key={`schedule-${layer.id}`} layer={layer} />
+          )}
+          {canManage && canHaveAttachments(layer) && (
+            <AttachmentsSection key={`attachments-${layer.id}`} layer={layer} />
           )}
           {remote ? (
             <>

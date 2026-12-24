@@ -411,6 +411,64 @@
         ]
       }
     },
+    "/attachments/settings": {
+      "get": {
+        "operationId": "getAttachmentSettings",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Get attachment limits",
+        "description": "**API key:** any personal key.",
+        "responses": {
+          "200": {
+            "description": "The limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "maxBytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The most bytes a file can have (`KARTA_ATTACHMENT_MAX_BYTES`)."
+                    },
+                    "perFeature": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many a feature can have (`KARTA_ATTACHMENTS_PER_FEATURE`)."
+                    }
+                  },
+                  "required": [
+                    "maxBytes",
+                    "perFeature"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/audit": {
       "get": {
         "operationId": "listAuditEvents",

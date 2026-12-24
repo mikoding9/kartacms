@@ -117,6 +117,7 @@ const EXPECTED: Record<string, string> = {
   getLayerEditRestore: "write_required write_required 2xx layer_not_found 2xx 2xx",
   restoreLayerEdit: "write_required write_required 2xx layer_not_found 2xx 2xx",
   // Their photos and PDFs: as the feature itself.
+  getAttachmentSettings: "2xx 2xx 2xx 2xx 2xx 2xx",
   listAttachments: "2xx 2xx 2xx layer_not_found 2xx 2xx",
   createAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
   orderAttachments: "write_required write_required 2xx layer_not_found 2xx 2xx",

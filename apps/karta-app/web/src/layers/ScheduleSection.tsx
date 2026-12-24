@@ -11,6 +11,7 @@ import { Link } from "wouter";
 import { formatDateTime, POLL_MS } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, LayerSchedule } from "../api/types.ts";
+import { filesText } from "../attachments/files.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { useJobEvents } from "../notifications/events.ts";
 import {
@@ -24,6 +25,7 @@ import {
   TextField,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { canHaveAttachments, useAttachmentSummary } from "./attachmentSummary.ts";
 import { layerMessage } from "./messages.ts";
 import { formatRelative } from "./PublishingTab.tsx";
 import {
@@ -105,6 +107,12 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
   }, [data, lastRun, running]);
 
   const isUpload = layer.sourceType === "upload";
+  // Each reload would remove the features' photos and files, and can't ask (D-186).
+  const canHaveFiles = canHaveAttachments(layer);
+  const summary = useAttachmentSummary(canHaveFiles && data && !schedule ? layer.id : null);
+  const filesOn = canHaveFiles && layer.attachments?.enabled === true;
+  const fileCount = summary.data?.count ?? 0;
+  const blockedByFiles = canHaveFiles && !schedule && (filesOn || fileCount > 0);
   const words = isUpload ? WORDS.upload : WORDS.table;
   const store = (next: LayerSchedule | null) => mutate({ schedule: next }, { revalidate: false });
   /** A change drops a run that only waited (D-185); that must not go unsaid. */
@@ -192,7 +200,7 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
             />
           </>
         ) : data ? (
-          <Button onClick={() => setDialog("edit")}>
+          <Button onClick={() => setDialog("edit")} disabled={blockedByFiles}>
             <LuCalendarClock className="size-4" aria-hidden />
             Set up…
           </Button>
@@ -206,7 +214,16 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
       ) : error && !data ? (
         <Alert title="The schedule could not be loaded">{error.message}</Alert>
       ) : !schedule ? (
-        <p className="text-sm text-neutral-600">{words.none}</p>
+        <div className="space-y-2 text-sm text-neutral-600">
+          <p>{words.none}</p>
+          {blockedByFiles && (
+            <p>
+              {fileCount > 0
+                ? `Its features have ${filesText(fileCount)}, which every reload would remove. To set up a schedule, ${filesOn ? "" : "turn Photos and files on, "}delete them, then turn Photos and files off.`
+                : "Photos and files are on for this layer, and every reload would remove them. To set up a schedule, turn them off under Photos and files first."}
+            </p>
+          )}
+        </div>
       ) : (
         <ScheduleDetails
           schedule={schedule}
