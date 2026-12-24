@@ -6,6 +6,18 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+Data that stays fresh and is easier to correct. Layers reload themselves from a web address, webhooks tell other systems, maps have groups and filters, and an uploaded layer's fields and features can be changed in the panel without a new file.
+
+### Upgrading from 0.4.0
+
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations 0033 to 0038, which only add tables, columns, triggers and grants.
+- **Rebuild published point layers** (Layer › Publishing › Rebuild) to get back the points that were missing when zoomed out.
+- **`KARTA_SECRETS_KEY`** is needed for webhooks and for a header on a reload address, as it is for proxied layers.
+- **Scripts that a proxy adds to the pages,** such as an analytics tag, are now blocked by the security policy.
+- **New settings,** all optional: `KARTA_SCHEDULE_TIMEOUT_MS`, `KARTA_EDIT_HISTORY_DAYS` (edits older than 365 days are now deleted; `0` keeps them), `KARTA_METRICS_TOKEN`.
+
 ### Added
 
 - **Layer groups on maps** (D-174): titled groups in the map editor, which visitors can fold and switch on or off at once. `PUT /api/maps/{id}` takes `groups` and each layer's `groupId`; a map's style has `karta:groups`, and `group` in `karta:layers`.
@@ -200,7 +212,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mikoding9/kartacms/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mikoding9/kartacms/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mikoding9/kartacms/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mikoding9/kartacms/compare/v0.1.0...v0.2.0

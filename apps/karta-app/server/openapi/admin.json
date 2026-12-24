@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Karta admin API",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
     "license": {
       "name": "AGPL-3.0-only",
