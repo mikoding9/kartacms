@@ -421,7 +421,8 @@ function UnlockDialog({
               <span className="font-medium text-neutral-900">
                 The table has {triggers.length === 1 ? "a trigger" : `${triggers.length} triggers`}.
               </span>{" "}
-              They run at each change and may alter other data, which {APP_NAME} can't see or undo.
+              {triggers.length === 1 ? "It runs" : "They run"} at each change and may alter other
+              data, which {APP_NAME} can't see or undo.
             </p>
             <ul aria-label="Triggers" className="space-y-1">
               {triggers.map((trigger) => (
@@ -454,7 +455,7 @@ function UnlockDialog({
               ))}
             </ul>
             <Checkbox
-              label="I have read what these triggers do"
+              label={`I have read what ${triggers.length === 1 ? "this trigger does" : "these triggers do"}`}
               checked={read}
               onCheckedChange={(checked) => setReadFor(checked ? editing.fingerprint : null)}
             />
