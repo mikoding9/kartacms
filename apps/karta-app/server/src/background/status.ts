@@ -1,9 +1,12 @@
-/** When the background work last ran (D-185): written by each round, read by the panel and the metrics. */
+/**
+ * When the background work last ran (D-185, D-191): written about each minute by a
+ * replica whose rounds work and whose worker Hatchet has, read by the panel and the metrics.
+ */
 import { isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
-/** Rounds run each minute: after this long without one, something is wrong. */
+/** It is written each minute: after this long without, something is wrong. */
 const STALLED_AFTER_SECONDS = 5 * 60;
 /** How long a replica that has just started may take to its first round. */
 const START_SECONDS = 2 * 60;

@@ -13,7 +13,7 @@ import { createDb, type Db } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { ApiError } from "./errors.js";
 import { createJobService, type JobService } from "./jobs/service.js";
-import { advisoryLock } from "./maintenance.js";
+import { advisoryLock, CLEANUP_LOCK_KEY } from "./maintenance.js";
 import { createLayerRegistry, type LayerRegistry } from "./registry/layers.js";
 import { allStartingStyles } from "./registry/starting-styles.js";
 import { layerRoutes } from "./routes/layers.js";
@@ -133,6 +133,10 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       const release = await lock();
       expect(release).not.toBeNull();
       expect(await lock()).toBeNull();
+      // A long clean-up doesn't keep the check for lost jobs waiting (D-191).
+      const other = await advisoryLock(testDb.urlFor("karta_app"), CLEANUP_LOCK_KEY)();
+      expect(other).not.toBeNull();
+      await other?.();
       await release?.();
       const again = await lock();
       expect(again).not.toBeNull();

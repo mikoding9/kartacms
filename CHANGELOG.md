@@ -21,7 +21,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - **Scheduled reloads run in Hatchet** (D-185), one task for each file, and show in its dashboard. When a replica is stopped in the middle of a download, another one starts it again. A download that broke, or whose connection failed, is tried again up to 3 times before the schedule counts a failure.
-- A schedule that is due starts within a minute; before, it was half a minute. Reload now still starts at once.
+- A schedule that is due starts within 15 seconds; before, it was half a minute. Reload now still starts at once, or within 15 seconds when background work has a replica of its own.
+- **Only the reloads themselves use Hatchet** (D-191). Looking for schedules that are due, and cleaning up uploads, are timers in `karta-app`, so an idle Karta adds no runs to Hatchet for them.
 - A schedule can be changed or turned off while its run still waits to begin; that drops the run.
 
 ### Fixed

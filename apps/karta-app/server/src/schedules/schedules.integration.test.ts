@@ -916,6 +916,19 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       }
     });
 
+    it("counts a failure once when two rounds settle the same run", async () => {
+      const ids = await Promise.all([1, 2, 3, 4].map(newLayer));
+      for (const id of ids) await newSchedule(id);
+      const replica = run();
+      for (const id of ids) await withJob(id);
+      await replica.stop();
+      for (const id of ids) await work((await row(id)).job_id, "failed", "Not a GeoJSON file.");
+      await Promise.all([runner().round(), runner().round(), runner().round()]);
+      for (const id of ids) {
+        expect(await row(id)).toMatchObject({ run_id: null, last_status: "failed", failures: 1 });
+      }
+    });
+
     const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
     /** Sent to Hatchet, and not heard of for so many minutes. */
     async function quiet(minutes: number, values: Record<string, unknown> = {}) {
@@ -1366,7 +1379,7 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       const { input, runId } = await sent(id, made);
       const done = made.run(input, context({ runId }));
       await until("it downloads", async () => finish.length === 1);
-      expect(await made.stop()).toBe(true);
+      await made.stop();
       expect(await row(id)).toMatchObject({
         run_id: null,
         run_token: null,
@@ -1395,7 +1408,7 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       const update: Db["update"] = (table) => {
         if (!silent) return db.update(table);
         const never = new Promise(() => {});
-        const query = { set: () => query, where: () => query, returning: () => never };
+        const query = { set: () => query, where: () => never };
         return query as never;
       };
       const made = runner({
@@ -1409,7 +1422,7 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       const late = new Promise((resolve) => setTimeout(resolve, 2_000, "late"));
       const stopped = await Promise.race([made.stop(), late]);
       silent = false;
-      expect(stopped).toBe(false);
+      expect(stopped).not.toBe("late");
     });
 
     it("begins again after a restart in the middle of a download", async () => {

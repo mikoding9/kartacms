@@ -27,18 +27,19 @@ export const backgroundDocs: RouteDoc[] = [
     tag: "Service",
     summary: "Get the state of the background work",
     description:
-      "Whether the background work runs (D-185): a round each minute starts the schedules that are due. When it stands still, webhooks and clean-up may too: check the replicas with the `background` role, and Hatchet.",
+      "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that Hatchet has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role, and Hatchet.",
     auth: "admin",
     responses: {
       200: {
         description: "The state.",
         schema: z.strictObject({
           lastRoundAt: Timestamp.nullable().meta({
-            description: "When the last round ran; null before the first.",
+            description:
+              "When the background work last ran, written each minute; null before the first time.",
           }),
           stalled: z.boolean().meta({
             description:
-              "No round for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again.",
+              "It has not run for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again.",
           }),
         }),
       },
