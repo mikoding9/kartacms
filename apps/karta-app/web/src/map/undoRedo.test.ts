@@ -207,6 +207,75 @@ describe("undo and redo", () => {
     expect(editor.undo()).toBe(false);
   });
 
+  it.each(["MultiPolygon", "Polygon"])(
+    "redoes in the reverse order of the undos, across drawings (%s)",
+    async (type) => {
+      await start(type, null);
+      const corner = (x: number) => {
+        click(x, 1);
+        click(x + 9, 1);
+        click(x + 9, 10);
+      };
+      editor.setMode("polygon");
+      corner(1);
+      click(1, 1);
+      const first = editor.geometry();
+      // Reshaped, so that undo puts back a shape that was selected.
+      drag([10, 10], [12, 12]);
+      const reshaped = editor.geometry();
+      drag([12, 12], [14, 14]);
+      const again = editor.geometry();
+      expect(new Set([first, reshaped, again].map((g) => JSON.stringify(g))).size).toBe(3);
+
+      editor.setMode("polygon");
+      corner(40);
+      for (let i = 0; i < 3; i++) expect(editor.undo()).toBe(true);
+      expect(editor.geometry()).toEqual(again);
+      for (const left of [reshaped, first, null]) {
+        expect(editor.undo()).toBe(true);
+        expect(editor.geometry()).toEqual(left);
+      }
+      expect(state).toMatchObject({ canUndo: false, canRedo: true });
+
+      for (const back of [first, reshaped, again, again, again, again]) {
+        expect(editor.redo()).toBe(true);
+        expect(editor.geometry()).toEqual(back);
+      }
+      expect(state).toMatchObject({ mode: "polygon", canUndo: true, canRedo: false });
+      // The points are really back: closing the shape finishes it.
+      click(40, 1);
+      const both = editor.geometry() as { type: string; coordinates: unknown[] };
+      expect(both.type).toBe(type);
+      if (type === "MultiPolygon") expect(both.coordinates).toHaveLength(2);
+      expect(state).toMatchObject({ mode: "select", selected: true });
+    },
+  );
+
+  it("redoes the points first when they were undone last", async () => {
+    await start("MultiPolygon", null);
+    for (const x of [1, 40]) {
+      editor.setMode("polygon");
+      click(x, 1);
+      click(x + 9, 1);
+      click(x + 9, 10);
+      click(x, 1);
+    }
+    editor.setMode("polygon");
+    click(80, 1);
+    click(89, 1);
+    editor.undo();
+    editor.undo();
+    editor.undo(); // the second shape
+    // Drawing goes on, and is undone again.
+    editor.redo();
+    editor.redo();
+    editor.undo();
+    editor.redo();
+    editor.redo();
+    expect(state).toMatchObject({ mode: "polygon", canRedo: false });
+    expect((editor.geometry() as { coordinates: unknown[] }).coordinates).toHaveLength(2);
+  });
+
   it("starts afresh with another geometry", async () => {
     await start("Point", point(1, 1));
     editor.setMode("point");

@@ -193,9 +193,10 @@ describe("EditableMap", () => {
       expect(press(screen.getByLabelText("Name"), "z")).toBe(false);
       expect(press(screen.getByRole("button", { name: "In a dialog" }), "z")).toBe(false);
       // Nor in the middle of a drag.
-      fireEvent.pointerDown(document.body);
+      fireEvent.pointerDown(document.body, { buttons: 1 });
+      fireEvent.pointerMove(document.body, { buttons: 1 });
       expect(press(document.body, "z")).toBe(false);
-      fireEvent.pointerUp(document.body);
+      fireEvent.pointerUp(document.body, { buttons: 0 });
       expect(editor.undo).toHaveBeenCalledTimes(2);
 
       // Nothing to undo: the key stays the browser's.
@@ -205,6 +206,21 @@ describe("EditableMap", () => {
       view.rerender(<EditableMap slug="parks" session={null} />);
       expect(press(document.body, "z")).toBe(false);
       expect(editor.undo).toHaveBeenCalledTimes(3);
+    });
+
+    it("hears the keys again when a release was never heard", async () => {
+      await start();
+      for (const release of [
+        () => fireEvent.pointerMove(document.body, { buttons: 0 }),
+        () => fireEvent.contextMenu(document.body),
+        () => fireEvent.blur(window),
+        () => fireEvent.pointerCancel(document.body),
+      ]) {
+        fireEvent.pointerDown(document.body, { buttons: 1 });
+        expect(press(document.body, "z")).toBe(false);
+        release();
+        expect(press(document.body, "z")).toBe(true);
+      }
     });
 
     it("knows its keys", () => {

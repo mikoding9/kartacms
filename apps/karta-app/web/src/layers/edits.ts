@@ -32,9 +32,18 @@ export interface FeatureEdit {
   before: EditFeature | null;
   /** Null for a delete. */
   after: EditFeature | null;
-  /** False when the layer's data was replaced since. */
-  restorable: boolean;
+  /** Why it can't be restored; null when it can. */
+  restoreBlock: RestoreBlock | null;
 }
+
+export type RestoreBlock = "edit_too_old" | "data_replaced" | "feature_id_changed";
+
+export const RESTORE_BLOCK_REASON: Record<RestoreBlock, string> = {
+  edit_too_old: "This edit was made before edits could be restored.",
+  data_replaced: "The layer's data was replaced after this edit, so it can't be restored.",
+  feature_id_changed:
+    "The layer's feature id was changed after this edit, so it can't be restored.",
+};
 
 /** `GET /api/layers/:id/edits/:editId/restore`: what a restore would do now. */
 export interface RestorePlan {

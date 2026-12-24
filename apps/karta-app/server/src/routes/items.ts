@@ -483,9 +483,9 @@ const EditSchema = z.strictObject({
   createdAt: Timestamp,
   before: LoggedFeatureSchema.nullable().meta({ description: "Null for an insert." }),
   after: LoggedFeatureSchema.nullable().meta({ description: "Null for a delete." }),
-  restorable: z.boolean().meta({
+  restoreBlock: z.enum(["edit_too_old", "data_replaced", "feature_id_changed"]).nullable().meta({
     description:
-      "Whether the feature can be put back to how it was before this edit (D-181): false when the layer's data was replaced since, or its feature id column changed.",
+      "Null when the feature can be put back to how it was before this edit (D-181). Otherwise why not: the edit was made before edits could be restored, the layer's data was replaced since, or its feature id column changed.",
   }),
 });
 
@@ -498,7 +498,7 @@ const ItemEditSchema = EditSchema.extend({
 
 const LeftOut = z.array(z.string()).meta({
   description:
-    "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, binary columns, which the history doesn't hold.",
+    "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold.",
 });
 
 const AFTER_EDIT =
@@ -561,12 +561,23 @@ const restoreErrors: ErrorDoc[] = [
   {
     status: 409,
     code: "data_replaced",
-    when: "The layer's data was replaced after the edit (`restorable` is false).",
+    when: "The layer's data was replaced after the edit (`restoreBlock` says so).",
+  },
+  { status: 409, code: "edit_too_old", when: "The edit was made before edits could be restored." },
+  {
+    status: 409,
+    code: "feature_id_changed",
+    when: "The layer's feature id column was changed after the edit.",
+  },
+  {
+    status: 409,
+    code: "srid_changed",
+    when: "The layer's coordinate system was changed after the edit.",
   },
   {
     status: 409,
     code: "nothing_to_restore",
-    when: "The feature is already as it was before the edit.",
+    when: "The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
   },
   {
     status: 412,

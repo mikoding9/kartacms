@@ -19,6 +19,7 @@
  *   collection) cannot be reshaped: `load` says so and the editor stays empty.
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
+import type { TerraDrawSessionUndoRedo as SessionUndoRedo } from "terra-draw";
 import type { Geometry, Position } from "../api/types.ts";
 import { MAP_HIGHLIGHT } from "../brand/colors.ts";
 import type { BBox } from "./highlight.ts";
@@ -254,6 +255,17 @@ export interface EditorOptions {
   onState?: (state: EditorState) => void;
 }
 
+/** What terra-draw's session undo uses of the drawing. */
+type SessionUses =
+  | "on"
+  | "off"
+  | "getModeState"
+  | "hasFeature"
+  | "getSnapshot"
+  | "getSnapshotFeature"
+  | "removeFeatures"
+  | "addFeatures";
+
 const COLOR = MAP_HIGHLIGHT as `#${string}`;
 const WHITE = "#ffffff" as const;
 
@@ -286,6 +298,38 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
     }
   }
   const drawing = new DrawingSteps();
+  /**
+   * The finished changes. terra-draw keeps shapes as they were, also whether they
+   * were selected; one put back like that only looks selected, and taking it away
+   * again ends the drawing in progress. So they are kept unselected, and `step`
+   * selects the one put back.
+   */
+  class FinishedChanges extends TerraDrawSessionUndoRedo {
+    /** The shape the last step put back. */
+    restored: string | number | null = null;
+    override register(options: Parameters<SessionUndoRedo["register"]>[0]) {
+      const { draw: target } = options;
+      const view: Pick<typeof target, SessionUses> = {
+        on: (event, callback) => target.on(event, callback),
+        off: (event, callback) => target.off(event, callback),
+        getModeState: () => target.getModeState(),
+        hasFeature: (id) => target.hasFeature(id),
+        getSnapshot: () => target.getSnapshot(),
+        getSnapshotFeature: (id) => {
+          const feature = target.getSnapshotFeature(id);
+          if (feature) delete feature.properties.selected;
+          return feature;
+        },
+        removeFeatures: (ids) => target.removeFeatures(ids),
+        addFeatures: (features) => {
+          this.restored = features[0]?.id ?? null;
+          return target.addFeatures(features);
+        },
+      };
+      super.register({ ...options, draw: view as typeof target });
+    }
+  }
+  const finished = new FinishedChanges();
   const reshape = {
     feature: {
       draggable: true,
@@ -294,7 +338,7 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
   };
   const draw = new TerraDraw({
     adapter: new adapterModule.TerraDrawMapLibreGLAdapter({ map, prefixId: "karta-edit" }),
-    undoRedo: { modeLevel: drawing, sessionLevel: new TerraDrawSessionUndoRedo() },
+    undoRedo: { modeLevel: drawing, sessionLevel: finished },
     modes: [
       new TerraDrawSelectMode({
         flags: {
@@ -363,21 +407,40 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
     options.onChange(geometry, key !== loaded);
   };
 
+  /**
+   * terra-draw keeps the points of a drawing and the finished changes apart, and
+   * undoes the points first. This counts the finished changes undone after all
+   * points of a drawing were: they come back before the points do.
+   */
+  let undoneSince = 0;
+  const undo = (): boolean => {
+    const points = drawing.canUndo();
+    const pending = drawing.canRedo();
+    if (!draw.undo()) return false;
+    undoneSince = points || !pending ? 0 : undoneSince + 1;
+    return true;
+  };
+  const redo = (): boolean => {
+    if (drawing.canRedo() && !(undoneSince > 0 && finished.canRedo())) return drawing.redo();
+    undoneSince = Math.max(0, undoneSince - 1);
+    return finished.redo();
+  };
+
   /** Undoes or redoes one step, and leaves the shape it changed selected as before. */
   const step = (move: () => boolean): boolean => {
     if (stopped) return false;
     const before = selected;
     let moved = false;
+    finished.restored = null;
     // terra-draw takes a shape away and puts it back: only the result is told.
     loading = true;
     try {
       moved = move();
       // A drawing that replaced the old shape is two steps for terra-draw, one here.
       if (moved && !collect && shapes().length > 1) move();
-      const now = shapes();
-      // A shape put back from when it was selected only looks selected.
-      const marked = now.find((s) => s.properties.selected && s.id !== selected)?.id;
-      let target = marked;
+      // Another mode would forget the points that can still come back.
+      const now = drawing.canRedo() ? [] : shapes();
+      let target = now.find((s) => s.id === finished.restored)?.id;
       if (target === undefined && selected === null && draw.getMode() === "select") {
         target = (now.length === 1 ? now[0] : now.find((s) => s.id === before))?.id;
       }
@@ -462,6 +525,7 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
         loading = false;
         // The geometry as loaded is where undo ends.
         draw.clearUndoRedoHistory();
+        undoneSince = 0;
         last = JSON.stringify(current());
         loaded = last;
         state();
@@ -478,9 +542,8 @@ export async function startEditor(map: MapLibreMap, options: EditorOptions): Pro
       state();
       return true;
     },
-    undo: () => step(() => draw.undo()),
-    // The drawing's own steps are always newer than those of finished changes.
-    redo: () => step(() => (drawing.canRedo() ? drawing.redo() : draw.redo())),
+    undo: () => step(undo),
+    redo: () => step(redo),
     stop() {
       if (stopped) return;
       stopped = true;

@@ -166,26 +166,28 @@ export function EditableMap({
   useEffect(() => {
     if (!canDraw) return;
     let pressed = false;
-    const down = () => {
-      pressed = true;
+    // From the buttons themselves: a release outside the window is never heard, but
+    // the next move says it. A menu or another window takes the release for good.
+    const track = (event: PointerEvent) => {
+      pressed = event.buttons !== 0;
     };
-    const up = () => {
+    const released = () => {
       pressed = false;
     };
+    const pointer = ["pointerdown", "pointermove", "pointerup"] as const;
+    const over = ["pointercancel", "contextmenu", "blur"] as const;
     const onKeyDown = (event: KeyboardEvent) => {
       const move = historyKey(event);
       // Not in the middle of a drag: the shape under the pointer would be swapped.
       if (!move || pressed || event.defaultPrevented || keepsKeys(event.target)) return;
       if (editorRef.current?.[move]()) event.preventDefault();
     };
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
+    for (const type of pointer) window.addEventListener(type, track, true);
+    for (const type of over) window.addEventListener(type, released, true);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", up, true);
+      for (const type of pointer) window.removeEventListener(type, track, true);
+      for (const type of over) window.removeEventListener(type, released, true);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [canDraw]);

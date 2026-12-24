@@ -384,7 +384,7 @@ Reason: the logic existed only in TypeScript. Reimplementing it in Python would 
 - Only the allowed GDAL drivers may open an upload. VRT and other drivers that can reference other files or URLs are refused, network access is off for these runs, and each run has a timeout.
 - A file with several vector tables becomes one layer per table, from one job.
 - The source SRID is kept; the tile engine transforms the tile envelope. A table without a CRS fails the job with a clear error, except GeoJSON, which is WGS84 by definition.
-- Tables in `karta_data` are named from the cleaned file or table name plus a short suffix, for example `rivers_3f9a`.
+- Tables in `karta_data` are named from the cleaned file or table name plus a suffix of 12 hex characters, for example `rivers_3f9a51c07be2`. No name is used twice, so the edit history can tell a table by it ([D-181](#d-181)).
 
 Reason: GDAL opens almost anything, including formats that read other local files or fetch URLs. Users who query the database directly should still recognise the tables.
 

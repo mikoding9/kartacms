@@ -16,7 +16,7 @@
  *   within their read rule, judged by today's rule on the logged values. What
  *   they may not see is answered as if it did not exist.
  */
-import { attributeKind } from "@karta/job-types/row-rule";
+import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import { and, desc, eq, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
@@ -65,9 +65,15 @@ export interface EditJson {
   createdAt: string;
   before: LoggedFeature | null;
   after: LoggedFeature | null;
-  /** The edit was made in the layer's present data, so it can be undone (D-181). */
-  restorable: boolean;
+  /** Why the edit can't be undone (D-181); null when it was made in the layer's present data. */
+  restoreBlock: RestoreBlock | null;
 }
+
+/**
+ * Why no restore fits an edit: it was logged before the log held what a
+ * restore needs; its table was replaced; or features have other ids since.
+ */
+export type RestoreBlock = "edit_too_old" | "data_replaced" | "feature_id_changed";
 
 /** An edit in a feature's own history: who made it is a name, without the address. */
 export type FeatureEditJson = Omit<EditJson, "user"> & {
@@ -89,7 +95,7 @@ export interface RestorePlan {
   action: "update" | "insert" | "delete";
   /** Later edits of the feature, undone with this one. */
   laterEdits: number;
-  /** Fields of that state that the layer no longer has, or whose type changed. */
+  /** What doesn't come back: fields gone or of another type, and columns the log never held. */
   leftOut: string[];
   /** The feature's etag now, for If-Match; null when it is gone. */
   etag: string | null;
@@ -121,15 +127,30 @@ export interface EditHistory {
 const editNotFound = (id: string) =>
   new ApiError(404, "edit_not_found", `No edit with id ${id} in this layer's history.`);
 
-const dataReplaced = () =>
+const BLOCK_MESSAGES: Record<RestoreBlock, string> = {
+  edit_too_old: "This edit was made before edits could be restored.",
+  data_replaced: "The layer's data was replaced after this edit, so it can't be restored.",
+  feature_id_changed:
+    "The layer's feature id was changed after this edit, so it can't be restored.",
+};
+
+const blocked = (block: RestoreBlock) => new ApiError(409, block, BLOCK_MESSAGES[block]);
+
+const sridChanged = () =>
   new ApiError(
     409,
-    "data_replaced",
-    "The layer's data was replaced after this edit, so it can't be restored.",
+    "srid_changed",
+    "The layer's coordinate system was changed after this edit, so it can't be restored.",
   );
 
-const nothingToRestore = () =>
-  new ApiError(409, "nothing_to_restore", "The feature is already as it was before this edit.");
+const nothingToRestore = (leftOut: readonly string[] = []) =>
+  new ApiError(
+    409,
+    "nothing_to_restore",
+    leftOut.length > 0
+      ? `Nothing to restore: the layer can't take back ${leftOut.join(", ")}, and the rest is already as it was before this edit.`
+      : "The feature is already as it was before this edit.",
+  );
 
 /** The edit log cursor: the newest row's (created_at as text, id). */
 function encodeEditCursor(createdAt: string, id: string): string {
@@ -171,6 +192,15 @@ function sameDataSql(sourceTable: string | null, idColumn: string): SQL<boolean>
     and coalesce(${e.before}, ${e.after}) -> 'properties' ->> ${idColumn}::text = ${e.featureId}, false)`;
 }
 
+/** Why an edit can't be restored; null when `sameDataSql` holds. */
+function restoreBlockSql(sourceTable: string | null, idColumn: string): SQL<RestoreBlock | null> {
+  return sql<RestoreBlock | null>`case
+    when ${sameDataSql(sourceTable, idColumn)} then null
+    when ${e.sourceTable} is null then 'edit_too_old'
+    when ${e.sourceTable} is distinct from ${sourceTable}::text then 'data_replaced'
+    else 'feature_id_changed' end`;
+}
+
 /** These properties of a logged state as a row of the layer's table. */
 function loggedRecord(t: WriteTarget, state: SQL, names: readonly string[]): SQL {
   return sql`jsonb_populate_record(null::${t.table}, (
@@ -179,20 +209,47 @@ function loggedRecord(t: WriteTarget, state: SQL, names: readonly string[]): SQL
     where jsonb_exists(${JSON.stringify(names)}::jsonb, p.key)))`;
 }
 
+/**
+ * Whether a state an edit holds is within a rule: judged on the logged values,
+ * and for an area on the logged geometry. Only `before` has the table's own;
+ * for `after` the GeoJSON is brought to the layer's SRID. Without a geometry an
+ * area answers null, as for a row, and null is outside.
+ */
+function withinSql(t: WriteTarget, rule: RowRule | null, which: "before" | "after"): SQL {
+  if (!rule) return sql`true`;
+  const state = which === "before" ? sql`${e.before}` : sql`${e.after}`;
+  const names = [...ruleAttributes(rule)];
+  const geometry =
+    which === "before"
+      ? sql`${e.beforeGeometry}::geometry`
+      : sql`case when jsonb_typeof(${state} -> 'geometry') = 'object'
+          then ST_SetSRID(ST_GeomFromGeoJSON(${state} -> 'geometry'), 4326) end`;
+  const row = sql.join(
+    [
+      ...names.map((name) => sql`r.${sql.identifier(name)}`),
+      sql`ST_Transform(${geometry}, ${t.src.srid}::integer) as ${sql.identifier(t.src.geometryColumn)}`,
+    ],
+    sql`, `,
+  );
+  return sql`coalesce((select ${compileRowRule(rule, t.layer)}
+    from (select ${row} from ${loggedRecord(t, state, names)} as r) as t), false)`;
+}
+
 /** Whether every state an edit holds is within the caller's read rule. */
 function visibleSql(t: WriteTarget): SQL {
   const rule = t.readRule;
   if (!rule) return sql`true`;
-  const names = [...ruleAttributes(rule)];
-  const readable = (state: SQL) => sql`(${state} is null or coalesce((
-    select ${compileRowRule(rule, t.layer)} from ${loggedRecord(t, state, names)} as t), false))`;
   // A case, so an edit of other data is never read with this table's types.
   return sql`case when ${sameDataSql(t.layer.sourceTable, t.id.column)}
-    then ${readable(sql`${e.before}`)} and ${readable(sql`${e.after}`)} else false end`;
+    then (${e.before} is null or ${withinSql(t, rule, "before")})
+      and (${e.after} is null or ${withinSql(t, rule, "after")}) else false end`;
 }
 
-/** A data exception: a logged value that a column no longer takes. */
-const misfit = (error: unknown) => /^2[23]/.test(pgError(error)?.code ?? "");
+/**
+ * A logged value that a column no longer takes: a cast's data exception, or
+ * what a domain refuses (its check, its not null).
+ */
+const misfit = (error: unknown) => /^(22...|23502|23514)$/.test(pgError(error)?.code ?? "");
 
 /**
  * For a caller under a rule whose column has another type since: an edit that
@@ -204,7 +261,12 @@ const unjudged = (editId: string) => (error: unknown) => {
 
 export function createEditHistory(db: Db, tools: EditTools, dataSchema: string): EditHistory {
   /** One page of edits, newest first. */
-  async function page(tx: Db | Tx, where: SQL | undefined, restorable: SQL<boolean>, p: EditPage) {
+  async function page(
+    tx: Db | Tx,
+    where: SQL | undefined,
+    block: SQL<RestoreBlock | null>,
+    p: EditPage,
+  ) {
     let after: SQL | undefined;
     if (p.cursor !== undefined) {
       const cursor = decodeEditCursor(p.cursor);
@@ -222,7 +284,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         at: sql<string>`${e.createdAt}::text`,
         before: e.before,
         after: e.after,
-        restorable,
+        restoreBlock: block,
         userId: schema.users.id,
         userName: schema.users.name,
         userEmail: schema.users.email,
@@ -247,7 +309,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
           createdAt: r.createdAt.toISOString(),
           before: (r.before ?? null) as LoggedFeature | null,
           after: (r.after ?? null) as LoggedFeature | null,
-          restorable: r.restorable,
+          restoreBlock: r.restoreBlock,
         }),
       ),
       next: rows.length > p.limit && last ? encodeEditCursor(last.at, last.id) : null,
@@ -269,20 +331,43 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
     and(eq(e.layerId, t.layer.id), eq(e.featureId, featureId));
 
   /**
-   * Whether the caller may know that a feature they read no row of is gone.
-   * Under a row rule only for one they deleted themselves: otherwise it may
-   * also have been moved out of their rows, and telling the two apart would
-   * say that it still exists.
+   * What the caller may do about a feature they read no row of.
+   * - `unknown`: they may not know that it is gone. Under a read rule that is
+   *   all but one they deleted themselves: otherwise it may also have been moved
+   *   out of their rows, and telling the two apart would say that it exists.
+   * - `locked`: its last state was outside the rows they may edit, as for a row
+   *   that is still there.
    */
-  async function mayKnowGone(tx: Tx, t: WriteTarget, user: EditUser, featureId: string) {
-    if (!t.readRule) return true;
+  async function goneAccess(
+    tx: Tx,
+    t: WriteTarget,
+    user: EditUser,
+    featureId: string,
+  ): Promise<"unknown" | "locked" | "open"> {
+    if (!t.readRule && !t.writeRule) return "open";
     const [latest] = await tx
-      .select({ action: e.action, userId: e.userId, visible: sql<boolean>`${visibleSql(t)}` })
+      .select({
+        action: e.action,
+        userId: e.userId,
+        visible: sql<boolean>`${visibleSql(t)}`,
+        editable: sql<boolean>`case when ${e.after} is null
+          then ${withinSql(t, t.writeRule, "before")} else ${withinSql(t, t.writeRule, "after")} end`,
+      })
       .from(e)
-      .where(ofFeature(t, featureId))
+      .where(and(ofFeature(t, featureId), sameDataSql(t.layer.sourceTable, t.id.column)))
       .orderBy(desc(e.createdAt), desc(e.id))
       .limit(1);
-    return latest?.action === "delete" && latest.userId === user.id && latest.visible;
+    if (!latest) return "unknown";
+    const own = latest.action === "delete" && latest.userId === user.id && latest.visible;
+    if (t.readRule && !own) return "unknown";
+    return latest.editable ? "open" : "locked";
+  }
+
+  /** The refusals of `goneAccess` for a restore. */
+  async function checkGone(tx: Tx, t: WriteTarget, user: EditUser, featureId: string) {
+    const access = await goneAccess(tx, t, user, featureId);
+    if (access === "unknown") throw conflict(null);
+    if (access === "locked") throw notEditable();
   }
 
   /**
@@ -296,13 +381,14 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
             id: e.id,
             featureId: e.featureId,
             hasBefore: sql<boolean>`${e.before} is not null`,
-            sameData: sameDataSql(t.layer.sourceTable, t.id.column),
+            block: restoreBlockSql(t.layer.sourceTable, t.id.column),
+            srid: sql<number | null>`ST_SRID(${e.beforeGeometry}::geometry)`,
           })
           .from(e)
           .where(and(eq(e.id, editId), eq(e.layerId, t.layer.id)))
       : [];
     if (!edit) throw editNotFound(editId);
-    if (!edit.sameData) throw t.readRule ? editNotFound(editId) : dataReplaced();
+    if (edit.block) throw t.readRule ? editNotFound(editId) : blocked(edit.block);
     if (t.readRule) {
       const seen = await tx
         .select({ id: e.id })
@@ -311,7 +397,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
       if (seen.length === 0) throw editNotFound(editId);
     }
     const key = parseKey(t.id.kind, edit.featureId);
-    if (key === undefined) throw dataReplaced();
+    if (key === undefined) throw blocked("feature_id_changed");
     const row = await currentRow(tx, t, key);
     return { edit, key, row };
   }
@@ -320,13 +406,28 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
    * Which fields of the state before the edit can go back, and which are left
    * out: those the layer no longer has, and those whose column now takes the
    * value differently or not at all. For a feature that is brought back, also
-   * the binary columns, which no attribute list and no log ever holds.
+   * the table's columns that the layer doesn't know (binary ones, and those
+   * added since its last refresh): no log ever held them.
+   *
+   * Neither has the columns PostgreSQL fills itself: a generated one follows
+   * from the others, and an identity one can't change on a row that is there.
    */
   async function fields(tx: Tx, t: WriteTarget, editId: string, back: boolean) {
     const { rows } = await tx.execute<{ name: string }>(sql`
       select jsonb_object_keys(${e.before} -> 'properties') as name from ${e} where ${e.id} = ${editId}
     `);
-    const names = rows.map((r) => r.name).filter((name) => name !== t.id.column);
+    const table = await tx.execute<{ name: string; filled: boolean; generated: boolean }>(sql`
+      select a.attname as name, a.attgenerated <> '' as generated,
+        a.attgenerated <> '' or (a.attidentity = 'a' and not ${back}::boolean) as filled
+      from pg_attribute a
+      where a.attrelid = to_regclass(format('%I.%I', ${t.layer.sourceSchema}::text, ${t.layer.sourceTable}::text))
+        and a.attnum > 0 and not a.attisdropped
+      order by a.attnum
+    `);
+    const filled = new Set(table.rows.filter((c) => c.filled).map((c) => c.name));
+    const names = rows
+      .map((r) => r.name)
+      .filter((name) => name !== t.id.column && !filled.has(name));
     const types = new Map(
       t.layer.attributes
         .filter((a) => a.name !== t.layer.geometryColumn)
@@ -371,16 +472,31 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
     const kept = known.filter((_, i) => fits[i]);
     const leftOut = names.filter((name) => !kept.includes(name));
     if (back) {
-      const unlogged = await tx.execute<{ name: string }>(sql`
-        select a.attname as name from pg_attribute a join pg_type y on y.oid = a.atttypid
-        where a.attrelid = to_regclass(format('%I.%I', ${t.layer.sourceSchema}::text, ${t.layer.sourceTable}::text))
-          and a.attnum > 0 and not a.attisdropped and a.attname <> ${t.src.geometryColumn}
-          and y.typname in ('bytea', 'geometry', 'geography', 'raster')
-        order by a.attnum
-      `);
-      leftOut.push(...unlogged.rows.map((r) => r.name));
+      const held = new Set([...names, t.id.column, t.src.geometryColumn]);
+      leftOut.push(...table.rows.filter((c) => !c.filled && !held.has(c.name)).map((c) => c.name));
     }
-    return { kept, leftOut };
+    const idGenerated = table.rows.some((c) => c.generated && c.name === t.id.column);
+    return { kept, leftOut, idGenerated };
+  }
+
+  /** Whether the feature already holds these fields and the geometry of that state. */
+  async function unchanged(
+    tx: Tx,
+    t: WriteTarget,
+    editId: string,
+    key: string,
+    kept: readonly string[],
+  ): Promise<boolean> {
+    const geom = sql.identifier(t.src.geometryColumn);
+    // As text, like the etag: not every type can be compared.
+    const row = (from: SQL, geometry: SQL) =>
+      sql`row(${sql.join([...kept.map((n) => sql`${from}.${sql.identifier(n)}`), geometry], sql`, `)})::text`;
+    const { rows } = await tx.execute<{ same: boolean }>(sql`
+      select ${row(sql`t`, sql`t.${geom}`)} = ${row(sql`r`, sql`${e.beforeGeometry}::geometry`)} as same
+      from ${t.table} t, ${e}, lateral ${loggedRecord(t, sql`${e.before}`, kept)} as r
+      where ${e.id} = ${editId} and t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
+    `);
+    return rows[0]?.same === true;
   }
 
   return {
@@ -390,8 +506,10 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         : [];
       if (!layer) throw layerNotFound(layerId);
       const id = structuralEditBlock(layer, dataSchema) ? undefined : featureIdInfo(layer);
-      const restorable = id ? sameDataSql(layer.sourceTable, id.column) : sql<boolean>`false`;
-      return page(db, eq(e.layerId, layer.id), restorable, p);
+      const block = id
+        ? restoreBlockSql(layer.sourceTable, id.column)
+        : sql<RestoreBlock>`'feature_id_changed'`;
+      return page(db, eq(e.layerId, layer.id), block, p);
     },
 
     async itemEdits(user, layerId, fid, p) {
@@ -404,9 +522,13 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         const same = sameDataSql(t.layer.sourceTable, t.id.column);
         try {
           const result = await tx.transaction(async (sp) => {
-            if (!row && !(await mayKnowGone(sp, t, user, featureId))) throw itemNotFound(fid);
+            if (!row) {
+              const access = await goneAccess(sp, t, user, featureId);
+              if (access === "unknown") throw itemNotFound(fid);
+              if (access === "locked") throw notEditable();
+            }
             // Under an id used before a replace is another feature.
-            return page(sp, and(ofFeature(t, featureId), same, visibleSql(t)), same, p);
+            return page(sp, and(ofFeature(t, featureId), same, visibleSql(t)), sql`null`, p);
           });
           if (!row && result.edits.length === 0 && p.cursor === undefined) throw itemNotFound(fid);
           // Only what the layer still shows: a field taken off it is not told here.
@@ -438,10 +560,11 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
     async restorePlan(user, layerId, editId) {
       const plan = db.transaction(async (tx): Promise<RestorePlan> => {
         const t = await tools.target(tx, user, layerId, "preview");
-        const { edit, row } = await find(tx, t, editId);
+        const { edit, key, row } = await find(tx, t, editId);
         if (row && !row.mayEdit) throw notEditable();
-        if (!row && !(await mayKnowGone(tx, t, user, edit.featureId))) throw conflict(null);
+        if (!row) await checkGone(tx, t, user, edit.featureId);
         if (!row && !edit.hasBefore) throw nothingToRestore();
+        if (edit.srid !== null && edit.srid !== t.src.srid) throw sridChanged();
         const [later] = await tx
           .select({ n: sql<number>`count(*)::integer` })
           .from(e)
@@ -452,7 +575,14 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
               visibleSql(t),
             ),
           );
-        const leftOut = edit.hasBefore ? (await fields(tx, t, edit.id, !row)).leftOut : [];
+        let leftOut: string[] = [];
+        if (edit.hasBefore) {
+          const found = await fields(tx, t, edit.id, !row);
+          leftOut = found.leftOut;
+          if (row && (await unchanged(tx, t, edit.id, key, found.kept))) {
+            throw nothingToRestore(leftOut);
+          }
+        }
         return {
           featureId: edit.featureId,
           action: !edit.hasBefore ? "delete" : row ? "update" : "insert",
@@ -473,7 +603,8 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         // The caller decided on what they saw: anything else is a conflict.
         if (row && (seen === "gone" || seen.etag !== row.item.etag)) throw conflict(row.item);
         if (!row && seen !== "gone") throw conflict(null);
-        if (!row && !(await mayKnowGone(tx, t, user, edit.featureId))) throw conflict(null);
+        if (!row) await checkGone(tx, t, user, edit.featureId);
+        if (edit.srid !== null && edit.srid !== t.src.srid) throw sridChanged();
 
         const id = sql.identifier(t.id.column);
         const where = sql`t.${id} = ${keyParam(t.id.kind, key)}
@@ -492,10 +623,11 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
           return { item: null, featureId: edit.featureId, leftOut: [], ...done };
         }
 
-        const { kept, leftOut } = await fields(tx, t, edit.id, !row);
+        const { kept, leftOut, idGenerated } = await fields(tx, t, edit.id, !row);
         const columns = kept.map((name) => sql.identifier(name));
         const geom = sql.identifier(t.src.geometryColumn);
         const logged = loggedRecord(t, sql`${e.before}`, row ? kept : [...kept, t.id.column]);
+        const inserted = idGenerated ? columns : [id, ...columns];
         const from = sql`${e}, lateral ${logged} as r`;
         type Written = {
           before: string | null;
@@ -529,14 +661,10 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
             `
                 : // The id is the one it had, also where the table makes them itself.
                   sql`
-              insert into ${t.table} as t (${sql.join([id, ...columns, geom], sql`, `)})
+              insert into ${t.table} as t (${sql.join([...inserted, geom], sql`, `)})
               overriding system value
               select ${sql.join(
-                [
-                  sql`r.${id}`,
-                  ...columns.map((c) => sql`r.${c}`),
-                  sql`${e.beforeGeometry}::geometry`,
-                ],
+                [...inserted.map((c) => sql`r.${c}`), sql`${e.beforeGeometry}::geometry`],
                 sql`, `,
               )}
               from ${from} where ${e.id} = ${edit.id}
@@ -556,7 +684,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
         }
         if (!written) throw conflict((await currentRow(tx, t, key))?.item ?? null);
         if (!written.in_scope) throw outOfScope();
-        if (written.same) throw nothingToRestore();
+        if (written.same) throw nothingToRestore(leftOut);
         const done = await tools.finish(tx, t, user, {
           action: row ? "update" : "insert",
           before:

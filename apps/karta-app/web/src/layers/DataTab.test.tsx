@@ -746,7 +746,7 @@ describe("DataTab", () => {
         createdAt: "2026-12-20T10:00:00Z",
         before: feature("Before"),
         after: feature("Place 2"),
-        restorable: true,
+        restoreBlock: null,
       };
       const RESTORE = `/api/layers/${layer.id}/edits/e1/restore`;
       const now = () => item(2, { properties: { name, gid: 2, open: true, tags: null } });

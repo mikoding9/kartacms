@@ -23,6 +23,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -587,6 +588,7 @@ def test_same_job_gets_the_same_table_name(env: Env) -> None:
     env.q("UPDATE karta.uploads SET status = 'uploaded', error = NULL WHERE id = %s", upload_id)
     second = env.ingest(upload_id, job_id)
     assert second["tables"] == [vector_ingest.table_name("districts", job_id, 0)]
+    assert re.fullmatch(r"districts_[0-9a-f]{12}", second["tables"][0])
 
 
 def test_cancelled_before_start_does_nothing(env: Env) -> None:

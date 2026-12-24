@@ -4622,9 +4622,21 @@
                             ],
                             "description": "Null for a delete."
                           },
-                          "restorable": {
-                            "type": "boolean",
-                            "description": "Whether the feature can be put back to how it was before this edit (D-181): false when the layer's data was replaced since, or its feature id column changed."
+                          "restoreBlock": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "edit_too_old",
+                                  "data_replaced",
+                                  "feature_id_changed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null when the feature can be put back to how it was before this edit (D-181). Otherwise why not: the edit was made before edits could be restored, the layer's data was replaced since, or its feature id column changed."
                           }
                         },
                         "required": [
@@ -4635,7 +4647,7 @@
                           "createdAt",
                           "before",
                           "after",
-                          "restorable"
+                          "restoreBlock"
                         ]
                       }
                     },
@@ -4767,7 +4779,7 @@
                       "items": {
                         "type": "string"
                       },
-                      "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, binary columns, which the history doesn't hold."
+                      "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold."
                     },
                     "etag": {
                       "description": "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",
@@ -4819,7 +4831,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restorable` is false).\n\n`nothing_to_restore`: The feature is already as it was before the edit.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4953,7 +4965,7 @@
                       "items": {
                         "type": "string"
                       },
-                      "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, binary columns, which the history doesn't hold."
+                      "description": "Fields that don't come back: the layer no longer has them, or their type changed; and, for a deleted feature, the table's columns that the layer doesn't show, which the history doesn't hold."
                     }
                   },
                   "required": [
@@ -5006,7 +5018,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restorable` is false).\n\n`nothing_to_restore`: The feature is already as it was before the edit.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6970,9 +6982,21 @@
                             ],
                             "description": "Null for a delete."
                           },
-                          "restorable": {
-                            "type": "boolean",
-                            "description": "Whether the feature can be put back to how it was before this edit (D-181): false when the layer's data was replaced since, or its feature id column changed."
+                          "restoreBlock": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "edit_too_old",
+                                  "data_replaced",
+                                  "feature_id_changed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null when the feature can be put back to how it was before this edit (D-181). Otherwise why not: the edit was made before edits could be restored, the layer's data was replaced since, or its feature id column changed."
                           }
                         },
                         "required": [
@@ -6983,7 +7007,7 @@
                           "createdAt",
                           "before",
                           "after",
-                          "restorable"
+                          "restoreBlock"
                         ]
                       }
                     },

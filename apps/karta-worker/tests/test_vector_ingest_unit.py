@@ -26,8 +26,8 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
         ("___", "layer"),
         ("", "layer"),
         ("道路", "layer"),
-        ("a" * 80, "a" * 58),
-        ("x" * 57 + "-y", "x" * 57),
+        ("a" * 80, "a" * 50),
+        ("x" * 49 + "-y", "x" * 49),
     ],
 )
 def test_clean_name(text: str, expected: str) -> None:
@@ -37,12 +37,21 @@ def test_clean_name(text: str, expected: str) -> None:
 def test_table_name_is_deterministic_and_valid() -> None:
     name = vi.table_name("Rivers of Java", JOB, 0)
     assert name == vi.table_name("Rivers of Java", JOB, 0)
-    assert re.fullmatch(r"rivers_of_java_[0-9a-f]{4}", name)
+    assert re.fullmatch(r"rivers_of_java_[0-9a-f]{12}", name)
     assert vi.table_name("Rivers of Java", JOB, 1) != name
     assert vi.table_name("Rivers of Java", JOB, 0, attempt=1) != name
     long = vi.table_name("é" * 100 + "z" * 100, JOB, 3)
     assert NAME.match(long)
     assert len(long) <= 63
+
+
+def test_table_names_never_repeat() -> None:
+    """The edit history tells a table's data by its name (D-181): 4 hex repeated soon."""
+    jobs = [str(uuid.UUID(int=n)) for n in range(20_000)]
+    names = {vi.table_name("rivers", job, 0) for job in jobs}
+    assert len(names) == len(jobs)
+    # Nor is one a name from before, with 4.
+    assert not any(re.search(r"_[0-9a-f]{4}$", name) for name in names)
 
 
 @pytest.mark.parametrize(

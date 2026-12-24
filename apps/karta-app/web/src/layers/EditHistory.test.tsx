@@ -27,7 +27,7 @@ function edit(overrides: Partial<FeatureEdit>): FeatureEdit {
     createdAt: "2026-12-20T10:00:00Z",
     before: feature(7, { name: "Old", population: 10 }),
     after: feature(7, { name: "New", population: 10 }),
-    restorable: true,
+    restoreBlock: null,
     ...overrides,
   };
 }
@@ -221,12 +221,26 @@ describe("Edit history", () => {
 
     it("isn't offered for replaced data, or without write", async () => {
       renderHistory({
-        [`GET ${PATH}`]: { body: { edits: [edit({ restorable: false })], next: null } },
+        [`GET ${PATH}`]: {
+          body: {
+            edits: [
+              edit({ restoreBlock: "data_replaced" }),
+              edit({ id: "old", featureId: "6", restoreBlock: "edit_too_old" }),
+            ],
+            next: null,
+          },
+        },
       });
       const row = await (await card()).findByRole("row", { name: "Changed feature 7" });
       expect(within(row).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
       await userEvent.click(within(row).getByRole("button", { name: "Show changes" }));
       expect(screen.getByText(/data was replaced after this edit/)).toBeInTheDocument();
+      const old = screen.getByRole("row", { name: "Changed feature 6" });
+      expect(within(old).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+      await userEvent.click(within(old).getByRole("button", { name: "Show changes" }));
+      expect(
+        screen.getByText("This edit was made before edits could be restored."),
+      ).toBeInTheDocument();
     });
 
     it("isn't offered to who can't edit the layer", async () => {

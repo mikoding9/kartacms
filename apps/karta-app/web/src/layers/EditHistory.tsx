@@ -19,6 +19,7 @@ import {
   editsUrl,
   type FeatureEdit,
   type FeatureEditsPage,
+  RESTORE_BLOCK_REASON,
   restoredMessage,
 } from "./edits.ts";
 import { RestoreDialog } from "./RestoreDialog.tsx";
@@ -98,7 +99,9 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id" | "canEdit" | "
                   key={edit.id}
                   edit={edit}
                   onRestore={
-                    layer.canEdit && edit.restorable ? () => setRestoring(edit) : undefined
+                    layer.canEdit && edit.restoreBlock === null
+                      ? () => setRestoring(edit)
+                      : undefined
                   }
                 />
               ))}
@@ -177,10 +180,8 @@ function EditRow({ edit, onRestore }: { edit: FeatureEdit; onRestore: (() => voi
           <td />
           <td colSpan={5} className="space-y-2 pb-3">
             <EditChanges edit={edit} />
-            {!edit.restorable && (
-              <p className="text-xs text-neutral-500">
-                The layer's data was replaced after this edit, so it can't be restored.
-              </p>
+            {edit.restoreBlock && (
+              <p className="text-xs text-neutral-500">{RESTORE_BLOCK_REASON[edit.restoreBlock]}</p>
             )}
           </td>
         </tr>

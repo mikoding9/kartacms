@@ -150,7 +150,7 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
     });
     const third = await rowText(table, 1);
     const [, , oldest] = await log(id);
-    expect(oldest).toMatchObject({ restorable: true, action: "update" });
+    expect(oldest).toMatchObject({ restoreBlock: null, action: "update" });
 
     const plan = await planOf(id, oldest.id);
     expect(plan.body).toMatchObject({
@@ -334,6 +334,108 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
     expect(JSON.stringify(own.body)).not.toContain("region");
   });
 
+  it("leaves the columns PostgreSQL fills itself to PostgreSQL", async () => {
+    const { id, table } = await layer(
+      `name text, cap integer, twice integer generated always as (cap * 2) stored,
+       num integer generated always as identity, geom geometry(Point, 4326)`,
+      "insert into $T (name, cap) values ('a', 1), ('b', 2);",
+    );
+    const first = await rowText(table, 1);
+    await patch(id, 1, { properties: { name: "c", cap: 5 } });
+    const changed = await restore(id, (await log(id))[0].id);
+    expect(changed).toMatchObject({ status: 200, body: { leftOut: [] } });
+    expect(await rowText(table, 1)).toBe(first);
+    await remove(id, 1);
+    expect(await restore(id, (await log(id))[0].id)).toMatchObject({
+      status: 200,
+      body: { leftOut: [] },
+    });
+    expect(await rowText(table, 1)).toBe(first);
+  });
+
+  it("names a column the layer doesn't know when a deleted feature comes back", async () => {
+    const { id, table } = await schools();
+    await testDb.query(
+      "karta_worker",
+      `alter table karta_data.${table} add column extra text default 'precious',
+         add column size integer generated always as (capacity * 2) stored`,
+    );
+    await remove(id, 1);
+    const [edit] = await log(id);
+    expect((await planOf(id, edit.id)).body.leftOut).toEqual(["extra"]);
+    expect((await restore(id, edit.id)).body.leftOut).toEqual(["extra"]);
+  });
+
+  it("says that all an edit changed is gone from the layer", async () => {
+    const { id, table } = await schools();
+    await patch(id, 1, { properties: { capacity: 7 } });
+    const [edit] = await log(id);
+    await testDb.query("karta_worker", `alter table karta_data.${table} drop column capacity`);
+    await send(`/layers/${id}/refresh`, { method: "POST", body: {} });
+    const message =
+      "Nothing to restore: the layer can't take back capacity, and the rest is already as it was before this edit.";
+    const refusal = { status: 409, body: { error: "nothing_to_restore", message } };
+    expect(await planOf(id, edit.id)).toMatchObject(refusal);
+    const seen = { "if-match": await etagOf(id, 1) };
+    expect(await restoreWith(id, edit.id, seen)).toMatchObject(refusal);
+  });
+
+  it("refuses in the plan when the coordinate system or the feature id was changed", async () => {
+    const { id, table } = await schools();
+    await patch(id, 1, { properties: { name: "A2" } });
+    const [edit] = await log(id);
+    await testDb.query(
+      "karta_worker",
+      `alter table karta_data.${table} alter column geom type geometry(Point, 3857)
+         using ST_Transform(geom, 3857)`,
+    );
+    await sql("update karta.layers set srid = 3857 where id = $1", [id]);
+    for (const res of [
+      await planOf(id, edit.id),
+      await restoreWith(id, edit.id, { "if-match": await etagOf(id, 1) }),
+    ]) {
+      expect(res).toMatchObject({ status: 409, body: { error: "srid_changed" } });
+    }
+    await sql("update karta.layers set feature_id_column = 'capacity' where id = $1", [id]);
+    expect((await log(id))[0].restoreBlock).toBe("feature_id_changed");
+    expect((await planOf(id, edit.id)).body.error).toBe("feature_id_changed");
+  });
+
+  it("says that an edit is from before restores", async () => {
+    const { id } = await schools();
+    await patch(id, 1, { properties: { name: "A2" } });
+    // As the migration left the log.
+    await sql(
+      "update karta.feature_edits set source_table = null, before_geometry = null where layer_id = $1",
+      [id],
+    );
+    const [edit] = await log(id);
+    expect(edit.restoreBlock).toBe("edit_too_old");
+    expect(await planOf(id, edit.id)).toMatchObject({
+      status: 409,
+      body: {
+        error: "edit_too_old",
+        message: "This edit was made before edits could be restored.",
+      },
+    });
+  });
+
+  it("does not call a broken reference in the table an unknown edit", async () => {
+    const { id, table } = await schools();
+    await patch(id, 1, { properties: { region: "North" } });
+    const [edit] = await log(id);
+    await sql(
+      `create table karta_data.${table}_regions (name text primary key);
+       insert into karta_data.${table}_regions values ('North'), ('East');
+       alter table karta_data.${table} add foreign key (region)
+         references karta_data.${table}_regions (name)`,
+    );
+    const res = await restoreWith(id, edit.id, { "if-match": await etagOf(id, 1) }).catch(
+      () => undefined,
+    );
+    expect(res?.body.error).not.toBe("edit_not_found");
+  });
+
   it("refuses an edit made before the data was replaced", async () => {
     const { id } = await schools();
     const other = await schools();
@@ -344,7 +446,7 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
     await sql("update karta.layers set source_table = $2 where id = $1", [id, other.table]);
     const same = await log(id);
     expect(same).toHaveLength(1);
-    expect(same[0].restorable).toBe(false);
+    expect(same[0].restoreBlock).toBe("data_replaced");
     for (const res of [
       await planOf(id, edit.id),
       await restoreWith(id, edit.id, { "if-match": await etagOf(id, 1) }),
@@ -456,7 +558,7 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
       expect(mine.body.edits[0]).toMatchObject({
         user: { id: ada.id, name: "Ada" },
         before: { properties: { name: "secret", region: "West" } },
-        restorable: true,
+        restoreBlock: null,
       });
       expect(JSON.stringify(mine.body)).not.toContain("East");
       expect(JSON.stringify(mine.body)).not.toContain("@");
@@ -523,6 +625,68 @@ describe.skipIf(!adminUrl)("restoring a feature (integration)", () => {
       expect((await restore(id, mine.body.edits[0].id, wes)).status).toBe(412);
       expect((await restore(id, mine.body.edits[0].id, vic)).status).toBe(200);
       expect(await rowText(table, 1)).toBe(first);
+    });
+
+    const area = (x: number): RowRule => ({
+      op: "intersects",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [x, 52],
+            [x + 1, 52],
+            [x + 1, 53],
+            [x, 53],
+            [x, 52],
+          ],
+        ],
+      },
+    });
+
+    it.each([4326, 25833])("judges an area on the logged geometry (SRID %i)", async (srid) => {
+      const { id, table } = await layer(
+        `name text, geom geometry(Point, ${srid})`,
+        `insert into $T (name, geom) values
+           ('in', ST_Transform('SRID=4326;POINT(13.4 52.5)'::geometry, ${srid})), ('none', null);`,
+      );
+      await givePermission(testDb, editors.id, id, ["read", "write"], area(13));
+      const first = await rowText(table, 1);
+      await patch(id, 1, { properties: { name: "changed" } }, vic);
+      expect((await own(id, 1)).body.edits).toHaveLength(1);
+      await remove(id, 1, vic);
+      expect((await own(id, 1)).body.edits).toHaveLength(2);
+      const [gone, change] = await log(id);
+      expect((await restore(id, gone.id, vic)).status).toBe(200);
+      expect((await restore(id, change.id, vic)).status).toBe(200);
+      expect(await rowText(table, 1)).toBe(first);
+
+      // Moved in from outside, or from no geometry at all: that state stays hidden.
+      const inside = { type: "Point", coordinates: [13.5, 52.5] };
+      await patch(id, 1, { geometry: { type: "Point", coordinates: [20, 52.5] } });
+      await patch(id, 1, { geometry: inside });
+      await patch(id, 2, { geometry: inside });
+      const [fromNone, back, away] = await log(id);
+      for (const edit of [fromNone, back, away]) {
+        expect((await planOf(id, edit.id, vic)).body.error).toBe("edit_not_found");
+      }
+      expect((await own(id, 2)).body.edits).toEqual([]);
+      expect((await own(id, 1)).body.edits).toHaveLength(4);
+    });
+
+    it("tells who may not have edited a gone feature no more than that", async () => {
+      const { id } = await schools();
+      await givePermission(testDb, editors.id, id, ["read", "write"], WEST);
+      await sql("update karta.layers set visibility = 'public' where id = $1", [id]);
+      await patch(id, 2, { properties: { name: "B2" } });
+      await remove(id, 1);
+      await remove(id, 2);
+      const [east, west] = await log(id);
+      expect(await own(id, 2)).toMatchObject({ status: 403, body: { error: "row_not_editable" } });
+      expect((await planOf(id, east.id, vic)).body.error).toBe("row_not_editable");
+      expect((await restoreWith(id, east.id, GONE, vic)).body.error).toBe("row_not_editable");
+      expect((await own(id, 99)).status).toBe(404);
+      expect((await own(id, 1)).body.edits).toHaveLength(1);
+      expect((await restore(id, west.id, vic)).status).toBe(200);
     });
 
     it("needs write on what is there and on what comes back", async () => {
