@@ -25,6 +25,7 @@ import {
   formatDate,
   formatGeometry,
   isDeletable,
+  LayerIcon,
   MODE_LABEL,
   ModeBadge,
   RemoteBadges,
@@ -42,9 +43,12 @@ const COLUMNS: TableColumn<Layer>[] = [
     enableHiding: false,
     cell: ({ row: { original: layer } }) => (
       <span className="flex flex-wrap items-center gap-2">
-        <Link href={`/layers/${layer.id}`} className="font-medium text-link hover:underline">
-          {layer.title}
-        </Link>
+        <span className="flex min-w-0 items-center gap-2">
+          <LayerIcon layer={layer} />
+          <Link href={`/layers/${layer.id}`} className="font-medium text-link hover:underline">
+            {layer.title}
+          </Link>
+        </span>
         {/* Live is the usual mode: only the others are marked. Rasters are always published. */}
         {layer.mode !== "live" && !isUploadedRaster(layer) && <ModeBadge mode={layer.mode} />}
         {layer.access === "rows" && <RowsLimitedBadge />}

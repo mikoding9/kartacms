@@ -106,6 +106,29 @@ describe("LayersPage", () => {
     expect(within(rows[1] as HTMLElement).getByText("Cached")).toBeInTheDocument();
   });
 
+  it("marks each layer with an icon of what it is made of (D-198)", async () => {
+    const kinds = [
+      { title: "A", geometryType: "MultiPoint" },
+      { title: "B", geometryType: "LineString" },
+      { title: "C", geometryType: "MultiPolygon" },
+      { title: "D", geometryType: "Geometry" },
+      { title: "E", kind: "raster" as const, geometryType: null },
+    ];
+    stubFetch({
+      "GET /api/layers": {
+        body: { layers: kinds.map((kind, index) => makeLayer({ id: `${index}`, ...kind })) },
+      },
+    });
+    renderAt("/layers", <LayersPage />);
+    await screen.findByRole("link", { name: "A" });
+    const icons = kinds.map(
+      ({ title }) =>
+        screen.getByRole("link", { name: title }).parentElement?.querySelector("svg")?.innerHTML,
+    );
+    expect(icons.every(Boolean)).toBe(true);
+    expect(new Set(icons).size).toBe(5);
+  });
+
   it("says so to someone in no team (D-165)", async () => {
     user.canAdminister = false;
     user.teams = [];

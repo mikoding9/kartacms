@@ -38,6 +38,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Jobs, notifications and the Dashboard name the layer or file** a job is about, and job types have plain names, such as "Load data" instead of "Vector ingest".
 - **In a layer's Data tab, the selected feature and its form are under the table and the map,** over the whole width, so the map keeps its size while you draw.
 - A map without a picture shows the names of its layers.
+- The Layers table shows an icon for points, lines, areas or raster.
 - The theme (System, Light or Dark) can be changed from the top right of every page of the admin panel, except the map editor.
 - The Webhooks page says what to set when the server has no `KARTA_SECRETS_KEY`.
 

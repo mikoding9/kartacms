@@ -3,6 +3,8 @@
  */
 import type { ReactNode } from "react";
 import { useId } from "react";
+import type { IconType } from "react-icons";
+import { LuCircleDot, LuImage, LuPentagon, LuShapes, LuSpline } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { TEAMS_KEY } from "../api/access.ts";
 import type { Layer } from "../api/types.ts";
@@ -196,6 +198,24 @@ export function formatDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+/** Points, lines or areas; null for anything else, such as mixed geometry. */
+export const geometryIcon = (type: string | null): IconType | null =>
+  !type
+    ? null
+    : type.includes("Polygon")
+      ? LuPentagon
+      : type.includes("LineString")
+        ? LuSpline
+        : type.includes("Point")
+          ? LuCircleDot
+          : null;
+
+/** What a layer is made of, before its title in a list (D-198). The Geometry column has it in words. */
+export function LayerIcon({ layer }: { layer: Pick<Layer, "kind" | "geometryType"> }) {
+  const Icon = layer.kind === "raster" ? LuImage : (geometryIcon(layer.geometryType) ?? LuShapes);
+  return <Icon className="size-4 shrink-0 text-neutral-500" aria-hidden />;
 }
 
 export function formatGeometry(type: string | null, srid: number | null): string {
