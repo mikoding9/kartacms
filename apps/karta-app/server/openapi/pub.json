@@ -40,6 +40,10 @@
       "description": "The shared map viewer's search: a map's features, and places from the operator's geocoder."
     },
     {
+      "name": "Attachments",
+      "description": "The photos and PDFs on a layer's features."
+    },
+    {
       "name": "Catalogue",
       "description": "The public catalogue of public maps and layers, while an admin has it on, and their thumbnails."
     }
@@ -780,6 +784,129 @@
         ]
       }
     },
+    "/layers/{slug}/items/{fid}/attachments": {
+      "get": {
+        "operationId": "listFeatureAttachments",
+        "tags": [
+          "Attachments"
+        ],
+        "summary": "List a feature's photos and PDFs",
+        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after a replace, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read as the layer's tiles are, without a map; row rules apply.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": true,
+            "description": "`attachments.data` of the layer in the style that shows the feature.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachments, in order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FeatureAttachment"
+                      }
+                    }
+                  },
+                  "required": [
+                    "attachments"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: `data` is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
     "/layers/{slug}/style.json": {
       "get": {
         "operationId": "getLayerStyle",
@@ -1301,6 +1428,138 @@
           },
           "504": {
             "description": "`upstream_timeout`: The remote server did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
+    "/maps/{slug}/layers/{layerSlug}/items/{fid}/attachments": {
+      "get": {
+        "operationId": "listMapFeatureAttachments",
+        "tags": [
+          "Attachments"
+        ],
+        "summary": "List a feature's photos and PDFs through a map",
+        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after a replace, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The map's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "layerSlug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": true,
+            "description": "`attachments.data` of the layer in the style that shows the feature.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachments, in order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FeatureAttachment"
+                      }
+                    }
+                  },
+                  "required": [
+                    "attachments"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: `data` is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or the caller cannot read it.\n\n`layer_not_found`: The map has no such layer, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2153,6 +2412,132 @@
         "additionalProperties": {},
         "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or teams concerned."
       },
+      "FeatureAttachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "pdf"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the content; null until the file was looked at."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "ready",
+              "failed"
+            ],
+            "description": "pending: being sent; processing: being looked at; ready; failed: refused, `error` says why. Only who may edit the feature sees others than ready ones."
+          },
+          "filename": {
+            "description": "Null for a photo, unless the caller may edit the feature.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Bytes of the file as it came."
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the photo as it came, upright."
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "small": {
+            "description": "A signed address of a photo, 400 pixels on the long side, as WebP without metadata; it works for a few minutes. Else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "large": {
+            "description": "A signed address of the same with 2000 pixels; it works for a few minutes. Else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file": {
+            "description": "A signed address of a PDF, as a download; it works for a few minutes. Else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "For who may edit the feature.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "filename",
+          "caption",
+          "size",
+          "width",
+          "height",
+          "small",
+          "large",
+          "file",
+          "error",
+          "createdAt"
+        ],
+        "description": "A photo or PDF on a feature (D-186)."
+      },
       "LegendSettings": {
         "type": "object",
         "properties": {
@@ -2563,6 +2948,27 @@
             "description": "The map shows only some rows of the layer (D-175): each of its style layers' `filter` says which. Absent when it shows all.",
             "type": "boolean",
             "const": true
+          },
+          "attachments": {
+            "description": "The features may have photos and PDFs (D-186), and this caller gets them. Absent otherwise, and for a published layer built before builds said which data they hold.",
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "string",
+                "description": "Which data the tiles show: send it with a feature's id to ask for its own."
+              },
+              "idAttribute": {
+                "description": "The attribute that holds the feature's id; null: it is the id of the tile's feature.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "data",
+              "idAttribute"
+            ]
           }
         },
         "required": [

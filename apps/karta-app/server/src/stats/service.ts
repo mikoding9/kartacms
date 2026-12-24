@@ -1,11 +1,12 @@
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { storedBytes } from "../attachments/service.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
 /** The admin-only figures of the dashboard (D-145). */
 export interface AdminStats {
   users: number;
-  /** Uploads, builds still in use (superseded ones are waiting for cleanup) and exports, in bytes. */
+  /** Uploads, builds still in use (superseded ones are waiting for cleanup), exports and attachments, in bytes. */
   storageBytes: number;
   jobs: { running: number; failed24h: number };
 }
@@ -32,7 +33,7 @@ export function createStatsService(db: Db): StatsService {
 
     async admin(now = new Date()) {
       const since = new Date(now.getTime() - DAY_MS);
-      const [users, uploads, builds, exports, running, failed] = await Promise.all([
+      const [users, uploads, builds, exports, attached, running, failed] = await Promise.all([
         db.select({ n: count() }).from(schema.users),
         db
           .select({ bytes: sql<string>`coalesce(sum(${schema.uploads.size}), 0)` })
@@ -46,6 +47,7 @@ export function createStatsService(db: Db): StatsService {
         db
           .select({ bytes: sql<string>`coalesce(sum(${schema.exports.sizeBytes}), 0)` })
           .from(schema.exports),
+        storedBytes(db),
         db.select({ n: count() }).from(schema.jobs).where(eq(schema.jobs.status, "running")),
         db
           .select({ n: count() })
@@ -62,7 +64,8 @@ export function createStatsService(db: Db): StatsService {
         storageBytes:
           Number(uploads[0]?.bytes ?? 0) +
           Number(builds[0]?.bytes ?? 0) +
-          Number(exports[0]?.bytes ?? 0),
+          Number(exports[0]?.bytes ?? 0) +
+          attached,
         jobs: { running: running[0]?.n ?? 0, failed24h: failed[0]?.n ?? 0 },
       };
     },

@@ -124,6 +124,8 @@ echo "replaced: $layer"
 
 If the new file lacks a column that a team's row rule uses, the job fails and the layer keeps its data: a key never removes a row rule.
 
+If features of the layer have photos or PDFs, the new data would remove them all: the answer is `409 attachments_lost`, with their `count`. Add `dropAttachments: true` beside `replaceLayerId` to go ahead.
+
 ## When something is refused
 
 Answers are JSON with a stable `error` code.

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { FontService } from "../assets/fonts.js";
 import type { SpriteSetService } from "../assets/sprites.js";
+import type { AttachmentService } from "../attachments/service.js";
 import type { AuditService } from "../audit/service.js";
 import { auditTrail } from "../audit/trail.js";
 import {
@@ -46,6 +47,7 @@ import { VERSION } from "../version.js";
 import type { WebhookService } from "../webhooks/service.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
+import { attachmentRoutes } from "./attachments.js";
 import { auditRoutes } from "./audit.js";
 import { backgroundRoutes } from "./background.js";
 import { basemapRoutes } from "./basemaps.js";
@@ -109,6 +111,8 @@ export interface ApiDeps {
   data?: DataService | undefined;
   /** Feature editing and the edit log (D-125, D-128); without it, nothing can be edited. */
   edits?: FeatureEditService | undefined;
+  /** Photos and PDFs on features (D-186); without it, their routes answer 503. */
+  attachments?: AttachmentService | undefined;
   /** Exports (D-097 to D-101); without it, nothing can be exported. */
   exports?: ExportService | undefined;
   /** Remote layers (D-091); without it, none can be added or changed. */
@@ -224,6 +228,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     "/",
     itemRoutes({ data: deps.data, catalog: deps.catalog, edits: deps.edits, now: deps.now }),
   );
+  api.route("/", attachmentRoutes(deps.attachments));
   // The one layer object of every response holding a layer (D-111).
   const present = layerPresenter(deps.registry, deps.permissions, deps.remote);
   if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));

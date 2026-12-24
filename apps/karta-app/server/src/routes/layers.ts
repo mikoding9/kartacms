@@ -149,6 +149,9 @@ const UpdateBody = z.strictObject({
         "The layer's `fields` when they were read. With it, the change is refused if they are others now (D-180); without it, the last save wins.",
     }),
   popupTitle: z.string().min(1).nullable().optional(),
+  attachments: z
+    .strictObject({ enabled: z.boolean().optional(), private: z.boolean().optional() })
+    .optional(),
 });
 
 const DeleteQuery = z.strictObject({
@@ -243,17 +246,20 @@ export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "tim
 
 /**
  * The layer JSON: the row, with the feature id the data service uses (D-089),
- * and the thumbnail's URL in place of its id and type (D-123).
+ * the thumbnail's URL in place of its id and type (D-123), and the attachment
+ * settings as one object (D-186).
  */
 export function layerJson<T extends Layer>(
   layer: T,
-): Omit<T, "thumbnailId" | "thumbnailType"> & {
+): Omit<T, "thumbnailId" | "thumbnailType" | "attachmentsEnabled" | "attachmentsPrivate"> & {
   effectiveFeatureId: string | null;
   thumbnailUrl: string | null;
+  attachments: { enabled: boolean; private: boolean };
 } {
-  const { thumbnailId, thumbnailType: _, ...rest } = layer;
+  const { thumbnailId, thumbnailType: _, attachmentsEnabled, attachmentsPrivate, ...rest } = layer;
   return {
     ...rest,
+    attachments: { enabled: attachmentsEnabled, private: attachmentsPrivate },
     effectiveFeatureId: featureIdOf(layer) ?? null,
     thumbnailUrl: thumbnailId ? `/pub/thumbnails/${thumbnailId}` : null,
   };
@@ -558,7 +564,15 @@ export function layerRoutes(
     const fieldSettings = old
       ? (["fields", "popupTitle"] as const).filter((k) => !isDeepStrictEqual(old[k], layer[k]))
       : [];
-    if (fieldSettings.length > 0) c.set("audit", { details: { fieldSettings } });
+    const { attachments } = changes;
+    if (fieldSettings.length > 0 || attachments) {
+      c.set("audit", {
+        details: {
+          ...(fieldSettings.length > 0 ? { fieldSettings } : {}),
+          ...(attachments ? { attachments } : {}),
+        },
+      });
+    }
     return c.json({ layer: await presentChanged(present, layer, c.var.user) });
   });
 
@@ -841,6 +855,10 @@ const layerShape = {
   effectiveFeatureId: z.string().nullable().meta({
     description: "The column OGC API Features and the item API use as feature id; null: none.",
   }),
+  attachments: z.strictObject({ enabled: z.boolean(), private: z.boolean() }).meta({
+    description:
+      "Whether the features can have photos and PDFs (D-186), and whether only signed-in people who read the layer themselves see them: not visitors, map keys or shared maps.",
+  }),
   thumbnailUrl: z.string().nullable().meta({
     description:
       "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the layer is public (D-123).",
@@ -1113,6 +1131,7 @@ export const layerDocs: RouteDoc[] = [
       "- `fields` (D-158) replaces the whole list; `[]` clears it. Send the list as you read it in `previousFields`, so that a change made by someone else meanwhile is not undone. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.",
       "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
       "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
+      "- `attachments` (D-186): `enabled` lets the features of an uploaded layer have photos and PDFs; turning it off hides them and keeps them. `private` keeps them from visitors, map keys and shared maps. No revision bump; a published layer may be built again once, so that its popups can show them.",
     ].join("\n"),
     auth: "manage",
     keyRefused:
@@ -1123,6 +1142,26 @@ export const layerDocs: RouteDoc[] = [
     errors: [
       strayTeams,
       { status: 400, code: "invalid_title", when: "The title is empty." },
+      {
+        status: 409,
+        code: "attachments_not_supported",
+        when: "`attachments` for a layer that is not from an upload or has no feature id.",
+      },
+      {
+        status: 409,
+        code: "schedule_set",
+        when: "Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.",
+      },
+      {
+        status: 409,
+        code: "attachments_exist",
+        when: "`featureIdColumn` changes while the features have attachments. `count` says how many.",
+      },
+      {
+        status: 409,
+        code: "layer_busy",
+        when: "Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.",
+      },
       {
         status: 400,
         code: "invalid_zoom_range",

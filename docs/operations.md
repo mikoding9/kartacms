@@ -7,7 +7,7 @@ This page is for whoever runs kartaCMS with Compose ([deployment option A](archi
 | What | Where | Back it up? |
 |---|---|---|
 | The `karta` database: kartaCMS's catalogue (schema `karta`), the tables loaded from uploads (`karta_data`), and any tables of your own you keep in it | the `postgres-data` volume | **Yes** |
-| Every file kartaCMS stores: uploads, published builds, exports, sprites, fonts, thumbnails | the storage bucket, under `KARTA_STORAGE_PREFIX` (the `rustfs-data` volume with the bundled RustFS) | **Yes** |
+| Every file kartaCMS stores: uploads, published builds, exports, photos and PDFs on features, sprites, fonts, thumbnails | the storage bucket, under `KARTA_STORAGE_PREFIX` (the `rustfs-data` volume with the bundled RustFS) | **Yes** |
 | `.env`, above all `KARTA_AUTH_SECRET` and `KARTA_SECRETS_KEY` | the file | **Yes**. Without `KARTA_SECRETS_KEY`, stored proxy secrets can't be decrypted |
 | The tile cache (`karta.tile_cache`) | the `karta` database | No: it rebuilds itself, and the backup leaves its rows out |
 | The `hatchet` database and `hatchet-config` | Hatchet's queue and keys | No: kartaCMS's `jobs` table is the record, and the worker re-creates its schedules at start. A restore makes a new token |

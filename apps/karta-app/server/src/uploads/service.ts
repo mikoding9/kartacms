@@ -11,6 +11,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { refuseLosing } from "../attachments/data.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -261,6 +262,8 @@ export interface ReplaceTarget {
   sourceTable?: string | undefined;
   /** Vector only: go ahead when row rules or settings use columns the new data lacks (D-117). */
   allowDroppedColumns?: boolean | undefined;
+  /** Vector only: go ahead although the features' attachments are lost (D-186). */
+  dropAttachments?: boolean | undefined;
 }
 
 /**
@@ -303,13 +306,14 @@ const replacedNotFound = (layerId: string) =>
  * when there is no such layer, 409 when it is not an uploaded layer or a
  * replace or build of it is queued or running, 400 when the kinds differ.
  * With `lock`, the layer row is locked for the rest of the transaction, so
- * two completes at once record one job.
+ * two completes at once record one job. 409 attachments_lost, too, while its
+ * features have attachments (D-186), unless `dropAttachments`.
  */
 export async function checkReplace(
   tx: DbOrTx,
   layerId: string,
   kind: UploadKind,
-  options: { lock?: boolean } = {},
+  options: { lock?: boolean; dropAttachments?: boolean | undefined } = {},
 ): Promise<void> {
   const query = tx
     .select({ kind: schema.layers.kind, sourceType: schema.layers.sourceType })
@@ -350,6 +354,7 @@ export async function checkReplace(
     );
   }
   await refuseFieldChange(tx, layerId);
+  if (!options.dropAttachments) await refuseLosing(tx, layerId);
 }
 
 /** Marks a stored upload as sent; undefined when it is no longer pending. */
@@ -403,6 +408,7 @@ function recordLoad(
       ...(layerId ? { layer_id: layerId } : team),
       ...(replace?.sourceTable !== undefined ? { source_table: replace.sourceTable } : {}),
       ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
+      ...(replace?.dropAttachments ? { drop_attachments: true } : {}),
       ...(replace && load.keepRowRules ? { keep_row_rules: true } : {}),
       ...(replace && load.refuseEmpty ? { refuse_empty: true } : {}),
       ...(load.sourceSrid !== undefined ? { source_srid: load.sourceSrid } : {}),
@@ -898,21 +904,23 @@ export function createUploadService(
       if (replace) {
         if (
           kind === "raster" &&
-          (replace.sourceTable !== undefined || replace.allowDroppedColumns)
+          (replace.sourceTable !== undefined ||
+            replace.allowDroppedColumns ||
+            replace.dropAttachments)
         ) {
           throw new ApiError(
             400,
             "invalid_body",
-            "`sourceTable` and `allowDroppedColumns` are for vector data only.",
+            "`sourceTable`, `allowDroppedColumns` and `dropAttachments` are for vector data only.",
           );
         }
         if (!UUID.test(replace.layerId)) {
           throw new ApiError(422, "layer_not_found", `No layer with id ${replace.layerId}.`);
         }
-        const { layerId } = replace;
+        const { layerId, dropAttachments } = replace;
         // First whether they manage it: anything else would tell about a layer they can't see.
         if (!user.isAdmin) await checkManagesReplaced(layerId, user.id);
-        await checkReplace(db, layerId, kind);
+        await checkReplace(db, layerId, kind, { dropAttachments });
       }
       await touch(id);
 
@@ -976,7 +984,10 @@ export function createUploadService(
         let isAdmin = false;
         if (replace) {
           isAdmin = (await assertReplaces(tx, user, replace.layerId)).isAdmin;
-          await checkReplace(tx, replace.layerId, kind, { lock: true });
+          await checkReplace(tx, replace.layerId, kind, {
+            lock: true,
+            dropAttachments: replace.dropAttachments,
+          });
         }
         // Held before the upload's row is locked.
         const rights = await uploadRights(tx, user);

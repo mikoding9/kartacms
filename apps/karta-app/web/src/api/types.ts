@@ -121,6 +121,8 @@ export interface Layer {
   searchAttributes?: string[];
   /** The column features are identified by, or null when none is usable. */
   effectiveFeatureId?: string | null;
+  /** Whether features can have photos and PDFs, and only for people who read the layer (D-186). */
+  attachments?: { enabled: boolean; private: boolean };
   /**
    * Whether the caller may edit the layer's features now (D-125): an admin, or an Editor or
    * Publisher in a team with `write`, and `editBlock` is null. Absent from older servers: no editing.
@@ -593,7 +595,8 @@ export type JobType =
   | "export"
   | "raster_build"
   | "layer_fields"
-  | "layer_create";
+  | "layer_create"
+  | "attachment_process";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {

@@ -118,6 +118,17 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/layers/:id/edits/:editId/restore", user, "read"],
   ["POST", "/layers/:id/edits/:editId/restore", user, "write"],
 
+  // Photos and PDFs (D-186): for who reads the feature, and changed by who may edit it.
+  ["GET", "/layers/:id/items/:fid/attachments", user, "read"],
+  ["POST", "/layers/:id/items/:fid/attachments", user, "write"],
+  ["PUT", "/layers/:id/items/:fid/attachments/order", user, "write"],
+  ["GET", "/layers/:id/attachments/summary", manage, "read"],
+  ["POST", "/layers/:id/attachments/:aid/complete", user, "write"],
+  ["PATCH", "/layers/:id/attachments/:aid", user, "write"],
+  ["DELETE", "/layers/:id/attachments/:aid", user, "write"],
+  ["POST", "/layers/:id/attachments/:aid/restore", user, "write"],
+  ["GET", "/layers/:id/attachments/:aid/original", user, "read"],
+
   // Exports (D-099, D-100): the service checks the layer, and whose an export is.
   ["POST", "/layers/:id/exports", user, "write"],
   ["POST", "/layers/:id/exports/estimate", user, "read"],

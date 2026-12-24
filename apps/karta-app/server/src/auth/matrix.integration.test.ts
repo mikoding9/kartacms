@@ -10,6 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dataToken } from "../attachments/data.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import type { KeyAccess } from "../keys/use.js";
@@ -115,6 +116,16 @@ const EXPECTED: Record<string, string> = {
   listLayerItemEdits: "write_required write_required 2xx layer_not_found 2xx 2xx",
   getLayerEditRestore: "write_required write_required 2xx layer_not_found 2xx 2xx",
   restoreLayerEdit: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  // Their photos and PDFs: as the feature itself.
+  listAttachments: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  createAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  orderAttachments: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  completeAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  updateAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  deleteAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  restoreAttachment: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  getAttachmentOriginal: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  getAttachmentSummary: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   estimateExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
   createExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
   // Not a raster.
@@ -603,6 +614,23 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     return { set, icon };
   }
 
+  /** On the layer's feature 1, which gets attachments with it. */
+  async function newAttachment(layerId: string): Promise<{ aid: string; data: string }> {
+    const [layer] = await sql(
+      `update karta.layers set attachments_enabled = true where id = $1
+       returning source_table, coalesce(feature_id_column, primary_key) as id_column`,
+      [layerId],
+    );
+    const data = { sourceTable: layer.source_table, idColumn: layer.id_column };
+    const aid = await idOf(
+      `insert into karta.attachments
+         (layer_id, source_table, id_column, feature_id, filename, content_type, size, original_key, kind, status, position)
+       values ($1, $2, $3, '1', 'a.jpg', 'image/jpeg', 9, $4, 'pdf', 'ready', 0)`,
+      [layerId, data.sourceTable, data.idColumn, randomUUID()],
+    );
+    return { aid, data: dataToken(data) };
+  }
+
   const newPerson = async () => (await addPerson(testDb, `P${randomUUID()}`, "viewer")).id;
   const newTeam = async () => (await addTeam(testDb, `T${randomUUID()}`)).id;
 
@@ -644,7 +672,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
               ],
             )
           : "";
-        return { id, styleId, name: "name", teamId: readers.id, fid: "1", editId };
+        const attachment = route.path.includes("/attachments") ? await newAttachment(id) : {};
+        return { id, styleId, name: "name", teamId: readers.id, fid: "1", editId, ...attachment };
       }
       case "maps":
         return route.path.includes(":id") ? { id: await newMap(person), teamId: readers.id } : {};
@@ -747,6 +776,14 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       createRemoteLayer: { title: "Aerial", protocol: "xyz", url: TILES },
       updateRemoteSource: { url: TILES },
       putLayerPermission: { rowFilter: null },
+      createAttachment: {
+        data: p.data,
+        filename: "b.jpg",
+        size: 9,
+        contentType: "image/jpeg",
+      },
+      orderAttachments: { data: p.data, ids: [p.aid] },
+      updateAttachment: { caption: "Changed" },
       createLayerItem: { properties: { name: "C", region: "West" }, geometry: point },
       updateLayerItem: { properties: { name: "B" } },
       estimateExport: {},
@@ -845,8 +882,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       if (!p[name]) throw new Error(`${route.operationId}: nothing for :${name}`);
       return p[name];
     });
+    const query = route.operationId === "listAttachments" ? `?data=${p.data}` : "";
     const controller = new AbortController();
-    const res = await api.app.request(`/api${path}`, {
+    const res = await api.app.request(`/api${path}${query}`, {
       method: route.method.toUpperCase(),
       headers,
       signal: controller.signal,

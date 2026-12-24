@@ -7,7 +7,7 @@ A webhook tells another system when something changes in Karta: it sends a signe
 | Event | When |
 |---|---|
 | `layer.created`, `layer.deleted` | A layer is added or deleted. |
-| `layer.updated` | Its title, description, visibility, fields, styles, zoom range or other settings change. |
+| `layer.updated` | Its title, description, visibility, fields, styles, zoom range or other settings change, or a photo or PDF on one of its features appears or is deleted. |
 | `layer.data_changed` | Its data changes: a replaced file, a refresh, a feature edit, or a rebuilt published file. |
 | `map.created`, `map.updated`, `map.deleted` | A map is added, saved or deleted. Deleting a layer also updates the maps it is on. |
 | `job.failed` | A job fails, such as an upload, a build or an export. |

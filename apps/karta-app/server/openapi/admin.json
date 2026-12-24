@@ -33,7 +33,7 @@
     },
     {
       "name": "Items",
-      "description": "A layer's features as JSON, with the caller's row rules applied; editing them, and the edit log."
+      "description": "A layer's features as JSON, with the caller's row rules applied; editing them, their photos and PDFs, and the edit log."
     },
     {
       "name": "Remote sources",
@@ -2516,7 +2516,7 @@
           "Jobs"
         ],
         "summary": "List jobs",
-        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, and `attachment_process`, one for each photo or PDF) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "status",
@@ -2531,7 +2531,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, or several separated by commas.",
+            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, `attachment_process`, or several separated by commas.",
             "schema": {
               "type": "string"
             }
@@ -2937,7 +2937,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), or an attachment (add the file again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs that nobody agreed to lose, or that were added since (D-186). `count` says how many. Replace the data again instead.\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3341,7 +3341,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. Send the list as you read it in `previousFields`, so that a change made by someone else meanwhile is not undone. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. Send the list as you read it in `previousFields`, so that a change made by someone else meanwhile is not undone. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n- `attachments` (D-186): `enabled` lets the features of an uploaded layer have photos and PDFs; turning it off hides them and keeps them. `private` keeps them from visitors, map keys and shared maps. No revision bump; a published layer may be built again once, so that its popups can show them.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -3653,6 +3653,18 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "attachments": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "private": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -3720,7 +3732,7 @@
             }
           },
           "409": {
-            "description": "`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3842,6 +3854,637 @@
           },
           "409": {
             "description": "`not_uploaded`: The layer wasn't made from an upload, and the user is not an admin (D-169).\n\n`layer_in_use`: Other people's maps use the layer, and the user is not an admin. `otherMaps` says how many.\n\n`upload_changed`: `deleteUpload` is not the upload the layer's data comes from: the data was replaced, or the layer has none. Nothing is deleted.\n\n`upload_in_use`: With `deleteUpload`: other layers came from the same file, or a job that reads it is queued or running. Nothing is deleted. The answer lists the other `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachments/{aid}": {
+      "patch": {
+        "operationId": "updateAttachment",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Change an attachment's caption",
+        "description": "**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "caption": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "At most 500 characters; also a photo's alternative text. Null: none."
+                  }
+                },
+                "required": [
+                  "caption"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attachment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachment": {
+                      "$ref": "#/components/schemas/Attachment"
+                    }
+                  },
+                  "required": [
+                    "attachment"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape, or a caption too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`attachment_not_found`: No such attachment of the layer's present data, one that is deleted, or one of a feature that is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteAttachment",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Delete an attachment",
+        "description": "Hides it at once and keeps the file for 30 days, in which it can be restored. With `forGood=true` it is gone, with its files; should storage be away, the clean-up deletes them later.\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "forGood",
+            "in": "query",
+            "required": false,
+            "description": "`true`: delete the files now. It can't be restored.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown parameter, or no `data` where it is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`attachment_not_found`: No such attachment of the layer's present data, one that is deleted, or one of a feature that is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachments/{aid}/complete": {
+      "post": {
+        "operationId": "completeAttachment",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Complete an attachment",
+        "description": "Checks that the file has arrived with the size that was said, and starts the job that looks at it. `status` is then `processing`, and `ready` or `failed` once it is done. Asking twice is harmless.\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachment": {
+                      "$ref": "#/components/schemas/Attachment"
+                    }
+                  },
+                  "required": [
+                    "attachment"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`attachment_not_found`: No such attachment of the layer's present data, one that is deleted, or one of a feature that is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`file_too_large`: The file is over the limit; the attachment was removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachments/{aid}/original": {
+      "get": {
+        "operationId": "getAttachmentOriginal",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Get an attachment's original file",
+        "description": "A signed address of the file as it came, as a download, for who may edit the feature. A photo's may hold the place it was taken (D-187).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`attachment_not_found`: No such attachment of the layer's present data, one that is deleted, or one of a feature that is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachments/{aid}/restore": {
+      "post": {
+        "operationId": "restoreAttachment",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Restore a deleted attachment",
+        "description": "One that isn't deleted stays as it is.\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachment": {
+                      "$ref": "#/components/schemas/Attachment"
+                    }
+                  },
+                  "required": [
+                    "attachment"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`attachment_not_found`: No such attachment of the layer's present data, one that is deleted, or one of a feature that is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/attachments/summary": {
+      "get": {
+        "operationId": "getAttachmentSummary",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Count a layer's attachments",
+        "description": "How many a replace of the layer's data would remove, and their size. Counted too while attachments are turned off.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number and the bytes, those of a photo's versions included.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "bytes"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5145,6 +5788,10 @@
                         }
                       ],
                       "description": "Null when the feature was removed."
+                    },
+                    "data": {
+                      "description": "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
+                      "type": "string"
                     },
                     "revision": {
                       "type": "integer",
@@ -6799,6 +7446,10 @@
                         "null"
                       ]
                     },
+                    "data": {
+                      "description": "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
+                      "type": "string"
+                    },
                     "elapsedMs": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -6999,6 +7650,10 @@
                         "editable"
                       ]
                     },
+                    "data": {
+                      "description": "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
+                      "type": "string"
+                    },
                     "revision": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -7171,6 +7826,10 @@
                         "etag",
                         "editable"
                       ]
+                    },
+                    "data": {
+                      "description": "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -7329,6 +7988,10 @@
                         "editable"
                       ]
                     },
+                    "data": {
+                      "description": "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
+                      "type": "string"
+                    },
                     "revision": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -7440,7 +8103,7 @@
           "Items"
         ],
         "summary": "Delete a feature",
-        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
+        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Its attachments go with it, and come back when it is restored within 30 days (D-186). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -7545,6 +8208,493 @@
           },
           "428": {
             "description": "`etag_required`: No `If-Match` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/items/{fid}/attachments": {
+      "get": {
+        "operationId": "listAttachments",
+        "tags": [
+          "Items"
+        ],
+        "summary": "List a feature's attachments",
+        "description": "The photos and PDFs of a feature, in order (D-186), for whoever reads it. Who may edit it also gets those still being processed and those refused. Empty where attachments are off, and when `data` is of data that was replaced.\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": true,
+            "description": "`data` as it came with the feature: which data its id is of (D-186). After a replace the same id is another feature.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "deleted",
+            "in": "query",
+            "required": false,
+            "description": "`true`: the deleted ones too, for who may edit the feature.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachments.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Attachment"
+                      }
+                    }
+                  },
+                  "required": [
+                    "attachments"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown parameter, or no `data` where it is needed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`write_required`: With `deleted=true`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: With `deleted=true`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: No feature with this id, or one outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createAttachment",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Add a photo or PDF",
+        "description": "The first of three steps (D-186). Then `PUT` the file to `upload.url` with `upload.headers`, before `upload.expiresAt`, and call `…/complete`. It needs what editing the feature needs.\n\nA JPEG, PNG, WebP or PDF, at most `KARTA_ATTACHMENT_MAX_BYTES` (20 MB by default). The original of a photo, with the place it was taken, stays with those who may edit the feature; others get versions without metadata (D-187). A PDF is served as it is.\n\n**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "`data` as it came with the feature: which data its id is of (D-186). After a replace the same id is another feature."
+                  },
+                  "filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Bytes."
+                  },
+                  "contentType": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "image/jpeg, image/png, image/webp, application/pdf"
+                  },
+                  "caption": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "At most 500 characters; also a photo's alternative text. Null: none."
+                  }
+                },
+                "required": [
+                  "data",
+                  "filename",
+                  "size",
+                  "contentType"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "photo": {
+                  "value": {
+                    "data": "3f1c9a5be27d4408",
+                    "filename": "bridge.jpg",
+                    "size": 2400000,
+                    "contentType": "image/jpeg",
+                    "caption": "The north side"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The attachment, pending, and where to send the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachment": {
+                      "$ref": "#/components/schemas/Attachment"
+                    },
+                    "upload": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "headers": {
+                          "type": "object",
+                          "properties": {
+                            "Content-Type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "Content-Type"
+                          ]
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "headers",
+                        "expiresAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "attachment",
+                    "upload"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.\n\n`empty_file`: `size` is 0.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: No feature with this id, or one outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`file_too_large`: `size` is over the limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_format`: Another type of file.\n\n`heic_not_supported`: A HEIC, HEIF or AVIF photo: save it as JPEG first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/items/{fid}/attachments/order": {
+      "put": {
+        "operationId": "orderAttachments",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Order a feature's attachments",
+        "description": "**API key:** a key with write access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "`data` as it came with the feature: which data its id is of (D-186). After a replace the same id is another feature."
+                  },
+                  "ids": {
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "Every attachment that is neither deleted nor failed, once, in the new order."
+                  }
+                },
+                "required": [
+                  "data",
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attachments in their new order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Attachment"
+                      }
+                    }
+                  },
+                  "required": [
+                    "attachments"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but may not edit it (D-166).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: No feature with this id, or one outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`attachments_changed`: `ids` doesn't name each of them once: one was added or deleted since.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9657,7 +10807,7 @@
             }
           },
           "409": {
-            "description": "`schedule_running`: A run has begun and not ended.\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
+            "description": "`schedule_running`: A run has begun and not ended.\n\n`attachments_on`: An uploaded layer with attachments turned on, or whose features have some: a reload would remove them (D-186).\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9832,7 +10982,7 @@
             }
           },
           "409": {
-            "description": "`schedule_running`: A run waits or is under way.\n\n`replace_active`: A replace or build of the layer is queued or running.",
+            "description": "`schedule_running`: A run waits or is under way.\n\n`replace_active`: A replace or build of the layer is queued or running.\n\n`attachments_lost`: The layer's features have photos or PDFs, which a reload would remove (D-186).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16793,6 +17943,10 @@
                     "description": "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the teams concerned lose access, and the settings reset to none (D-117).",
                     "type": "boolean"
                   },
+                  "dropAttachments": {
+                    "description": "With `replaceLayerId`, vector only: go ahead although the photos and PDFs on the layer's features are lost, as the new data has other features (D-186).",
+                    "type": "boolean"
+                  },
                   "sourceSrid": {
                     "description": "CSV only: the SRID of the file's coordinates, one PostGIS knows (D-119). Without it, the coordinates are longitude and latitude (EPSG:4326), and values outside ±180/±90 fail the job. Also with `replaceLayerId`.",
                     "type": "integer",
@@ -16856,7 +18010,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16896,7 +18050,7 @@
             }
           },
           "409": {
-            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18783,6 +19937,184 @@
         ],
         "description": "The job that builds a sprite set's sheets or an uploaded font's glyphs. The same record as in the Jobs routes."
       },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "pdf"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the content; null until the file was looked at."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "ready",
+              "failed"
+            ],
+            "description": "pending: being sent; processing: being looked at; ready; failed: refused, `error` says why. Only who may edit the feature sees others than ready ones."
+          },
+          "filename": {
+            "description": "Null for a photo, unless the caller may edit the feature.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Bytes of the file as it came."
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the photo as it came, upright."
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "small": {
+            "description": "A signed address of a photo, 400 pixels on the long side, as WebP without metadata; it works for a few minutes. Else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "large": {
+            "description": "A signed address of the same with 2000 pixels; it works for a few minutes. Else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file": {
+            "description": "A signed address of a PDF, as a download; it works for a few minutes. Else null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "For who may edit the feature.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "description": "For who may edit the feature; null once that person is deleted.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deletedAt": {
+            "description": "Of a deleted one, with `deleted=true`.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "filename",
+          "caption",
+          "size",
+          "width",
+          "height",
+          "small",
+          "large",
+          "file",
+          "error",
+          "createdAt"
+        ],
+        "description": "A photo or PDF on a feature (D-186), as the caller sees it."
+      },
       "AuditEvent": {
         "type": "object",
         "properties": {
@@ -19361,7 +20693,8 @@
               "export",
               "raster_build",
               "layer_fields",
-              "layer_create"
+              "layer_create",
+              "attachment_process"
             ],
             "description": "What the job does; the payload schema of the same name is in packages/schemas/jobs."
           },
@@ -19751,6 +21084,22 @@
               "null"
             ]
           },
+          "attachments": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "private": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled",
+              "private"
+            ],
+            "description": "Whether the features can have photos and PDFs (D-186), and whether only signed-in people who read the layer themselves see them: not visitors, map keys or shared maps."
+          },
           "thumbnailUrl": {
             "description": "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the layer is public (D-123).",
             "type": [
@@ -19960,6 +21309,7 @@
           "createdAt",
           "updatedAt",
           "effectiveFeatureId",
+          "attachments",
           "thumbnailUrl",
           "access",
           "canExport",
@@ -21273,7 +22623,7 @@
                 "type": "null"
               }
             ],
-            "description": "Uploads, current builds and exports in storage, in bytes; null for non-admins."
+            "description": "Uploads, current builds, exports and attachments in storage, in bytes; null for non-admins."
           },
           "jobs": {
             "anyOf": [

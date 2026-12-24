@@ -226,6 +226,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A download that broke, or whose connection failed, is tried again up to 3 times before it counts as a failure.
 - Admins are warned in the panel, and Prometheus has a metric, when the background work stands still.
 
+**Milestone 37a: photos and PDFs on features, without screens yet** (D-186, D-187)
+- The API adds, describes, orders, deletes and restores them on features of uploaded layers; the worker makes the versions that people see. The panel and the map viewer don't show them yet.
+- They follow the layer's access, through maps too, or are only for signed-in people who read the layer.
+- Replacing a layer's data removes them, and asks first. A layer has either attachments or a schedule that loads a file.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).

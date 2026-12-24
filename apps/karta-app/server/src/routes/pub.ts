@@ -4,8 +4,10 @@ import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
+import { attachmentAccess, attachmentHint, attachmentsVary } from "../attachments/access.js";
+import type { PublicAttachments } from "../attachments/public.js";
 import { APP_NAME } from "../brand.js";
-import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
 import { isSearchable, SEARCH_QUERY, searchMap, searchQuery } from "../data/search.js";
@@ -38,6 +40,7 @@ import {
   isPublicRead,
   layerAccess,
   mapFromQuery,
+  mapHasLayer,
   tileCacheControl,
 } from "../tiles/access.js";
 import type { RasterTileReader } from "../tiles/pmtiles.js";
@@ -49,6 +52,7 @@ import type {
   TileCaller,
   TileTokenService,
 } from "../tiles/types.js";
+import { PublicAttachmentSchema } from "./attachments.js";
 import { catalogueRoutes } from "./catalogue.js";
 import { MapGroupSchema } from "./maps.js";
 
@@ -80,6 +84,8 @@ export interface PubDeps {
    * without them, the catalogue is off and no thumbnail is served.
    */
   catalogue?: Pick<CatalogueService, "search" | "layer" | "thumbnailType"> | undefined;
+  /** Photos and PDFs on features (D-186); without it, no layer has any. */
+  attachments?: PublicAttachments | undefined;
   /** The catalogue setting (D-122). */
   settings?: Pick<SettingsService, "catalogue"> | undefined;
   /**
@@ -148,6 +154,7 @@ function layerEntry(
   { layer, spec, visible = true, opacity = 1, filter }: StyledLayer,
   searchable: boolean,
   group: string | null = null,
+  attachments?: ReturnType<typeof attachmentHint>,
 ): z.infer<typeof LayerEntrySchema> {
   return {
     layerId: layer.id,
@@ -163,6 +170,7 @@ function layerEntry(
     legend: legendOf(spec),
     group,
     ...(filter ? { filtered: true as const } : {}),
+    ...(attachments ? { attachments } : {}),
   };
 }
 
@@ -243,6 +251,17 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (auth.ok) return auth.caller;
     c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
     return c.json(errorJson(auth.error, AUTH_MESSAGES[auth.error]), 401);
+  }
+
+  /** What the style says of a layer's attachments, if this caller would be given them (D-186). */
+  function attachmentsOf(
+    who: TileCaller,
+    layer: CachedLayer,
+    via: CachedMap | undefined,
+    snapshot: CatalogSnapshot,
+  ) {
+    const given = deps.attachments && attachmentAccess(who, layer, via, snapshot).read;
+    return given ? attachmentHint(layer) : undefined;
   }
 
   /** The style document with a strong ETag, or 304 when the client has it. */
@@ -333,12 +352,19 @@ export function pubRoutes(deps: PubDeps): Hono {
       layers: [drawn],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
       // As in a map's style; search goes through a map (D-134).
-      metadata: { "karta:layers": [layerEntry(drawn, false)] },
+      metadata: {
+        "karta:layers": [
+          // Asked for by the layer itself, not through the map: so by that right here too.
+          layerEntry(drawn, false, null, attachmentsOf(who, layer, undefined, snapshot)),
+        ],
+      },
     });
     // A style edit changes the document, not the layer revision (D-062): clients
     // revalidate, and the ETag keeps that cheap.
-    c.header("Cache-Control", tileCacheControl(layer, via));
-    if (!isPublicRead(layer, via)) c.header("Vary", "Authorization");
+    // Where attachments are private, the document says whether this caller gets them.
+    const varies = attachmentsVary(layer);
+    c.header("Cache-Control", varies ? "private, no-cache" : tileCacheControl(layer, via));
+    if (varies || !isPublicRead(layer, via)) c.header("Vary", "Authorization");
     return styleResponse(c, style);
   });
 
@@ -382,7 +408,11 @@ export function pubRoutes(deps: PubDeps): Hono {
     }
 
     const query = credentialQuery(new URL(c.req.url), map.slug);
-    const layers: (StyledLayer & { groupId: string | null; searchable: boolean })[] = [];
+    const layers: (StyledLayer & {
+      groupId: string | null;
+      searchable: boolean;
+      attachments: ReturnType<typeof attachmentHint>;
+    })[] = [];
     const featureSearch = deps.search?.data !== undefined;
     for (const ml of map.layers) {
       const layer = snapshot.layersById.get(ml.layerId);
@@ -400,6 +430,7 @@ export function pubRoutes(deps: PubDeps): Hono {
         filter: ml.filter === "invalid" ? HIDE_ALL : ml.filter?.expression,
         groupId: ml.groupId ?? null,
         searchable: featureSearch && isSearchable(layer) && ml.filter !== "invalid",
+        attachments: ml.filter === "invalid" ? undefined : attachmentsOf(who, layer, map, snapshot),
       });
     }
 
@@ -420,7 +451,7 @@ export function pubRoutes(deps: PubDeps): Hono {
           places: deps.search?.geocoder !== undefined,
         },
         // For a viewer's layer switcher: which style layers make up each map layer.
-        "karta:layers": layers.map((l) => layerEntry(l, l.searchable, l.groupId)),
+        "karta:layers": layers.map((l) => layerEntry(l, l.searchable, l.groupId, l.attachments)),
         // Only those with a layer this caller gets (D-174).
         "karta:groups": groupsInUse(
           map.groups ?? [],
@@ -429,7 +460,9 @@ export function pubRoutes(deps: PubDeps): Hono {
       },
     });
     // Then the same for everyone who may read it (D-071, D-170).
-    if (isPublicMapRead(map, snapshot.layersById)) c.header("Cache-Control", "public, no-cache");
+    const varies = layers.some((l) => attachmentsVary(l.layer));
+    if (!varies && isPublicMapRead(map, snapshot.layersById))
+      c.header("Cache-Control", "public, no-cache");
     else {
       c.header("Cache-Control", "private, no-cache");
       c.header("Vary", "Authorization");
@@ -472,6 +505,66 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
     return c.json({ results: await searchMap(search.data, who, map, snapshot, q) });
   });
+
+  /**
+   * A feature's photos and PDFs (D-186), of a layer by itself or through a map,
+   * whose filter of the layer then counts, as in its search. Whatever the caller
+   * may not know of is an empty list.
+   */
+  async function attachments(
+    c: Context,
+    ask: { slug: string; mapSlug?: string | undefined; fid: string },
+  ): Promise<Response> {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const map = ask.mapSlug === undefined ? undefined : snapshot.mapsBySlug.get(ask.mapSlug);
+    if (ask.mapSlug !== undefined && (!map || !canReadMap(who, map))) {
+      return c.json(
+        errorJson(
+          "map_not_found",
+          `No map with slug ${ask.mapSlug}, or the caller cannot read it.`,
+        ),
+        404,
+      );
+    }
+    const layer = snapshot.layersBySlug.get(ask.slug);
+    if (
+      !layer ||
+      (map && !mapHasLayer(map, layer.id)) ||
+      !canReadLayer(who, layer, map, snapshot)
+    ) {
+      return c.json(layerNotFound(ask.slug), 404);
+    }
+    const data = c.req.query("data");
+    if (!data) return c.json(errorJson("invalid_query", "Send the feature's `data`."), 400);
+    // Signed addresses, which soon stop working.
+    c.header("Cache-Control", "no-store");
+    const { search } = deps;
+    const address = (search?.clientAddress ?? connectionAddress)(c);
+    const decision = search?.limits.features.hit(address);
+    if (decision?.ok === false) return rateLimited(c, decision.retryAfterSeconds);
+    const found = await deps.attachments?.list({
+      who,
+      layer,
+      via: map,
+      snapshot,
+      fid: ask.fid,
+      data,
+    });
+    return c.json({ attachments: found ?? [] });
+  }
+
+  pub.get("/layers/:slug/items/:fid/attachments", (c) =>
+    attachments(c, { slug: c.req.param("slug"), fid: c.req.param("fid") }),
+  );
+  pub.get("/maps/:slug/layers/:layerSlug/items/:fid/attachments", (c) =>
+    attachments(c, {
+      slug: c.req.param("layerSlug"),
+      mapSlug: c.req.param("slug"),
+      fid: c.req.param("fid"),
+    }),
+  );
 
   /** Place search (D-135), through the operator's geocoder; 404 when there is none. */
   pub.get("/geocode", async (c) => {
@@ -806,6 +899,21 @@ const LayerEntrySchema = named(
       description:
         "The map shows only some rows of the layer (D-175): each of its style layers' `filter` says which. Absent when it shows all.",
     }),
+    attachments: z
+      .strictObject({
+        data: z.string().meta({
+          description: "Which data the tiles show: send it with a feature's id to ask for its own.",
+        }),
+        idAttribute: z.string().nullable().meta({
+          description:
+            "The attribute that holds the feature's id; null: it is the id of the tile's feature.",
+        }),
+      })
+      .optional()
+      .meta({
+        description:
+          "The features may have photos and PDFs (D-186), and this caller gets them. Absent otherwise, and for a published layer built before builds said which data they hold.",
+      }),
   }),
 );
 
@@ -957,6 +1065,17 @@ const rateLimitedDoc: ErrorDoc = {
   when: "Too many searches from this address; `Retry-After` says when to try again.",
 };
 
+const AttachmentsQuery = z.object({
+  data: z.string().meta({
+    description: "`attachments.data` of the layer in the style that shows the feature.",
+  }),
+  api_key: apiKeyParam,
+});
+const AttachmentsBody = z.strictObject({ attachments: z.array(PublicAttachmentSchema) });
+const dataMissing: ErrorDoc = { status: 400, code: "invalid_query", when: "`data` is missing." };
+const ATTACHMENTS =
+  "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after a replace, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address.";
+
 export const pubDocs: RouteDoc[] = [
   {
     method: "get",
@@ -977,6 +1096,43 @@ export const pubDocs: RouteDoc[] = [
       ...tokenErrors,
       invalidQuery,
       { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
+      rateLimitedDoc,
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:slug/items/:fid/attachments",
+    operationId: "listFeatureAttachments",
+    tag: "Attachments",
+    summary: "List a feature's photos and PDFs",
+    description: `${ATTACHMENTS} Read as the layer's tiles are, without a map; row rules apply.`,
+    auth: "tile",
+    params: { slug: "The layer's slug.", fid: "The feature id." },
+    query: AttachmentsQuery,
+    responses: { 200: { description: "The attachments, in order.", schema: AttachmentsBody } },
+    errors: [
+      ...tokenErrors,
+      dataMissing,
+      layerMissing("No such layer, or the caller cannot read it."),
+      rateLimitedDoc,
+    ],
+  },
+  {
+    method: "get",
+    path: "/maps/:slug/layers/:layerSlug/items/:fid/attachments",
+    operationId: "listMapFeatureAttachments",
+    tag: "Attachments",
+    summary: "List a feature's photos and PDFs through a map",
+    description: `${ATTACHMENTS} Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).`,
+    auth: "tile",
+    params: { slug: "The map's slug.", layerSlug: "The layer's slug.", fid: "The feature id." },
+    query: AttachmentsQuery,
+    responses: { 200: { description: "The attachments, in order.", schema: AttachmentsBody } },
+    errors: [
+      ...tokenErrors,
+      dataMissing,
+      { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
+      layerMissing("The map has no such layer, or the caller cannot read it."),
       rateLimitedDoc,
     ],
   },

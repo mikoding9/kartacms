@@ -295,6 +295,13 @@
       "when": 1798092457929,
       "tag": "0041_attachments_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798093284420,
+      "tag": "0042_attachment_webhooks",
+      "breakpoints": true
     }
   ]
 }

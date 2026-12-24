@@ -71,7 +71,7 @@ export function featureIdKind(attr: LayerAttribute): FeatureIdKind | undefined {
   return undefined;
 }
 
-type IdLayer = Pick<
+export type IdLayer = Pick<
   CachedLayer,
   "featureIdColumn" | "primaryKey" | "attributes" | "geometryColumn"
 >;
@@ -107,6 +107,12 @@ export function parseKey(kind: FeatureIdKind, value: string | number): string | 
     case "text":
       return text;
   }
+}
+
+/** A parsed key as PostgreSQL writes it as text: how the edit log and attachments keep it. */
+export function keyText(kind: FeatureIdKind, key: string): string {
+  if (kind === "integer") return BigInt(key).toString();
+  return kind === "uuid" ? key.toLowerCase() : key;
 }
 
 /** A bound key, cast to the id column's family so its index serves the comparison. */

@@ -94,6 +94,8 @@ export interface Config {
   hatchet: HatchetSettings | undefined;
   /** Largest file a browser may upload, in bytes (D-060). */
   uploadMaxBytes: number;
+  /** Photos and PDFs on features (D-186): the largest file, in bytes, and how many a feature may have. */
+  attachments: { maxBytes: number; perFeature: number };
   /** Longest a schedule may take to fetch its file, in milliseconds (D-176). */
   scheduleTimeoutMs: number;
   /** Lifetime of the signed URLs the build redirect answers with (D-080). */
@@ -337,6 +339,14 @@ const EnvSchema = z
       .min(1)
       .max(5 * 1024 ** 4)
       .default(2 * 1024 ** 3),
+    // 20 MB and 20 files by default (D-186). The worker reads a file whole.
+    KARTA_ATTACHMENT_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(200 * 1024 ** 2)
+      .default(20 * 1024 ** 2),
+    KARTA_ATTACHMENTS_PER_FEATURE: z.coerce.number().int().min(1).max(200).default(20),
     // 30 minutes by default, 12 hours at most: an upload pending for a day is
     // aborted as abandoned (D-155, D-176).
     KARTA_SCHEDULE_TIMEOUT_MS: z.coerce
@@ -660,6 +670,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
           }
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
+    attachments: {
+      maxBytes: e.KARTA_ATTACHMENT_MAX_BYTES,
+      perFeature: e.KARTA_ATTACHMENTS_PER_FEATURE,
+    },
     scheduleTimeoutMs: e.KARTA_SCHEDULE_TIMEOUT_MS,
     signedUrlTtlSeconds: e.KARTA_SIGNED_URL_TTL_SECONDS,
     pmtilesCacheBytes: e.KARTA_PMTILES_CACHE_BYTES,

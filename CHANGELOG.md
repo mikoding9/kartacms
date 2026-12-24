@@ -13,6 +13,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **Photos and PDFs on features, in the API** (D-186, D-187): turned on for each uploaded layer, added by whoever may edit the feature, and shown to whoever reads it, or only to signed-in people who read the layer. Photos are shown in versions without location or other metadata. New settings: `KARTA_ATTACHMENT_MAX_BYTES` and `KARTA_ATTACHMENTS_PER_FEATURE`. Replacing the data of a layer that has any answers `409 attachments_lost` until the request says `dropAttachments: true`.
 - **A role for background work** (D-185): `KARTA_SERVER_ROLE` takes a list, such as `api,tiles`, and has a new value, `background`. Replicas that answer requests can then be stopped and scaled at any time, because no download runs in them. New preset: `deploy/compose.background.yaml`. See [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md#option-a-split-services-elsewhere).
 - **A warning when background work stands still,** for admins, on the Dashboard and in the bell. For Prometheus: `karta_background_last_round_timestamp_seconds`, with an alert in [`docs/operations.md`](docs/operations.md#when-background-work-stands-still). `GET /api/background` says the same.
 

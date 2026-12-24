@@ -65,6 +65,8 @@ export interface CachedBuild {
   maxZoom: number;
   /** [west, south, east, north] in WGS84, from the file's header; null if unknown. */
   bounds: [number, number, number, number] | null;
+  /** The table a vector build was read from (D-186); null for one from before builds said so. */
+  sourceTable?: string | null | undefined;
   /** A raster build's display tiles, builds/<layer id>/<build id>.pmtiles (D-102). */
   tilesKey?: string | null | undefined;
   /** A raster build's tiles: imagery, or values encoded as raster-dem (D-103). */
@@ -305,6 +307,7 @@ export async function loadCatalog(
       tilesKey: schema.builds.tilesKey,
       tileEncoding: schema.builds.tileEncoding,
       encoding: schema.builds.encoding,
+      sourceTable: schema.builds.sourceTable,
     })
     .from(schema.builds)
     .innerJoin(schema.layers, eq(schema.layers.currentBuildId, schema.builds.id));

@@ -54,6 +54,8 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     featureIdColumn: null,
     timeAttribute: "opened",
     searchAttributes: [],
+    attachmentsEnabled: false,
+    attachmentsPrivate: false,
     fields: [],
     popupTitle: null,
     raster: null,

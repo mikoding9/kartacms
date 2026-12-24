@@ -1,7 +1,7 @@
 /**
  * For integration tests: the whole `/api` over PostgreSQL, with the services
  * main.ts gives it, and in-memory storage and queue; and `/pub` for its
- * catalogue and search. The person is named by
+ * catalogue, search and attachments. The person is named by
  * their id in `x-test-user`, and read from the database for each request, as
  * the session resolver does: a role or a team changed in a test counts at once.
  */
@@ -9,6 +9,8 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { createFontService } from "../assets/fonts.js";
 import { createSpriteSetService } from "../assets/sprites.js";
+import { createPublicAttachments } from "../attachments/public.js";
+import { createAttachmentService } from "../attachments/service.js";
 import { createAuditService } from "../audit/service.js";
 import type { Auth } from "../auth/auth.js";
 import { sessionResolver } from "../auth/guard.js";
@@ -68,10 +70,15 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const maps = createMapService(db);
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
+  const edits = createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} });
   const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
   // Read fresh for each request: no NOTIFY needed.
   const catalog = { listening: true, current: () => loadCatalog(db) };
-  const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
+  const tokens = createTileTokenService({
+    secret: "t".repeat(40),
+    ttlSeconds: 300,
+    apiKeys: async (hash) => (await catalog.current()).apiKeysByHash.get(hash),
+  });
   const settings = createSettingsService(db, { ttlMs: 0 });
   const catalogue = createCatalogueService(db);
   const offline = async () => {
@@ -135,7 +142,17 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       permissions,
       catalog,
       data,
-      edits: createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} }),
+      edits,
+      attachments: createAttachmentService(db, {
+        dataSchema: "karta_data",
+        edits,
+        jobs,
+        storage,
+        maxBytes: 20 * 1024 ** 2,
+        perFeature: 3,
+        signedUrlTtlSeconds: 60,
+        log: () => {},
+      }),
       exports: createExportService({
         db,
         jobs,
@@ -177,6 +194,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       storage,
       catalogue,
       settings,
+      attachments: createPublicAttachments(db, { storage, signedUrlTtlSeconds: 60 }),
       search: {
         data,
         limits: { features: unlimited, places: unlimited },

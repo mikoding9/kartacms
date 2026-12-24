@@ -1,6 +1,7 @@
 import type { RowRule } from "@karta/job-types/row-rule";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { itemToken } from "../attachments/data.js";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { CRS84, type ParsedCrs, parseCrs } from "../data/crs.js";
@@ -280,6 +281,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
         estimatedCount,
         sorting,
         featureId: featureIdOf(read.layer) ?? null,
+        ...itemToken(read.layer),
         elapsedMs: Math.round(performance.now() - started),
       });
     } catch (e) {
@@ -310,7 +312,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     if (!read) return notFound(c, id);
     const item = await editing().item(read.layer, read.rowFilter, fid, read.editable);
     if (!item) throw itemNotFound(fid);
-    return c.json({ item });
+    return c.json({ item, ...itemToken(read.layer) });
   });
 
   // Editing (D-125): open to any signed-in user; the service checks write.
@@ -484,8 +486,14 @@ const ItemSchema = z.strictObject({
   editable: Editable,
 });
 
+const Data = z.string().optional().meta({
+  description:
+    "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
+});
+
 const Saved = z.strictObject({
   item: ItemSchema,
+  data: Data,
   revision: z.number().int().meta({ description: "The layer's revision after the edit." }),
 });
 
@@ -694,6 +702,7 @@ export const itemDocs: RouteDoc[] = [
             })
             .meta({ description: "Which columns `sort` takes (D-164)." }),
           featureId: z.string().nullable().meta({ description: "The feature id column." }),
+          data: Data,
           elapsedMs: z.number().int(),
         }),
       },
@@ -750,7 +759,10 @@ export const itemDocs: RouteDoc[] = [
     internal: true,
     params: ITEM_PARAMS,
     responses: {
-      200: { description: "The feature.", schema: z.strictObject({ item: ItemSchema }) },
+      200: {
+        description: "The feature.",
+        schema: z.strictObject({ item: ItemSchema, data: Data }),
+      },
     },
     errors: [
       notReadable,
@@ -806,7 +818,7 @@ export const itemDocs: RouteDoc[] = [
     operationId: "deleteLayerItem",
     tag: "Items",
     summary: "Delete a feature",
-    description: `Deletes the feature if it is unchanged since the etag in \`If-Match\` (D-125). ${AFTER_EDIT}`,
+    description: `Deletes the feature if it is unchanged since the etag in \`If-Match\` (D-125). Its attachments go with it, and come back when it is restored within 30 days (D-186). ${AFTER_EDIT}`,
     auth: "user",
     internal: true,
     params: ITEM_PARAMS,
@@ -931,6 +943,7 @@ export const itemDocs: RouteDoc[] = [
         description: "The feature as it is now and the layer's new revision.",
         schema: z.strictObject({
           item: ItemSchema.nullable().meta({ description: "Null when the feature was removed." }),
+          data: Data,
           revision: z.number().int().meta({ description: "The layer's revision after the edit." }),
           leftOut: LeftOut,
         }),
