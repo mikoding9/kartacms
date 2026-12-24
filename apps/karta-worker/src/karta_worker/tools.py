@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 
 from karta_worker import fonts
 
@@ -69,6 +70,12 @@ def check() -> bool:
         bindings = False
     ok = ok and bindings
     print(f"{'ok' if bindings else 'MISSING':7}  GDAL Python bindings and numpy ({GDAL_PYTHON})")
+
+    # attachment_process runs Pillow in a process of its own (D-187), and so does this.
+    pictures = "from PIL import features; assert features.check('webp') and features.check('jpg')"
+    pillow = _run([sys.executable, "-I", "-c", pictures]).returncode == 0
+    ok = ok and pillow
+    print(f"{'ok' if pillow else 'MISSING':7}  Pillow with JPEG and WebP")
 
     # glyph_build refuses uploaded fonts named like a bundled one (D-064).
     try:

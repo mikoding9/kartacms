@@ -258,6 +258,34 @@ class Env:
             None if after is None else json.dumps(feature(after)),
         )
 
+    def attach(self, layer_id: str, id_column: str, **columns: Any) -> str:
+        """An attachment on the layer's feature 1."""
+        values = {
+            "id": str(uuid.uuid4()),
+            "layer_id": layer_id,
+            "source_table": self.layer(layer_id)["source_table"],
+            "id_column": id_column,
+            "feature_id": "1",
+            "filename": "a.pdf",
+            "content_type": "application/pdf",
+            "position": 0,
+            "original_key": f"attachments/{layer_id}/{uuid.uuid4()}/original",
+            "size": 1,
+            **columns,
+        }
+        self.q(
+            sql.SQL("INSERT INTO karta.attachments ({}) VALUES ({})").format(
+                sql.SQL(", ").join(sql.Identifier(n) for n in values),
+                sql.SQL(", ").join(sql.Placeholder() * len(values)),
+            ),
+            *values.values(),
+        )
+        return str(values["id"])
+
+    def id_columns(self, layer_id: str) -> dict[str, str]:
+        rows = self.q("SELECT id, id_column FROM karta.attachments WHERE layer_id = %s", layer_id)
+        return {str(r["id"]): r["id_column"] for r in rows}
+
     def publish(self, layer_id: str) -> None:
         build_id = str(uuid.uuid4())
         self.q(
@@ -280,7 +308,7 @@ class Env:
             "WHERE id = ANY(%s::uuid[])",
             self.layers,
         )
-        for table in ("exports", "builds", "jobs"):
+        for table in ("exports", "builds", "jobs", "attachments"):
             self.q(
                 sql.SQL("DELETE FROM karta.{} WHERE layer_id = ANY(%s::uuid[])").format(
                     sql.Identifier(table)
@@ -577,6 +605,8 @@ def full_layer(env: Env, name: str = "kind") -> tuple[str, str]:
     env.edit(layer_id, None, {"size": 1})
     env.export(layer_id, says["rule"], says["filter"], ["size", name])
     env.export(layer_id, None, None, None)
+    env.attach(layer_id, name)
+    env.attach(layer_id, "karta_fid")
     return layer_id, map_id
 
 
@@ -618,6 +648,7 @@ def test_rename_reaches_every_place(env: Env) -> None:
         "attributes": ["size", ODD],
         "filters": says["filter"],
     } in after["exports"]
+    assert {a["id_column"] for a in after["attachments"]} == {ODD, "karta_fid"}
     assert {t: len(rows) for t, rows in after.items()} == {t: len(r) for t, r in before.items()}
     # An editor that holds the style or the map from before is told by these.
     now = {r["id"]: r["revision"] for r in env.q("SELECT id, revision FROM karta.maps")}
@@ -686,6 +717,24 @@ def test_a_removed_fields_values_never_become_anothers(env: Env, take: str) -> N
     assert len(got) == 2
     assert (feature({"size": 1}), feature({name: "c"})) in got
     assert (None, feature({"size": 2})) in got
+
+
+@pytest.mark.parametrize("take", ["add", "rename"])
+def test_attachments_never_come_back_on_another_column(env: Env, take: str) -> None:
+    """Deleted ones, from when "kind" was the feature id: it is another column now (D-186)."""
+    layer_id = new_layer(env)
+    old = env.attach(layer_id, "kind", deleted_at="2026-01-01T00:00:00Z")
+    env.change(layer_id, "remove", "kind")
+    env.rested(layer_id)
+    if take == "add":
+        env.change(layer_id, "add", "kind", type="text")
+    else:
+        env.change(layer_id, "rename", "size", new_name="kind")
+    assert env.id_columns(layer_id) == {old: ""}
+    # Nor when that one gets a new name.
+    env.rested(layer_id)
+    env.change(layer_id, "rename", "kind", new_name="sort")
+    assert env.id_columns(layer_id) == {old: ""}
 
 
 @pytest.mark.parametrize("take", ["add", "rename"])

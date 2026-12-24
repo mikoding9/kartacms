@@ -6,7 +6,7 @@ One image based on the official GDAL image, with three tools added: tippecanoe (
 
 The image has two targets: a dev target, run with the source mounted and auto-reload, and the production image (D-040).
 
-Pinned versions: tippecanoe 2.79.0, spreet 0.14.0, build_pbf_glyphs 1.5.1. `python -m karta_worker --check-tools` prints each tool's version, the GDAL drivers ingest needs, and the bundled font names.
+Pinned versions: tippecanoe 2.79.0, spreet 0.14.0, build_pbf_glyphs 1.5.1. `python -m karta_worker --check-tools` prints each tool's version, the GDAL drivers ingest needs, whether Pillow reads JPEG and WebP, and the bundled font names.
 
 The image also holds `deploy/fonts/fonts.json` (`KARTA_FONTS_FILE`): the list of bundled fonts, which `glyph_build` needs to refuse clashing names. The fonts themselves are only in the `karta-app` image.
 
@@ -36,6 +36,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - SELECT, INSERT and DELETE on `permissions`: insert for the team an upload belongs to, on layers it creates only (D-169), delete for a replace that removes what no longer fits (D-117), and UPDATE of `row_filter` for a renamed field (D-178); SELECT on `teams.id`;
 - for renamed fields too (D-178): UPDATE of `map_layers.filter`, `maps.revision` and the `before` and `after` of `feature_edits`, with SELECT on what that needs;
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
+- SELECT, UPDATE and DELETE on `attachments` (D-186); it never adds one;
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
 
@@ -58,7 +59,8 @@ The worker writes the catalog rows for what it produces, in the same transaction
 - **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A **re-ingest** (`layer_id` in the payload, D-116, D-117) loads one table of the new file into a new table, then in one transaction checks it against the layer (geometry family; row rules, feature-id column and time attribute against the new columns, removed only with `allow_dropped_columns`), describes it with `karta.describe_source`, points the layer at it, bumps the revision, and records the old table in `karta.retired_tables` for `cleanup`. For a published layer it also records a `vector_tile_build` and enqueues it after commit through `karta_worker/queue.py`, the worker's only Hatchet-enqueueing module (D-118). A raster replace is a `raster_build` with the layer and a new upload: it builds into new keys and swaps the build, as a reprocess does.
 - **The upload's team** (`team_id` in the payload of a `vector_ingest` or `raster_build` that makes new layers, D-169): `karta_worker/teams.py` gives it `read`, `export`, `manage` and, for vectors, `write` on each layer the job creates, in the transaction that creates them. It is the only place the worker inserts permission rows, and it never changes or removes one there. If the team is gone by then, the layers are for admins only and the result has `team_gone`. A replace gives nothing.
 - **A publisher's replace** has `keep_row_rules` in its payload: when the new data lacks a column that a row rule uses, the job fails and the layer is untouched, even with `allow_dropped_columns` (D-169). A schedule's replace also has `refuse_empty`: it fails when the new table has no rows and the old one has some (D-176).
-- **Build**: inserts the `builds` row, marks the previous build superseded, and sets `layers.current_build_id` and `mode = 'published'`, without bumping the revision. NOTIFY `{"entity": "layer", "id": ..., "action": "update"}` (D-078).
+- **A replace of a layer with attachments** fails with their number and leaves the layer as it was, unless the payload has `drop_attachments` (D-186). It counts them in the swap's transaction, under the layer's lock, which adding one takes too. With `drop_attachments` all of the layer's attachments are marked deleted, by whoever started the job, and the result has `attachments_removed`. `karta_worker/attachments.py` says which attachments are a layer's own; the server has the same rule.
+- **Build**: inserts the `builds` row, marks the previous build superseded, and sets `layers.current_build_id` and `mode = 'published'`, without bumping the revision. A vector build also records `source_table`, the table it read, which may no longer be the layer's when a replace came between (D-186). NOTIFY `{"entity": "layer", "id": ..., "action": "update"}` (D-078).
 - **Empty layer** (`layer_create`, D-179): makes the table in WGS84 with its key, spatial index and grants, and the layer through `karta.register_layer`, with the team's permissions, in one transaction.
 - **Field change** (`layer_fields`, D-178): see [below](#field-changes-d-178).
 - **Sprite build**: sets the sprite set's `storage_prefix` and bumps its `revision`. NOTIFY `{"entity": "sprite_set", "id": ..., "action": "update"}`.
@@ -77,6 +79,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 - **`field_names.py` lists every place in the catalogue that may name a field**: the layer's attributes, field, search, time and feature-id settings and popup title; styles; map filters; row rules; exports; and the edit log. A test fails when a column of the `karta` schema is in neither that list nor the one of columns that never do. A new column must be put in one of them.
 - Styles are rewritten where they read a field: expressions, the older function and filter syntax, and `{name}` in texts. `packages/schemas/rules/fixtures/style_fields.json` holds the cases that both sides are tested with.
 - Removing a field leaves styles as they are, as a replace does; the job's result lists those that name it.
+- **Attachments** name the feature id column (D-186), so a rename moves them along. Deleted ones may still name an earlier id column; when another field takes that name, their `id_column` is emptied, so they can never come back on the wrong features.
 - A published layer is built again afterwards.
 
 ## Tasks
@@ -87,11 +90,12 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Vector tile build | `ogr2ogr`, tippecanoe | PostGIS layer | PMTiles in storage, a `builds` row, the layer's pointer and mode (D-078) | `karta-app` (Publish) |
 | Raster processing | GDAL, `pmtiles` | Uploaded raster | Web Mercator COG and raster PMTiles, a `builds` row, the layer (D-102) | `karta-app` (upload, Reprocess) |
 | Export | GDAL `ogr2ogr` | PostGIS layer | Download file in storage | `karta-app` |
+| Attachment | Pillow | Uploaded photo or PDF | Two WebP versions of a photo in storage, the `attachments` row (D-187) | `karta-app`, when the upload is complete |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump, and a Hatchet schedule |
 | Empty layer | | | New table in `karta_data`, registered as a layer (D-179) | `karta-app` |
 | Field change | | The layer's catalogue rows | One column of its table, and what names it (D-178) | `karta-app` |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
-| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, expired exports, and icon, sprite and font files nothing points at (D-081, D-157) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
+| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, expired exports, icon, sprite and font files nothing points at, and old attachments (D-081, D-157, D-187) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
 | Sprite build | spreet | Uploaded SVG icons | Sprite sheets in storage | `karta-app` |
 | Glyph build | build_pbf_glyphs | Uploaded font | Glyph files in storage | `karta-app` |
 
@@ -141,6 +145,7 @@ Notes:
   - Since D-177, webhook deliveries made more than 30 days ago, except those still to be sent. A run limited to some items skips this too. The result adds `deleted_webhook_deliveries`.
   - Since D-181, the last step treats `karta.feature_edits` as the audit entries, by `KARTA_EDIT_HISTORY_DAYS` (same default and limits). The result adds `deleted_feature_edits`. The worker may delete those rows; it reads and rewrites their `before` and `after` only to keep them true when a field is renamed (D-178).
   - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
+  - Since Milestone 37, attachments (D-187). Rows go, each with its files first, when they were deleted more than 30 days ago; when their layer is gone or they no longer belong to a feature, after the grace period, which starts at the replace or when the cleanup first sees them; and when they never became ready, 24 hours after their last change, unless a job for them is still open. The row is locked meanwhile, so nobody restores half of one. Then files under `attachments/` that no row points at, also beside those of an attachment in use (such as one sent to an upload's address after the check), older than the grace period and only while no job for that attachment is open. Storage errors are counted and the row stays for the next run. The result adds `deleted_attachments`, `deleted_attachment_files` and `attachment_errors`.
   - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).
 - Vector ingest (D-059):
@@ -182,6 +187,16 @@ Notes:
   - The ranges go to `fonts/<font id>/builds/<new uuid>/<range>.pbf`, eight uploads at a time. The result is `{name, ranges}`.
   - Any failure sets the font `failed` with the job's message; a font that is already `ready` keeps its build. A corrupt font fails with "The font file could not be read".
   - Timeout 15 minutes.
+- Attachments (D-187, Milestone 37, `tasks/attachment_process.py`):
+  - It claims the row while it is `pending` or `processing`. When it is gone or done, the job succeeds with `{skipped: true}`.
+  - The original is read into a temp file, only when it has exactly the size that `karta-app` checked: its upload address still works for some minutes.
+  - The content decides: JPEG (also MPO, two pictures in one file, as phones write), PNG, WebP, or `%PDF-` in the first 1024 bytes. `content_type` is corrected. HEIC, HEIF and AVIF are refused with the hint to save as JPEG. A PDF is not opened.
+  - **Pillow runs only in a process of its own**, `python -I -m karta_worker.picture`, with 60 seconds, 0.9 GB of address space, and an environment without secrets. A file that breaks or outlasts the decoder ends that process and is refused. The worker itself never imports Pillow, and starts without it; a test holds that.
+  - It opens the file as the one format that was found, and refuses more than 50 megapixels (25 for WebP, with the hint to save as JPEG) from the header, before decoding. Then: at most 2000 pixels on the long side, upright (EXIF), in sRGB (from the picture's own colour profile), saved as WebP, and again at 400 pixels. Never enlarged. Neither version has EXIF, XMP, a profile or a comment.
+  - The largest pictures take at most about 3 seconds, and up to 0.5 GB as JPEG, 0.7 GB as PNG and 0.55 GB as WebP, whose decoder holds the picture several times. At most two run at once, over all workers. One may wait six hours for its turn, as someone may add hundreds of photos together.
+  - The versions go to `attachments/<layer id>/<attachment id>/large-<job id>-<attempt>.webp` and `small-…`. The bytes that were checked are stored beside them as `original-<job id>-<attempt>.<jpg, png, webp or pdf>`, with the content type that was found. `original_key` moves to that copy, and the uploaded object is deleted after the commit, so nothing sent to the upload's address after the check is ever served. The attempt is in the name because a job can be started twice; the run that ends second deletes only its own files.
+  - The completing transaction sets the row `ready`, only while it still waits. Result `{kind, content_type, width, height}`. It has no NOTIFY and no revision: nothing in the catalogue changed.
+  - **A refused file is a job that succeeded**, with `{refused: <message>}`: the row is `failed` with the message, and the original is deleted. Only a fault of ours fails the job; then the row is `failed` too, and the original stays until the cleanup.
 - spreet and build_pbf_glyphs run like the GDAL tools: a timeout, their own process group, and an environment built from scratch.
 
 ## Diagram: components
@@ -200,6 +215,7 @@ flowchart TB
     droptable["Drop uploaded table"]
     sprite["Sprite build<br/>spreet"]
     glyph["Glyph build<br/>build_pbf_glyphs"]
+    attachment["Attachment<br/>Pillow, in its own process"]
   end
   pg[("PostgreSQL + PostGIS")]
   s3[("S3-compatible storage")]
@@ -220,6 +236,7 @@ flowchart TB
   cleanup -->|"deletes files"| s3
   sprite -->|"icons in, sprites out"| s3
   glyph -->|"font in, glyphs out"| s3
+  attachment -->|"photo in, two versions out"| s3
 ```
 
 ## Tests
@@ -236,6 +253,7 @@ flowchart TB
 
 - The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.
 - The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`, `test_cleanup_assets_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host, with `.env` and `.env.dev` sourced.
+- The attachment tests: `test_picture.py` sends pictures it makes with Pillow through the real child process and needs nothing else; `test_attachments_integration.py` needs what the cleanup tests need.
 - The sprite and glyph integration tests (`test_assets_integration.py`) use the same flag and need spreet and build_pbf_glyphs. Their fixtures are two small SVG icons and three tiny TrueType fonts written by `tests/fixtures/make_test_fonts.py`: "Karta Test Regular", one named "Noto Sans Regular" for the clash, and a corrupt one.
 
 ## Schedules (D-112)

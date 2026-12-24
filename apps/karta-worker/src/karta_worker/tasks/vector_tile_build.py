@@ -376,7 +376,7 @@ class _Build:
             "max_zoom": header.max_zoom,
             "features": features,
         }
-        self._complete(header, size, result)
+        self._complete(header, size, str(layer["source_table"]), result)
         log.info(
             "job %s: built %s (%d features, %d bytes, zooms %d-%d)",
             self.job_id,
@@ -483,7 +483,10 @@ class _Build:
         except gdal.ToolCancelled as e:
             raise Stopped from e
 
-    def _complete(self, header: pmtiles.PMTilesHeader, size: int, result: dict[str, Any]) -> None:
+    def _complete(
+        self, header: pmtiles.PMTilesHeader, size: int, source_table: str, result: dict[str, Any]
+    ) -> None:
+        """``source_table``: the one that was read; the layer may have another by now (D-186)."""
         with self.db.transaction() as conn:
             layer = conn.execute(
                 "SELECT id, kind, source_type, current_build_id FROM karta.layers "
@@ -499,8 +502,8 @@ class _Build:
             check_row_rules(conn, self.layer_id)
             conn.execute(
                 "INSERT INTO karta.builds "
-                "(id, layer_id, format, storage_key, size, min_zoom, max_zoom, bounds, job_id) "
-                "VALUES (%s, %s, 'pmtiles', %s, %s, %s, %s, %s, %s)",
+                "(id, layer_id, format, storage_key, size, min_zoom, max_zoom, bounds, job_id, "
+                "source_table) VALUES (%s, %s, 'pmtiles', %s, %s, %s, %s, %s, %s, %s)",
                 (
                     self.build_id,
                     self.layer_id,
@@ -510,6 +513,7 @@ class _Build:
                     header.max_zoom,
                     list(header.bounds),
                     self.job_id,
+                    source_table,
                 ),
             )
             previous = layer["current_build_id"]
