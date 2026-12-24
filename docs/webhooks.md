@@ -66,6 +66,7 @@ Python (`headers` with lower-case names, `body` as bytes):
 ```python
 import base64, hashlib, hmac, time
 
+
 def is_from_karta(secret, headers, body):
     msg_id = headers.get("webhook-id", "")
     sent_at = headers.get("webhook-timestamp", "")
