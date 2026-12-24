@@ -86,4 +86,20 @@ window.addEventListener("pointermove", (event) => {
   }
 });
 
+const ticket = document.querySelector<HTMLElement>("[data-ticket]");
+const room = ticket?.closest("section");
+function lean(x: number, y: number) {
+  ticket?.style.setProperty("--x", x.toFixed(3));
+  ticket?.style.setProperty("--y", y.toFixed(3));
+}
+room?.addEventListener("pointermove", (event) => {
+  if (!on || event.pointerType === "touch") return;
+  const box = room.getBoundingClientRect();
+  lean(
+    ((event.clientX - box.left) / box.width) * 2 - 1,
+    ((event.clientY - box.top) / box.height) * 2 - 1,
+  );
+});
+room?.addEventListener("pointerleave", () => lean(0, 0));
+
 apply();

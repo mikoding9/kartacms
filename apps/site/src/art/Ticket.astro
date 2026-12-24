@@ -1,64 +1,202 @@
 ---
-/* An admission ticket to the demo, with a strip of the entrance picture on its stub. */
-import { HUES, pick, random, round } from "./palette";
+/*
+ * An admission ticket to the demo, in 3D: two printed faces with a stack of
+ * card between them. It rests on its front, turns round slowly, and leans
+ * towards the pointer (src/art/motion.ts).
+ */
+import { CLAY, HUES, OCHRE, pick, random, round, SAND, WHEAT } from "./palette";
+
+const SHAPE =
+  "M10 0H112A9 9 0 0 0 130 0H370A10 10 0 0 0 380 10V170A10 10 0 0 0 370 180H130A9 9 0 0 0 112 180H10A10 10 0 0 0 0 170V10A10 10 0 0 0 10 0Z";
+const BACK =
+  "M10 0H250A9 9 0 0 0 268 0H370A10 10 0 0 0 380 10V170A10 10 0 0 0 370 180H268A9 9 0 0 0 250 180H10A10 10 0 0 0 0 170V10A10 10 0 0 0 10 0Z";
 
 const next = random(29);
-const dabs = Array.from({ length: 13 * 8 }, (_, i) => {
-  const x = (i % 8) * 14 + 9 + (next() - 0.5) * 3;
-  const y = Math.floor(i / 8) * 14 + 8 + (next() - 0.5) * 3;
-  const size = 9 + next() * 3;
-  return {
-    x: round(x - size / 2),
-    y: round(y - size / 2),
-    size: round(size),
-    fill: pick(next, HUES),
-    turn: `rotate(${round((next() - 0.5) * 24)} ${round(x)} ${round(y)})`,
-    delay: Math.round(next() * 5000),
-  };
-});
+function mosaic(columns: number, rows: number, left: number, top: number) {
+  return Array.from({ length: columns * rows }, (_, i) => {
+    const x = left + (i % columns) * 14 + (next() - 0.5) * 3;
+    const y = top + Math.floor(i / columns) * 14 + (next() - 0.5) * 3;
+    const size = 9 + next() * 3;
+    return {
+      x: round(x - size / 2),
+      y: round(y - size / 2),
+      size: round(size),
+      fill: pick(next, HUES),
+      turn: `rotate(${round((next() - 0.5) * 24)} ${round(x)} ${round(y)})`,
+      glints: next() < 0.25,
+      delay: Math.round(next() * 5000),
+    };
+  });
+}
+const stub = mosaic(8, 13, 9, 8);
+const band = mosaic(27, 4, 9, 130);
+const card = Array.from({ length: 9 }, (_, i) => ({
+  z: i - 4,
+  fill: i % 4 === 0 ? CLAY : i % 2 ? OCHRE : WHEAT,
+}));
 ---
 
-<svg viewBox="0 0 380 180" aria-hidden="true" data-art>
-  <clipPath id="ticket">
-    <path d="M10 0H370A10 10 0 0 0 380 10V170A10 10 0 0 0 370 180H130A9 9 0 0 0 112 180H10A10 10 0 0 0 0 170V10A10 10 0 0 0 10 0H112A9 9 0 0 0 130 0Z"></path>
-  </clipPath>
-  <g clip-path="url(#ticket)">
-    <rect width="380" height="180" fill="#f1e9da"></rect>
-    <rect width="121" height="180" fill="#2b1f17"></rect>
-    {
-      dabs.map((d) => (
-        <rect
-          class="dab"
-          x={d.x}
-          y={d.y}
-          width={d.size}
-          height={d.size}
-          rx="2.5"
-          fill={d.fill}
-          transform={d.turn}
-          style={`--d:${d.delay}ms`}
-        />
-      ))
-    }
-    <path d="M12 180L60 58L108 180" fill="none" stroke="#e8c98a" stroke-width="3" stroke-linejoin="round"></path>
-    <path d="M121 14V166" stroke="#8c4a26" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"></path>
-    <g fill="#4a2e1f">
-      <text x="146" y="42" class="small">ADMIT ONE PUBLISHER</text>
-      <text x="144" y="112" class="big">3 days</text>
-      <text x="146" y="150" class="small">demo.kartacms.com</text>
-    </g>
-    <circle cx="338" cy="142" r="18" fill="#a8432a"></circle>
-    <path d="M338 124A18 18 0 0 1 338 160Z" fill="#8c4a26"></path>
-  </g>
-</svg>
+<div class="stage" data-art data-ticket aria-hidden="true">
+  <div class="shadow"></div>
+  <div class="float">
+    <div class="lean">
+      <div class="turn">
+        {
+          card.map(({ z, fill }) => (
+            <svg viewBox="0 0 380 180" style={`transform:translateZ(${z}px)`}>
+              <path d={SHAPE} fill={fill} />
+            </svg>
+          ))
+        }
+        <svg class="front" viewBox="0 0 380 180">
+          <clipPath id="ticket-front"><path d={SHAPE}></path></clipPath>
+          <g clip-path="url(#ticket-front)">
+            <rect width="380" height="180" fill={SAND}></rect>
+            <rect width="121" height="180" fill="#2b1f17"></rect>
+            {
+              stub.map((d) => (
+                <rect x={d.x} y={d.y} width={d.size} height={d.size} rx="2.5" fill={d.fill} transform={d.turn} />
+              ))
+            }
+            <path d="M12 180L60 58L108 180" fill="none" stroke={WHEAT} stroke-width="3" stroke-linejoin="round"></path>
+            <path d="M121 14V166" stroke={CLAY} stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"></path>
+            <circle cx="338" cy="142" r="18" fill="#a8432a"></circle>
+            <path d="M338 124A18 18 0 0 1 338 160Z" fill={CLAY}></path>
+          </g>
+        </svg>
+        <svg class="front light" viewBox="0 0 380 180">
+          <defs>
+            <linearGradient id="ticket-shine">
+              <stop offset="0" stop-color={OCHRE} stop-opacity="0"></stop>
+              <stop offset="0.3" stop-color={OCHRE} stop-opacity="0.55"></stop>
+              <stop offset="0.5" stop-color="#fff" stop-opacity="0.8"></stop>
+              <stop offset="0.7" stop-color={OCHRE} stop-opacity="0.55"></stop>
+              <stop offset="1" stop-color={OCHRE} stop-opacity="0"></stop>
+            </linearGradient>
+          </defs>
+          <g clip-path="url(#ticket-front)">
+            {
+              stub
+                .filter((d) => d.glints)
+                .map((d) => (
+                  <rect
+                    class="glint"
+                    x={d.x}
+                    y={d.y}
+                    width={d.size}
+                    height={d.size}
+                    rx="2.5"
+                    fill={SAND}
+                    transform={d.turn}
+                    style={`--d:${d.delay}ms`}
+                  />
+                ))
+            }
+            <g transform="skewX(-20)">
+              <rect class="shine" x="-120" width="110" height="180" fill="url(#ticket-shine)"></rect>
+            </g>
+          </g>
+        </svg>
+        <svg class="front words" viewBox="0 0 380 180">
+          <g fill="#4a2e1f">
+            <text x="146" y="42" class="small">ADMIT ONE PUBLISHER</text>
+            <text x="144" y="112" class="big">3 days</text>
+            <text x="146" y="150" class="small">demo.kartacms.com</text>
+          </g>
+        </svg>
+        <svg class="back" viewBox="0 0 380 180">
+          <clipPath id="ticket-back"><path d={BACK}></path></clipPath>
+          <g clip-path="url(#ticket-back)">
+            <rect width="380" height="180" fill="#3f4a2a"></rect>
+            {
+              band.map((d) => (
+                <rect x={d.x} y={d.y} width={d.size} height={d.size} rx="2.5" fill={d.fill} transform={d.turn} />
+              ))
+            }
+            <circle cx="326" cy="54" r="24" fill={OCHRE}></circle>
+            <path d="M259 14V116" stroke={WHEAT} stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"></path>
+            <g fill={SAND} class="steps">
+              <text x="26" y="44">Upload a file.</text>
+              <text x="26" y="75">Style it.</text>
+              <text x="26" y="106">Put it on a map.</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+</div>
 
 <style>
+  .stage {
+    --turn: 18s;
+    position: relative;
+    aspect-ratio: 380 / 230;
+    perspective: 1000px;
+  }
+  .float,
+  .lean,
+  .turn {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+  }
+  .float {
+    bottom: auto;
+    aspect-ratio: 380 / 180;
+    animation: float 6s ease-in-out infinite alternate;
+  }
+  /* The pointer sets --x and --y, from -1 to 1. */
+  .lean {
+    transform: rotateX(calc(10deg - var(--y, 0) * 12deg)) rotateY(calc(var(--x, 0) * 14deg))
+      rotateZ(-4deg);
+    transition: transform 0.5s ease-out;
+  }
+  .turn {
+    transform: rotateY(-24deg);
+    animation: turn var(--turn) ease-in-out infinite;
+  }
   svg {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
-    height: auto;
-    transform: rotate(-3deg);
-    filter: drop-shadow(0 14px 14px rgb(0 0 0 / 0.35));
+    height: 100%;
+  }
+  /*
+   * The faces are drawn at twice their size and scaled down, so the words stay
+   * sharp when they are tilted. Without will-change, Chrome draws them small.
+   * What moves on the front has its own layer (.light), because motion inside
+   * a layer makes Chrome draw everything in it small again.
+   */
+  .front,
+  .back {
+    width: 200%;
+    height: 200%;
+    transform-origin: 0 0;
+    backface-visibility: hidden;
+    will-change: transform;
+  }
+  .front {
+    transform: translateZ(4.6px) scale(0.5);
+  }
+  .light {
+    transform: translateZ(4.8px) scale(0.5);
+  }
+  .words {
+    transform: translateZ(5px) scale(0.5);
+  }
+  .back {
+    transform: translateX(50%) rotateY(180deg) translateZ(4.6px) scale(0.5);
+  }
+  .shadow {
+    position: absolute;
+    inset: auto 8% 0;
+    height: 9%;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.55);
+    filter: blur(12px);
+    animation: shadow var(--turn) ease-in-out infinite;
   }
   .small {
     font: 600 13px var(--karta-font-body);
@@ -68,12 +206,67 @@ const dabs = Array.from({ length: 13 * 8 }, (_, i) => {
     font: 700 58px var(--karta-font-heading);
     letter-spacing: -0.03em;
   }
-  .dab {
+  .steps {
+    font: 700 24px var(--karta-font-heading);
+    letter-spacing: -0.01em;
+  }
+  .glint {
+    opacity: 0;
     animation: glint 5s ease-in-out var(--d) infinite;
+  }
+  .shine {
+    animation: shine var(--turn) ease-in-out infinite;
+  }
+
+  /* It rests on the front, then shows its back. 336deg is -24deg again. */
+  @keyframes turn {
+    0% {
+      transform: rotateY(-24deg);
+    }
+    50% {
+      transform: rotateY(24deg);
+    }
+    64% {
+      transform: rotateY(156deg);
+    }
+    84% {
+      transform: rotateY(204deg);
+    }
+    100% {
+      transform: rotateY(336deg);
+    }
+  }
+  @keyframes shadow {
+    57%,
+    92% {
+      transform: scaleX(0.2);
+    }
+    0%,
+    50%,
+    64%,
+    84%,
+    100% {
+      transform: scaleX(0.95);
+    }
+  }
+  @keyframes shine {
+    0%,
+    8% {
+      transform: none;
+    }
+    42%,
+    100% {
+      transform: translateX(600px);
+    }
+  }
+  @keyframes float {
+    to {
+      transform: translateY(-10px);
+    }
   }
   @keyframes glint {
     50% {
-      opacity: 0.45;
+      opacity: 0.4;
     }
   }
 </style>
