@@ -18,6 +18,7 @@
  */
 import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import { and, desc, eq, lt, or, type SQL, sql } from "drizzle-orm";
+import { itemToken, showWithFeature } from "../attachments/data.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
@@ -25,7 +26,7 @@ import { ApiError } from "../errors.js";
 import { compileRowRule } from "../permissions/compile.js";
 import { ruleAttributes } from "../registry/columns.js";
 import { structuralEditBlock } from "./editable.js";
-import { featureIdInfo, keyParam, parseKey, ROW_ETAG } from "./query.js";
+import { featureIdInfo, keyParam, keyText, parseKey, ROW_ETAG } from "./query.js";
 import {
   conflict,
   type EditTools,
@@ -110,6 +111,7 @@ export interface Restored {
   featureId: string;
   revision: number;
   leftOut: string[];
+  data?: string;
 }
 
 export interface EditHistory {
@@ -182,12 +184,6 @@ function decodeEditCursor(text: string): [string, string] | undefined {
 }
 
 const e = schema.featureEdits;
-
-/** An id as the log writes it: PostgreSQL's own text of the key. */
-function loggedId(t: WriteTarget, key: string): string {
-  if (t.id.kind === "integer") return BigInt(key).toString();
-  return t.id.kind === "uuid" ? key.toLowerCase() : key;
-}
 
 /** Whether an edit was made in this table, under this feature id column. */
 function sameDataSql(sourceTable: string | null, idColumn: string): SQL<boolean> {
@@ -520,7 +516,7 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
       return db.transaction(async (tx) => {
         const t = await tools.target(tx, user, layerId, "read");
         const key = keyOf(t, fid);
-        const featureId = loggedId(t, key);
+        const featureId = keyText(t.id.kind, key);
         const row = await currentRow(tx, t, key);
         if (row && !row.mayEdit) throw notEditable();
         const same = sameDataSql(t.layer.sourceTable, t.id.column);
@@ -625,7 +621,13 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
           // Changed outside kartaCMS since it was read above.
           if (!before) throw conflict((await currentRow(tx, t, key))?.item ?? null);
           const done = await tools.finish(tx, t, user, { action: "delete", before, after: null });
-          return { item: null, featureId: edit.featureId, leftOut: [], ...done };
+          return {
+            item: null,
+            featureId: edit.featureId,
+            leftOut: [],
+            ...itemToken(t.layer),
+            ...done,
+          };
         }
 
         const { kept, leftOut, idGenerated } = await fields(tx, t, edit.id, !row);
@@ -701,7 +703,15 @@ export function createEditHistory(db: Db, tools: EditTools, dataSchema: string):
               : { item: written.before, geometry: written.before_geometry },
           after: written,
         });
-        return { item: parseItem(written.item), featureId: edit.featureId, leftOut, ...done };
+        // A feature that was deleted gets back what went with it (D-186).
+        if (!row) await showWithFeature(tx, t.layer, edit.featureId);
+        return {
+          item: parseItem(written.item),
+          featureId: edit.featureId,
+          leftOut,
+          ...itemToken(t.layer),
+          ...done,
+        };
       });
       return restored.catch(unjudged(editId));
     },

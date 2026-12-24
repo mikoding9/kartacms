@@ -8,6 +8,7 @@ import { z } from "zod";
 import { APP_NAME } from "../brand.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
+import { attachmentDocs } from "../routes/attachments.js";
 import { auditDocs } from "../routes/audit.js";
 import { backgroundDocs } from "../routes/background.js";
 import { basemapDocs } from "../routes/basemaps.js";
@@ -135,7 +136,7 @@ export const API_GROUP: DocGroup = {
     {
       name: "Items",
       description:
-        "A layer's features as JSON, with the caller's row rules applied; editing them, and the edit log.",
+        "A layer's features as JSON, with the caller's row rules applied; editing them, their photos and PDFs, and the edit log.",
     },
     {
       name: "Remote sources",
@@ -191,6 +192,7 @@ export const API_GROUP: DocGroup = {
       ...scheduleDocs,
       ...layerFieldDocs,
       ...itemDocs,
+      ...attachmentDocs,
       ...remoteDocs,
       ...styleDocs,
       ...mapDocs,
@@ -238,6 +240,7 @@ export const PUB_GROUP: DocGroup = {
       description:
         "The shared map viewer's search: a map's features, and places from the operator's geocoder.",
     },
+    { name: "Attachments", description: "The photos and PDFs on a layer's features." },
     {
       name: "Catalogue",
       description:

@@ -533,6 +533,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       const layer = (await loadCatalog(db)).layersById.get(id("points"));
       expect(layer?.build).toEqual({
         id: uuid(20),
+        sourceTable: null,
         storageKey: `builds/${id("points")}/${uuid(20)}.pmtiles`,
         format: "pmtiles",
         minZoom: 1,

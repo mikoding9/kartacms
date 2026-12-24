@@ -45,3 +45,7 @@ class VectorIngestJob(BaseModel):
         None,
         description="Re-ingest: fail when the new data has no rows and the layer's data has some (D-176). A schedule sets it, since nobody looks at the file before it goes in.",
     )
+    drop_attachments: bool | None = Field(
+        None,
+        description="Replace only: the person agreed that the layer's attachments go with its data (D-186). Without it, a layer that has attachments is not replaced.",
+    )

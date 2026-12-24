@@ -64,6 +64,10 @@ const CompleteBody = z.strictObject({
     description:
       "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the teams concerned lose access, and the settings reset to none (D-117).",
   }),
+  dropAttachments: z.boolean().optional().meta({
+    description:
+      "With `replaceLayerId`, vector only: go ahead although the photos and PDFs on the layer's features are lost, as the new data has other features (D-186).",
+  }),
   // D-119: the coordinate system of a CSV's coordinates; WGS84 when absent.
   sourceSrid: z.number().int().min(1).max(999_999).optional().meta({
     description:
@@ -116,18 +120,19 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
     }
     const body = CompleteBody.safeParse(json);
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const { parts, kind, replaceLayerId, sourceTable, allowDroppedColumns, sourceSrid } = body.data;
-    if (!replaceLayerId && (sourceTable !== undefined || allowDroppedColumns)) {
+    const { parts, kind, replaceLayerId, sourceSrid } = body.data;
+    const { sourceTable, allowDroppedColumns, dropAttachments } = body.data;
+    if (!replaceLayerId && (sourceTable !== undefined || allowDroppedColumns || dropAttachments)) {
       return c.json(
         errorJson(
           "invalid_body",
-          "`sourceTable` and `allowDroppedColumns` go with `replaceLayerId` only.",
+          "`sourceTable`, `allowDroppedColumns` and `dropAttachments` go with `replaceLayerId` only.",
         ),
         400,
       );
     }
     const replace = replaceLayerId
-      ? { layerId: replaceLayerId, sourceTable, allowDroppedColumns }
+      ? { layerId: replaceLayerId, sourceTable, allowDroppedColumns, dropAttachments }
       : undefined;
     return c.json(
       await uploads.complete(c.req.param("id"), parts, c.var.user, kind, replace, sourceSrid),
@@ -385,7 +390,7 @@ export const uploadDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_body",
-        when: "`sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.",
+        when: "`sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.",
       },
       ...notYours,
       {
@@ -415,6 +420,11 @@ export const uploadDocs: RouteDoc[] = [
         status: 409,
         code: "layer_busy",
         when: "A change of the `replaceLayerId` layer's fields is queued or running (D-178).",
+      },
+      {
+        status: 409,
+        code: "attachments_lost",
+        when: "The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.",
       },
       {
         status: 409,

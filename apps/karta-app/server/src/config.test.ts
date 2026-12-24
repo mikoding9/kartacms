@@ -105,6 +105,13 @@ describe("loadConfig", () => {
     });
     expect(config.uploadMaxBytes).toBe(2 * 1024 ** 3);
     expect(loadConfig({ ...base, KARTA_UPLOAD_MAX_BYTES: "1048576" }).uploadMaxBytes).toBe(1048576);
+    expect(config.attachments).toEqual({ maxBytes: 20 * 1024 ** 2, perFeature: 20 });
+    expect(loadConfig({ ...base, KARTA_ATTACHMENTS_PER_FEATURE: "3" }).attachments.perFeature).toBe(
+      3,
+    );
+    expect(() => loadConfig({ ...base, KARTA_ATTACHMENT_MAX_BYTES: "0" })).toThrow(
+      /KARTA_ATTACHMENT_MAX_BYTES/,
+    );
     expect(config.scheduleTimeoutMs).toBe(30 * 60_000);
     expect(() => loadConfig({ ...base, KARTA_SCHEDULE_TIMEOUT_MS: "86400000" })).toThrow(
       /KARTA_SCHEDULE_TIMEOUT_MS/,

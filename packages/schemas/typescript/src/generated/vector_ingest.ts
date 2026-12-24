@@ -40,4 +40,8 @@ export interface VectorIngestJob {
    * Re-ingest: fail when the new data has no rows and the layer's data has some (D-176). A schedule sets it, since nobody looks at the file before it goes in.
    */
   refuse_empty?: boolean;
+  /**
+   * Replace only: the person agreed that the layer's attachments go with its data (D-186). Without it, a layer that has attachments is not replaced.
+   */
+  drop_attachments?: boolean;
 }

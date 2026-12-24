@@ -57,7 +57,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import gdal, grants, teams
+from karta_worker import attachments, gdal, grants, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
@@ -550,6 +550,15 @@ ROW_RULES_KEPT = (
 EMPTY_REFUSED = "The new file has no rows, but this layer's data has some, so the data was kept."
 
 
+def attachments_message(count: int) -> str:
+    """A replace nobody agreed to: attachments belong to the old data's features (D-186)."""
+    has = "1 attachment" if count == 1 else f"{count} attachments"
+    return (
+        f"Features of this layer have {has}, which would be removed with the data, "
+        "so the data was kept. To go ahead, replace again and agree to remove them."
+    )
+
+
 def misfit_message(misfit: Misfit) -> str:
     """One message for a refused replace: what is missing and what it affects."""
     parts = []
@@ -859,6 +868,10 @@ class _Ingest:
                 layer = self._check_layer(self._read_layer(conn, lock=True))
                 old_table = str(layer["source_table"])
                 self._hold_table(conn, table)
+                # Adding or restoring one takes the layer's lock too, so none is missed.
+                attached = attachments.count_live(conn, layer_id)
+                if attached and not self.payload.drop_attachments:
+                    raise IngestError(attachments_message(attached))
                 # Before the geometries are compared: an empty file has none.
                 if (
                     self.payload.refuse_empty
@@ -931,6 +944,7 @@ class _Ingest:
                         layer_id,
                     ),
                 )
+                attachments.delete_with_data(conn, layer_id, self.job_id)
                 conn.execute(
                     "INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id) "
                     "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
@@ -959,6 +973,7 @@ class _Ingest:
                     "removed_permissions": misfit.permissions,
                     "reset": misfit.reset,
                     "style_warnings": warnings,
+                    "attachments_removed": attached,
                     "rebuild_job_id": rebuild_job_id,
                     **skipped_result([plan]),
                 }

@@ -1,4 +1,5 @@
 // Generated from packages/schemas. Do not edit; run `pnpm codegen`.
+export type * from "./generated/attachment_process.ts";
 export type * from "./generated/cleanup.ts";
 export type * from "./generated/drop_uploaded_table.ts";
 export type * from "./generated/export.ts";

@@ -163,6 +163,7 @@ class Env:
         source_srid: int | None = None,
         keep_row_rules: bool | None = None,
         refuse_empty: bool | None = None,
+        drop_attachments: bool | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """A re-ingest job as karta-app records it, run. Returns (job id, result)."""
         payload: dict[str, Any] = {"upload_id": upload_id, "layer_id": layer_id}
@@ -176,6 +177,8 @@ class Env:
             payload["keep_row_rules"] = keep_row_rules
         if refuse_empty is not None:
             payload["refuse_empty"] = refuse_empty
+        if drop_attachments is not None:
+            payload["drop_attachments"] = drop_attachments
         job_id = self.new_job("vector_ingest", payload, upload_id=upload_id)
         self.q(
             "UPDATE karta.jobs SET layer_id = (SELECT id FROM karta.layers WHERE id = %s), "
@@ -840,6 +843,7 @@ def test_replace_with_the_same_columns(env: Env) -> None:
         "removed_permissions": [],
         "reset": [],
         "style_warnings": [],
+        "attachments_removed": 0,
         "rebuild_job_id": None,
     }
     job = env.job(job_id)
@@ -1099,6 +1103,83 @@ def test_a_schedule_never_replaces_rows_with_none(env: Env, tmp_path: Path) -> N
     env.replace(layer_id, env.upload_data(empty, "stops.gpkg"))
     env.replace(layer_id, env.upload_data(empty, "stops.gpkg"), refuse_empty=True)
     env.replace(layer_id, env.upload_data(full, "stops.geojson"), refuse_empty=True)
+
+
+def attach(env: Env, layer: dict[str, Any], **columns: Any) -> str:
+    """An attachment on the layer's feature 1, as karta-app records it."""
+    values = {
+        "id": str(uuid.uuid4()),
+        "layer_id": layer["id"],
+        "source_table": layer["source_table"],
+        "id_column": "karta_fid",
+        "feature_id": "1",
+        "status": "processing",
+        "filename": "a.pdf",
+        "content_type": "application/pdf",
+        "position": 0,
+        "original_key": f"attachments/{layer['id']}/{uuid.uuid4()}/original",
+        "size": 1,
+        **columns,
+    }
+    env.q(
+        f"INSERT INTO karta.attachments ({', '.join(values)}) "  # noqa: S608
+        f"VALUES ({', '.join(['%s'] * len(values))})",
+        *values.values(),
+    )
+    return str(values["id"])
+
+
+def test_attachments_go_with_the_data_only_when_agreed(env: Env) -> None:
+    before = load_points(env, points(3))
+    layer_id = str(before["id"])
+    user = env.one("SELECT id FROM karta.users LIMIT 1")
+    created_by = str(user["id"]) if user else None
+    try:
+        live = [attach(env, before), attach(env, before, status="pending")]
+        earlier = attach(env, before, deleted_at="2026-01-01T00:00:00Z")
+        others = [
+            attach(env, before, status="failed"),
+            attach(env, before, source_table="an_older_one"),
+            attach(env, before, id_column="district"),
+            # Its upload's address ended, and nothing came.
+            attach(env, before, status="pending", created_at="2026-01-01T00:00:00Z"),
+        ]
+        for agreed in (None, False):
+            upload_id = env.upload_data(points(3), "sites.geojson")
+            with pytest.raises(IngestError):
+                env.replace(layer_id, upload_id, drop_attachments=agreed)
+            message = assert_failed(env, upload_id, env.jobs[-1], "2 attachments", "was kept")
+            assert message == vector_ingest.attachments_message(2)
+            assert env.layer(layer_id) == before
+            assert env.one(
+                "SELECT count(*) AS n FROM karta.attachments "
+                "WHERE layer_id = %s AND deleted_at IS NULL",
+                layer_id,
+            ) == {"n": 6}
+
+        # The same numbers come back in the new table, for other features.
+        upload_id = env.upload_data(points(3), "sites.geojson")
+        _job, result = env.replace(
+            layer_id, upload_id, drop_attachments=True, created_by=created_by
+        )
+        assert result["attachments_removed"] == 2
+        for attachment_id in [*live, *others]:
+            row = env.one("SELECT * FROM karta.attachments WHERE id = %s", attachment_id)
+            assert row is not None and row["deleted_at"] is not None
+            assert (str(row["deleted_by"]) if row["deleted_by"] else None) == created_by
+            assert row["source_table"] != env.layer(layer_id)["source_table"]
+        row = env.one("SELECT deleted_at FROM karta.attachments WHERE id = %s", earlier)
+        assert row is not None and row["deleted_at"].isoformat().startswith("2026-01-01")
+
+        # None that is live: nothing to agree to.
+        after = env.layer(layer_id)
+        attach(env, after, status="failed")
+        attach(env, after, deleted_at="2026-01-01T00:00:00Z")
+        upload_id = env.upload_data(points(3), "sites.geojson")
+        _job, result = env.replace(layer_id, upload_id)
+        assert result["attachments_removed"] == 0
+    finally:
+        env.q("DELETE FROM karta.attachments WHERE layer_id = %s", layer_id)
 
 
 def test_a_geometry_family_change_is_refused(env: Env) -> None:

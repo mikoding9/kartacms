@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AttachmentProcessJob,
   CleanupJob,
   DropUploadedTableJob,
   ExportJob,
@@ -26,6 +27,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { failAttachment, refuseLosing } from "../attachments/data.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -50,6 +52,7 @@ export interface JobPayloads {
   raster_build: RasterBuildJob;
   layer_fields: LayerFieldsJob;
   layer_create: LayerCreateJob;
+  attachment_process: AttachmentProcessJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -65,9 +68,17 @@ export const JOB_TYPES = [
   "raster_build",
   "layer_fields",
   "layer_create",
+  "attachment_process",
 ] as const;
-/** Housekeeping the system starts on its own; the jobs list hides them by default (D-076, D-081). */
-export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge", "cleanup"];
+/**
+ * Housekeeping the system starts on its own, and one small job for each photo
+ * (D-186): the jobs list hides them by default (D-076, D-081).
+ */
+export const MAINTENANCE_JOB_TYPES: readonly JobType[] = [
+  "tile_cache_purge",
+  "cleanup",
+  "attachment_process",
+];
 export const JOB_STATUSES = schema.jobStatus.enumValues;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -206,6 +217,8 @@ function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   // An export carries the rules resolved when it was made (D-099): a new
   // export checks the requester's rights again.
   if (job.type === "export") return "Start a new export instead.";
+  // The attachment was marked failed with it, and its file goes (D-186).
+  if (job.type === "attachment_process") return "Add the file again instead.";
   return null;
 }
 
@@ -280,6 +293,7 @@ export function createJobService(
         })
         .where(and(eq(schema.jobs.id, job.id), eq(schema.jobs.status, "queued")))
         .returning();
+      if (failed) await failAttachment(db, failed);
       return failed ?? get(job.id, "system");
     }
     // The worker may already have moved the job on. Only one run owns the row (D-155):
@@ -326,6 +340,7 @@ export function createJobService(
             ),
           );
       }
+      await failAttachment(tx, job);
       const fontId = (job.payload as { font_id?: unknown } | null)?.font_id;
       if (job.type === "glyph_build" && typeof fontId === "string") {
         // A font that is already ready keeps its earlier build.
@@ -438,6 +453,9 @@ export function createJobService(
               "Data for this layer is already being replaced or built. Wait until it ends.",
             );
           }
+          // Also when someone agreed to lose the attachments (D-186): others may have
+          // been added or restored since. They start a new replace, and are asked again.
+          await refuseLosing(tx, layerId);
         }
         // A field change never runs beside what reads the columns by name (D-178).
         if (typeof layerId === "string") {
@@ -544,6 +562,7 @@ export function createJobService(
               ),
             );
         }
+        if (cancelled) await failAttachment(tx, cancelled);
         return cancelled;
       });
       if (!job) {

@@ -375,6 +375,15 @@ Replicas that answer requests can come and go, because nothing long runs in them
 3. A warning for admins, a metric, and Hatchet's dashboard explained.
 4. A Compose preset for background work apart from requests, and a CI test that stops a replica in the middle of a download.
 
+## Milestone 37: attachments, pictures by address and Markdown
+
+A feature's record can hold what was seen there (D-186, D-187; the rest is decided with its step).
+
+1. Photos and PDFs on the features of uploaded layers: data and files.
+2. Their screens: in the feature form, in popups, and in the layer's settings.
+3. Address templates for link and image fields, and Markdown in text fields.
+4. Many photos at once, from a zip.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

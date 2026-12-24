@@ -215,6 +215,8 @@ def test_build_publishes_the_layer(env: Env, tmp_path: Path) -> None:
     assert row["format"] == "pmtiles"
     assert row["storage_key"] == key
     assert row["job_id"] == payload.job_id
+    [source] = env.q("SELECT source_table FROM karta.layers WHERE id = %s", layer_id)
+    assert row["source_table"] == source["source_table"]
     assert row["superseded_at"] is None
     assert row["size"] == result["size"]
     assert row["bounds"] == pytest.approx([10, 20, 11, 21], abs=1e-4)
@@ -369,6 +371,26 @@ def test_row_rule_added_during_the_build_fails_it_at_completion(env: Env) -> Non
     assert uploaded  # the file was uploaded, then deleted
     env.keys.extend(uploaded)  # in case the deletion failed
     _assert_row_rule_failure(env, layer_id, payload)
+
+
+def test_a_build_names_the_table_it_read(env: Env) -> None:
+    """Not the one a replace swapped in meanwhile: a number there is another feature (D-186)."""
+    layer_id = env.layer()
+    payload = env.job(layer_id, 3)
+    [read] = env.q("SELECT source_table FROM karta.layers WHERE id = %s", layer_id)
+    real_put = env.storage.put_file
+
+    def put_then_replace(*args: Any, **kwargs: Any) -> None:
+        real_put(*args, **kwargs)
+        env.q("UPDATE karta.layers SET source_table = 'the_new_one' WHERE id = %s", layer_id)
+
+    env.storage.put_file = put_then_replace  # type: ignore[method-assign]
+    try:
+        result = env.run(payload)
+    finally:
+        del env.storage.put_file
+    row = env.one("SELECT source_table FROM karta.builds WHERE id = %s", result["build_id"])
+    assert row["source_table"] == read["source_table"] != "the_new_one"
 
 
 def test_whole_layer_permission_builds(env: Env) -> None:

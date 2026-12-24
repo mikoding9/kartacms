@@ -353,7 +353,7 @@ def _complete(conn: _Conn) -> None:
     deps = build.BuildDeps(db=_Db(conn), storage=None)  # type: ignore[arg-type]
     task = build._Build(payload, deps, lambda: False)
     header = pmtiles.read(FIXTURES / "tiny.pmtiles")
-    task._complete(header, 1, {})
+    task._complete(header, 1, "trees_1", {})
 
 
 def test_complete_fails_on_a_row_rule_after_the_lock() -> None:

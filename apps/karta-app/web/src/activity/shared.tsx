@@ -20,6 +20,7 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   raster_build: "Raster processing",
   layer_fields: "Field change",
   layer_create: "Layer creation",
+  attachment_process: "Photo or PDF",
 };
 
 export function jobTypeLabel(type: string): string {

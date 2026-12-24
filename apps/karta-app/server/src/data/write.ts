@@ -24,6 +24,7 @@
  */
 import type { RowRule } from "@karta/job-types/row-rule";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { hideWithFeature, itemToken } from "../attachments/data.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
@@ -33,7 +34,7 @@ import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { JobRow, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
 import {
   buildZoomLimits,
@@ -41,7 +42,7 @@ import {
   recordBuild,
   recordPurge,
 } from "../registry/layers.js";
-import { teamsAccess } from "../tiles/access.js";
+import { type LayerAccess, teamsAccess } from "../tiles/access.js";
 import {
   checkGeoJson,
   checkProperties,
@@ -134,6 +135,14 @@ export interface EditInput {
   geometry?: unknown;
 }
 
+/** A feature as it was saved. */
+export interface SavedItem {
+  item: Item;
+  revision: number;
+  /** Which data the item is of, for its attachments; only where they are on (D-186). */
+  data?: string;
+}
+
 export type EditUser = Pick<CurrentUser, "id" | "role" | "isAdmin" | "teams" | "key">;
 
 export interface FeatureEditService extends EditHistory {
@@ -156,24 +165,25 @@ export interface FeatureEditService extends EditHistory {
     layer: CachedLayer,
     catalog: Pick<CatalogSnapshot, "permissionsByTeam">,
   ): EditScope;
-  insert(
-    user: EditUser,
-    layerId: string,
-    input: EditInput,
-  ): Promise<{ item: Item; revision: number }>;
+  insert(user: EditUser, layerId: string, input: EditInput): Promise<SavedItem>;
   update(
     user: EditUser,
     layerId: string,
     fid: string,
     etag: string | undefined,
     input: EditInput,
-  ): Promise<{ item: Item; revision: number }>;
+  ): Promise<SavedItem>;
   remove(
     user: EditUser,
     layerId: string,
     fid: string,
     etag: string | undefined,
   ): Promise<{ revision: number }>;
+  /**
+   * Settles in the caller's transaction what the person may do, or refuses, as
+   * for an edit: for what hangs off a feature, such as its attachments (D-186).
+   */
+  target: EditTools["target"];
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -308,6 +318,49 @@ export function keyOf(t: WriteTarget, fid: string): string {
 export const etagRequired = () =>
   new ApiError(428, "etag_required", "Send the feature's etag in If-Match.");
 
+/**
+ * What the person's teams let them read and edit of the layer. From the
+ * database, not the catalog cache: a change applies at once.
+ */
+export async function layerRights(
+  tx: DbOrTx,
+  user: EditUser,
+  layer: LayerRow,
+  log: (message: string) => void,
+): Promise<{ read: LayerAccess; write: LayerAccess }> {
+  const whole: LayerAccess = { read: true, rowFilter: null };
+  if (user.isAdmin) return { read: whole, write: whole };
+  const teamIds = user.teams.map((t) => t.id);
+  const rows =
+    teamIds.length > 0
+      ? await tx
+          .select({
+            id: schema.permissions.id,
+            teamId: schema.permissions.teamId,
+            layerId: schema.permissions.layerId,
+            rowFilter: schema.permissions.rowFilter,
+            action: schema.permissions.action,
+          })
+          .from(schema.permissions)
+          .where(
+            and(
+              inArray(schema.permissions.teamId, teamIds),
+              eq(schema.permissions.layerId, layer.id),
+            ),
+          )
+      : [];
+  const catalog = {
+    permissionsByTeam: permissionsByTeam(rows, new Map([[layer.id, layer]]), log),
+  };
+  return {
+    // A public layer is read whole by everyone (D-083).
+    read: layer.visibility === "public" ? whole : teamsAccess(teamIds, layer, catalog, "read"),
+    write: can(user, "edit_features")
+      ? teamsAccess(teamIds, layer, catalog, "write")
+      : { read: false },
+  };
+}
+
 export function createFeatureEditService(
   db: Db,
   options: {
@@ -330,42 +383,11 @@ export function createFeatureEditService(
       ? await (use === "write" ? found.for("no key update") : found)
       : [];
     if (!layer) throw layerNotFound(layerId);
-    let readRule: RowRule | null = null;
-    let writeRule: RowRule | null = null;
-    if (!user.isAdmin) {
-      // From the database, not the catalog cache: a change applies at once.
-      const teamIds = user.teams.map((t) => t.id);
-      const rows =
-        teamIds.length > 0
-          ? await tx
-              .select({
-                id: schema.permissions.id,
-                teamId: schema.permissions.teamId,
-                layerId: schema.permissions.layerId,
-                rowFilter: schema.permissions.rowFilter,
-                action: schema.permissions.action,
-              })
-              .from(schema.permissions)
-              .where(
-                and(
-                  inArray(schema.permissions.teamId, teamIds),
-                  eq(schema.permissions.layerId, layer.id),
-                ),
-              )
-          : [];
-      const catalog = {
-        permissionsByTeam: permissionsByTeam(rows, new Map([[layer.id, layer]]), log),
-      };
-      const read = teamsAccess(teamIds, layer, catalog, "read");
-      // Unknown and unreadable look the same (D-085).
-      if (!read.read && layer.visibility !== "public") throw layerNotFound(layerId);
-      const write = teamsAccess(teamIds, layer, catalog, "write");
-      if (!can(user, "edit_features") || !write.read) {
-        throw new ApiError(403, "write_required", "You do not have permission to edit this layer.");
-      }
-      // A public layer is read whole by everyone (D-083).
-      readRule = read.read && layer.visibility !== "public" ? read.rowFilter : null;
-      writeRule = write.rowFilter;
+    const { read, write } = await layerRights(tx, user, layer, log);
+    // Unknown and unreadable look the same (D-085).
+    if (!read.read) throw layerNotFound(layerId);
+    if (!write.read) {
+      throw new ApiError(403, "write_required", "You do not have permission to edit this layer.");
     }
     const block = structuralEditBlock(layer, options.dataSchema);
     if (block) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
@@ -375,7 +397,14 @@ export function createFeatureEditService(
     const id = featureIdInfo(layer);
     if (!id) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES.no_feature_id);
     const src = source(layer);
-    return { layer, src, table: src.table, id, readRule, writeRule };
+    return {
+      layer,
+      src,
+      table: src.table,
+      id,
+      readRule: read.rowFilter,
+      writeRule: write.rowFilter,
+    };
   }
 
   /** The geometry as bound SQL for the column: hex EWKB, or null. Throws invalid_geometry. */
@@ -538,6 +567,11 @@ export function createFeatureEditService(
       // is when the transaction began, perhaps before it waited for another edit.
       createdAt: sql`clock_timestamp()`,
     });
+    if (edit.action === "delete" && edit.before) {
+      // Its attachments go with it, and come back if it is restored (D-186).
+      const gone = sql`${edit.before.item}::jsonb ->> 'id'`;
+      await hideWithFeature(tx, t.layer, gone, user.id);
+    }
     const now = edit.after && parseItem(edit.after.item);
     let bounds = boundsOf(now?.geometry ?? null);
     if (now && bounds && t.layer.extent === null) {
@@ -589,6 +623,8 @@ export function createFeatureEditService(
   }
 
   return {
+    target,
+
     scope(user, layer, catalog) {
       if (structuralEditBlock(layer, options.dataSchema) || !featureIdInfo(layer)) return false;
       if (user.isAdmin) return true;
@@ -654,7 +690,7 @@ export function createFeatureEditService(
           before: null,
           after: row,
         });
-        return { item, ...done };
+        return { item, ...itemToken(t.layer), ...done };
       });
     },
 
@@ -724,7 +760,7 @@ export function createFeatureEditService(
           before: { item: row.before, geometry: row.before_geometry },
           after: row,
         });
-        return { item, ...done };
+        return { item, ...itemToken(t.layer), ...done };
       });
     },
 

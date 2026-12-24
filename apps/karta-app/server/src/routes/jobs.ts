@@ -108,7 +108,7 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "List jobs",
     description:
-      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).",
+      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, and `attachment_process`, one for each photo or PDF) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).",
     auth: "publisher",
     query: ListQuery,
     responses: {
@@ -156,12 +156,17 @@ export const jobDocs: RouteDoc[] = [
       {
         status: 409,
         code: "job_not_retryable",
-        when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one); or its uploaded file was deleted (D-156). `message` says which.",
+        when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), or an attachment (add the file again); or its uploaded file was deleted (D-156). `message` says which.",
       },
       {
         status: 409,
         code: "replace_active",
         when: "The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
+      },
+      {
+        status: 409,
+        code: "attachments_lost",
+        when: "The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.",
       },
       {
         status: 409,

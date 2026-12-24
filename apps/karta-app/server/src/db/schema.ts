@@ -195,6 +195,10 @@ export const layers = karta.table(
     // ignored. popupTitle: the attribute whose value heads a feature's popup.
     fields: jsonb("fields").$type<LayerField[]>().notNull().default([]),
     popupTitle: text("popup_title"),
+    // Features can have photos and PDFs (D-186). Private: only for signed-in people
+    // who read the layer themselves. Neither changes a tile, so no revision bump.
+    attachmentsEnabled: boolean("attachments_enabled").notNull().default(false),
+    attachmentsPrivate: boolean("attachments_private").notNull().default(false),
     // New layers start live and private (D-013, D-054).
     mode: layerMode("mode").notNull().default("live"),
     // Bumped by a re-ingest, a tile-altering configuration change, or refresh (D-051).
@@ -279,6 +283,9 @@ export const builds = karta.table(
     // dem only: the value encoding.
     encoding: jsonb("encoding").$type<DemEncoding>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // The table its features came from (D-186): a feature's number means something
+    // else in another one. Null for rasters and for builds from before 0.6.0.
+    sourceTable: text("source_table"),
     // Set when another build replaces it or the layer leaves published mode.
     supersededAt: timestamp("superseded_at", { withTimezone: true }),
   },
@@ -503,6 +510,75 @@ export const featureEdits = karta.table(
     index("feature_edits_created_idx").on(t.createdAt),
     index("feature_edits_layer_created_idx").on(t.layerId, t.createdAt),
     index("feature_edits_layer_feature_idx").on(t.layerId, t.featureId),
+  ],
+);
+
+export const attachmentStatus = karta.enum("attachment_status", [
+  "pending", // asked for; its file is not there yet
+  "processing", // a job looks at it
+  "ready",
+  "failed", // refused, with the reason in `error`
+]);
+export const attachmentKind = karta.enum("attachment_kind", ["image", "pdf"]);
+
+/**
+ * Photos and PDFs on the features of uploaded layers (D-186, D-187). One belongs to
+ * a feature only while the layer still has `source_table` and `id_column`: after a
+ * replace the same number is another feature. Its files lie under
+ * attachments/<layer id>/<id>/ and outlive the row's use until the clean-up.
+ */
+export const attachments = karta.table(
+  "attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Null once the layer is deleted; the clean-up removes the files, then the row.
+    layerId: uuid("layer_id").references((): AnyPgColumn => layers.id, { onDelete: "set null" }),
+    sourceTable: text("source_table").notNull(),
+    idColumn: text("id_column").notNull(),
+    // The feature id as text, as in feature_edits.
+    featureId: text("feature_id").notNull(),
+    status: attachmentStatus("status").notNull().default("pending"),
+    // From the content, by the worker; null until then.
+    kind: attachmentKind("kind"),
+    // As the person's file was called; shown, never used as a path.
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    caption: text("caption"),
+    position: integer("position").notNull(),
+    // Relative to the storage prefix (rule 5). large and small are images only.
+    originalKey: text("original_key").notNull(),
+    largeKey: text("large_key"),
+    smallKey: text("small_key"),
+    size: bigint("size", { mode: "number" }).notNull(),
+    // Of large and small together.
+    versionsSize: bigint("versions_size", { mode: "number" }).notNull().default(0),
+    // Of the upright picture as it came.
+    width: integer("width"),
+    height: integer("height"),
+    // A short message for people.
+    error: text("error"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    // Hidden at once, kept for 30 days.
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    // It went with its feature, and comes back with it (D-181).
+    deletedWithFeature: boolean("deleted_with_feature").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    index("attachments_layer_feature_idx").on(t.layerId, t.featureId),
+    // For the clean-up.
+    index("attachments_deleted_idx").on(t.deletedAt).where(sql`${t.deletedAt} is not null`),
+    uniqueIndex("attachments_original_key_key").on(t.originalKey),
+    check(
+      "attachments_ready_is_whole",
+      sql`${t.status} <> 'ready' or (${t.kind} is not null and
+        (${t.kind} = 'image') = (${t.largeKey} is not null and ${t.smallKey} is not null))`,
+    ),
   ],
 );
 

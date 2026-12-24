@@ -5,6 +5,8 @@ import { createApp } from "./app.js";
 import { createFontService } from "./assets/fonts.js";
 import { loadBundledGlyphs } from "./assets/glyphs.js";
 import { createSpriteSetService } from "./assets/sprites.js";
+import { createPublicAttachments } from "./attachments/public.js";
+import { createAttachmentService } from "./attachments/service.js";
 import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
@@ -195,6 +197,8 @@ async function main(): Promise<void> {
     allowPrivate: config.proxy.allowPrivate,
   });
   const registry = createLayerRegistry(db, { dataSchema: config.dataSchema, jobs });
+  // Feature editing (D-125 to D-128): upload layers only, through the item API.
+  const edits = createFeatureEditService(db, { dataSchema: config.dataSchema, jobs, log });
   const scheduleRunner = createScheduleRunner({
     db,
     queue,
@@ -273,8 +277,17 @@ async function main(): Promise<void> {
       // Remote layers (D-091): probes go through the guard's probe mode (D-094).
       remote: createRemoteService(db, { fetcher: proxyFetcher.probe, secrets, log }),
       data,
-      // Feature editing (D-125 to D-128): upload layers only, through the item API.
-      edits: createFeatureEditService(db, { dataSchema: config.dataSchema, jobs, log }),
+      edits,
+      // Photos and PDFs on features (D-186, D-187): files go straight to storage.
+      attachments: createAttachmentService(db, {
+        dataSchema: config.dataSchema,
+        edits,
+        jobs,
+        storage,
+        ...config.attachments,
+        signedUrlTtlSeconds: config.signedUrlTtlSeconds,
+        log,
+      }),
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
       catalog,
       // Replicas without /pub and /ogc keep no catalog (see above).
@@ -308,6 +321,10 @@ async function main(): Promise<void> {
         log,
       }),
       rasterTiles: rasters,
+      attachments: createPublicAttachments(db, {
+        storage,
+        signedUrlTtlSeconds: config.signedUrlTtlSeconds,
+      }),
       catalogue,
       settings,
       // The viewer's search (D-134, D-135), limited per client address.

@@ -8,6 +8,7 @@ You need `curl` and `jq`. The commands are for bash and run as they stand, in on
 
 - A key acts as the person who made it, with their role and teams as they are at each request.
 - A **read** key reads what they can read. A **write** key also changes it: layers, features, styles, maps, uploads and exports. It must expire within a year.
+- A write key can make a layer's photos and PDFs private, but not open them to others: it turns them on only where they are private.
 - No key manages people, teams, permissions, keys or settings, makes anything public or private, or shares a map. Those need a person who is signed in.
 - Send it as `Authorization: Bearer karta_…`. In an address (`?api_key=`), `/api` refuses it.
 - A revoked key stops at once. Tile tokens (minutes) and signed file addresses (up to an hour) it was already given work until they expire.
@@ -123,6 +124,8 @@ echo "replaced: $layer"
 ```
 
 If the new file lacks a column that a team's row rule uses, the job fails and the layer keeps its data: a key never removes a row rule.
+
+If features of the layer have photos or PDFs, the new data would remove them all: the answer is `409 attachments_lost`, with their `count`. Add `dropAttachments: true` beside `replaceLayerId` to go ahead.
 
 ## When something is refused
 

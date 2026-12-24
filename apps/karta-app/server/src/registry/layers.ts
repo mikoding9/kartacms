@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { countLive, unbindAll } from "../attachments/data.js";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
+import { featureIdOf } from "../data/query.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
@@ -15,7 +17,7 @@ import {
   type JobService,
   jobToJson,
 } from "../jobs/service.js";
-import { refuseKey } from "../keys/use.js";
+import { type MaybeKeyed, refuseKey } from "../keys/use.js";
 import { dropRowRules, type RowRuleDrop, refuseDropByKey } from "../permissions/drop.js";
 import {
   lockForChange,
@@ -91,6 +93,8 @@ export interface LayerUpdate extends RowRuleDrop {
   previousFields?: readonly unknown[] | undefined;
   /** The attribute that heads popups (D-158), checked by the route; no revision bump. */
   popupTitle?: string | null | undefined;
+  /** Photos and PDFs on features (D-186): on or off, and only for people. No revision bump. */
+  attachments?: { enabled?: boolean | undefined; private?: boolean | undefined } | undefined;
 }
 
 /** A cached layer's maximum age: 1 minute to 30 days, 1 hour by default (D-074). */
@@ -614,6 +618,66 @@ export async function recordBuild(
   return { job, created: true };
 }
 
+/**
+ * Whether what a change says of attachments (D-186) can be so, judged with the
+ * feature id it sets.
+ * - On, only where features can be edited, and not beside a schedule that loads
+ *   a file: a reload would remove them, and can't ask.
+ * - Another feature id column would leave them with ids that mean nothing: not
+ *   while there are any, and those deleted before can't come back.
+ * - An API key never opens them to others (D-172): it turns them on only private.
+ */
+async function checkAttachments(
+  tx: DbOrTx,
+  current: Layer,
+  changes: LayerUpdate,
+  dataSchema: string,
+  actor: MaybeKeyed | null,
+): Promise<void> {
+  const next = {
+    ...current,
+    ...(changes.featureIdColumn !== undefined ? { featureIdColumn: changes.featureIdColumn } : {}),
+  };
+  const wanted = changes.attachments;
+  if (wanted?.enabled && !(wanted.private ?? current.attachmentsPrivate)) {
+    refuseKey(actor, "An API key can turn attachments on only when they are private.");
+  }
+  if ((wanted?.enabled || wanted?.private) && structuralEditBlock(next, dataSchema)) {
+    throw new ApiError(
+      409,
+      "attachments_not_supported",
+      "Only layers loaded from an upload, with a feature id, can have attachments.",
+    );
+  }
+  if (wanted?.enabled && !current.attachmentsEnabled) {
+    const [scheduled] = await tx
+      .select({ layerId: schema.layerSchedules.layerId })
+      .from(schema.layerSchedules)
+      .where(
+        and(eq(schema.layerSchedules.layerId, current.id), isNotNull(schema.layerSchedules.url)),
+      );
+    if (scheduled) {
+      throw new ApiError(
+        409,
+        "schedule_set",
+        "This layer reloads its data from an address, which would remove the attachments. Remove the schedule first.",
+      );
+    }
+  }
+  if (featureIdOf(next) !== featureIdOf(current)) {
+    const count = await countLive(tx, current);
+    if (count > 0) {
+      throw new ApiError(
+        409,
+        "attachments_exist",
+        "The feature id can't be changed while the layer's features have attachments: they are bound to it.",
+        { count },
+      );
+    }
+    await unbindAll(tx, current.id);
+  }
+}
+
 /** The layers of these ids with a re-ingest (`vector_ingest`) queued or running (D-116). */
 export async function layersBeingReplaced(
   tx: DbOrTx,
@@ -685,6 +749,21 @@ export function createLayerRegistry(
     return current && recordBuild(tx, options.jobs, layer.id, current.maxZoom, createdBy);
   }
 
+  /**
+   * A popup asks for attachments only when it knows which data its tiles show
+   * (D-186). A build from before builds said so is made again.
+   */
+  async function buildThatSaysItsTable(tx: DbOrTx, layer: Layer, createdBy: string | null) {
+    if (layer.mode !== "published" || !layer.currentBuildId) return undefined;
+    const [build] = await tx
+      .select({ sourceTable: schema.builds.sourceTable })
+      .from(schema.builds)
+      .where(eq(schema.builds.id, layer.currentBuildId));
+    if (!build || build.sourceTable !== null) return undefined;
+    await refuseFieldChange(tx, layer.id);
+    return buildAgain(tx, layer, createdBy);
+  }
+
   return {
     async editBlocks(layers) {
       const result = new Map<string, EditBlock | null>();
@@ -742,8 +821,11 @@ export function createLayerRegistry(
       if (changes.visibility !== undefined) {
         refuseKey(actor, "An API key can't make a layer public or private.");
       }
+      if (changes.attachments?.private === false) {
+        refuseKey(actor, "An API key can't show a layer's private attachments to others.");
+      }
       refuseDropByKey(actor, changes);
-      const { layer, purge } = await transact(db, async (tx) => {
+      const { layer, jobs } = await transact(db, async (tx) => {
         // Locked first, so a row rule added meanwhile is either seen here or
         // refused for the new mode or visibility (D-086), and everything below
         // judges the layer as it is now.
@@ -760,6 +842,7 @@ export function createLayerRegistry(
             "The field settings were changed since you read them. Load them again, then save.",
           );
         }
+        await checkAttachments(tx, current, changes, options.dataSchema, actor);
         const minZoom = changes.minZoom ?? current.minZoom;
         const maxZoom = changes.maxZoom ?? current.maxZoom;
         if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {
@@ -847,6 +930,8 @@ export function createLayerRegistry(
               : {}),
             ...(changes.fields !== undefined ? { fields: changes.fields } : {}),
             ...(changes.popupTitle !== undefined ? { popupTitle: changes.popupTitle } : {}),
+            attachmentsEnabled: changes.attachments?.enabled ?? current.attachmentsEnabled,
+            attachmentsPrivate: changes.attachments?.private ?? current.attachmentsPrivate,
             minZoom,
             maxZoom,
             mode,
@@ -877,10 +962,16 @@ export function createLayerRegistry(
         const purge = needsPurge
           ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
           : undefined;
-        return { layer, purge };
+        const turnedOn = layer.attachmentsEnabled && !current.attachmentsEnabled;
+        const build = turnedOn
+          ? await buildThatSaysItsTable(tx, layer, actor?.id ?? null)
+          : undefined;
+        return { layer, jobs: [purge, build] };
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
-      if (purge?.created) await options.jobs.enqueue(purge.job);
+      for (const recorded of jobs) {
+        if (recorded?.created) await options.jobs.enqueue(recorded.job);
+      }
       return layer;
     },
 

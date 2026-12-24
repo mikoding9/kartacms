@@ -28,7 +28,8 @@ const StatsSchema = z
     styles: Count.meta({ description: "Styles of the layers the caller can read." }),
     users: Count.nullable().meta({ description: "All users; null for non-admins." }),
     storageBytes: Count.nullable().meta({
-      description: "Uploads, current builds and exports in storage, in bytes; null for non-admins.",
+      description:
+        "Uploads, current builds, exports and attachments in storage, in bytes; null for non-admins.",
     }),
     jobs: z
       .strictObject({

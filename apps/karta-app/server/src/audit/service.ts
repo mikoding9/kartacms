@@ -90,6 +90,11 @@ const TITLES = {
   font: { table: schema.fonts, id: schema.fonts.id, title: schema.fonts.name },
   upload: { table: schema.uploads, id: schema.uploads.id, title: schema.uploads.filename },
   webhook: { table: schema.webhooks, id: schema.webhooks.id, title: schema.webhooks.name },
+  attachment: {
+    table: schema.attachments,
+    id: schema.attachments.id,
+    title: schema.attachments.filename,
+  },
 } as const;
 
 type Row = typeof schema.auditEvents.$inferSelect;

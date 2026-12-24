@@ -72,6 +72,8 @@ services:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
       KARTA_UPLOAD_MAX_BYTES:
+      KARTA_ATTACHMENT_MAX_BYTES:
+      KARTA_ATTACHMENTS_PER_FEATURE:
       KARTA_SCHEDULE_TIMEOUT_MS:
       # Email (D-120): both set, or both empty (email off). Empty counts as unset.
       KARTA_SMTP_URL: ${KARTA_SMTP_URL:-}

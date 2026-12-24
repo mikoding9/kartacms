@@ -5,6 +5,7 @@
  * are in no error, log line or audit entry, and the value in no answer.
  */
 import { and, desc, eq, gte, or, sql } from "drizzle-orm";
+import { countLive } from "../attachments/data.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
@@ -266,13 +267,23 @@ export function createScheduleService(
       }
       try {
         return await transact(db, async (tx) => {
-          const { isAdmin } = await assertManages(tx, user, layerId);
+          const { isAdmin, layer } = await assertManages(tx, user, layerId);
           const row = await find(tx, layerId, true);
           if (row && isUnderWay(row)) throw running();
           const { every, atMinute, atHour, onWeekday, enabled } = input;
           const timing = { every, atMinute, atHour, onWeekday };
           // A reload would undo the field change that is under way (D-178).
           if (isUpload && enabled !== false) await refuseFieldChange(tx, layerId);
+          // A reload would remove the features' attachments, and can't ask (D-186).
+          if (isUpload && (layer.attachmentsEnabled || (await countLive(tx, layer)) > 0)) {
+            throw new ApiError(
+              409,
+              "attachments_on",
+              layer.attachmentsEnabled
+                ? "Attachments are turned on for this layer, and a reload would remove them. Turn them off and delete them first."
+                : "This layer's features still have attachments, which a reload would remove. Turn attachments on, and delete them first.",
+            );
+          }
           const wanted = isUpload ? source(row, input) : undefined;
           // Changing the header or the times neither approves an address nor
           // takes that back; a new one has only what was found of it above.

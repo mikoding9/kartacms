@@ -210,6 +210,11 @@ export const scheduleDocs: RouteDoc[] = [
       { ...running, when: "A run has begun and not ended." },
       {
         status: 409,
+        code: "attachments_on",
+        when: "An uploaded layer with attachments turned on, or whose features have some: a reload would remove them (D-186).",
+      },
+      {
+        status: 409,
         code: "secrets_key_missing",
         when: "A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
       },
@@ -260,6 +265,11 @@ export const scheduleDocs: RouteDoc[] = [
         status: 409,
         code: "replace_active",
         when: "A replace or build of the layer is queued or running.",
+      },
+      {
+        status: 409,
+        code: "attachments_lost",
+        when: "The layer's features have photos or PDFs, which a reload would remove (D-186).",
       },
       unavailable,
     ],

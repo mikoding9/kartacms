@@ -8,6 +8,7 @@ dependencies = [
     "hatchet-sdk>=2.1,<3",
     "karta-job-types",
     "obstore>=0.12.1",
+    "pillow>=13.0.0",
     "pmtiles>=3.4",
     "psycopg[binary]>=3.2",
 ]
