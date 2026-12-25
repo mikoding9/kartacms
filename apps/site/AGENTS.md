@@ -26,7 +26,7 @@ The site has two readers:
 - **Domain:** `kartacms.com`, registered at Cloudflare. Set it as Astro's `site`. The landing page is `https://kartacms.com/` and the documentation is under `https://kartacms.com/docs/`.
 - **Host:** a Cloudflare Worker with static assets, not Cloudflare Pages: Cloudflare advises Workers for new projects. The site is live; a merge does not deploy it. `www.kartacms.com` redirects to it through a second Worker, in `www/`. Do not deploy or change the domain or its DNS without the owner's go-ahead.
 - **Licence:** the site's text is under CC BY 4.0 and the code examples in it under MIT; the code that builds the site is AGPL-3.0 like the rest of the repository (`LICENSE.md`). Do not copy text or examples from elsewhere into a page unless their licence allows it.
-- **Demo:** `demo.kartacms.com`: a visitor signs in with GitHub and works as a publisher for 3 days. The landing page says "Opening soon" and does not link to it until the owner says that works; then set `demo.ready` in `src/links.ts`.
+- **Demo:** `demo.kartacms.com`: a visitor signs in with GitHub and works as a publisher for about 3 days (a daily job deletes older accounts). Open since 25 December 2026. The notice about names and email addresses stays beside the sign-in button. If the demo closes, set `demo.ready` in `src/links.ts` to false.
 
 ## Not decided (ask the owner; do not choose)
 
