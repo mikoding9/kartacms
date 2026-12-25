@@ -132,6 +132,16 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - kartaCMS's roles and databases, as the bundled image makes them: `KARTA_DB_ADMIN_URL=postgresql://admin:…@host:5432/postgres?sslmode=require scripts/db-setup.sh` runs `deploy/postgres/setup.sql` with the passwords from `.env`, as a role that may create roles and databases (the provider's admin). It changes nothing that exists, so it can run again. `--no-hatchet` leaves out Hatchet Lite's database. Then set the three URLs (and `HATCHET_DATABASE_URL`), with `?sslmode=require` for a managed server; or
 - one URL in `KARTA_DATABASE_URL` alone, whose role may create the `karta` and `karta_data` schemas (D-050).
 
+**Several instances on one PostgreSQL server** (D-209): for each, `scripts/db-setup.sh --instance NAME`, with that instance's `.env`.
+
+- It makes the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker`. Set the three URLs to them. `karta_app` and `karta_worker` become groups that hold the rights and can't log in.
+- **Never grant CONNECT on a database to `karta_app` or `karta_worker`:** that would open it to every instance. On your own server, repeat the separation in `pg_hba.conf`, one line for each database and its logins.
+- PostgreSQL lets every login connect to databases such as `postgres` unless you `REVOKE CONNECT ... FROM PUBLIC`, and see the names of all databases and roles. Use neutral names, not your clients'.
+- Give each instance its own bucket and Hatchet tenant: they are not separated inside one.
+- Not on a server with a single install; the script refuses.
+- Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, and some for each running task of the worker. PostgreSQL allows 100 in all by default (`max_connections`). `--connection-limit N` holds the app and the worker to N each, `KARTA_WORKER_SLOTS` limits the tasks, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
+- `scripts/backup.sh` doesn't know instances: dump each database with `pg_dump`. To restore one on another server, run `db-setup.sh --instance` there first, for the roles.
+
 `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler.
 
 **A provider's S3:** `KARTA_STORAGE_ENDPOINT`, the bucket, region and keys, and `KARTA_PUBLIC_STORAGE_URL` set to the address browsers use (for AWS, `https://<bucket>.s3.<region>.amazonaws.com`, or the provider's CDN). The bucket needs CORS rules for the public app URL: set them in the provider's console, or run `scripts/storage-setup.sh`, which does `rustfs-init`'s work against `KARTA_STORAGE_ENDPOINT` (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment replace `.env`'s key for this one run).
@@ -189,6 +199,7 @@ kartaCMS never needs superuser at runtime (D-047).
   - `statement_timeout` is set on each connection from configuration, never with `ALTER ROLE`;
   - grants to the named roles in migrations run only if the role exists;
   - the worker grants SELECT on each table it creates in `karta_data` to `karta_app` if that role exists, and `setup.sql` also sets `ALTER DEFAULT PRIVILEGES` for the same effect.
+- With several instances on a server, these names are groups, and each instance has logins of its own (D-209).
 - PostGIS must already be enabled. On a database someone else manages, `karta-app` checks for it at start and fails with a clear message.
 - The database owner grants USAGE and SELECT on user schemas and tables to `karta_app` and `karta_worker`. kartaCMS cannot grant itself access.
 - If the app's database URL points at a transaction-mode pooler, the catalog cache's LISTEN connection must still reach PostgreSQL directly.

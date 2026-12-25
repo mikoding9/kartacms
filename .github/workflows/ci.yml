@@ -168,6 +168,8 @@ jobs:
           KARTA_AUTH_SECRET: ci-auth-secret-not-used-by-migrations-0000
           KARTA_TILE_TOKEN_SECRET: ci-tile-token-secret-not-used-by-migrations
       - run: pnpm test
+      - name: Two instances on one PostgreSQL server (D-209)
+        run: scripts/smoke/two-instances.sh
       - run: pnpm build
 
   python:

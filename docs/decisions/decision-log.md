@@ -2098,3 +2098,24 @@ Reason: the author sees the finished map at its real size, on a second screen or
 - **`KARTA_PERSONAL_MAP_NOTE`** is a line under every public map whose owner has a personal team, in embeds too, listed or not. It stands outside the page that the map's own CSS reaches ([D-204](#d-204)), so its author can't hide it.
 
 Reason: where anyone can sign up, anyone can put a page under the operator's address. Those pages should be easy to share and hard to mistake for the operator's own, and the catalogue is what the operator stands for.
+
+## Decisions on several instances beside each other (2026-12-26)
+
+<a id="d-209"></a>
+**D-209. Several instances can share one PostgreSQL server: a database and three logins each, and shared groups. Extends [D-047](#d-047), [D-050](#d-050) and [D-144](#d-144).**
+- **kartaCMS stays single-tenant.** An instance is a whole kartaCMS with its own database, bucket and Hatchet tenant. Only the PostgreSQL server is shared.
+- **`scripts/db-setup.sh --instance NAME`** makes the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker`. `karta_app` and `karta_worker` are then groups without a login, and the instance's logins are their members. Migrations and the worker grant to the groups, as before, so neither knows of instances.
+- **CONNECT separates instances.** A group's rights count in every database, so only an instance's own logins may connect to its database, and nobody may ever grant CONNECT to the groups.
+- **A single install doesn't change.** It can't share a server with instances, because its `karta_app` can log in: the script refuses either beside the other.
+- **The script doesn't need a superuser,** only a role that may create roles, databases and the PostGIS extension, as managed servers give. It makes that role a member of the owner and worker logins.
+
+Reason: PostgreSQL's roles belong to the whole server, so with fixed names a second instance would have used the first one's logins. Names from the environment would have changed every migration with a grant; a server for each instance costs memory and doesn't fit a managed one.
+
+<a id="d-210"></a>
+**D-210. The limits of one instance are settings, with defaults that change nothing. Extends [D-144](#d-144).**
+- `KARTA_DB_POOL_MAX` (10): the connections in `karta-app`'s pool. The two that LISTEN and the one for maintenance are beside it.
+- `KARTA_WORKER_SLOTS` (100, Hatchet's own default): how many tasks one worker runs at once. The rest wait in Hatchet.
+- `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` (0, no limit): the memory of the containers in Compose.
+- `--connection-limit` of `db-setup.sh`: the most connections of an instance's app and worker logins, each.
+
+Reason: instances that share a machine and a server must not use up each other's memory and connections. Better defaults wait for measurements.

@@ -423,6 +423,14 @@ Every map becomes a page of its own that its author designs (D-202 to D-208). Bu
 
 With it, people who sign up can publish their maps, and an admin decides what the catalogue lists (D-208).
 
+## Milestone 44: several instances beside each other
+
+Groundwork for running many instances, each a whole kartaCMS (D-209, D-210):
+
+1. Separate logins for each instance on one PostgreSQL server.
+2. Limits for one instance: connections, tasks at once, memory.
+3. Measurements of one instance, idle and at work, and two instances side by side on a server like the ones we would rent.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

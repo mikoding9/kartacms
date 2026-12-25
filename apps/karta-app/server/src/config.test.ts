@@ -21,6 +21,7 @@ describe("loadConfig", () => {
     expect(config.serverRole).toMatchObject({ name: "all", background: true });
     expect(config.port).toBe(3000);
     expect(config.statementTimeout).toBe("30s");
+    expect(config.databasePoolMax).toBe(10);
     expect(config.dataSchema).toBe("karta_data");
     expect(config.migrateOnStart).toBe(true);
     expect(config.storage.prefix).toBe("");
@@ -35,6 +36,13 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, KARTA_MIGRATION_DATABASE_URL: owner }).migrationDatabaseUrl).toBe(
       owner,
     );
+  });
+
+  it("takes the size of the connection pool (D-210)", () => {
+    expect(loadConfig({ ...base, KARTA_DB_POOL_MAX: "4" }).databasePoolMax).toBe(4);
+    for (const bad of ["0", "1", "2.5", "many"]) {
+      expect(() => loadConfig({ ...base, KARTA_DB_POOL_MAX: bad })).toThrow(/KARTA_DB_POOL_MAX/);
+    }
   });
 
   it("normalises the public URLs and the storage prefix", () => {

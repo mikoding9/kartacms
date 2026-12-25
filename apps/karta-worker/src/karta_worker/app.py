@@ -8,6 +8,7 @@ from hatchet_sdk import Hatchet
 
 from karta_worker import attachment_files, grants, raster, tools
 from karta_worker.schedule import reconcile_schedules
+from karta_worker.slots import slots_from_env
 from karta_worker.startup import ServiceUnavailable, wait_for_services
 from karta_worker.tasks import (
     attachment_import,
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> None:
         export.ExportSettings.from_env()
         raster.RasterLimits.from_env()
         attachment_files.Limits.from_env()
+        slots = slots_from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
@@ -87,5 +89,5 @@ def main(argv: list[str] | None = None) -> None:
             tile_cache_purge.SWEEP_TASK_NAME: tile_cache_purge.sweep_crons(),
         },
     )
-    worker = hatchet.worker("karta-worker", workflows=workflows)
+    worker = hatchet.worker("karta-worker", workflows=workflows, slots=slots)
     worker.start()

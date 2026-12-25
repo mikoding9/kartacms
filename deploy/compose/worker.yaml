@@ -11,6 +11,8 @@ services:
     image: ${KARTA_WORKER_IMAGE:-ghcr.io/mikoding9/kartacms/karta-worker:${KARTA_VERSION:-latest}}
     environment:
       KARTA_LOG_LEVEL: ${KARTA_LOG_LEVEL:-INFO}
+      # How many tasks run at once (D-210).
+      KARTA_WORKER_SLOTS: ${KARTA_WORKER_SLOTS:-100}
       KARTA_WORKER_DATABASE_URL: ${KARTA_WORKER_DATABASE_URL:-${KARTA_DATABASE_URL:-postgresql://karta_worker:${KARTA_WORKER_DB_PASSWORD}@postgres:5432/karta}}
       KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
       KARTA_DB_STATEMENT_TIMEOUT: ${KARTA_DB_STATEMENT_TIMEOUT:-30s}
@@ -60,4 +62,6 @@ services:
     # Services on this machine, outside Compose, as host.docker.internal.
     extra_hosts:
       - host.docker.internal:host-gateway
+    # The most memory the container may use, e.g. 2g; 0 is no limit (D-210).
+    mem_limit: ${KARTA_WORKER_MEMORY:-0}
     restart: on-failure:5

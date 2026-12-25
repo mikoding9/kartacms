@@ -99,7 +99,7 @@ async function main(): Promise<void> {
     await waitForSchema(config.databaseUrl, { log });
   }
 
-  const db = createDb(config.databaseUrl, config.statementTimeout);
+  const db = createDb(config.databaseUrl, config.statementTimeout, config.databasePoolMax);
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.
   // An unknown EPSG code in KARTA_FEATURES_EXTRA_CRS stops the start (D-088).
   await validateExtraCrs(db, config.featuresExtraCrs);
