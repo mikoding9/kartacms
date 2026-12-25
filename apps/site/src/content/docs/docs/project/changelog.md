@@ -5,6 +5,24 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.6.0
+
+25 December 2026. Photos on features, sign-in with GitHub, a catalogue that looks like yours, and a calmer panel.
+
+- Features can carry photos and PDFs, added one by one or many at once from a zip.
+- People can correct data in registered PostGIS tables, after the owner of the table and an admin allow it.
+- Sign-in with GitHub or another OAuth 2.0 provider, besides OpenID Connect.
+- A team of their own for each new account, and a storage limit for each person. Both are off by default.
+- A person can be deleted together with their data.
+- The public catalogue takes your name, logo, picture and colour, featured maps, an About text and links.
+- Descriptions and text fields can use Markdown.
+- The admin panel is easier to read. A layer has a **Fields** tab, API keys show when they were last used, and basemaps have pictures.
+- Background work can run in a container of its own.
+
+**Before you upgrade:** if you use single sign-on, rename its settings from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. Karta does not start until you do. If you run replicas with the role `api`, one replica needs the role `background`.
+
+This release also closes a hole in single sign-on. In versions 0.2.0 to 0.5.0, with a default role or a role map, signing in could make an account although that was turned off. The full changelog says what to check.
+
 ## 0.5.0
 
 24 December 2026. Data that stays fresh and is easier to correct.

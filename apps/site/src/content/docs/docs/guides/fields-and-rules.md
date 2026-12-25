@@ -3,7 +3,7 @@ title: Fields and rules
 description: "Add, rename and remove the fields of an uploaded layer, and say which values each one takes."
 ---
 
-Give fields readable names, choose what popups show, and set rules for the values people enter. You find it under **Fields** on the layer's overview. Admins can change it, and publishers whose team manages the layer.
+Give fields readable names, choose what popups show, and set rules for the values people enter. You find it on the layer's **Fields** tab. Admins can change it, and publishers whose team manages the layer.
 
 ## Names and popups
 
@@ -61,7 +61,7 @@ Rules apply when someone adds or changes a feature. They do not check a file tha
 
 ## Other settings of a layer
 
-Under **Features** on the overview you can also choose:
+Under **Features** on the same tab you can also choose:
 
 - **The feature id:** the column that identifies each feature.
 - **The time attribute:** the date that the OGC API filters on.

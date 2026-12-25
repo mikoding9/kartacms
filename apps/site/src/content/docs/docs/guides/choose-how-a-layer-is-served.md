@@ -41,6 +41,10 @@ In a large layer of points, tiles far out hold only some of the points. Zoom in 
 
 A cached tile or a published file is the same for everyone, so it cannot hide rows from a team. If a layer has [row rules](/docs/guides/people-teams-and-permissions/#show-a-team-only-some-rows), only an admin can switch it. The rules are removed, and **each team that had one loses access**, unless the admin gives it the whole layer in the same step. Going back to live does not bring the rules back.
 
+## Zoom range
+
+The zoom range, on the same tab, says at which zoom levels the layer shows.
+
 ## Other layers
 
 - An uploaded **raster** is always published.

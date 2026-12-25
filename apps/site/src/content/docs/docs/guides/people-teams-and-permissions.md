@@ -57,6 +57,8 @@ A public map shows its layers whole to everyone. A row rule does not protect a l
 
 ## When someone leaves
 
+The menu at the end of each person's row has both:
+
 - **Disable** ends their access and keeps everything. Their sessions and API keys stop.
 - **Delete** removes the account. You can also delete the layers and files of their personal team, and their maps. Karta first lists what goes and what stays.
 
@@ -68,4 +70,4 @@ A new role or team counts at once in the panel. Map tiles that someone has open 
 
 ## See what happened
 
-The **Audit log** shows who changed what, and when. It is for admins.
+The **Audit log** shows who changed what, and when. Filter it by person, by kind of change or by days. It is for admins.

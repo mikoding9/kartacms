@@ -18,6 +18,8 @@ When a row cannot be edited, its panel says why.
 3. Choose **Edit**. Change the values in the form, or the shape on the map.
 4. Save.
 
+The feature and its form are under the rows and the map.
+
 While you draw, **Undo** and **Redo** step back and forward. Ctrl+Z and Shift+Ctrl+Z do the same, or ⌘ on a Mac.
 
 If someone else changed the feature meanwhile, Karta does not overwrite their work. It tells you, and you can load their version.
@@ -37,13 +39,13 @@ To begin without a file, choose **Add layer**, then **Start empty**. You choose 
 
 ## Undo a saved edit
 
-Each feature has a **History** in its panel, and the layer has an **Edit history** for those who manage it. **Restore** puts a feature back to how it was before an edit, also when it was deleted. Karta says first which later edits go with it.
+Each feature has a **History** in its panel, and those who manage the layer find an **Edit history** at the bottom of the **Data** tab. **Restore** puts a feature back to how it was before an edit, also when it was deleted. Karta says first which later edits go with it.
 
 The history is kept for 365 days, unless the operator changed it. Edits from before a [replaced file](/docs/guides/replace-a-layers-data/) cannot be restored.
 
 ## Photos and PDFs
 
-A feature of an uploaded layer can carry photos and PDFs. Whoever manages the layer turns this on, under **Photos and files** on the overview. Then anyone who can edit a feature can add files, with captions.
+A feature of an uploaded layer can carry photos and PDFs. Whoever manages the layer turns this on, under **Photos and files** at the bottom of the **Data** tab. Then anyone who can edit a feature can add files, with captions.
 
 - Files are JPEG, PNG, WebP or PDF, at most 20 MB each and 20 for each feature, unless the operator changed it. Save iPhone photos in the HEIC format as JPEG first.
 - Visitors see versions of the photo that Karta made, without the place and time stored in the photo. Only people who can edit the feature can download the original.
@@ -69,7 +71,7 @@ Tables you [registered](/docs/guides/register-a-postgis-table/) are locked. Peop
    GRANT UPDATE (name, status) ON myschema.mytable TO karta_app;
    ```
 
-2. **An admin** opens **Editing** on the layer's overview and allows changes. Karta shows which fields can change, which teams can edit straight away, and the table's triggers.
+2. **An admin** goes to **Editing** at the bottom of the layer's **Data** tab and chooses **Allow changes…**. Karta shows which fields can change, which teams can edit straight away, and the table's triggers.
 
 Good to know:
 

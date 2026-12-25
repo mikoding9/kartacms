@@ -38,6 +38,7 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - The legend and the starting view follow the whole layer, not the filter.
 - Remote and picture layers have no legend.
 - Uploaded fonts do not work on top of a vector basemap.
+- Chinese, Japanese and Korean, and scripts such as Devanagari and Khmer, are drawn in a font of the reader's device, whatever font the style names.
 
 ## People
 

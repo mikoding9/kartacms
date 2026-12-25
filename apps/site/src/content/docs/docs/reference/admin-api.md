@@ -35,7 +35,7 @@ A key acts as its owner. A key that only reads cannot change anything, and some 
 | **Layers** | List, change, refresh, publish, and their styles, fields and schedules |
 | **Features** | Read, add, change, delete and restore rows of a layer |
 | **Photos and PDFs** | On features, one by one or from a zip |
-| **Uploads and jobs** | Send files, and follow the work |
+| **Uploads and jobs** | Send files, follow the work, and download the files again |
 | **Maps** | Make, save, duplicate and delete |
 | **Exports** | Make and download files |
 | **Assets** | Basemaps, icons and fonts |
