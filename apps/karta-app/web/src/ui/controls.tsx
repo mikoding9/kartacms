@@ -733,9 +733,16 @@ export function Slider({
       onValueChange={(next) => onValueChange(Array.isArray(next) ? (next[0] ?? min) : next)}
       className={cx("w-full", className)}
     >
-      <BaseSlider.Control className="flex h-5 w-full touch-none items-center select-none data-disabled:opacity-50">
-        <BaseSlider.Track className="h-1 w-full rounded-full bg-neutral-200">
-          <BaseSlider.Indicator className="rounded-full bg-primary-600" />
+      {/* Half a thumb of room at each end, which the track's two caps fill, keeps the thumb inside. */}
+      <BaseSlider.Control className="isolate flex h-5 w-full touch-none items-center px-2 select-none data-disabled:opacity-50">
+        <BaseSlider.Track
+          className={cx(
+            "h-1 w-full bg-neutral-200",
+            "before:absolute before:inset-y-0 before:-left-2 before:w-2 before:rounded-l-full before:bg-primary-600",
+            "after:absolute after:inset-y-0 after:-right-2 after:-z-10 after:w-2 after:rounded-r-full after:bg-neutral-200",
+          )}
+        >
+          <BaseSlider.Indicator className="bg-primary-600" />
           <BaseSlider.Thumb
             {...aria}
             getAriaValueText={valueText ? (_formatted, raw) => valueText(raw) : undefined}

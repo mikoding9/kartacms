@@ -290,10 +290,10 @@ describe("MapEditorPage", () => {
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
 
-    const percent = screen.getByLabelText("Opacity of Parks in percent");
-    await userEvent.clear(percent);
-    await userEvent.type(percent, "40");
-    expect(screen.getByLabelText("Opacity of Parks")).toHaveValue("40");
+    fireEvent.change(screen.getByRole("slider", { name: "Opacity of Parks" }), {
+      target: { value: "40" },
+    });
+    expect(screen.getByText("40 %")).toBeVisible();
 
     const select = screen.getByRole("combobox", { name: "Style of Roads" });
     expect(select).toHaveTextContent("Default (Grey)");

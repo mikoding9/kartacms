@@ -44,7 +44,6 @@ import {
   FormDialog,
   IconButton,
   Input,
-  NumberField,
   Select,
   Slider,
   Spinner,
@@ -705,14 +704,11 @@ function LayerRow({
               onValueChange={setPercent}
               className="min-w-0 flex-1"
             />
-            <PercentField
-              label={`Opacity of ${title} in percent`}
-              disabled={disabled}
-              value={percent}
-              onChange={setPercent}
-            />
-            <span className="text-xs text-neutral-500" aria-hidden>
-              %
+            <span
+              className="w-11 shrink-0 text-right text-xs text-neutral-600 tabular-nums"
+              aria-hidden
+            >
+              {percent} %
             </span>
           </div>
           {(basemapHasNames || layer.below) && (
@@ -813,34 +809,6 @@ function LayerRow({
         </div>
       )}
     </li>
-  );
-}
-
-/** The opacity as a number, 0 to 100 (Base UI NumberField; leaving it clamps). */
-function PercentField({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  disabled: boolean;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <NumberField
-      aria-label={label}
-      disabled={disabled}
-      min={0}
-      max={100}
-      step={1}
-      value={value}
-      onValueChange={(next) => {
-        if (next !== null && next >= 0 && next <= 100) onChange(next);
-      }}
-      className="w-28 shrink-0"
-    />
   );
 }
 
