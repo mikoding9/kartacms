@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createCatalogueService } from "../catalogue/service.js";
+import { createSettingsService } from "../catalogue/settings.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
@@ -177,6 +178,28 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       expect((await maps.setListed(own.id, false, actor(boss))).listed).toBe(false);
       // Public already: asking again changes nothing.
       expect((await setVisibility(own, "public", boss)).listed).toBe(false);
+    });
+
+    it("lists everything public while the setting says so, and only what is listed after", async () => {
+      const catalogue = createCatalogueService(db);
+      const settings = createSettingsService(db);
+      const [open, closed] = [
+        await publish(await mapOf(pat, await managed())),
+        await mapOf(pat, await managed()),
+      ];
+      const own = await layer("public");
+      const slugs = async () => (await catalogue.sitemap()).map((e) => e.slug);
+      const { slug } = (await sql("select slug from karta.layers where id = $1", [own])).rows[0];
+      expect(await slugs()).not.toContain(slug);
+      await settings.updateCatalogue({ listAll: true });
+      expect(await listedSlugs()).toContain(open.slug);
+      expect(await listedSlugs()).not.toContain(closed.slug);
+      expect(await slugs()).toEqual(expect.arrayContaining([open.slug, slug]));
+      expect((await catalogue.mapPage(open.slug))?.listed).toBe(true);
+      expect(await catalogue.layer(slug)).toBeDefined();
+      await settings.updateCatalogue({ listAll: false });
+      expect(await listedSlugs()).not.toContain(open.slug);
+      expect(await catalogue.layer(slug)).toBeUndefined();
     });
 
     it("keeps a map private that an admin closed, until an admin opens it", async () => {

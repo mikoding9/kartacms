@@ -49,6 +49,8 @@ export function isLinkAddress(url: string): boolean {
 
 export interface CatalogueSetting {
   enabled: boolean;
+  /** Everything public is listed, also what no admin listed (D-208). */
+  listAll: boolean;
   title: string | null;
   intro: string | null;
   /** Whose catalogue it is; null: Karta's logo stands in the header. */
@@ -74,6 +76,7 @@ export interface CatalogueSetting {
 /** A missing row: the catalogue is off (D-122). */
 export const CATALOGUE_DEFAULT: CatalogueSetting = {
   enabled: false,
+  listAll: false,
   title: null,
   intro: null,
   name: null,
@@ -145,6 +148,7 @@ export const FeaturedSchema = z.strictObject({ type: z.enum(["map", "layer"]), i
 /** The stored value, read leniently: a field that does not fit takes its default. */
 const Stored = z.object({
   enabled: z.boolean().catch(false),
+  listAll: z.boolean().catch(false),
   title: z.string().nullable().catch(null),
   intro: z.string().nullable().catch(null),
   name: z.string().nullable().catch(null),

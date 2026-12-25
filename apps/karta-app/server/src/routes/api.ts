@@ -245,7 +245,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   if (deps.audit)
     api.use("*", auditTrail(deps.audit, deps.log ?? ((m) => console.warn(`[karta-app] ${m}`))));
 
-  api.route("/", meRoutes(deps.users));
+  api.route("/", meRoutes(deps.users, deps.settings));
   // A layer a non-admin cannot read, and its styles, answer 404 (D-085).
   const readable = layerReadGuard(deps.registry, deps.permissions);
   api.use("/layers/:id/styles", readable);

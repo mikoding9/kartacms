@@ -2093,6 +2093,7 @@ Reason: the author sees the finished map at its real size, on a second screen or
 - **`KARTA_SSO_NEW_USER_TEAM_PUBLIC`,** off by default: the personal team made at someone's first sign-in "can make public". It changes no team that is there already.
 - **`listed`** on maps and layers. Public without it means "anyone with the link": the map opens and can be embedded, but isn't in the catalogue or the sitemap, can't be featured, and its page is `noindex`. A layer has no catalogue page then.
 - **Who lists:** admins, never with an API key. What an admin makes public is listed at once, as before. What a publisher makes public waits, also when an admin had listed it before it was made private. What was public before this decision stays listed.
+- **"Also list what publishers make public"** (`listAll` in the catalogue's setting), off by default: everything public is listed, whatever `listed` says. For organisations that trust their publishers. Switched off again, the ticks decide as before.
 - **Taken down:** when an admin makes someone else's public map private, its owner can't make it public again; an admin can. They still edit it. To stop someone from publishing at all, turn off "Can make public" for their team, or disable the person.
 - **`KARTA_PERSONAL_MAP_NOTE`** is a line under every public map whose owner has a personal team, in embeds too, listed or not. It stands outside the page that the map's own CSS reaches ([D-204](#d-204)), so its author can't hide it.
 

@@ -59,6 +59,10 @@ const imageName = (what: string) =>
 
 const CatalogueBody = z.strictObject({
   enabled: z.boolean().optional(),
+  listAll: z.boolean().optional().meta({
+    description:
+      "List everything public, also what publishers made public and no admin listed (D-208). Off by default: then only what is `listed`.",
+  }),
   title: clearableText(MAX_CATALOGUE_TITLE).meta({
     description: `At most ${MAX_CATALOGUE_TITLE} characters; empty or null: "Explore".`,
   }),
@@ -204,6 +208,7 @@ const CatalogueSettingsSchema = z.strictObject({
     enabled: z.boolean().meta({
       description: "Public maps and layers are listed at /explore (D-122). Off by default.",
     }),
+    listAll: z.boolean(),
     title: z.string().nullable(),
     intro: z.string().nullable(),
     name: z.string().nullable(),
