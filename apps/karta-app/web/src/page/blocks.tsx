@@ -21,7 +21,8 @@ import {
   LuSquareDashed,
 } from "react-icons/lu";
 import { MarkdownText } from "../fields/MarkdownText.tsx";
-import { LegendView } from "../legend/Legend.tsx";
+import { inlineSymbols } from "../legend/derive.ts";
+import { LegendView, Swatch } from "../legend/Legend.tsx";
 import { layerList } from "../viewer/style.ts";
 import { usePage } from "./context.ts";
 import { LayerSwitcher, LEGEND_ROWS, SectionButton } from "./LayerSwitcher.tsx";
@@ -254,15 +255,28 @@ function LegendBlock({ block }: { block: BlockOf<"legend"> }) {
   return (
     <Section key={String(block.folded)} heading={block.heading} folded={block.folded}>
       <div className="space-y-2">
-        {shown.map(({ layer, legend }) => (
-          <div key={layer.layerId} className="karta-layer" data-layer={layer.slug}>
-            {/* One layer alone needs no name under the block's own heading. */}
-            {(shown.length > 1 || !block.heading) && (
-              <p className="mb-0.5 text-sm font-medium [overflow-wrap:anywhere]">{layer.title}</p>
-            )}
-            <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
-          </div>
-        ))}
+        {shown.map(({ layer, legend }) => {
+          // One layer alone needs no name under the block's own heading.
+          const named = shown.length > 1 || !block.heading;
+          const inline = named && inlineSymbols(legend);
+          return (
+            <div key={layer.layerId} className="karta-layer" data-layer={layer.slug}>
+              {named && (
+                <p
+                  className={`flex items-start gap-1.5 text-sm font-medium ${inline ? "" : "mb-0.5"}`}
+                >
+                  {inline && (
+                    <span className="mt-0.5 flex shrink-0">
+                      <Swatch symbols={inline} getImage={getImage} />
+                    </span>
+                  )}
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{layer.title}</span>
+                </p>
+              )}
+              {!inline && <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />}
+            </div>
+          );
+        })}
       </div>
     </Section>
   );
@@ -284,13 +298,16 @@ function Basemaps({ block }: { block: BlockOf<"basemaps"> }) {
         {block.heading || "Basemap"}
       </legend>
       {offered.map((item) => (
-        <label key={item.id} className="flex cursor-pointer items-start gap-2 py-1 text-sm">
+        <label
+          key={item.id}
+          className="flex cursor-pointer items-start gap-1.5 py-0.5 text-sm pointer-coarse:py-1.5"
+        >
           <input
             type="radio"
             name={name}
             checked={item.id === (basemap ?? basemaps[0]?.id)}
             onChange={() => onBasemap(item.id)}
-            className={`mt-0.5 size-4 shrink-0 accent-primary-600 ${FOCUS}`}
+            className={`mt-[3px] size-3.5 shrink-0 accent-primary-600 ${FOCUS}`}
           />
           <span className="min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
         </label>

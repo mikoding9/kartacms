@@ -3,6 +3,8 @@ import type { Stroke } from "./types.ts";
 
 export const SWATCH_WIDTH = 24;
 export const SWATCH_HEIGHT = 16;
+/** Enough for a point: rows of points alone take less room. */
+export const POINT_WIDTH = 16;
 
 /** A map's 1 to 40 px line, drawn to fit. `scale` keeps a casing wider than its line. */
 export const strokeScale = (strokes: readonly Stroke[]) =>

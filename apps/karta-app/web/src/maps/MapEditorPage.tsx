@@ -12,18 +12,15 @@ import { hasPage, type MapDesign } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  LuEye,
+  LuGlobe,
   LuInfo,
   LuLayers,
-  LuLocateFixed,
-  LuMap,
   LuMonitor,
   LuMousePointerClick,
   LuPalette,
   LuPanelsTopLeft,
   LuRedo2,
-  LuSave,
-  LuShare2,
+  LuScanEye,
   LuSmartphone,
   LuTelescope,
   LuUndo2,
@@ -275,6 +272,8 @@ function MapEditor({
     "The latest changes are not kept yet. They are lost if you leave.",
   );
   const [previewing, setPreviewing] = useState(false);
+  /** The layers whose settings are open, also after another drawer. */
+  const [openLayers, setOpenLayers] = useState<ReadonlySet<string>>(new Set());
   const [following, setFollowing] = useState(false);
 
   /** Opens the visitor's page of the draft in a tab of its own, which then follows it. */
@@ -578,7 +577,7 @@ function MapEditor({
       problem:
         errors.groups !== undefined || Object.keys({ ...filterErrors, ...styleErrors }).length > 0,
     },
-    { id: "basemap", label: "Basemap", icon: LuMap },
+    { id: "basemap", label: "Basemap", icon: LuGlobe },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
     { id: "look", label: "Look", icon: LuPalette },
     { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
@@ -710,11 +709,11 @@ function MapEditor({
         <div
           className={cx(
             GLASS,
-            "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1.5 md:max-w-md",
+            "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1 md:max-w-md",
           )}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <Breadcrumbs className="mb-0 shrink-0" items={[{ label: "Maps", href: "/maps" }]} />
+          <div className="flex min-h-8.5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <Breadcrumbs className="mb-0! shrink-0" items={[{ label: "Maps", href: "/maps" }]} />
             <span className="text-neutral-400" aria-hidden>
               /
             </span>
@@ -751,7 +750,6 @@ function MapEditor({
                     Make private
                   </Button>
                   <Button disabled={withdrawing} onClick={() => setSharing(true)}>
-                    <LuShare2 className="size-4" aria-hidden />
                     Share
                   </Button>
                 </div>
@@ -794,6 +792,7 @@ function MapEditor({
               "pointer-events-auto flex shrink-0 items-center gap-1 rounded-lg p-1",
             )}
           >
+            {/* What changes the view or a step is an icon; what acts on the map is a word. */}
             <IconButton
               label="Undo"
               tooltipSide="bottom"
@@ -810,16 +809,6 @@ function MapEditor({
             >
               <LuRedo2 className="size-4" aria-hidden />
             </IconButton>
-            <Button
-              disabled={!dirty || saving}
-              title="Go back to the saved map. Undo brings your changes back."
-              onClick={() => {
-                history.change(() => savedDraft);
-                setSlugTaken(null);
-              }}
-            >
-              Discard
-            </Button>
             {paged && (
               <>
                 <IconButton
@@ -849,14 +838,6 @@ function MapEditor({
                 )}
               </>
             )}
-            <Button
-              busy={previewing}
-              title="Open the visitor's page in a new tab. It follows your changes."
-              onClick={() => void openPreview()}
-            >
-              {!previewing && <LuEye className="size-4" aria-hidden />}
-              Preview
-            </Button>
             {kept.id && (
               <IconButton
                 label="Preview follows my view"
@@ -865,12 +846,31 @@ function MapEditor({
                 className={following ? "bg-primary-50 text-primary-700" : undefined}
                 onClick={() => setFollowing((value) => !value)}
               >
-                <LuLocateFixed className="size-4" aria-hidden />
+                <LuScanEye className="size-4" aria-hidden />
               </IconButton>
             )}
+            <span className="mx-1 h-5 w-px bg-neutral-300" aria-hidden />
+            <Button
+              className={ON_GLASS}
+              disabled={!dirty || saving}
+              title="Go back to the saved map. Undo brings your changes back."
+              onClick={() => {
+                history.change(() => savedDraft);
+                setSlugTaken(null);
+              }}
+            >
+              Discard
+            </Button>
+            <Button
+              className={ON_GLASS}
+              busy={previewing}
+              title="Open the visitor's page in a new tab. It follows your changes."
+              onClick={() => void openPreview()}
+            >
+              Preview
+            </Button>
             {(canAdminister || ownMap) && (
-              <Button onClick={() => setSharing(true)}>
-                <LuShare2 className="size-4" aria-hidden />
+              <Button className={ON_GLASS} onClick={() => setSharing(true)}>
                 Share
               </Button>
             )}
@@ -880,7 +880,6 @@ function MapEditor({
               disabled={!dirty || !valid || toRemove.length > 0}
               onClick={() => void save()}
             >
-              {!saving && <LuSave className="size-4" aria-hidden />}
               Save
             </Button>
           </div>
@@ -910,6 +909,8 @@ function MapEditor({
                     ? history.change((current) => ({ ...current, items }), what)
                     : update({ items })
                 }
+                openIds={openLayers}
+                onOpenIds={setOpenLayers}
                 basemapHasNames={ownBasemap?.type === "vector_style"}
                 map={canvasMap}
                 styleErrors={styleErrors}
@@ -1111,6 +1112,9 @@ function MapEditor({
     </div>
   );
 }
+
+/** A button on frosted glass lets some of it through. */
+const ON_GLASS = "border-neutral-300/70! bg-surface/45! hover:bg-surface/80!";
 
 /** "Layers", or "Layers and Details": the drawers with something to fix. */
 const problemsIn = (drawers: readonly DrawerDef<string>[]) =>

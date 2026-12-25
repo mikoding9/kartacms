@@ -43,7 +43,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { LuMaximize, LuX } from "react-icons/lu";
+import { LuChevronDown, LuChevronUp, LuMaximize, LuX } from "react-icons/lu";
 import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
 import { fillText } from "../fields/fillText.ts";
@@ -1020,16 +1020,39 @@ function ViewerHeader({
     <header
       ref={panelRef}
       className={
-        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden karta-box text-neutral-900 " +
-        (embed ? "px-3 py-2" : "px-4 py-3")
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-max max-w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden karta-box text-neutral-900 " +
+        // As wide as its content needs; search results need room.
+        (search
+          ? "min-w-[min(18rem,calc(100%-4.5rem))] "
+          : "min-w-[min(13rem,calc(100%-4.5rem))] ") +
+        (embed ? "px-2.5 py-1.5" : "px-3 py-2")
       }
     >
-      <h1
-        title={embed ? meta.title : undefined}
-        className={`shrink-0 ${embed ? "truncate text-sm font-semibold" : "text-base font-semibold [overflow-wrap:anywhere]"}`}
-      >
-        {meta.title}
-      </h1>
+      <div className="flex shrink-0 items-start justify-between gap-2">
+        <h1
+          title={embed ? meta.title : undefined}
+          className={`min-w-0 font-semibold ${embed ? "truncate text-sm" : "text-base leading-snug [overflow-wrap:anywhere]"}`}
+        >
+          {meta.title}
+        </h1>
+        {/* Without a description, the layers are all there is to fold. */}
+        {meta.layers.length > 0 && !showDescription && (
+          <button
+            type="button"
+            aria-label="Layers"
+            aria-expanded={layersOpen}
+            aria-controls={`${id}-layers`}
+            onClick={() => setLayersOpen((open) => !open)}
+            className={`shrink-0 rounded-md px-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600 pointer-coarse:py-1.5 ${embed ? "py-[3px]" : "py-1"}`}
+          >
+            {layersOpen ? (
+              <LuChevronUp className="size-3.5" aria-hidden />
+            ) : (
+              <LuChevronDown className="size-3.5" aria-hidden />
+            )}
+          </button>
+        )}
+      </div>
       {search}
       {/* Scrolls as one, so that a long legend never pushes anything out of reach.
           It gives way first: open search results keep their room. */}
@@ -1052,13 +1075,19 @@ function ViewerHeader({
           </div>
         )}
         {meta.layers.length > 0 && (
-          <div className={showDescription ? "border-t border-neutral-200 pt-1" : "mt-1"}>
-            <SectionButton
-              label="Layers"
-              open={layersOpen}
-              controls={`${id}-layers`}
-              onToggle={() => setLayersOpen((open) => !open)}
-            />
+          <div
+            className={
+              showDescription ? "border-t border-neutral-200 pt-1" : layersOpen ? "mt-1" : ""
+            }
+          >
+            {showDescription && (
+              <SectionButton
+                label="Layers"
+                open={layersOpen}
+                controls={`${id}-layers`}
+                onToggle={() => setLayersOpen((open) => !open)}
+              />
+            )}
             <fieldset id={`${id}-layers`} hidden={!layersOpen} className="min-w-0">
               <legend className="sr-only">Layers</legend>
               <LayerSwitcher

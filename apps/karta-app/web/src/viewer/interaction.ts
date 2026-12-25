@@ -115,12 +115,12 @@ export function followPointer(
   };
   const look = (point: Point, at: { lng: number; lat: number }) => {
     const now = layers();
-    if (paused() || !now.some(hovers)) {
+    if (paused()) {
       clear();
       return;
     }
-    const hit = hitAt(map, point, now, hovers);
-    map.getCanvas().style.cursor = hit && clickable(hit.layer) ? "pointer" : "";
+    map.getCanvas().style.cursor = hitAt(map, point, now, clickable) ? "pointer" : "";
+    const hit = now.some(hovers) ? hitAt(map, point, now, hovers) : null;
     if (!hit) {
       clear();
       return;
@@ -159,6 +159,8 @@ export function followPointer(
   const leave = () => {
     cancelAnimationFrame(frame);
     clear();
+    // While the map is dragged, the hand is MapLibre's own.
+    if (!paused()) map.getCanvas().style.cursor = "";
   };
   map.on("mousemove", move);
   map.on("mouseout", leave);

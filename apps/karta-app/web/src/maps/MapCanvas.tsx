@@ -260,6 +260,25 @@ export function MapCanvas({
       startPopup(content, popup);
     });
 
+    // A hand over what a click tells about.
+    let frame = 0;
+    const point = (event: MapMouseEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (disposed) return;
+        const over = map.queryRenderedFeatures(event.point).some((item) => {
+          const slug = item.layer.id.startsWith(KARTA_PREFIX) && item.layer.id.split(":")[1];
+          return slug && latest.current.inspect?.(slug);
+        });
+        map.getCanvas().style.cursor = over ? "pointer" : "";
+      });
+    };
+    map.on("mousemove", point);
+    map.on("movestart", () => {
+      cancelAnimationFrame(frame);
+      map.getCanvas().style.cursor = "";
+    });
+
     const retryStyle = async () => {
       state.styleRetried = true;
       clearTileToken();
@@ -469,7 +488,7 @@ export function MapCanvas({
   return (
     <section
       aria-label={`Map: ${title}`}
-      className="relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
+      className="map-editor-canvas relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
     >
       <div className="absolute inset-0">
         <div ref={containerRef} className="h-full w-full" />

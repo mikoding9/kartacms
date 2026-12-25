@@ -16,6 +16,31 @@ body {
   position: relative;
 }
 
+/* Popups on the panel's maps, framed as in the viewer. */
+.maplibregl-popup .maplibregl-popup-content {
+  padding: 0.75rem;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.2);
+}
+
+.maplibregl-popup .maplibregl-popup-close-button {
+  top: 0.375rem;
+  right: 0.375rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-md);
+  font-size: 1.125rem;
+  line-height: 1;
+  color: var(--color-neutral-600);
+}
+
+.maplibregl-popup .maplibregl-popup-close-button:hover {
+  background-color: var(--color-neutral-100);
+}
+
 /* MapLibre's controls and popups bring their own light CSS; in the dark theme
    they match the panel (D-115). The map itself is content and is not themed. */
 .dark .maplibregl-ctrl-group,
@@ -41,6 +66,48 @@ body {
   filter: invert(1) hue-rotate(180deg);
 }
 
+/* The map editor's zoom buttons: the glass of its other buttons (GLASS in
+   maps/editor/EditorDrawer.tsx), and as wide as those above them. */
+.map-editor-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+  overflow: hidden;
+  margin-right: 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in oklab, var(--color-surface) 70%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  backdrop-filter: blur(16px) saturate(1.5);
+}
+
+.map-editor-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button {
+  width: calc(2.5rem - 2px);
+  height: 2.25rem;
+}
+
+.map-editor-canvas .maplibregl-ctrl-group button + button {
+  border-top-color: color-mix(in oklab, var(--color-neutral-400) 40%, transparent);
+}
+
+.map-editor-canvas .maplibregl-ctrl-group button:not(:disabled):hover {
+  background-color: var(--color-surface);
+}
+
+.dark .map-editor-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+  border-color: rgb(255 255 255 / 0.15);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 10px 15px -3px rgb(0 0 0 / 0.1);
+  backdrop-filter: blur(16px) brightness(0.5) saturate(1.5);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .map-editor-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+    background-color: var(--color-surface);
+  }
+}
+
 .dark .maplibregl-ctrl.maplibregl-ctrl-attrib,
 .dark .maplibregl-ctrl-scale {
   background-color: rgb(23 33 51 / 0.8);
@@ -57,10 +124,6 @@ body {
 
 .dark .maplibregl-ctrl-scale {
   border-color: var(--color-neutral-600);
-}
-
-.dark .maplibregl-popup-close-button {
-  color: var(--color-neutral-700);
 }
 
 .dark .maplibregl-popup-anchor-top .maplibregl-popup-tip,

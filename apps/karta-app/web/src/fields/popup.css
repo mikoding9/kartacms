@@ -9,7 +9,7 @@
 
 .karta-popup-title {
   /* Leaves room for the close button. */
-  margin: 0 1rem 0.25rem 0;
+  margin: 0 1.5rem 0.25rem 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

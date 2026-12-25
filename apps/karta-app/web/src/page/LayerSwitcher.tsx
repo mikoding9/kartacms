@@ -14,7 +14,7 @@ import type { LayerGroupEntry, ViewerLayer } from "../viewer/style.ts";
 export const LEGEND_ROWS = 12;
 
 const checkbox =
-  "mt-0.5 size-4 shrink-0 accent-primary-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-600";
+  "mt-[3px] size-3.5 shrink-0 accent-primary-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-600";
 
 export interface LayerSwitcherProps {
   /** Top first. */
@@ -46,7 +46,7 @@ export function LayerSwitcher({
     return (
       <div key={layer.layerId} className="karta-layer" data-layer={layer.slug}>
         <Row
-          className={`flex items-start gap-2 py-1 text-sm ${switches ? "cursor-pointer" : ""} ${shown || switches ? "" : "opacity-50"}`}
+          className={`flex items-start gap-1.5 py-0.5 pointer-coarse:py-1.5 text-sm ${switches ? "cursor-pointer" : ""} ${shown || switches ? "" : "opacity-50"}`}
         >
           {switches && (
             <input
@@ -64,7 +64,7 @@ export function LayerSwitcher({
           <span className="min-w-0 [overflow-wrap:anywhere]">{layer.title}</span>
         </Row>
         {legend && !inline && shown && (
-          <div className={`mt-0.5 mb-2 ${switches ? "pl-6" : ""}`}>
+          <div className={`mt-0.5 mb-1.5 ${switches ? "pl-5" : ""}`}>
             <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
           </div>
         )}
@@ -145,7 +145,7 @@ function LayerGroup({
       <legend className="sr-only">{group.title}</legend>
       <div className="flex items-start gap-1">
         <Row
-          className={`flex min-w-0 flex-1 items-start gap-2 py-1 text-sm font-medium ${switches ? "cursor-pointer" : ""}`}
+          className={`flex min-w-0 flex-1 items-start gap-1.5 py-0.5 pointer-coarse:py-1.5 text-sm font-medium ${switches ? "cursor-pointer" : ""}`}
         >
           {switches && (
             <input
@@ -168,7 +168,7 @@ function LayerGroup({
           aria-expanded={open}
           aria-controls={`${id}-group`}
           onClick={() => setOpen((value) => !value)}
-          className="shrink-0 rounded-md p-1 py-[7px] text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600"
+          className="shrink-0 rounded-md px-1 py-[5px] pointer-coarse:py-[9px] text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600"
         >
           {open ? (
             <LuChevronUp className="size-3.5" aria-hidden />
@@ -177,7 +177,7 @@ function LayerGroup({
           )}
         </button>
       </div>
-      <div id={`${id}-group`} hidden={!open} className={switches ? "pl-6" : "pl-3"}>
+      <div id={`${id}-group`} hidden={!open} className={switches ? "pl-5" : "pl-3"}>
         {children}
       </div>
     </fieldset>
