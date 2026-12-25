@@ -67,6 +67,11 @@ const PARTLY: CachedMap = {
   ...mapOf("map-partly", "partly", "public", [PARKS, SECRET, HIDDEN]),
   openedLayerIds: new Set([SECRET.id]),
 };
+/** Public, by someone who signed up by themselves (D-208). */
+const VISITORS: CachedMap = {
+  ...mapOf("map-visitors", "visitors", "public", [PARKS]),
+  personal: true,
+};
 /** Private, shared by key. */
 const CITY = mapOf("map-city", "city", "private", [SECRET, PARKS]);
 /** Private, with another private layer. */
@@ -93,7 +98,7 @@ const cached = (over: Partial<CachedApiKey>): CachedApiKey => ({
 });
 
 const layers = [PARKS, SECRET, HIDDEN, LONE];
-const maps = [OPEN, PARTLY, CITY, OTHER];
+const maps = [OPEN, PARTLY, VISITORS, CITY, OTHER];
 const snapshot = snapshotOf({
   layersById: new Map(layers.map((l) => [l.id, l])),
   layersBySlug: new Map(layers.map((l) => [l.slug, l])),
@@ -139,6 +144,7 @@ app.route(
     ogcBaseUrl: OGC,
     pubBaseUrl: PUB,
     glyphs: noBundledGlyphs,
+    personalMapNote: "Made by a visitor.",
     storage: { get: async () => null, presignGet: async () => "" },
   }),
 );
@@ -289,6 +295,13 @@ describe("/pub/maps/:slug/style.json with sharing", () => {
     });
     // The style's tile URLs then work anonymously.
     expect((await get(tile("secret", "?map=open"))).status).toBe(200);
+  });
+
+  it("says the operator's note on the maps of people with a team of their own (D-208)", async () => {
+    const visitors = await styleOf("/pub/maps/visitors/style.json");
+    expect(visitors.style?.metadata).toMatchObject({ "karta:note": "Made by a visitor." });
+    const open = await styleOf("/pub/maps/open/style.json");
+    expect(open.style?.metadata).not.toHaveProperty("karta:note");
   });
 
   it("leaves out a layer the public map doesn't open, and varies by who asks (D-170)", async () => {

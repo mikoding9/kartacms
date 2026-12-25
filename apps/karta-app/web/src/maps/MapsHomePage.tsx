@@ -77,8 +77,11 @@ export function basemapLabel(map: MapSummary): string {
  * "Public"; for a private map, what it is shared with: teams by name (D-133)
  * and the number of active keys, joined by " · "; null when neither.
  */
-export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCount" | "teams">) {
-  if (map.visibility === "public") return "Public";
+export function sharingLabel(
+  map: Pick<MapSummary, "visibility" | "listed" | "activeKeyCount" | "teams">,
+) {
+  // What an admin hasn't listed opens by its link alone (D-208).
+  if (map.visibility === "public") return map.listed === false ? "Public · not listed" : "Public";
   const parts: string[] = [];
   const teams = map.teams ?? [];
   if (teams.length > 0) {
@@ -143,7 +146,12 @@ export function MapsHomePage() {
         body: { visibility: "private" },
       });
       await mutate();
-      toast.success(`“${map.title}” is private.`);
+      const others = canAdminister && mapOwnerId(map) !== null && mapOwnerId(map) !== user.id;
+      toast.success(
+        others
+          ? `“${map.title}” is private. Only an admin can make it public again.`
+          : `“${map.title}” is private.`,
+      );
     } catch (caught) {
       toast.error(mapMessage(caught), "The map could not be made private");
     }
@@ -340,6 +348,7 @@ const SHOW_OPTIONS = [
   { value: "mine", label: "My maps" },
   { value: "others", label: "Others' maps" },
   { value: "public", label: "Public maps" },
+  { value: "unlisted", label: "Public, not listed" },
 ];
 
 const SORT_OPTIONS = [
@@ -360,6 +369,7 @@ export function filterMaps(
     if (show === "mine" && mapOwnerId(map) !== userId) return false;
     if (show === "others" && mapOwnerId(map) === userId) return false;
     if (show === "public" && map.visibility !== "public") return false;
+    if (show === "unlisted" && (map.visibility !== "public" || map.listed !== false)) return false;
     if (!text) return true;
     return [map.title, map.description ?? "", ...(map.keywords ?? [])].some((value) =>
       value.toLowerCase().includes(text),

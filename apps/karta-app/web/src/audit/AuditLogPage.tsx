@@ -60,6 +60,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   add_member: { label: "Added a member", tone: "green" },
   remove_member: { label: "Removed a member", tone: "red" },
   set_visibility: { label: "Changed the visibility", tone: "amber" },
+  set_listing: { label: "Changed the catalogue listing", tone: "amber" },
   complete: { label: "Finished the upload", tone: "green" },
   abort: { label: "Aborted", tone: "gray" },
   cancel: { label: "Cancelled", tone: "gray" },

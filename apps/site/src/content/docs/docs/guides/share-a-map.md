@@ -29,6 +29,10 @@ Tick the team. Its members then find the map in their own list, read only. Row r
 
 Making a map public removes nothing and adds no copy: visitors read the current map. Make it private again at any time.
 
+A map that a publisher makes public opens for anyone with the link. It is not in the [public catalogue](/docs/guides/public-catalogue/) or in search engines until an admin ticks **List it in the public catalogue**. What an admin makes public is listed at once.
+
+When an admin makes somebody else's public map private, only an admin can make it public again.
+
 ## Share with a key
 
 A key suits a partner without an account, or a page on another site.

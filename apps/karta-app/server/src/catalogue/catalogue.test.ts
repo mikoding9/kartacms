@@ -175,7 +175,9 @@ describe("viewer pages (D-124)", () => {
       },
       catalogue: {
         mapPage: async (slug) =>
-          slug === "parks" ? { title: "Parks", description: null, thumbnailId: "t1" } : undefined,
+          slug === "parks" || slug === "visitors"
+            ? { title: "Parks", description: null, thumbnailId: "t1", listed: slug === "parks" }
+            : undefined,
         layerPage: async (slug) =>
           slug === "trees"
             ? { title: "Trees", description: "All trees", thumbnailId: null }
@@ -193,6 +195,11 @@ describe("viewer pages (D-124)", () => {
     expect(page.head).toContain("noindex");
     const on = await pages(true)("/m/parks");
     expect(on.head).not.toContain("noindex");
+    // Public, but no admin listed it (D-208): it opens, and stays out of search engines.
+    const unlisted = await pages(true)("/m/visitors");
+    expect(unlisted).toMatchObject({ status: 200 });
+    expect(unlisted.head).toContain("<title>Parks</title>");
+    expect(unlisted.head).toContain("noindex");
   });
 
   it("gives a private or unknown map the generic page", async () => {
@@ -298,6 +305,7 @@ describe("a Markdown description in a page's head (D-201)", () => {
           title: slug,
           description: slug === "marks" ? "---" : "**All** <parks>",
           thumbnailId: null,
+          listed: true,
         }),
         layerPage: async () => undefined,
         sitemap: async () => [],

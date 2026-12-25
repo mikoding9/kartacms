@@ -287,6 +287,9 @@ describe("sharingLabel (D-133)", () => {
     expect(
       sharingLabel({ ...base, activeKeyCount: 2, teams: [team("A"), team("B"), team("C")] }),
     ).toBe("Shared with 3 teams · 2 keys");
+    expect(sharingLabel({ ...base, visibility: "public", listed: false })).toBe(
+      "Public · not listed",
+    );
     expect(sharingLabel({ ...base, activeKeyCount: 1 })).toBe("Shared · 1 key");
     expect(sharingLabel({ visibility: "public", activeKeyCount: 0, teams: [team("A")] })).toBe(
       "Public",

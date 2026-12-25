@@ -34,6 +34,7 @@ import {
   rowRuleAdminOnly,
   rowRuleNotByKey,
 } from "../permissions/manage.js";
+import { notPublic } from "../permissions/managed.js";
 import {
   type ColumnAttribute,
   checkFit,
@@ -256,6 +257,8 @@ export interface LayerRegistry {
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
   update(id: string, changes: LayerUpdate, actor: Manager | null): Promise<Layer>;
+  /** Puts a public layer in the catalogue, or takes it out (D-208): for admins. */
+  setListed(id: string, listed: boolean): Promise<Layer>;
   /**
    * With `uploadId`, only while the layer's data still came from that upload:
    * 409 upload_changed otherwise (D-156). Someone who isn't an admin deletes
@@ -881,6 +884,17 @@ export function createLayerRegistry(
 
     get,
 
+    async setListed(id, listed) {
+      const layer = await get(id);
+      const [changed] = await db
+        .update(schema.layers)
+        .set({ listed })
+        .where(and(eq(schema.layers.id, layer.id), eq(schema.layers.visibility, "public")))
+        .returning();
+      if (!changed) throw notPublic("layer");
+      return changed;
+    },
+
     async update(id, changes, actor) {
       // Refused as a whole, also when it would change nothing (D-172).
       if (changes.visibility !== undefined) {
@@ -984,6 +998,10 @@ export function createLayerRegistry(
             ...(changes.keywords !== undefined ? { keywords: changes.keywords } : {}),
             ...(changes.contact !== undefined ? { contact: changes.contact } : {}),
             ...(changes.visibility !== undefined ? { visibility: changes.visibility } : {}),
+            // What an admin opens is listed at once; for the rest, one decides (D-208).
+            ...(changes.visibility !== undefined && changes.visibility !== current.visibility
+              ? { listed: toPublic && management.isAdmin }
+              : {}),
             ...(changes.featureIdColumn !== undefined
               ? { featureIdColumn: changes.featureIdColumn }
               : {}),

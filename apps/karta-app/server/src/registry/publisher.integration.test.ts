@@ -169,6 +169,9 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
       const made = await call("PATCH", path, { visibility: "public" });
       expect(made.said).toBe("200 ok");
       expect(made.body.layer).toMatchObject({ visibility: "public", canMakePublic: true });
+      // Listed in the catalogue only by an admin (D-208).
+      expect(made.body.layer).toMatchObject({ listed: false });
+      expect(await said("PUT", `${path}/listing`, { listed: true })).toMatch(/^403 /);
       await sql("update karta.teams set can_make_public = false");
       expect(await said("PATCH", path, { visibility: "private" })).toBe("403 make_public_required");
       // Sent as it is, it is no change.

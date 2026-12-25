@@ -169,6 +169,8 @@ const DuplicateBody = z.strictObject({ title: title.optional() });
 
 const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]) });
 
+const ListingBody = z.strictObject({ listed: z.boolean() });
+
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /**
@@ -183,6 +185,7 @@ function forCaller<
     teams: MapTeamJson[];
     publishable: boolean;
     publishableWithoutClosed: boolean;
+    takenDown: boolean;
   },
 >(
   { publishable, publishableWithoutClosed, ...map }: T,
@@ -193,12 +196,12 @@ function forCaller<
   canMakePublic: boolean;
 } {
   const ownerId = map.owner?.id ?? null;
-  const { visibility, activeKeyCount } = map;
+  const { visibility, activeKeyCount, takenDown } = map;
   const adminShared = map.teams.some((t) => t.grants);
   const own = new Set(user.teams.map((t) => t.id));
   const teams =
     user.isAdmin || ownerId === user.id ? map.teams : map.teams.filter((t) => own.has(t.id));
-  const state = { ownerId, visibility, activeKeyCount, adminShared, publishable };
+  const state = { ownerId, visibility, activeKeyCount, adminShared, publishable, takenDown };
   return {
     ...map,
     teams,
@@ -306,6 +309,14 @@ export function mapRoutes(
     return c.json({ map: forCaller(map, c.var.user) });
   });
 
+  // In the catalogue or not (D-208): admins only, by the table of requirements.
+  routes.put("/maps/:id/listing", async (c) => {
+    const body = ListingBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return c.json(invalidBody(body.error), 400);
+    const map = await maps.setListed(c.req.param("id"), body.data.listed, actorOf(c.var.user));
+    return c.json({ map: forCaller(map, c.var.user) });
+  });
+
   // Sharing with teams (D-133): admins on any map, an owner on their own.
   routes.put("/maps/:id/teams/:teamId", async (c) => {
     const text = await c.req.text();
@@ -389,6 +400,14 @@ const mapSummaryFields = {
   }),
   noBasemap: z.boolean().meta({ description: "The map has no basemap at all." }),
   visibility: z.enum(["public", "private"]),
+  listed: z.boolean().meta({
+    description:
+      "A public map is in the catalogue and open to search engines (D-208). Without it, the map opens by its link alone.",
+  }),
+  takenDown: z.boolean().meta({
+    description:
+      "An admin made the map private: its owner can't make it public again, only an admin can (D-208).",
+  }),
   activeKeyCount: z.number().int().meta({
     description:
       "The map's API keys that are neither revoked nor expired. While there is one, only admins change the map.",
@@ -742,12 +761,40 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Share or unshare a map",
     description:
-      "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.",
+      "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it. What an admin makes public is listed in the catalogue; another's map waits for an admin (`PUT /api/maps/{id}/listing`). When an admin makes someone else's map private, only an admin can make it public again (D-208).",
     auth: "user",
     params: { id: "The map's id." },
     body: VisibilityBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
-    errors: [notEditable, ...notPublishable, mapNotFound, tooLarge],
+    errors: [
+      notEditable,
+      ...notPublishable,
+      {
+        status: 403,
+        code: "taken_down",
+        when: "An admin made the map private, and its owner makes it public (D-208).",
+      },
+      mapNotFound,
+      tooLarge,
+    ],
+  },
+  {
+    method: "put",
+    path: "/maps/:id/listing",
+    operationId: "setMapListing",
+    tag: "Maps",
+    summary: "List a public map in the catalogue, or don't",
+    description:
+      "A map that isn't listed opens for anyone with its link, and stays out of the catalogue, the sitemap and search engines (D-208). Making the map private takes it out.",
+    auth: "admin",
+    params: { id: "The map's id." },
+    body: ListingBody,
+    responses: { 200: { description: "The map.", schema: OneMap } },
+    errors: [
+      mapNotFound,
+      { status: 409, code: "not_public", when: "The map is private." },
+      tooLarge,
+    ],
   },
   {
     method: "put",

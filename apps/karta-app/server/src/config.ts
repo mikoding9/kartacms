@@ -86,6 +86,8 @@ export interface Config {
    * `{lang}`) answering GeoJSON; undefined: no place search.
    */
   geocoderUrl: string | undefined;
+  /** Said on public maps whose owner has a personal team (D-208). */
+  personalMapNote: string | undefined;
   /** Signs session cookies (better-auth). */
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
@@ -139,6 +141,8 @@ interface SsoShared {
   createUsers: boolean;
   /** Give someone whose account sign-in makes a team of their own (D-195). */
   personalTeams: boolean;
+  /** Whether such a team may make its layers and maps public (D-208). */
+  personalTeamsPublic: boolean;
   /** For new users, and for people with no mapped group; never admin (D-167). */
   defaultRole: Exclude<UserRole, "admin"> | undefined;
   /** Groups to roles: the first in the map's order wins. */
@@ -645,6 +649,12 @@ const EnvSchema = z
       (v) => (v === "" ? undefined : v),
       z.enum(["none", "personal"]).default("none"),
     ),
+    KARTA_SSO_NEW_USER_TEAM_PUBLIC: ssoBool(false),
+    KARTA_PERSONAL_MAP_NOTE: z
+      .string()
+      .max(200)
+      .optional()
+      .transform((v) => emptyAsUnset(v)?.trim()),
     KARTA_SSO_DEFAULT_ROLE: z
       .string()
       .optional()
@@ -748,7 +758,11 @@ const EnvSchema = z
       message: "is for accounts that sign-in makes: it needs KARTA_SSO_CREATE_USERS=true (D-195)",
       path: ["KARTA_SSO_NEW_USER_TEAM"],
     },
-  );
+  )
+  .refine((e) => !e.KARTA_SSO_NEW_USER_TEAM_PUBLIC || e.KARTA_SSO_NEW_USER_TEAM === "personal", {
+    message: "is for people's own teams: it needs KARTA_SSO_NEW_USER_TEAM=personal (D-208)",
+    path: ["KARTA_SSO_NEW_USER_TEAM_PUBLIC"],
+  });
 
 /** The role with this name, regardless of case; undefined when it is none of the four (D-165). */
 function roleNamed(name: string): UserRole | undefined {
@@ -836,6 +850,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     outboundAllowPrivate: e.KARTA_OUTBOUND_ALLOW_PRIVATE,
     geocoderUrl: e.KARTA_GEOCODER_URL,
+    personalMapNote: e.KARTA_PERSONAL_MAP_NOTE,
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD
@@ -898,6 +913,7 @@ function ssoSettings(e: z.output<typeof EnvSchema>): SsoSettings | undefined {
     trustEmail: e.KARTA_SSO_TRUST_EMAIL,
     createUsers: e.KARTA_SSO_CREATE_USERS,
     personalTeams: e.KARTA_SSO_NEW_USER_TEAM === "personal",
+    personalTeamsPublic: e.KARTA_SSO_NEW_USER_TEAM_PUBLIC,
     defaultRole: e.KARTA_SSO_DEFAULT_ROLE,
     roleMapping: claim && e.KARTA_SSO_ROLE_MAP ? { claim, map: e.KARTA_SSO_ROLE_MAP } : undefined,
     teamMapping: claim && e.KARTA_SSO_TEAM_MAP ? { claim, map: e.KARTA_SSO_TEAM_MAP } : undefined,

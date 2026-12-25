@@ -12,6 +12,8 @@ Give visitors a page where they can find your public maps and layers, at `/explo
 
 The catalogue lists **public** items only, also for people who are signed in. A private map or layer never shows.
 
+What an admin makes public is listed at once. What a publisher makes public opens by its link only, until an admin ticks **List it in the public catalogue**: for a map under **Share**, for a layer under **Visibility**. To find such maps, choose **Public, not listed** in the list of maps.
+
 ![A public catalogue with its own name and title, a search field, and three featured items.](../../../../assets/screens/screen-catalogue.webp)
 
 ## Give it your own look

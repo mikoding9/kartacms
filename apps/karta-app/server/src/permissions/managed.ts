@@ -160,6 +160,17 @@ export const mapNotManaged = () =>
     "Every layer of a public map must be public, or managed by a team of yours that may make layers public.",
   );
 
+export const mapTakenDown = () =>
+  new ApiError(
+    403,
+    "taken_down",
+    "An admin made this map private. Only an admin can make it public again.",
+  );
+
+/** Only what is public can be in the catalogue (D-208). */
+export const notPublic = (what: "map" | "layer") =>
+  new ApiError(409, "not_public", `Only a public ${what} can be listed in the catalogue.`);
+
 export const mapRowRuleAdminOnly = () =>
   new ApiError(
     403,

@@ -5,7 +5,8 @@
  *
  * - A public map's tags are filled in even when the catalogue is off (link
  *   previews); the catalogue's own pages exist only while it is on.
- * - Pages are `noindex` unless the catalogue is on; a private or unknown item
+ * - Pages are `noindex` unless the catalogue is on, and so is a map that no admin
+ *   listed (D-208); a private or unknown item
  *   gets the generic page, always `noindex`.
  * - Every value is escaped. Each page is one query; the setting is cached.
  */
@@ -151,7 +152,7 @@ export function viewerPages(deps: PageDeps) {
           description: described(map.description, `A map published with ${PRODUCT_NAME}.`),
           path: itemUrl("map", slug),
           image: thumbnailUrl(map.thumbnailId),
-          index,
+          index: index && map.listed,
         },
         appUrl,
       );

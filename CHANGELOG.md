@@ -16,12 +16,15 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Saved views, an opening flight and limits** (D-206): let visitors go to a place with a button or a list, and keep them within a zoom range or an area.
 - **Ready-made pages, and a design copied from another map**, to start from.
 - **A live preview of a map** (D-207): Preview in the map editor opens the visitor's page in a new tab, also on another screen or a phone, and it follows every change within a second. It is for signed-in people who may edit the map.
+- **People who sign up can publish maps** (D-208): with `KARTA_SSO_NEW_USER_TEAM_PUBLIC=true`, the team that someone gets at their first sign-in may make its layers and maps public. `KARTA_PERSONAL_MAP_NOTE` puts a line of your own under such maps, for example "Made by a visitor". Owners also get the embed code of their public maps.
+- **Choose what the catalogue lists** (D-208): a map or layer that a publisher makes public opens by its link, and stays out of the catalogue and search engines until an admin lists it. What an admin makes public is listed at once, and what was public before stays listed. New: `listed` on maps and layers, `PUT /api/maps/{id}/listing` and `PUT /api/layers/{id}/listing`.
 - **Unsaved map changes are kept** (D-207): close the tab, and the editor offers to go on where you were. Visitors still see nothing until you save.
 
 ### Changed
 
 - **A new map editor** (D-202): the map fills the screen, and round buttons at the right open floating drawers for layers, basemap, view and details. New are undo and redo, zoom, scale and coordinates, and a click that says which layer and feature is there.
 - **A smaller layer list and legend on the visitor's page**: the panel is as wide as its content, and folds with the arrow beside the title. The pointer becomes a hand over every feature that answers a click.
+- **When an admin makes someone's public map private, it stays private** until an admin makes it public again (D-208). New on maps: `takenDown`.
 - The viewer link in a map's Share dialog ends in `#key=`, to show where a key goes, and says who can open it. Without a key it works as before.
 - `GET /api/layers/{id}/fields/{name}/usage` has `mapStyles`: how many maps have a style of their own that uses the field.
 

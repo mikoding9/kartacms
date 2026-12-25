@@ -375,6 +375,39 @@ describe("ShareDialog", () => {
     );
   });
 
+  it("lets an admin list a public map in the catalogue (D-208)", async () => {
+    const open = makeMap({ visibility: "public", listed: false });
+    const { calls } = renderDialog(
+      { "PUT /api/maps/m1/listing": { body: { map: { ...open, listed: true } } } },
+      { initial: open },
+    );
+    const box = () => within(dialog()).getByRole("checkbox", { name: /List it in the public/ });
+    expect(box()).not.toBeChecked();
+    await userEvent.click(box());
+    await waitFor(() => expect(box()).toBeChecked());
+    expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ listed: true });
+  });
+
+  it("tells an owner that their map isn't listed, and gives the embed code (D-208)", () => {
+    renderDialog(
+      {},
+      { initial: makeMap({ visibility: "public", listed: false }), canAdminister: false },
+    );
+    expect(dialog()).toHaveTextContent(/isn't listed in the public catalogue/);
+    expect(within(dialog()).queryByRole("checkbox", { name: /List it/ })).toBeNull();
+    expect(within(dialog()).getByLabelText("Embed code")).toBeInTheDocument();
+    expect(dialog()).not.toHaveTextContent("Keys for this map");
+  });
+
+  it("tells an owner that an admin took their map down (D-208)", () => {
+    renderDialog(
+      {},
+      { initial: makeMap({ takenDown: true, canMakePublic: false }), canAdminister: false },
+    );
+    expect(dialog()).toHaveTextContent(/An admin made this map private/);
+    expect(within(dialog()).queryByRole("radio", { name: /Public/ })).toBeNull();
+  });
+
   it("shows the viewer link with Copy", async () => {
     renderDialog();
     const link = within(dialog()).getByRole("textbox", { name: "Viewer link" });

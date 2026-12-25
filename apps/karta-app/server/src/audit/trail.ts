@@ -51,6 +51,7 @@ const VERBS: Record<string, string> = {
   thumbnail: "set_thumbnail",
   cache: "purge_cache",
   visibility: "set_visibility",
+  listing: "set_listing",
   default: "set_default",
   remote: "update",
 };

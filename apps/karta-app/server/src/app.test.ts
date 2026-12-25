@@ -60,6 +60,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
         list: unused,
         get: unused,
         update: unused,
+        setListed: unused,
         remove: unused,
         refresh: unused,
         rebuildFailed: unused,
@@ -361,6 +362,7 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
               title: `<script>alert("x")</script>`,
               description: "Parks & 'rec'",
               thumbnailId: "t1",
+              listed: true,
             }
           : undefined,
       layerPage: async (slug) =>

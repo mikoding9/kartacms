@@ -385,6 +385,7 @@ describe("loadConfig", () => {
         trustEmail: false,
         createUsers: false,
         personalTeams: false,
+        personalTeamsPublic: false,
         defaultRole: undefined,
         roleMapping: undefined,
         teamMapping: undefined,
@@ -554,6 +555,11 @@ describe("loadConfig", () => {
       expect(() => loadConfig(team)).toThrow(/KARTA_SSO_NEW_USER_TEAM/);
       const users = { KARTA_SSO_CREATE_USERS: "true", KARTA_SSO_DEFAULT_ROLE: "publisher" };
       expect(loadConfig({ ...team, ...users }).sso?.personalTeams).toBe(true);
+      // Their teams may make things public only where the operator says so (D-208).
+      const open = { KARTA_SSO_NEW_USER_TEAM_PUBLIC: "true" };
+      expect(loadConfig({ ...team, ...users }).sso?.personalTeamsPublic).toBe(false);
+      expect(loadConfig({ ...team, ...users, ...open }).sso?.personalTeamsPublic).toBe(true);
+      expect(() => loadConfig({ ...base, ...open })).toThrow(/KARTA_SSO_NEW_USER_TEAM_PUBLIC/);
       expect(() => loadConfig({ ...base, ...sso, KARTA_SSO_NEW_USER_TEAM: "own" })).toThrow(
         /KARTA_SSO_NEW_USER_TEAM/,
       );

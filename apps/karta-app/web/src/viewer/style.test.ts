@@ -145,6 +145,7 @@ describe("readViewerMeta", () => {
       basemaps: [],
       basemap: null,
       description: null,
+      note: null,
       layers: [],
       groups: [],
       search: { features: false, places: false },

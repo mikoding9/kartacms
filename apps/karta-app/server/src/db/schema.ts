@@ -227,6 +227,8 @@ export const layers = karta.table(
     // while cached, from 1 minute to 30 days (D-074); kept when the mode changes.
     cacheMaxAgeSeconds: integer("cache_max_age_seconds"),
     visibility: visibility("visibility").notNull().default("private"),
+    // While public: in the catalogue and open to search engines, as an admin decides (D-208).
+    listed: boolean("listed").notNull().default(false),
     title: text("title").notNull(),
     description: text("description"),
     attribution: text("attribution"),
@@ -461,6 +463,10 @@ export const maps = karta.table(
     noBasemap: boolean("no_basemap").notNull().default(false),
     // Only private until sharing arrives (D-067).
     visibility: visibility("visibility").notNull().default("private"),
+    // While public: in the catalogue and open to search engines, as an admin decides (D-208).
+    listed: boolean("listed").notNull().default(false),
+    // An admin made someone else's public map private: only an admin opens it again (D-208).
+    takenDown: boolean("taken_down").notNull().default(false),
     // The layers a public map reads whole for everyone though they aren't
     // public (D-170); empty while the map is private.
     openedLayerIds: uuid("opened_layer_ids").array().notNull().default(sql`'{}'::uuid[]`),

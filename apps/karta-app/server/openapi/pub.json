@@ -2239,6 +2239,10 @@
                             "private"
                           ]
                         },
+                        "karta:note": {
+                          "description": "What the operator says on public maps by people who signed up by themselves (D-208); absent on others.",
+                          "type": "string"
+                        },
                         "karta:search": {
                           "type": "object",
                           "properties": {

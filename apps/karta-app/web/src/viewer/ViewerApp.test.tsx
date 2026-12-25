@@ -254,6 +254,19 @@ describe("ViewerApp", () => {
     expect(map.options.transformRequest("http://localhost:3000/ogc/x")).toBeUndefined();
   });
 
+  it("says the operator's note beside the page, out of its CSS's reach (D-208)", async () => {
+    const style = {
+      ...STYLE,
+      metadata: { ...STYLE.metadata, "karta:note": "Made by a visitor." },
+    };
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: style } });
+    render(<ViewerApp location={at("/m/city", "", "?embed=1")} fetch={fetch} />);
+    await createdMap();
+    const note = screen.getByRole("complementary", { name: "About this map" });
+    expect(note).toHaveTextContent("Made by a visitor.");
+    expect(note.closest(".karta-page")).toBeNull();
+  });
+
   it("switches a group's layers together, with a mixed state, and folds it (D-174)", async () => {
     const [parks, roads] = STYLE.metadata["karta:layers"];
     const style = {

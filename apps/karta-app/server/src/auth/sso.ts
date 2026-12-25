@@ -397,7 +397,9 @@ export function ssoHooks(
      */
     async beforeAccountCreate(userId: string) {
       if (claims.current()?.newUser) {
-        if (settings.personalTeams) await db.transaction((tx) => makePersonalTeam(tx, userId));
+        if (settings.personalTeams) {
+          await db.transaction((tx) => makePersonalTeam(tx, userId, settings.personalTeamsPublic));
+        }
         return;
       }
       await db

@@ -11239,6 +11239,121 @@
         ]
       }
     },
+    "/layers/{id}/listing": {
+      "put": {
+        "operationId": "setLayerListing",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "List a public layer in the catalogue, or don't",
+        "description": "A layer that isn't listed stays public, and out of the catalogue, the sitemap and search engines (D-208). What an admin makes public is listed at once; a publisher's layer waits for an admin. Making the layer private takes it out.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "listed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "listed"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "layer": {
+                      "$ref": "#/components/schemas/Layer"
+                    }
+                  },
+                  "required": [
+                    "layer"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_public`: The layer is private.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/layers/{id}/maps": {
       "get": {
         "operationId": "listLayerMaps",
@@ -14719,6 +14834,14 @@
                               "private"
                             ]
                           },
+                          "listed": {
+                            "type": "boolean",
+                            "description": "A public map is in the catalogue and open to search engines (D-208). Without it, the map opens by its link alone."
+                          },
+                          "takenDown": {
+                            "type": "boolean",
+                            "description": "An admin made the map private: its owner can't make it public again, only an admin can (D-208)."
+                          },
                           "activeKeyCount": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -14841,6 +14964,8 @@
                           "basemapId",
                           "noBasemap",
                           "visibility",
+                          "listed",
+                          "takenDown",
                           "activeKeyCount",
                           "view",
                           "revision",
@@ -23976,6 +24101,131 @@
         ]
       }
     },
+    "/maps/{id}/listing": {
+      "put": {
+        "operationId": "setMapListing",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "List a public map in the catalogue, or don't",
+        "description": "A map that isn't listed opens for anyone with its link, and stays out of the catalogue, the sitemap and search engines (D-208). Making the map private takes it out.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "listed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "listed"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "map": {
+                      "$ref": "#/components/schemas/Map"
+                    }
+                  },
+                  "required": [
+                    "map"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_public`: The map is private.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/maps/{id}/teams": {
       "get": {
         "operationId": "listMapTeamChoices",
@@ -24531,7 +24781,7 @@
           "Maps"
         ],
         "summary": "Share or unshare a map",
-        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.\n\n**API key:** none; sign in.",
+        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it. What an admin makes public is listed in the catalogue; another's map waits for an admin (`PUT /api/maps/{id}/listing`). When an admin makes someone else's map private, only an admin can make it public again (D-208).\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -24606,7 +24856,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).\n\n`taken_down`: An admin made the map private, and its owner makes it public (D-208).",
             "content": {
               "application/json": {
                 "schema": {
@@ -33396,6 +33646,10 @@
               "private"
             ]
           },
+          "listed": {
+            "type": "boolean",
+            "description": "A public layer is in the catalogue and open to search engines (D-208). Without it, the layer is public for those who know its address."
+          },
           "title": {
             "type": "string"
           },
@@ -33740,6 +33994,7 @@
           "revision",
           "cacheMaxAgeSeconds",
           "visibility",
+          "listed",
           "title",
           "description",
           "attribution",
@@ -34272,6 +34527,14 @@
               "public",
               "private"
             ]
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "A public map is in the catalogue and open to search engines (D-208). Without it, the map opens by its link alone."
+          },
+          "takenDown": {
+            "type": "boolean",
+            "description": "An admin made the map private: its owner can't make it public again, only an admin can (D-208)."
           },
           "activeKeyCount": {
             "type": "integer",
@@ -36646,6 +36909,8 @@
           "basemapId",
           "noBasemap",
           "visibility",
+          "listed",
+          "takenDown",
           "activeKeyCount",
           "view",
           "revision",
