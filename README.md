@@ -43,6 +43,7 @@ It runs as two containers of its own, `karta-app` (Hono server and the React adm
 - Architecture: [`docs/architecture/`](docs/architecture/README.md)
 - Deployment: [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md)
 - Backup, restore and upgrade: [`docs/operations.md`](docs/operations.md)
+- How much memory it needs, measured: [`docs/benchmarks.md`](docs/benchmarks.md)
 - Load and update data from a script: [`docs/automation.md`](docs/automation.md)
 - Tell other systems what changed: [`docs/webhooks.md`](docs/webhooks.md)
 - Decisions and their reasons: [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md)
