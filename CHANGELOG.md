@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+Several instances of Karta can share one PostgreSQL server, each with limits of its own. An installation on its own works as before.
+
+### Upgrading from 0.7.0
+
+Nothing to do: there is no migration, and no setting has to change. Coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26) and go straight to 0.7.1.
+
 ### Added
 
 - **Several instances of Karta on one PostgreSQL server** (D-209): `scripts/db-setup.sh --instance NAME` makes a database and three logins for each, and none can connect to another's database. A single install stays as it is, and can't share a server with instances.
@@ -321,7 +329,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/mikoding9/kartacms/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mikoding9/kartacms/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mikoding9/kartacms/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mikoding9/kartacms/compare/v0.4.0...v0.5.0

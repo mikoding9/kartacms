@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.7.1
+
+26 December 2026. Several Karta instances can share one PostgreSQL server.
+
+- `scripts/db-setup.sh --instance NAME` gives each instance a database and logins of its own. None can reach another's data.
+- Optional limits for one instance: database connections, tasks at once, and memory.
+- `scripts/db-setup.sh` works again on managed PostgreSQL services, where the admin is not a superuser.
+
+If you run one Karta, nothing changes.
+
 ## 0.7.0
 
 26 December 2026. A map builder: every map can have a page of its own.
