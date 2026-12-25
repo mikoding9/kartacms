@@ -1,6 +1,7 @@
 /**
- * The map editor (/maps/:id): the map canvas and a side panel with the layers,
- * basemap, initial view and details. Changes stay in a draft until Save, which
+ * The map editor (/maps/:id): a full-screen map with a column of buttons, each
+ * opening a drawer over it (D-202). It is the author's workbench; what visitors
+ * get is the viewer's page. Changes stay in a draft until Save, which
  * sends the whole draft with the revision it started from (D-069). Non-admins
  * edit their own maps without Share, and open other people's public maps
  * read-only (D-085). Each successful Save also takes a thumbnail of the canvas
@@ -9,16 +10,25 @@
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/lu";
+import {
+  LuInfo,
+  LuLayers,
+  LuMap,
+  LuRedo2,
+  LuSave,
+  LuShare2,
+  LuTelescope,
+  LuUndo2,
+} from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Basemap, KartaMap, Layer, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { optionPicture } from "../basemaps/BasemapPicture.tsx";
-import { MarkdownField } from "../fields/MarkdownInput.tsx";
-import { SelectField } from "../layers/shared.tsx";
+import { fieldViews } from "../fields/layerFields.ts";
+import { cx } from "../layers/shared.tsx";
+import { isTyping } from "../layout/sidebarState.ts";
 import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import {
@@ -29,16 +39,13 @@ import {
   ConfirmDialog,
   EmptyState,
   Fieldset,
+  IconButton,
   Spinner,
-  TextField,
 } from "../ui/index.tsx";
-import { KeywordsField } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   basemapParam,
-  basemapValue,
-  describeView,
   draftFromMap,
   type MapDraft,
   mapStyleUrl,
@@ -48,6 +55,11 @@ import {
   validateDraft,
   withBasemapValue,
 } from "./draft.ts";
+import { BasemapDrawer, DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
+import { type DrawerDef, EditorDrawer, EditorRail, GLASS } from "./editor/EditorDrawer.tsx";
+import { LayerStyles } from "./editor/LayerStyles.tsx";
+import { MapReadout } from "./editor/MapReadout.tsx";
+import { useDraftHistory } from "./editor/useDraftHistory.ts";
 import { layersOf } from "./items.ts";
 import { drawnFilter } from "./layerFilter.ts";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
@@ -98,6 +110,11 @@ function refusedFilter(error: unknown, layers: readonly MapLayerInput[]): Refuse
 
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
+
+type DrawerId = "layers" | "basemap" | "view" | "details";
+
+/** On a phone the drawers cover most of the map, so it starts without one. */
+const isNarrow = () => window.matchMedia?.("(max-width: 47.99rem)").matches ?? false;
 
 export function MapEditorPage({ id }: { id: string }) {
   const user = useCurrentUser();
@@ -180,7 +197,9 @@ function MapEditor({
   /** The map as the canvas first loaded it: the basemap override is relative to it. */
   const [baseline] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [draft, setDraft] = useState<MapDraft>(() => draftFromMap(initial));
+  const history = useDraftHistory<MapDraft>(() => draftFromMap(initial));
+  const { draft } = history;
+  const [drawer, setDrawer] = useState<DrawerId | null>(() => (isNarrow() ? null : "layers"));
   const savedDraft = useMemo(() => draftFromMap(saved), [saved]);
   /** Bottom first. */
   const draftLayers = useMemo(() => layersOf(draft.items), [draft.items]);
@@ -317,8 +336,36 @@ function MapEditor({
   }
 
   const update = (change: Partial<MapDraft>) => {
-    setDraft((current) => ({ ...current, ...change }));
+    if (change.slug !== undefined) setSlugTaken(null);
+    // Rows that come, go or move are steps of their own; an opacity being dragged isn't.
+    const moved =
+      change.items &&
+      JSON.stringify(layersOf(change.items).map((item) => [item.layerId, item.groupId])) !==
+        JSON.stringify(draftLayers.map((item) => [item.layerId, item.groupId]));
+    history.change(
+      (current) => ({ ...current, ...change }),
+      moved ? undefined : Object.keys(change).join(),
+    );
   };
+
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  useEffect(() => {
+    if (readOnly) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      // In a text field the browser's own undo is what people expect.
+      if (isTyping(event.target)) return;
+      const key = event.key.toLowerCase();
+      const redo = (key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey);
+      if (key !== "z" && !redo) return;
+      event.preventDefault();
+      if (redo) historyRef.current.redo();
+      else historyRef.current.undo();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [readOnly]);
 
   /** Visibility and sharing aren't in the draft or the revision: takes only them from an answer. */
   function takeSharing(map: KartaMap) {
@@ -381,7 +428,7 @@ function MapEditor({
       });
       setGrants(null);
       setSaved(result.map);
-      setDraft(draftFromMap(result.map));
+      history.replace(draftFromMap(result.map));
       onSaved(result.map);
       void globalMutate("/api/maps");
       toast.success("Saved.");
@@ -393,6 +440,7 @@ function MapEditor({
       const filter = refusedFilter(error, draftLayers);
       setRefused(filter);
       if (filter) {
+        setDrawer("layers");
         const title = infoById.get(filter.layerId)?.title ?? UNSEEN_LAYER;
         toast.error(`${title}: ${filter.reason}`, "The map can't use this filter");
         return;
@@ -400,9 +448,10 @@ function MapEditor({
       if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
       else if (error instanceof ApiError && DELETED_MEANWHILE.has(error.code))
         setConflict("deleted");
-      else if (error instanceof ApiError && error.code === "map_slug_taken")
+      else if (error instanceof ApiError && error.code === "map_slug_taken") {
         setSlugTaken(error.message || "Another map uses this slug.");
-      else toast.error(mapMessage(error), "The map could not be saved");
+        setDrawer("details");
+      } else toast.error(mapMessage(error), "The map could not be saved");
     } finally {
       setSaving(false);
     }
@@ -419,24 +468,49 @@ function MapEditor({
     if (extent) controllerRef.current?.fitExtent(extent);
   };
 
-  const basemapOptions = [
+  const drawers: DrawerDef<DrawerId>[] = [
     {
-      value: "",
-      label: defaultBasemap ? `Instance default (${defaultBasemap.name})` : "Instance default",
-      picture: optionPicture(defaultBasemap),
+      id: "layers",
+      label: "Layers",
+      icon: LuLayers,
+      problem: errors.groups !== undefined || Object.keys(filterErrors).length > 0,
     },
-    ...(basemaps ?? []).map((basemap) => ({
-      value: basemap.id,
-      label: basemap.name,
-      picture: optionPicture(basemap),
-    })),
-    { value: "none", label: "None" },
+    { id: "basemap", label: "Basemap", icon: LuMap },
+    { id: "view", label: "View", icon: LuTelescope },
+    {
+      id: "details",
+      label: "Details",
+      icon: LuInfo,
+      problem: Boolean(errors.title || errors.slug || errors.description || slugTaken),
+    },
   ];
-  const viewChanged = JSON.stringify(draft.view) !== JSON.stringify(saved.view);
+  const drawerLabel = drawers.find((item) => item.id === drawer)?.label;
+  const drawable = useMemo(
+    () => draftLayers.flatMap(({ layerId }) => (infoById.has(layerId) ? [layerId] : [])),
+    [draftLayers, infoById],
+  );
+
+  const inspect = useCallback(
+    (slug: string) => {
+      const info = [...infoById.values()].find((item) => item.slug === slug);
+      if (!info) return null;
+      const { attributes, geometryColumn = null, fields } = info;
+      return {
+        title: info.title,
+        popupTitle: layersData?.layers.find((item) => item.slug === slug)?.popupTitle ?? null,
+        fields: attributes
+          ? fieldViews({ attributes, geometryColumn, ...(fields && { fields }) })
+          : [],
+      };
+    },
+    [infoById, layersData],
+  );
 
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <div className="h-80 min-h-0 md:h-auto md:flex-1">
+    // Below md the shell has a top bar of 3.25rem and no height of its own.
+    <div className="relative h-[calc(100dvh-3.25rem)] min-h-80 overflow-hidden md:h-full">
+      <LayerStyles layerIds={drawable} onStyles={onStyles} />
+      <div className="absolute inset-0">
         <Suspense
           fallback={
             <div className="flex h-full items-center justify-center">
@@ -451,31 +525,35 @@ function MapEditor({
             controllerRef={controllerRef}
             onMapReady={setCanvasMap}
             onStartingStyle={onStartingStyle}
+            inspect={inspect}
           />
         </Suspense>
       </div>
-      <aside
-        aria-label="Map settings"
-        className="flex min-h-0 w-full flex-col border-neutral-200 bg-surface md:w-[26rem] md:border-l"
-      >
-        <header className="border-b border-neutral-200 p-4">
-          <Breadcrumbs
-            items={[{ label: "Maps", href: "/maps" }, { label: draft.title || "Untitled map" }]}
-          />
-          <div className="flex items-start justify-between gap-2">
+      <MapReadout map={canvasMap} />
+
+      <header className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
+        <div
+          className={cx(
+            GLASS,
+            "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1.5 md:max-w-md",
+          )}
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <Breadcrumbs className="mb-0 shrink-0" items={[{ label: "Maps", href: "/maps" }]} />
+            <span className="text-neutral-400" aria-hidden>
+              /
+            </span>
             <h1
-              className="min-w-0 truncate text-lg font-semibold text-neutral-900"
+              className="min-w-0 truncate text-sm font-semibold text-neutral-900"
               title={draft.title}
             >
               {draft.title || "Untitled map"}
             </h1>
-            <div className="flex shrink-0 gap-1">
-              {saved.visibility === "public" && <Badge tone="green">Public</Badge>}
-              {dirty && <Badge tone="amber">Unsaved changes</Badge>}
-            </div>
+            {saved.visibility === "public" && <Badge tone="green">Public</Badge>}
+            {dirty && <Badge tone="amber">Unsaved changes</Badge>}
           </div>
-          {readOnly ? (
-            <div className="mt-2 space-y-3 text-sm text-neutral-600">
+          {readOnly && (
+            <div className="mt-1 space-y-2 pb-1 text-sm text-neutral-600">
               <p>
                 {ownMap
                   ? `Your map ${lockedReason(saved) ?? "is locked"}, so only admins can change it.${withdrawable ? " You can still make it private, or delete it in Maps." : ""}`
@@ -493,37 +571,9 @@ function MapEditor({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="mt-3 flex gap-2">
-              <Button
-                variant="primary"
-                busy={saving}
-                disabled={!dirty || !valid || toRemove.length > 0}
-                onClick={() => void save()}
-              >
-                {!saving && <LuSave className="size-4" aria-hidden />}
-                Save
-              </Button>
-              <Button
-                disabled={!dirty || saving}
-                onClick={() => {
-                  setDraft(savedDraft);
-                  setSlugTaken(null);
-                }}
-              >
-                <LuUndo2 className="size-4" aria-hidden />
-                Discard
-              </Button>
-              {(canAdminister || ownMap) && (
-                <Button className="ml-auto" onClick={() => setSharing(true)}>
-                  <LuShare2 className="size-4" aria-hidden />
-                  Share
-                </Button>
-              )}
-            </div>
           )}
           {toRemove.length > 0 && (
-            <div className="mt-3">
+            <div className="my-1">
               <Alert tone="warning">
                 Visitors no longer see {layerNames(toRemove)}; remove{" "}
                 {toRemove.length === 1 ? "it" : "them"} to save.
@@ -531,144 +581,125 @@ function MapEditor({
             </div>
           )}
           {!valid && dirty && (
-            <p className="mt-2 text-xs text-red-600">Fix what is marked below to save.</p>
-          )}
-        </header>
-        {/* A disabled fieldset turns the native controls of a read-only map off at once;
-            Base UI controls are told (D-140). */}
-        <Fieldset
-          disabled={readOnly}
-          aria-label={readOnly ? "Map settings (read-only)" : undefined}
-          className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto p-4"
-        >
-          <MapLayersPanel
-            disabled={readOnly}
-            items={draft.items}
-            infoById={infoById}
-            closedIds={closedIds}
-            saveOpens={!readOnly && !saved.canEditWithoutClosed}
-            allLayers={layersData?.layers}
-            onChange={(items) => update({ items })}
-            groupErrors={errors.groups}
-            filterErrors={filterErrors}
-            onStyles={onStyles}
-            startingStyles={startingStyles}
-            getImage={getImage}
-            onZoomTo={(layerId) => {
-              const extent = unionExtent([{ extent: infoById.get(layerId)?.extent ?? null }]);
-              if (extent) controllerRef.current?.fitExtent(extent);
-            }}
-          />
-
-          <section aria-labelledby="map-basemap-heading" className="space-y-2">
-            <h2 id="map-basemap-heading" className="text-sm font-semibold text-neutral-900">
-              Basemap
-            </h2>
-            <SelectField
-              label="Basemap"
-              disabled={readOnly}
-              value={basemapValue(draft)}
-              options={basemapOptions}
-              onChange={(event) =>
-                setDraft((current) => withBasemapValue(current, event.target.value))
-              }
-            />
-          </section>
-
-          <section aria-labelledby="map-view-heading" className="space-y-2">
-            <h2 id="map-view-heading" className="text-sm font-semibold text-neutral-900">
-              Initial view
-            </h2>
-            <p className="text-sm text-neutral-700" data-testid="map-view">
-              {describeView(draft.view)}
+            <p className="pb-1 text-xs text-red-600">
+              Fix what is marked in {problemsIn(drawers)} to save.
             </p>
-            {viewChanged && (
-              <p className="text-xs text-neutral-500">Saved: {describeView(saved.view)}</p>
+          )}
+        </div>
+        {!readOnly && (
+          <div
+            className={cx(
+              GLASS,
+              "pointer-events-auto flex shrink-0 items-center gap-1 rounded-lg p-1",
             )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                onClick={() => {
+          >
+            <IconButton
+              label="Undo"
+              tooltipSide="bottom"
+              disabled={!history.canUndo || saving}
+              onClick={history.undo}
+            >
+              <LuUndo2 className="size-4" aria-hidden />
+            </IconButton>
+            <IconButton
+              label="Redo"
+              tooltipSide="bottom"
+              disabled={!history.canRedo || saving}
+              onClick={history.redo}
+            >
+              <LuRedo2 className="size-4" aria-hidden />
+            </IconButton>
+            <Button
+              disabled={!dirty || saving}
+              title="Go back to the saved map. Undo brings your changes back."
+              onClick={() => {
+                history.change(() => savedDraft);
+                setSlugTaken(null);
+              }}
+            >
+              Discard
+            </Button>
+            {(canAdminister || ownMap) && (
+              <Button onClick={() => setSharing(true)}>
+                <LuShare2 className="size-4" aria-hidden />
+                Share
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              busy={saving}
+              disabled={!dirty || !valid || toRemove.length > 0}
+              onClick={() => void save()}
+            >
+              {!saving && <LuSave className="size-4" aria-hidden />}
+              Save
+            </Button>
+          </div>
+        )}
+      </header>
+
+      <EditorRail drawers={drawers} open={drawer} onOpen={setDrawer} />
+      {drawer && drawerLabel && (
+        <EditorDrawer id={drawer} label={drawerLabel} onClose={() => setDrawer(null)}>
+          {/* A disabled fieldset turns the native controls of a read-only map off at once;
+              Base UI controls are told (D-140). */}
+          <Fieldset
+            disabled={readOnly}
+            aria-label={readOnly ? `${drawerLabel} (read-only)` : undefined}
+            className="min-w-0"
+          >
+            {drawer === "layers" && (
+              <MapLayersPanel
+                disabled={readOnly}
+                items={draft.items}
+                infoById={infoById}
+                closedIds={closedIds}
+                saveOpens={!readOnly && !saved.canEditWithoutClosed}
+                allLayers={layersData?.layers}
+                onChange={(items) => update({ items })}
+                groupErrors={errors.groups}
+                filterErrors={filterErrors}
+                startingStyles={startingStyles}
+                getImage={getImage}
+                onZoomTo={(layerId) => {
+                  const extent = unionExtent([{ extent: infoById.get(layerId)?.extent ?? null }]);
+                  if (extent) controllerRef.current?.fitExtent(extent);
+                }}
+              />
+            )}
+            {drawer === "basemap" && (
+              <BasemapDrawer
+                draft={draft}
+                basemaps={basemaps}
+                readOnly={readOnly}
+                onChange={(value) => history.change((current) => withBasemapValue(current, value))}
+              />
+            )}
+            {drawer === "view" && (
+              <ViewDrawer
+                draft={draft}
+                saved={savedDraft}
+                onUseCurrent={() => {
                   const view = controllerRef.current?.getView();
                   if (view) update({ view });
                 }}
-              >
-                <LuCrosshair className="size-4" aria-hidden />
-                Use current view
-              </Button>
-              <Button onClick={fitToLayers}>
-                <LuMaximize className="size-4" aria-hidden />
-                Fit to layers
-              </Button>
-            </div>
-            <p className="text-xs text-neutral-500">
-              Viewers open the map at this view. “Fit to layers” follows the layers’ extent as it
-              changes.
-            </p>
-          </section>
-
-          <section aria-labelledby="map-details-heading" className="space-y-3">
-            <h2 id="map-details-heading" className="text-sm font-semibold text-neutral-900">
-              Details
-            </h2>
-            <TextField
-              label="Title"
-              value={draft.title}
-              maxLength={200}
-              error={errors.title}
-              onChange={(event) => update({ title: event.target.value })}
-            />
-            <TextField
-              label="Slug"
-              value={draft.slug}
-              maxLength={100}
-              spellCheck={false}
-              className="font-mono"
-              error={errors.slug ?? slugTaken ?? undefined}
-              description={
-                draft.slug.trim() !== saved.slug
-                  ? `Links with the old slug (${saved.slug}) stop working once you save. There are no redirects.`
-                  : "Part of the map's address, e.g. its style URL."
-              }
-              onChange={(event) => {
-                setSlugTaken(null);
-                update({ slug: event.target.value });
-              }}
-            />
-            <MarkdownField
-              label="Description"
-              description="You can use Markdown, e.g. **bold**, lists and links. Lists of maps show the first line."
-              value={draft.description}
-              error={errors.description}
-              disabled={readOnly}
-              onChange={(description) => update({ description })}
-            />
-            <KeywordsField
-              value={draft.keywords}
-              disabled={readOnly}
-              description="Help people find the map in the catalogue. Press Enter or type a comma after each."
-              onChange={(keywords) => update({ keywords })}
-            />
-            {(thumbnail || !readOnly) && (
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-neutral-800">Thumbnail</p>
-                {thumbnail && (
-                  <img
-                    src={thumbnail}
-                    alt="Thumbnail of the map"
-                    className="aspect-[16/10] w-40 rounded-md border border-neutral-200 object-cover"
-                  />
-                )}
-                {!readOnly && (
-                  <p className="text-xs text-neutral-500">
-                    Taken from the map each time you save. The catalogue shows it while the map is
-                    public.
-                  </p>
-                )}
-              </div>
+                onFit={fitToLayers}
+              />
             )}
-          </section>
-        </Fieldset>
-      </aside>
+            {drawer === "details" && (
+              <DetailsDrawer
+                draft={draft}
+                savedSlug={saved.slug}
+                errors={errors}
+                slugTaken={slugTaken}
+                thumbnail={thumbnail}
+                readOnly={readOnly}
+                onChange={update}
+              />
+            )}
+          </Fieldset>
+        </EditorDrawer>
+      )}
 
       <ConfirmDialog
         open={grants !== null}
@@ -743,3 +774,10 @@ function MapEditor({
     </div>
   );
 }
+
+/** "Layers", or "Layers and Details": the drawers with something to fix. */
+const problemsIn = (drawers: readonly DrawerDef<string>[]) =>
+  drawers
+    .filter((item) => item.problem)
+    .map((item) => item.label)
+    .join(" and ");

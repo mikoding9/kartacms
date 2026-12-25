@@ -134,7 +134,8 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
 - **Maps** (`/`): one card per map, most recently updated first. A card shows the title, the number of layers, the basemap ("No basemap" when there is none) and when the map was last updated.
   - New map asks for a title and opens the editor. Duplicate asks for a title, with "(copy)" added. Rename changes the title only. Delete asks first.
   - With no maps, the screen asks for a layer first if there are no layers, and otherwise offers New map.
-- **Map editor** (`/maps/:id`): the map on the left and a side panel on the right. It fills the content area, without the usual padding.
+- **Map editor** (`/maps/:id`, D-202): a full-screen map in the content area. A column of buttons from the top right corner down (keys 1 to 9) opens drawers that float over it, one at a time; on narrow screens the buttons are at the bottom and the drawer above them. A bar has Undo, Redo, Discard, Share and Save. Zoom, scale and coordinates are at the bottom, and a click shows the layer and feature that is there. A button with a dot has something to fix before Save.
+  - Every change to the draft is a step for Undo (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z or Ctrl+Y; 100 steps, `src/maps/editor/useDraftHistory.ts`). In text fields the keys are the browser's own.
   - The canvas loads `/pub/maps/{slug}/style.json` once, with the tile token. After that, every change rebuilds the kartaCMS sources and layers in the browser (`src/maps/overlay.ts`): order, chosen style, visibility and opacity. Nothing goes to the server until Save.
   - The style layers come from `GET /api/layers/:id/styles`. Opacity is multiplied into the opacity properties by the same rules as the server (`src/maps/opacity.ts`).
   - A layer added in the editor is not in the loaded style yet. Its source comes from `/pub/layers/{slug}/style.json?basemap=none`, which also gives the server's starting style for a layer with no style of its own.
@@ -145,7 +146,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - **Filter** (D-175): a button on each layer row opens the Data tab's filter controls for this map only, with a line saying it isn't a permission. The canvas draws it before it is saved.
   - **Legend** (D-160): under each visible layer, for the style chosen on this map and at its opacity. It can be closed. A lone swatch is beside the title instead.
   - **Basemap**: "Instance default (name)", a basemap, or None.
-  - **Initial view**: "Use current view" saves the map's centre, zoom, bearing and pitch, rounded. "Fit to layers" clears the view, so viewers see the layers' extent, and fits the map to it now.
+  - **View**: "Use current view" saves the map's centre, zoom, bearing and pitch, rounded. "Fit to layers" clears the view, so viewers see the layers' extent, and fits the map to it now.
   - **Details**: title, slug and description. A changed slug shows that old links stop working (D-069).
   - **Save** sends the whole draft with the revision it started from. If someone else saved first (`409 map_changed`), a dialog offers to reload (the changes are lost) or to keep editing. The same dialog appears when a layer, style or basemap on the map was deleted meanwhile.
   - Leaving with unsaved changes asks first, as in the style editor.

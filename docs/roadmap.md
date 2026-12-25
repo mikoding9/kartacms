@@ -411,6 +411,16 @@ One person can't fill the disk for everyone (D-196), and someone who leaves can 
 4. The deletion, which can stop at any point and go on.
 5. The dialog that shows what goes and what stays.
 
+## Milestone 43: a map builder
+
+Every map becomes a page of its own that its author designs (D-202 to D-207). Built in five parts:
+
+1. The editor as a full-screen map with drawers, and undo (43a).
+2. Drafts on the server and a live preview address (43b).
+3. Panels, blocks and pictures; phones and embeds (43c).
+4. Look, fonts, own CSS, ready-made layouts, popups, hover and saved views (43d).
+5. Styles for one map, basemap colours, globe, sky and terrain (43e).
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

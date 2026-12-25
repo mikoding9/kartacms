@@ -1,0 +1,135 @@
+/**
+ * The map editor's round buttons, in a column from the top right corner down,
+ * and the drawer that each opens (D-202). One drawer is open at a time.
+ *
+ * A drawer is a region beside the map, not a dialog: it neither takes the focus
+ * nor blocks the map. On narrow screens the buttons stand in a row at the bottom
+ * and the drawer comes up above them.
+ */
+import { type ReactNode, useEffect, useRef } from "react";
+import type { IconType } from "react-icons";
+import { LuX } from "react-icons/lu";
+import { cx } from "../../layers/shared.tsx";
+import { isTyping } from "../../layout/sidebarState.ts";
+import { IconButton } from "../../ui/index.tsx";
+
+/** What floats over the map: see-through and blurred, unless the person asked for less of it. */
+export const GLASS =
+  "border border-neutral-200 bg-surface/85 shadow-lg backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-surface";
+
+export interface DrawerDef<Id extends string> {
+  id: Id;
+  label: string;
+  icon: IconType;
+  /** Something in it has to be put right before the map can be saved. */
+  problem?: boolean;
+}
+
+/** A dialog or a menu is open: its keys are its own. */
+const busyElsewhere = () =>
+  document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]") !== null;
+
+export function EditorRail<Id extends string>({
+  drawers,
+  open,
+  onOpen,
+}: {
+  drawers: readonly DrawerDef<Id>[];
+  open: Id | null;
+  onOpen: (id: Id | null) => void;
+}) {
+  const latest = useRef({ drawers, open, onOpen });
+  latest.current = { drawers, open, onOpen };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (busyElsewhere()) return;
+      const { drawers, open, onOpen } = latest.current;
+      if (event.key === "Escape" && open !== null) {
+        onOpen(null);
+        return;
+      }
+      if (isTyping(event.target)) return;
+      const chosen = /^[1-9]$/.test(event.key) ? drawers[Number(event.key) - 1] : undefined;
+      if (!chosen) return;
+      event.preventDefault();
+      onOpen(chosen.id === open ? null : chosen.id);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return (
+    <nav
+      aria-label="Map settings"
+      className="absolute z-20 flex gap-2 max-md:inset-x-0 max-md:bottom-2 max-md:justify-center md:top-16 md:right-3 md:flex-col"
+    >
+      {drawers.map(({ id, label, icon: Icon, problem }, index) => {
+        const pressed = id === open;
+        return (
+          <IconButton
+            key={id}
+            label={label}
+            tooltipSide="left"
+            aria-expanded={pressed}
+            aria-controls={pressed ? `map-drawer-${id}` : undefined}
+            aria-keyshortcuts={`${index + 1}`}
+            aria-description={problem ? "Has something to fix" : undefined}
+            onClick={() => onOpen(pressed ? null : id)}
+            className={cx(
+              "relative size-10 rounded-full! p-0",
+              pressed
+                ? "bg-primary-600 text-on-primary shadow-lg hover:bg-primary-700 hover:text-on-primary"
+                : cx(GLASS, "text-neutral-700 hover:bg-surface"),
+            )}
+          >
+            <Icon className="size-[1.125rem]" aria-hidden />
+            {problem && (
+              <span
+                className="absolute top-0 right-0 size-2.5 rounded-full bg-danger ring-2 ring-surface"
+                aria-hidden
+              />
+            )}
+          </IconButton>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function EditorDrawer({
+  id,
+  label,
+  wide = false,
+  onClose,
+  children,
+}: {
+  id: string;
+  label: string;
+  /** For the JSON and CSS editors. */
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={`map-drawer-${id}`}
+      aria-label={label}
+      className={cx(
+        GLASS,
+        "@container absolute z-20 flex flex-col overflow-hidden rounded-lg text-neutral-900",
+        "max-md:inset-x-2 max-md:bottom-14 max-md:max-h-[60%]",
+        "md:top-16 md:right-16 md:max-h-[calc(100%-6.5rem)] md:max-w-[calc(100%-5rem)]",
+        wide ? "md:w-[42rem]" : "md:w-[25rem]",
+      )}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-neutral-200 py-2 pr-2 pl-4">
+        <h2 className="text-sm font-semibold">{label}</h2>
+        <IconButton label={`Close ${label}`} onClick={onClose}>
+          <LuX className="size-4" aria-hidden />
+        </IconButton>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+    </section>
+  );
+}

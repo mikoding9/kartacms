@@ -2009,3 +2009,71 @@ Reason: the catalogue is what an organisation's public sees first. While it look
 - **Writing:** a text box with Write and Preview, also for About.
 
 Reason for both: an organisation that shows its data has to say who it is, what matters most and whom to ask. Without this it needs a page of its own beside the catalogue.
+
+## Decisions from the Milestone 43 plan
+
+<a id="d-202"></a>
+
+**D-202. A map has a design of its own. The editor is the author's workbench, the viewer is the finished map. Extends [D-069](#d-069) and [D-073](#d-073)**
+
+- **Two programs, three addresses:** `/maps/<id>` is the editor, `/m/<slug>` the viewer with the saved map, and `/preview/<draft>` the same viewer with the draft ([D-207](#d-207)). They share the code that turns a map's settings into a drawn map, so that a colour is the same in both, and the panels and blocks.
+- **The editor is a full-screen map** with a column of buttons from the top right corner down. Each opens a drawer that floats over the map and lets it through; one is open at a time, and the map stays usable. The drawers are regions, not dialogs. Zoom, scale and coordinates are always in sight, a click names the layer and feature, and moving around never changes the opening view.
+- **Undo and redo** for every change to the draft, 100 steps. Quick changes of the same thing are one step, and Discard can be undone.
+- **One document per map, `design`,** holds its panels and blocks, look and interaction. It is saved and copied with the map. A map without one looks as before.
+- **Nothing is shared between maps:** no look of a team or of the catalogue. An author starts from a ready-made layout, or from a copy of another map or its design, and later changes don't travel.
+- **No new rules about who may do what:** whoever may edit the map may design it, so [D-113](#d-113) and [D-170](#d-170) hold as they are.
+
+Reason: maps differ from one another more than their owners do. An author needs a clean map while styling it and the visitor's page while arranging it; one screen can't be both.
+
+<a id="d-203"></a>
+
+**D-203. A map's page is made of panels that hold blocks.**
+
+- **A panel** floats at one of nine places with a distance from the edge, or is docked as a column or a bar. **Blocks:** title, text, picture, button, layer list, legend, search, basemap switch, saved views, map tools, scale, divider.
+- **Not every element placed by pixels:** that fits the author's screen and falls apart on others. On phones the panels become one sheet unless the author says otherwise, and each panel and block says whether it shows on desktop, on phones and in an embed.
+- **The attribution always stays,** as the licences of the data ask.
+- **Pictures** are checked as in [D-199](#d-199), at most 2 MiB each and 30 per map. Those of a private map need the same access as the map.
+
+Reason: a page that its author can arrange freely, and that still works on a phone and in a small frame.
+
+<a id="d-204"></a>
+
+**D-204. A map's look: settings for everyone, own CSS for the rest. Partly reverses [D-199](#d-199), for maps only.**
+
+- **Settings** for colours, border, corners, shadow, transparency, spacing and fonts: for the page, then a panel, then a block. Fonts are the bundled ones and those an admin uploaded, never from a font service ([D-064](#d-064)).
+- **Own CSS** for whoever may edit the map. It applies to the visitor's page and its preview only, can't load other style sheets, and can't run scripts, since [D-182](#d-182) stays as it is. A documented list of names stays stable between versions; anything else may change.
+- **Hard to read is a warning, not a refusal.**
+- **No own HTML or JavaScript:** the page runs under the operator's address, where admins are signed in.
+
+Reason: settings can't foresee what someone wants to make. CSS can change how a page looks and not what it does.
+
+<a id="d-205"></a>
+
+**D-205. A map styles its layers and its basemap without changing them. Extends [D-062](#d-062) and [D-068](#d-068).**
+
+- **A style for this map** starts as a copy of the layer's and is edited in the same editor. The layer and other maps stay as they are, so whoever may edit the map may do it, without managing the layer.
+- **The basemap's** groups (land, water, roads, buildings, borders, names) can be recoloured or hidden, and a picture basemap's brightness, contrast, saturation and hue set. A layer can lie below the names or buildings of a vector basemap.
+- **The scene:** globe, sky, light, and terrain from an elevation layer on the map.
+- No tile changes, so no revision is bumped (rule 4).
+
+Reason: the look belongs to the map, and until now it could only be had by adding styles to a shared layer.
+
+<a id="d-206"></a>
+
+**D-206. Popups and interaction are part of the design. Extends [D-158](#d-158).**
+
+- **A click** shows a popup, a panel at the side, or nothing; **hovering** shows a label, a highlight, or nothing; for each layer. The content is the layer's fields, or a text in Markdown with their values, such as `{name}`.
+- **Saved views** are named cameras with their visible layers, for a block or a button. A map may open with a flight, though not for visitors who ask for less motion, and may limit zoom and area.
+
+Reason: what happens on a click is as much a part of a map as its colours.
+
+<a id="d-207"></a>
+
+**D-207. The draft is kept on the server, and a preview address shows it live. Extends [D-069](#d-069) and [D-145](#d-145).**
+
+- **One draft per map and person,** saved about half a second after a change. Visitors see nothing until Save, which checks the revision as before.
+- **`/preview/<draft>`** is the viewer with that draft, for whoever is signed in and may edit the map. Tiles are read with that person's own rights, so it is no way around sharing.
+- **Server-sent events** tell the page that the draft has a new version, through a NOTIFY that names only the draft and its version, so it works with several replicas. The page then fetches the draft; after a break it fetches the latest, so nothing is missed.
+- **Drafts are on `/api` only,** never in the catalog or on the tile path. Those untouched for 30 days are deleted.
+
+Reason: the author sees the finished map at its real size, on a second screen or a phone, while working on it, and a closed tab loses nothing.

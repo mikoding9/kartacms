@@ -63,7 +63,6 @@ it("in the map editor", async () => {
       saveOpens={false}
       allLayers={[]}
       onChange={vi.fn()}
-      onStyles={vi.fn()}
       onZoomTo={vi.fn()}
       startingStyles={{}}
       getImage={none}
