@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- The viewer link in a map's Share dialog ends in `#key=`, to show where a key goes, and says who can open it. Without a key it works as before.
+
 ## [0.6.0] - 2026-12-25
 
 Photos, people and a catalogue of your own. Features carry photos and PDFs, registered tables can be corrected, people can sign in with GitHub, and the public catalogue wears your name and colours. It also fixes a security problem in single sign-on.

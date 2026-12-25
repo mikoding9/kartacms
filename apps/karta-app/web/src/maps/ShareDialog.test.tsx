@@ -374,12 +374,18 @@ describe("ShareDialog", () => {
   it("shows the viewer link with Copy", async () => {
     renderDialog();
     const link = within(dialog()).getByRole("textbox", { name: "Viewer link" });
-    expect(link).toHaveValue(`${ORIGIN}/m/city`);
-    expect(dialog()).toHaveTextContent(/works only with a key, or for signed-in members/);
+    expect(link).toHaveValue(`${ORIGIN}/m/city#key=`);
+    expect(dialog()).toHaveTextContent(/add a key for this map at the end: make one below/);
     const user = userEvent.setup();
     await user.click(within(dialog()).getByRole("button", { name: "Copy viewer link" }));
-    await expect(navigator.clipboard.readText()).resolves.toBe(`${ORIGIN}/m/city`);
+    await expect(navigator.clipboard.readText()).resolves.toBe(`${ORIGIN}/m/city#key=`);
     expect(within(dialog()).getByText("Copied to the clipboard.")).toBeInTheDocument();
+  });
+
+  it("sends an owner who can't make keys to an admin, not to their own keys", async () => {
+    renderDialog({}, { canAdminister: false });
+    expect(dialog()).toHaveTextContent(/an admin can make one. Never use a personal API key/);
+    expect(dialog()).not.toHaveTextContent(/make one below/);
   });
 
   it("selects the text when the clipboard is not available", async () => {
@@ -390,7 +396,7 @@ describe("ShareDialog", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Copy viewer link" }));
     expect(link).toHaveFocus();
     expect((link as HTMLInputElement).selectionStart).toBe(0);
-    expect((link as HTMLInputElement).selectionEnd).toBe(`${ORIGIN}/m/city`.length);
+    expect((link as HTMLInputElement).selectionEnd).toBe(`${ORIGIN}/m/city#key=`.length);
     expect(within(dialog()).getByText(/Press Ctrl\+C/)).toBeInTheDocument();
   });
 
@@ -490,7 +496,7 @@ describe("ShareDialog", () => {
   it("uses the saved slug when the draft's differs, and says so", async () => {
     renderDialog({}, { draftSlug: "new-city" });
     expect(within(dialog()).getByRole("textbox", { name: "Viewer link" })).toHaveValue(
-      `${ORIGIN}/m/city`,
+      `${ORIGIN}/m/city#key=`,
     );
     expect(dialog()).toHaveTextContent(/changed in the editor but not saved/);
   });
