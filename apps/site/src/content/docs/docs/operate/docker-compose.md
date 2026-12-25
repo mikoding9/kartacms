@@ -13,11 +13,12 @@ Run Karta on a server, on one machine. For a trial on your own computer, the [qu
 
 ## 1. Get the files
 
-Download `kartacms-deploy-X.Y.Z.tar.gz` from the [releases](https://github.com/mikoding9/kartacms/releases), and unpack it:
+Download the Compose files and scripts of the release. The Karta images come later, from `ghcr.io`.
 
 ```sh
-tar -xzf kartacms-deploy-X.Y.Z.tar.gz
-cd kartacms-X.Y.Z
+curl -L https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/kartacms-deploy-KARTA_RELEASE.tar.gz \
+  | tar -xz
+cd kartacms-KARTA_RELEASE
 cp .env.example .env
 ```
 

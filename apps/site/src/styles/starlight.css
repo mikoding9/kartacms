@@ -159,3 +159,35 @@ button[data-open-modal] {
     border-color: var(--karta-color-input-border);
   }
 }
+
+/* The roadmap: Starlight's steps as a timeline. Marks instead of numbers: a tick
+   for what is built, a filled ring for the work now, an empty ring for later. */
+.timeline {
+  margin-top: 2rem;
+}
+
+.timeline .sl-steps > li {
+  padding-bottom: 1.75rem;
+}
+
+.timeline .sl-steps > li:last-child {
+  padding-bottom: 1px;
+}
+
+.timeline .sl-steps > li::before {
+  content: "";
+  background: var(--karta-color-background);
+  box-shadow: inset 0 0 0 2px var(--karta-color-input-border);
+}
+
+.timeline-now .sl-steps > li:nth-child(1)::before {
+  content: "\2713" / "";
+  color: var(--karta-color-on-primary);
+  background: var(--karta-color-primary);
+  box-shadow: none;
+}
+
+.timeline-now .sl-steps > li:nth-child(2)::before {
+  background: radial-gradient(circle, var(--karta-color-primary) 35%, transparent 38%);
+  box-shadow: inset 0 0 0 2px var(--karta-color-primary);
+}

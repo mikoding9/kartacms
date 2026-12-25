@@ -29,7 +29,7 @@ These are outside version 1:
 - Serve WMS or WMTS, the older standards for map images. Karta can show a WMS layer from another server, but does not offer one itself.
 - Draw map images on the server. Maps are drawn in the browser.
 - Make tiles in a grid other than Web Mercator, the one most web maps use. Your data can be in any coordinate system.
-- Edit tables that you register. You can edit data that was uploaded to Karta.
+- Add or delete rows in tables that you register. Existing rows can be [corrected](/docs/guides/edit-features/#registered-tables), when the owner of the table and an admin allow it. Data uploaded to Karta can be edited in full.
 - Hold several separate organisations in one installation. Inside one organisation, teams keep people's access apart.
 - Read or write SLD styles.
 - Install through a Helm chart.

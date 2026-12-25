@@ -434,7 +434,6 @@ New layers made from existing ones, by **recipes**. A recipe is a saved chain of
 - **Recipes** that publishers build from tools, save, run again and share.
 - **Custom tools**, added by the operator or an admin: a container image and a manifest that describes its inputs and outputs in JSON Schema. The form, the validation and an OGC API Processes endpoint come from the manifest. Existing programs (PDAL, GRASS, WhiteboxTools, QGIS Processing) are wrapped, not rewritten.
 - **Toolbox packs** for a field of work, such as hydrology, energy or forestry: recipes, tools, styles and documentation in one Git repository.
-- **Scheduled pulls** from a URL, the first connector, because recipes need fresh sources.
 
 Start small: a few built-in tools, saved recipes and running again on change, tried on one real field of work, before custom tools. That first trial is **energy siting**: finding suitable places for solar, wind and grid projects from layers such as slope, land use, protected areas and distance to the grid.
 

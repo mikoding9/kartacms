@@ -9,14 +9,13 @@ This setup is for trying Karta. It uses plain HTTP and addresses that work only 
 
 ## 1. Get the files
 
-Open the [latest release](https://github.com/mikoding9/kartacms/releases/latest) and download `kartacms-deploy-X.Y.Z.tar.gz`. X.Y.Z is the version. Then unpack it:
-
 ```sh
-tar -xzf kartacms-deploy-X.Y.Z.tar.gz
-cd kartacms-X.Y.Z
+curl -L https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/kartacms-deploy-KARTA_RELEASE.tar.gz \
+  | tar -xz
+cd kartacms-KARTA_RELEASE
 ```
 
-The folder holds Compose files and a few scripts. The Karta images are downloaded in step 3.
+This is a small folder with the Compose files, their settings and a few scripts. It has no program code: Karta itself comes as ready-made images from GitHub's registry (`ghcr.io`), which Docker downloads in step 3.
 
 ## 2. Make your settings
 
