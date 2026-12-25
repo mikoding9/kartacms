@@ -89,10 +89,13 @@ describe("PreviewApp (D-207)", () => {
   it("goes where the editor looks", async () => {
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
     await screen.findByRole("heading", { name: "First" });
-    stream().send("camera", { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 });
-    expect(viewer.easeTo).toHaveBeenCalledWith(
-      expect.objectContaining({ center: [1, 2], zoom: 3 }),
-    );
+    // The page may be there a moment before its map is known.
+    await waitFor(() => {
+      stream().send("camera", { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 });
+      expect(viewer.easeTo).toHaveBeenCalledWith(
+        expect.objectContaining({ center: [1, 2], zoom: 3 }),
+      );
+    });
   });
 
   it("asks to sign in, and says when the draft is gone", async () => {
