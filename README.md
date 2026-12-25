@@ -13,7 +13,7 @@
 
 ![The style editor: cities coloured by kind on the left, and a live map of Europe with those colours on the right.](apps/site/src/assets/screens/screen-landing.webp)
 
-**Status:** version 0.6.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
+**Status:** version 0.7.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 
 ## Try it
 
@@ -28,7 +28,7 @@ To work on the code, see [Development](#development).
 - **Data in.** Register existing PostGIS tables without changing them, or upload GeoPackage, GeoJSON, FlatGeobuf, a zipped Shapefile, a CSV with coordinates, or KML/KMZ, in parts, straight to object storage. Rasters too (GeoTIFF, JPEG 2000, ERDAS Imagine, ASCII Grid): imagery, elevation and other data rasters become Cloud Optimized GeoTIFFs and tiles.
 - **Layers, served three ways.** *Live* vector tiles from PostGIS, *cached* tiles that rebuild when the data changes, or *published* PMTiles files served from object storage. Remote layers (XYZ, WMS, vector tiles and TileJSON, PMTiles) can be added as they are or through a guarded proxy.
 - **Styling in the browser.** MapLibre styles with an editor, icon sets and fonts, colour relief and hillshade for data rasters.
-- **Maps.** Layers in order over a basemap, with a shareable viewer, public or private.
+- **Maps, each with a page of its own.** Layers over a basemap, with panels, texts, pictures, colours and popups designed in a full-screen editor with a live preview. Public or private, and ready to embed.
 - **Feature editing** for uploaded data: change attributes, add, delete and draw features on the map, with write permission per team, conflict checks and an edit history.
 - **A public catalogue** at `/explore`, when an admin turns it on: search public maps and layers by title, description and keywords, with thumbnails, a preview page per layer, and tags for search engines and link previews.
 - **Access control.** Four fixed roles (Admin, Publisher, Editor, Viewer) and any number of teams, layer permissions per team, and row rules that become SQL filters. API keys for scripts and sites, exchanged for short-lived tile tokens. Publishers upload into their teams and manage those teams' layers without being admins.

@@ -6,6 +6,17 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+A map builder. Every map can have a page of its own: your panels, texts, pictures, colours, popups and views, designed in a full-screen editor with a live preview. People who sign up can show their maps to others, and an admin decides what the public catalogue lists.
+
+### Upgrading from 0.6.0
+
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations 0052 to 0058, which add tables and columns. No setting has to change, and maps look as before until someone designs their page.
+- **Upgrade `karta-app` and `karta-worker` together.** An older worker that renames a field leaves the old name in the new popup texts and map styles.
+- **What publishers make public from now on waits for an admin** before the catalogue, the sitemap and search engines get it. What is public today stays listed. If you trust your publishers, turn on "Also list what publishers make public" in Settings › Catalogue, and all is as before.
+- **If people sign up by themselves and should publish maps,** set `KARTA_SSO_NEW_USER_TEAM_PUBLIC=true`. It needs `KARTA_SSO_NEW_USER_TEAM=personal`, and counts for new accounts only: for a personal team that exists already, an admin turns on "Can make public" in the team.
+
 ### Added
 
 - **Design a map's page** (D-203): in the editor's new Layout drawer, put panels anywhere around the map and fill them with blocks: title, text, pictures, buttons, layer list, legend, search, basemap switch, map tools, scale and dividers. Click a part to change it, or drag it. Each says whether it shows on wide screens, phones and in embeds; on phones the panels become a sheet from below. The design can be copied as JSON. A map without one looks as before. New: `design` on a map, `POST /api/maps/{id}/images`, `GET /api/maps/{id}/images/{name}` and `GET /pub/maps/{slug}/images/{name}`; `?basemap=` on a map's style takes the basemaps its page offers.
@@ -301,7 +312,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/mikoding9/kartacms/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mikoding9/kartacms/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mikoding9/kartacms/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mikoding9/kartacms/compare/v0.3.0...v0.4.0
