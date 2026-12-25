@@ -320,11 +320,24 @@ function Appearance({
   );
 }
 
+/** Where the statistics come from when the server doesn't give them: for those who don't manage the layer. */
+export const StatsSource = createContext<
+  ((attribute: string, classes: number) => AttributeStats | null) | null
+>(null);
+
 /** Loads stats for an attribute on demand; returns the loader and its state. */
 function useStatsLoader(layerId: string) {
+  const source = useContext(StatsSource);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function load(attribute: string, classes?: number): Promise<AttributeStats | null> {
+    if (source) {
+      const stats = source(attribute, classes ?? 5);
+      setError(
+        stats ? null : "The map shows no feature with a value here. Move to where some are.",
+      );
+      return stats;
+    }
     setLoading(true);
     setError(null);
     try {

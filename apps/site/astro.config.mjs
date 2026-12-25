@@ -82,6 +82,7 @@ export default defineConfig({
           items: [
             "docs/guides/style-a-layer",
             "docs/guides/build-a-map",
+            "docs/guides/design-a-map",
             "docs/guides/share-a-map",
             "docs/guides/public-catalogue",
             "docs/guides/choose-how-a-layer-is-served",

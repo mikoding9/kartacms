@@ -10,6 +10,7 @@
 
 import type { FieldRules } from "@karta/job-types/form-rules";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
+import type { Below } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { sql } from "drizzle-orm";
 import {
@@ -31,6 +32,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { USER_ROLES } from "../auth/roles.js";
+import type { LayerStyleSpec } from "../registry/starting-styles.js";
 
 export const karta = pgSchema("karta");
 
@@ -637,12 +639,17 @@ export const mapLayers = karta.table(
     filter: jsonb("filter").$type<RowRule>(),
     // What a click and the pointer do on its features (D-206); its texts name fields.
     interaction: jsonb("interaction").$type<LayerInteraction>(),
+    // A style of this map alone (D-205), instead of `style_id`; it names fields.
+    style: jsonb("style").$type<LayerStyleSpec>(),
+    // Under the basemap's names or buildings (D-205); null: above all of it.
+    below: text("below").$type<Below>(),
   },
   (t) => [
     primaryKey({ columns: [t.mapId, t.layerId] }),
     uniqueIndex("map_layers_position_key").on(t.mapId, t.position),
     index("map_layers_layer_id_idx").on(t.layerId),
     index("map_layers_style_id_idx").on(t.styleId),
+    check("map_layers_below", sql`${t.below} in ('names', 'buildings')`),
     check("map_layers_opacity_range", sql`${t.opacity} >= 0 and ${t.opacity} <= 1`),
   ],
 );

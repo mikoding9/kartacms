@@ -719,3 +719,69 @@ describe("assembleStyle: map layers (D-068)", () => {
     expect(validateStyleMin(style)).toEqual([]);
   });
 });
+
+describe("what a map changes in its basemap and scene (D-205)", () => {
+  const remote = {
+    version: 8,
+    sources: { v: { type: "vector", tiles: ["https://t.example.test/{z}/{x}/{y}"] } },
+    layers: [
+      { id: "ground", type: "background", paint: { "background-color": "#eeeeee" } },
+      {
+        id: "river",
+        type: "fill",
+        source: "v",
+        "source-layer": "water",
+        paint: { "fill-color": "#88f" },
+      },
+      { id: "house", type: "fill", source: "v", "source-layer": "building", paint: {} },
+      {
+        id: "town",
+        type: "symbol",
+        source: "v",
+        "source-layer": "place",
+        layout: { "text-field": "x" },
+      },
+    ],
+  } as unknown as StyleSpecification;
+  const base: BaseStyle = {
+    kind: "vector",
+    basemap: vectorBasemap,
+    style: remote,
+    styleUrl: vectorBasemap.url,
+  };
+
+  it("draws layers under the names and the buildings, in their own order", () => {
+    const at = (slug: string, below?: "names" | "buildings") => ({ ...styled({ slug }), below });
+    const style = assembleStyle({
+      name: "M",
+      base,
+      layers: [at("a"), at("b", "names"), at("c", "buildings"), at("d", "names")],
+    });
+    const order = style.layers.map((l) => (l.id.startsWith("karta:") ? l.id.split(":")[1] : l.id));
+    expect([...new Set(order)]).toEqual(["ground", "river", "c", "house", "b", "d", "town", "a"]);
+  });
+
+  it("colours the basemap, and adds globe, sky, light and the ground's heights", () => {
+    const before = structuredClone(remote);
+    const style = assembleStyle({
+      name: "M",
+      base,
+      layers: [],
+      basemapLook: { groups: { water: { color: "#123456" }, names: { hidden: true } } },
+      scene: { globe: true, light: { direction: 90 }, sky: { haze: 20 } },
+      terrain: {
+        source: { type: "raster-dem", tiles: ["https://t.example.test/{z}/{x}/{y}"] },
+        exaggeration: 1.5,
+      },
+    });
+    expect(validateStyleMin(style)).toEqual([]);
+    expect(remote).toEqual(before);
+    expect(style.layers[1]).toMatchObject({
+      paint: { "fill-color": "hsla(210, 65.4%, 20.4%, 1)" },
+    });
+    expect(style.layers[3]).toMatchObject({ layout: { visibility: "none" } });
+    expect(style.projection).toEqual({ type: "globe" });
+    expect(style.terrain).toEqual({ source: "karta::terrain", exaggeration: 1.5 });
+    expect(style.sources["karta::terrain"]).toBeDefined();
+  });
+});

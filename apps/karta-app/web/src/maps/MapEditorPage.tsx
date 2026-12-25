@@ -39,6 +39,7 @@ import { cx } from "../layers/shared.tsx";
 import { isTyping } from "../layout/sidebarState.ts";
 import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { useMapImages } from "../map/useMapImages.ts";
+import { isDataRaster } from "../raster/raster.ts";
 import {
   Alert,
   Badge,
@@ -64,7 +65,8 @@ import {
   validateDraft,
   withBasemapValue,
 } from "./draft.ts";
-import { BasemapDrawer, DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
+import { BasemapDrawer } from "./editor/BasemapDrawer.tsx";
+import { DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
 import {
   addPanel,
   changeDesign,
@@ -118,25 +120,35 @@ function teamGrants(error: unknown): TeamGrant[] | null {
   return Array.isArray(teams) ? (teams as TeamGrant[]) : null;
 }
 
-/** A filter the server refused, for as long as the draft keeps it (D-175). */
-interface RefusedFilter {
+/** A layer's filter (D-175) or own style (D-205) the server refused, for as long as the draft keeps it. */
+interface Refused {
   layerId: string;
-  filter: MapLayerInput["filter"];
+  part: "filter" | "style";
+  value: MapLayerInput["filter"] | MapLayerInput["style"];
   reason: string;
 }
 
-function refusedFilter(error: unknown, layers: readonly MapLayerInput[]): RefusedFilter | null {
+function refusedPart(error: unknown, layers: readonly MapLayerInput[]): Refused | null {
   if (!(error instanceof ApiError)) return null;
-  if (error.code !== "invalid_filter" && error.code !== "filter_not_supported") return null;
+  const part =
+    error.code === "invalid_style"
+      ? "style"
+      : error.code === "invalid_filter" || error.code === "filter_not_supported"
+        ? "filter"
+        : null;
+  if (!part) return null;
   const { layerId, reason } = error.details;
   const layer = layers.find((item) => item.layerId === layerId);
   if (!layer) return null;
   return {
     layerId: layer.layerId,
-    filter: layer.filter,
+    part,
+    value: layer[part],
     reason: typeof reason === "string" ? reason : error.message,
   };
 }
+
+const NO_ERRORS: Record<string, string> = {};
 
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
@@ -244,7 +256,7 @@ function MapEditor({
   const [slugTaken, setSlugTaken] = useState<string | null>(null);
   /** Why Save was refused in a way only a reload fixes; null when it was not. */
   const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
-  const [refused, setRefused] = useState<RefusedFilter | null>(null);
+  const [refused, setRefused] = useState<Refused | null>(null);
   /** The teams a save would open layers to, while the admin is asked about it. */
   const [grants, setGrants] = useState<TeamGrant[] | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -336,6 +348,8 @@ function MapEditor({
           {
             slug: info.slug,
             styleId: layer.styleId,
+            style: layer.style,
+            below: layer.below,
             visible: layer.visible,
             opacity: layer.opacity,
             // A filter needs the layer's attributes: until they are here, the map
@@ -348,13 +362,35 @@ function MapEditor({
     [draftLayers, infoById, stylesById, layersData],
   );
 
+  /** The layers whose heights the ground can have: elevation, in metres. */
+  const elevation = useMemo(
+    () =>
+      draftLayers.flatMap(({ layerId }) => {
+        const layer = layersData?.layers.find((item) => item.id === layerId);
+        return layer && isDataRaster(layer) ? [{ id: layerId, title: layer.title }] : [];
+      }),
+    [draftLayers, layersData],
+  );
+  const wished = draft.design?.scene?.terrain;
+  const terrainSlug = draftLayers.some(({ layerId }) => layerId === wished?.layer)
+    ? infoById.get(wished?.layer ?? "")?.slug
+    : undefined;
+  const exaggeration = wished?.exaggeration ?? 1;
+  const terrain = useMemo(
+    () => (terrainSlug ? { slug: terrainSlug, exaggeration } : null),
+    [terrainSlug, exaggeration],
+  );
+  const ownBasemap = draft.noBasemap
+    ? undefined
+    : basemaps?.find((item) => (draft.basemapId ? item.id === draft.basemapId : item.isDefault));
+
   /** What the server said of the filters that the draft still has. */
   const filterErrors = useMemo(() => {
     const errors: Record<string, string> = {};
     for (const { layerId, filter } of draftLayers) {
       if (!filter) continue;
       const before = saved.layers.find((item) => item.layerId === layerId);
-      if (refused?.layerId === layerId && refused.filter === filter) {
+      if (refused?.layerId === layerId && refused.value === filter) {
         errors[layerId] = refused.reason;
       } else if (
         before?.filterProblem &&
@@ -367,6 +403,12 @@ function MapEditor({
     }
     return errors;
   }, [draftLayers, refused, saved.layers, infoById]);
+  const styleErrors = useMemo(() => {
+    const layer = draftLayers.find(({ layerId }) => layerId === refused?.layerId);
+    return refused?.part === "style" && layer?.style === refused.value
+      ? { [refused.layerId]: refused.reason }
+      : NO_ERRORS;
+  }, [draftLayers, refused]);
 
   const styleUrl = mapStyleUrl(saved.slug, basemapParam(draft, baseline, defaultBasemap?.id));
   const controllerRef = useRef<MapCanvasController | null>(null);
@@ -497,12 +539,12 @@ function MapEditor({
       const asked = teamGrants(error);
       setGrants(asked);
       if (asked) return;
-      const filter = refusedFilter(error, draftLayers);
-      setRefused(filter);
-      if (filter) {
+      const part = refusedPart(error, draftLayers);
+      setRefused(part);
+      if (part) {
         setDrawer("layers");
-        const title = infoById.get(filter.layerId)?.title ?? UNSEEN_LAYER;
-        toast.error(`${title}: ${filter.reason}`, "The map can't use this filter");
+        const title = infoById.get(part.layerId)?.title ?? UNSEEN_LAYER;
+        toast.error(`${title}: ${part.reason}`, `The map can't use this ${part.part}`);
         return;
       }
       if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
@@ -533,7 +575,8 @@ function MapEditor({
       id: "layers",
       label: "Layers",
       icon: LuLayers,
-      problem: errors.groups !== undefined || Object.keys(filterErrors).length > 0,
+      problem:
+        errors.groups !== undefined || Object.keys({ ...filterErrors, ...styleErrors }).length > 0,
     },
     { id: "basemap", label: "Basemap", icon: LuMap },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
@@ -650,6 +693,9 @@ function MapEditor({
               styleUrl={styleUrl}
               title={draft.title || saved.title}
               layers={overlayLayers}
+              basemapLook={draft.design?.basemap}
+              scene={draft.design?.scene}
+              terrain={terrain}
               controllerRef={controllerRef}
               onMapReady={setCanvasMap}
               onStartingStyle={onStartingStyle}
@@ -859,7 +905,14 @@ function MapEditor({
                 closedIds={closedIds}
                 saveOpens={!readOnly && !saved.canEditWithoutClosed}
                 allLayers={layersData?.layers}
-                onChange={(items) => update({ items })}
+                onChange={(items, what) =>
+                  what
+                    ? history.change((current) => ({ ...current, items }), what)
+                    : update({ items })
+                }
+                basemapHasNames={ownBasemap?.type === "vector_style"}
+                map={canvasMap}
+                styleErrors={styleErrors}
                 groupErrors={errors.groups}
                 filterErrors={filterErrors}
                 startingStyles={startingStyles}
@@ -874,8 +927,10 @@ function MapEditor({
               <BasemapDrawer
                 draft={draft}
                 basemaps={basemaps}
+                elevation={elevation}
                 readOnly={readOnly}
-                onChange={(value) => history.change((current) => withBasemapValue(current, value))}
+                onBasemap={(value) => history.change((current) => withBasemapValue(current, value))}
+                onChange={changePart}
               />
             )}
             {drawer === "layout" && (

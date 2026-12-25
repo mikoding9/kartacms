@@ -2056,7 +2056,10 @@ Reason: settings can't foresee what someone wants to make. CSS can change how a 
 
 - **A style for this map** starts as a copy of the layer's and is edited in the same editor. The layer and other maps stay as they are, so whoever may edit the map may do it, without managing the layer.
 - **The basemap's** groups (land, water, roads, buildings, borders, names) can be recoloured or hidden, and a picture basemap's brightness, contrast, saturation and hue set. A layer can lie below the names or buildings of a vector basemap.
-- **The scene:** globe, sky, light, and terrain from an elevation layer on the map.
+- **The scene:** globe, sky, light, and terrain from an elevation layer on the map. A map has a globe or terrain, not both: MapLibre draws no names and points with the two together. A map with a sky or terrain can be tilted to 85 degrees instead of 60.
+- **Only the map's own basemap** is changed. One that a visitor chooses instead looks as it always does.
+- **The style is checked like a layer's** when the map is saved, and only if it changed. Someone who doesn't manage the layer gets no statistics of its whole table: the style editor then takes values and classes from the features on the map.
+- **Removing a field** counts the maps whose own style uses it, and isn't refused for them. Renaming one renames it there too.
 - No tile changes, so no revision is bumped (rule 4).
 
 Reason: the look belongs to the map, and until now it could only be had by adding styles to a shared layer.

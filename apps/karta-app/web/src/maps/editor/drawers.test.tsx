@@ -43,6 +43,8 @@ function OneLayer({ info }: { info: LayerInfo }) {
     groupId: null,
     filter: null,
     interaction,
+    style: null,
+    below: null,
   };
   return (
     <InteractionDrawer

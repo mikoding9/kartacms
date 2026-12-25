@@ -35,7 +35,14 @@ const base = makeLayer({
 const PATH = `/api/layers/${base.id}`;
 const JOB_ID = "99999999-9999-4999-8999-999999999999";
 
-const NOTHING: FieldUsage = { styles: [], maps: [], otherMaps: 0, rowRules: 0, settings: [] };
+const NOTHING: FieldUsage = {
+  styles: [],
+  maps: [],
+  otherMaps: 0,
+  mapStyles: 0,
+  rowRules: 0,
+  settings: [],
+};
 
 function makeJob(overrides: Partial<Job> = {}): Job {
   return {

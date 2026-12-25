@@ -34,6 +34,12 @@ vi.mock("maplibre-gl", () => {
     addSource = vi.fn((id: string, source: unknown) => {
       this.style.sources[id] = source;
     });
+    setMaxPitch = vi.fn();
+    setProjection = vi.fn();
+    setSky = vi.fn();
+    setLight = vi.fn();
+    setTerrain = vi.fn();
+    getTerrain = vi.fn(() => null);
     removeSource = vi.fn((id: string) => {
       delete this.style.sources[id];
     });
@@ -79,6 +85,7 @@ interface FakeMapT {
   options: { style: string };
   style: { layers: { id: string }[]; sources: Record<string, unknown>; metadata?: unknown };
   setStyle: ReturnType<typeof vi.fn>;
+  setProjection: ReturnType<typeof vi.fn>;
   jumpTo: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
   addSource: ReturnType<typeof vi.fn>;
@@ -153,9 +160,11 @@ describe("MapCanvas", () => {
         styles: styles("p", "fill"),
       },
     ];
-    render(<MapCanvas styleUrl="/pub/maps/city/style.json" title="City" layers={layers} />);
+    render(
+      <MapCanvas styleUrl="/pub/maps/city/style.json?plain=true" title="City" layers={layers} />,
+    );
     const map = await createdMap();
-    expect(map.options.style).toBe("/pub/maps/city/style.json");
+    expect(map.options.style).toBe("/pub/maps/city/style.json?plain=true");
     loadSaved(map);
     await waitFor(() =>
       expect(map.style.layers).toContainEqual(
@@ -190,7 +199,9 @@ describe("MapCanvas", () => {
         styles: styles("l", "line"),
       },
     ];
-    render(<MapCanvas styleUrl="/pub/maps/city/style.json" title="City" layers={layers} />);
+    render(
+      <MapCanvas styleUrl="/pub/maps/city/style.json?plain=true" title="City" layers={layers} />,
+    );
     const map = await createdMap();
     loadSaved(map);
     await waitFor(() => expect(ids(map)).toEqual(["background", "karta:parks:a", "karta:lakes:a"]));
@@ -203,20 +214,29 @@ describe("MapCanvas", () => {
   it("reloads the style for another basemap and keeps the camera", async () => {
     const layers: OverlayLayerInput[] = [];
     const { rerender } = render(
-      <MapCanvas styleUrl="/pub/maps/city/style.json" title="City" layers={layers} />,
+      <MapCanvas styleUrl="/pub/maps/city/style.json?plain=true" title="City" layers={layers} />,
     );
     const map = await createdMap();
     loadSaved(map);
+    expect(map.setProjection).toHaveBeenCalledTimes(1);
+    // The scene changes with it, as Discard does: not before the new style is there.
     rerender(
-      <MapCanvas styleUrl="/pub/maps/city/style.json?basemap=none" title="City" layers={layers} />,
+      <MapCanvas
+        styleUrl="/pub/maps/city/style.json?plain=true&basemap=none"
+        title="City"
+        layers={layers}
+        scene={{ globe: true }}
+      />,
     );
-    expect(map.setStyle).toHaveBeenCalledWith("/pub/maps/city/style.json?basemap=none", {
+    expect(map.setProjection).toHaveBeenCalledTimes(1);
+    expect(map.setStyle).toHaveBeenCalledWith("/pub/maps/city/style.json?plain=true&basemap=none", {
       diff: false,
     });
     loadSaved(map);
     expect(map.jumpTo).toHaveBeenCalledWith(
       expect.objectContaining({ center: [13.404954, 52.520008], zoom: 11.987 }),
     );
+    expect(map.setProjection).toHaveBeenLastCalledWith({ type: "globe" });
     // No layers in the draft: the saved ones are taken away.
     await waitFor(() => expect(ids(map)).toEqual(["background"]));
   });
@@ -227,7 +247,7 @@ describe("MapCanvas", () => {
     };
     render(
       <MapCanvas
-        styleUrl="/pub/maps/city/style.json"
+        styleUrl="/pub/maps/city/style.json?plain=true"
         title="City"
         layers={[]}
         controllerRef={controllerRef}

@@ -110,6 +110,8 @@ const mapLayer = (layer: typeof parks) => ({
   filter: null as MapLayer["filter"],
   filterProblem: null as string | null,
   interaction: null,
+  style: null,
+  below: null,
   layer: {
     id: layer.id,
     slug: layer.slug,
@@ -203,7 +205,7 @@ describe("MapEditorPage", () => {
     await ready();
     expect(rows()).toEqual(["Roads", "Parks"]);
     expect(overlaySlugs()).toEqual(["parks", "roads"]);
-    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?plain=true");
     expect(saveButton()).toBeDisabled();
   });
 
@@ -375,11 +377,99 @@ describe("MapEditorPage", () => {
     const select = screen.getByRole("combobox", { name: "Basemap" });
     expect(select).toHaveTextContent("Instance default (Liberty)");
     await chooseOption(select, "None");
-    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?basemap=none");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?plain=true&basemap=none");
     await chooseOption(select, "Dark");
-    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?basemap=bm-dark");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?plain=true&basemap=bm-dark");
     await chooseOption(select, "Instance default (Liberty)");
-    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?plain=true");
+  });
+
+  it("gives a layer a style of this map alone, drawn as it is edited (D-205)", async () => {
+    let body: MapSaveBody | undefined;
+    renderEditor({
+      "PUT /api/maps/m1": (request) => {
+        body = request.body as MapSaveBody;
+        return {
+          status: 422,
+          body: {
+            error: "invalid_style",
+            message: "The style of “Parks”: layers[0].type: unknown.",
+            layerId: "l-parks",
+          },
+        };
+      },
+    });
+    await ready();
+    const drawn = () => canvas.props?.layers.find((layer) => layer.slug === "parks");
+    await chooseOption(
+      screen.getByRole("combobox", { name: "Style of Parks" }),
+      "For this map only",
+    );
+    expect(await screen.findByRole("heading", { name: "Parks, on this map" })).toHaveFocus();
+    expect(drawn()?.style).toEqual({ layers: [{ id: "a", type: "fill" }] });
+
+    await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    const json = screen.getByRole("textbox", { name: /JSON/ });
+    const next = { layers: [{ id: "mine", type: "line" }] };
+    fireEvent.change(json, { target: { value: "{ not yet" } });
+    expect(drawn()?.style).toEqual({ layers: [{ id: "a", type: "fill" }] });
+    fireEvent.change(json, { target: { value: JSON.stringify(next) } });
+    await waitFor(() => expect(drawn()?.style).toEqual(next));
+
+    // Undo changes what the editor shows, too.
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(drawn()?.style).toEqual({ layers: [{ id: "a", type: "fill" }] });
+    expect((json as HTMLTextAreaElement).value).toContain('"fill"');
+    await userEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect((json as HTMLTextAreaElement).value).toContain('"mine"');
+
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(body?.layers[0]?.style).toEqual(next));
+    expect(await screen.findAllByText(/layers\[0\]\.type: unknown/)).not.toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "All layers" }));
+    const select = screen.getByRole("combobox", { name: "Style of Parks" });
+    expect(select).toHaveTextContent("For this map only");
+    await chooseOption(select, "Default (Green)");
+    expect(drawn()?.style).toBeNull();
+  });
+
+  it("puts a layer under the basemap's names, and changes the basemap and scene (D-205)", async () => {
+    let body: MapSaveBody | undefined;
+    renderEditor({
+      "PUT /api/maps/m1": (request) => {
+        body = request.body as MapSaveBody;
+        return { body: { map: makeMap({ revision: 4, design: body.design }) } };
+      },
+    });
+    await ready();
+    await chooseOption(
+      screen.getByRole("combobox", { name: "Where Parks is drawn" }),
+      "Under its names",
+    );
+    await openDrawer("Basemap");
+    const water = screen.getByLabelText("Water (as it comes)");
+    await userEvent.clear(water);
+    await userEvent.type(water, "#112233");
+    await userEvent.click(screen.getByRole("button", { name: "Hide roads" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Globe" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Own light" }));
+    // No elevation layer on the map: nothing to take heights from.
+    expect(screen.getByRole("combobox", { name: "3D terrain" })).toBeDisabled();
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(body?.layers[0]?.below).toBe("names"));
+    expect(body?.design).toEqual({
+      version: 1,
+      basemap: { groups: { water: { color: "#112233" }, roads: { hidden: true } } },
+      scene: { globe: true, light: {} },
+    });
+    await openDrawer("Basemap");
+    await userEvent.click(screen.getByRole("button", { name: "Show roads" }));
+    await userEvent.click(screen.getByRole("button", { name: "Water: as it comes" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Globe" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Own light" }));
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(body?.design).toBeNull());
   });
 
   it("uses the current view and fits to the layers", async () => {
@@ -486,6 +576,8 @@ describe("MapEditorPage", () => {
           groupId: null,
           filter: null,
           interaction: null,
+          style: null,
+          below: null,
         },
         {
           layerId: "l-parks",
@@ -495,6 +587,8 @@ describe("MapEditorPage", () => {
           groupId: null,
           filter: null,
           interaction: null,
+          style: null,
+          below: null,
         },
       ],
       groups: [],

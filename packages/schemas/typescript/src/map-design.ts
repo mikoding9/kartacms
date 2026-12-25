@@ -9,6 +9,7 @@
  * Licensed MIT, like the rest of this package.
  */
 import { z } from "zod";
+import { BASEMAP_GROUPS, type BasemapGroup } from "./map-scene.ts";
 
 export const DESIGN_LIMITS = {
   panels: 20,
@@ -279,6 +280,71 @@ export const LayerInteractionSchema = z.strictObject({
 });
 export type LayerInteraction = z.infer<typeof LayerInteractionSchema>;
 
+const Group = z.strictObject({
+  color: Colour.optional().meta({
+    description: "What is lighter or darker than the rest of the group stays so.",
+  }),
+  hidden: z.boolean().optional(),
+});
+const amount = z.int().min(-100).max(100).optional();
+
+const BasemapLook = z.strictObject({
+  groups: z.strictObject(
+    Object.fromEntries(BASEMAP_GROUPS.map((group) => [group, Group.optional()])) as Record<
+      BasemapGroup,
+      z.ZodOptional<typeof Group>
+    >,
+  ),
+  picture: z
+    .strictObject({
+      brightness: amount,
+      contrast: amount,
+      saturation: amount,
+      hue: z.int().min(0).max(360).optional(),
+    })
+    .optional()
+    .meta({ description: "For a basemap of pictures; 0 is as it comes." }),
+});
+
+const Scene = z.strictObject({
+  globe: z.boolean().optional().meta({
+    description:
+      "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
+  }),
+  sky: z
+    .strictObject({
+      color: Colour.optional(),
+      horizon: Colour.optional(),
+      haze: z.int().min(0).max(100).optional().meta({
+        description: "How much the distance fades into the horizon, in percent.",
+      }),
+    })
+    .optional()
+    .meta({ description: "Seen when the map is tilted, and around the globe." }),
+  light: z
+    .strictObject({
+      direction: z.int().min(0).max(360).optional().meta({
+        description: "Where it comes from, in degrees from north, clockwise.",
+      }),
+      height: z.int().min(0).max(90).optional().meta({
+        description: "Degrees above the horizon.",
+      }),
+      strength: z.int().min(0).max(100).optional(),
+      color: Colour.optional(),
+    })
+    .optional()
+    .meta({ description: "On buildings and other raised shapes." }),
+  terrain: z
+    .strictObject({
+      layer: z.string().max(100).meta({
+        description:
+          "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat.",
+      }),
+      exaggeration: z.number().min(0.1).max(10).optional(),
+    })
+    .optional(),
+});
+
 const unique = (values: readonly string[]) => new Set(values).size === values.length;
 
 export const MapDesignSchema = z
@@ -293,6 +359,10 @@ export const MapDesignSchema = z
       description:
         "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
     }),
+    basemap: BasemapLook.partial().optional().meta({
+      description: "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
+    }),
+    scene: Scene.optional().meta({ description: "Globe, sky, light and 3D terrain (D-205)." }),
     views: z.array(SavedView).max(DESIGN_LIMITS.views).optional(),
     flight: z.boolean().optional().meta({
       description: "The map opens with a flight, though not for those who ask for less motion.",
@@ -335,6 +405,8 @@ export type PageDesign = MapDesign & { panels: NonNullable<MapDesign["panels"]> 
 export type PagePanel = PageDesign["panels"][number];
 export type PageLook = NonNullable<MapDesign["look"]>;
 export type SavedView = NonNullable<MapDesign["views"]>[number];
+export type BasemapLook = NonNullable<MapDesign["basemap"]>;
+export type MapScene = NonNullable<MapDesign["scene"]>;
 export type PageBlock = PagePanel["blocks"][number];
 export type BlockType = PageBlock["type"];
 export type BlockOf<T extends BlockType> = Extract<PageBlock, { type: T }>;

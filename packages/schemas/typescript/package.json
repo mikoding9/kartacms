@@ -13,7 +13,8 @@
     "./address-template": "./src/address-template.ts",
     "./field-display": "./src/field-display.ts",
     "./map-design": "./src/map-design.ts",
-    "./map-page": "./src/map-page.ts"
+    "./map-page": "./src/map-page.ts",
+    "./map-scene": "./src/map-scene.ts"
   },
   "scripts": {
     "codegen": "node scripts/generate.mjs",

@@ -195,6 +195,58 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
     expect((await save(saved.body.map, { layers: [wrong] })).status).toBe(400);
   });
 
+  it("keeps a style of the map's own, checked like a layer's (D-205)", async () => {
+    const { id: layerId } = await addUploadLayer(testDb);
+    await givePermission(testDb, team.id, layerId, ["read"]);
+    const map = await newMap();
+    const style = {
+      layers: [{ id: "own", type: "fill", paint: { "fill-color": "#123456" } }],
+      metadata: { "karta:legend": {} },
+    };
+    const layer = { layerId, styleId: null, visible: true, opacity: 1, style, below: "names" };
+    const saved = await save(map, { layers: [layer], noBasemap: true });
+    expect(saved.status).toBe(200);
+    expect(saved.body.map.layers[0]).toMatchObject({ style, below: "names" });
+    // The layer has none more.
+    const styles = await ask("GET", `/api/layers/${layerId}/styles`, ed);
+    expect(JSON.stringify(styles.body)).not.toContain("#123456");
+    const copy = await ask("POST", `/api/maps/${map.id}/duplicate`, ed);
+    expect(copy.body.map.layers[0]).toMatchObject({ style, below: "names" });
+
+    const wrong = { ...layer, style: { layers: [{ id: "x", type: "fill", paint: { a: 1 } }] } };
+    const refused = await save(saved.body.map, { layers: [wrong] });
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ error: "invalid_style", layerId });
+    expect(refused.body.message).toMatch(/^The style of “.+”: /);
+    expect((await save(saved.body.map, { layers: [{ ...layer, below: "roads" }] })).status).toBe(
+      400,
+    );
+  });
+
+  it("takes 100 layers with a style of their own, and says when a map is too large", async () => {
+    const map = await newMap();
+    const layers = [];
+    for (let i = 0; i < 100; i++) {
+      const { id: layerId } = await addUploadLayer(testDb);
+      await givePermission(testDb, team.id, layerId, ["read"]);
+      const color = `#${String(i).padStart(6, "0")}`;
+      const cases = Array.from({ length: 50 }, (_, n) => [`value ${n}`, color]).flat();
+      const paint = { "fill-color": ["match", ["get", "name"], ...cases, "#ffffff"] };
+      const style = { layers: [{ id: "own", type: "fill", paint }] };
+      layers.push({ layerId, styleId: null, visible: true, opacity: 1, style, below: "names" });
+    }
+    const saved = await save(map, { layers, noBasemap: true });
+    expect(saved.status).toBe(200);
+    expect(saved.body.map.layers.map((l: { style: unknown }) => l.style)).toEqual(
+      layers.map((l) => l.style),
+    );
+    const metadata = { note: "x".repeat(1024 * 1024) };
+    const huge = { ...layers[0], style: { layers: [], metadata } };
+    const refused = await save(saved.body.map, { layers: [huge] });
+    expect(refused.status).toBe(413);
+    expect(refused.body.message).toBe("The map is larger than 1 MB.");
+  });
+
   it("refuses other files, too many, and one without room", async () => {
     const map = await newMap();
     const url = `/api/maps/${map.id}/images`;

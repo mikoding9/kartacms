@@ -14,9 +14,7 @@ import { ApiError } from "../errors.js";
 import { lockForChange, type Manager } from "../permissions/manage.js";
 import type { Layer } from "../registry/layers.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
-import { RemoteOptions } from "../remote/options.js";
-import { glyphsUrl, spriteId, spriteUrl } from "./assets.js";
-import { invalidStyleMessage, validateLayerStyle } from "./validate.js";
+import { checkSpec, rasterBuildOf, sourceLayersOf } from "./check.js";
 
 type StyleRow = typeof schema.styles.$inferSelect;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -198,53 +196,6 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     }
   }
 
-  /** A vector remote layer's source layers (D-091); undefined for other layers. */
-  async function sourceLayersOf(tx: Db | Tx, layer: Layer): Promise<string[] | undefined> {
-    if (layer.sourceType !== "remote" || layer.kind !== "vector") return undefined;
-    const [row] = await tx
-      .select({ options: schema.remoteSources.options })
-      .from(schema.remoteSources)
-      .where(eq(schema.remoteSources.layerId, layer.id));
-    const options = RemoteOptions.safeParse(row?.options ?? {});
-    return options.success ? (options.data.sourceLayers ?? []) : [];
-  }
-
-  /** An uploaded raster's current build: how its tiles hold pixels (D-103). */
-  async function rasterBuildOf(
-    tx: Db | Tx,
-    layer: Layer,
-  ): Promise<
-    { tileEncoding: "image" | "dem" | null; encoding: { offset: number } | null } | undefined
-  > {
-    if (layer.kind !== "raster" || layer.sourceType === "remote" || !layer.currentBuildId) {
-      return undefined;
-    }
-    const [build] = await tx
-      .select({ tileEncoding: schema.builds.tileEncoding, encoding: schema.builds.encoding })
-      .from(schema.builds)
-      .where(eq(schema.builds.id, layer.currentBuildId));
-    return build;
-  }
-
-  /** Validates a spec against the style the layer would be assembled into. */
-  async function checkSpec(layer: Layer, spec: unknown): Promise<unknown> {
-    const sets = await db
-      .select({ slug: schema.spriteSets.slug, revision: schema.spriteSets.revision })
-      .from(schema.spriteSets)
-      .where(isNotNull(schema.spriteSets.storagePrefix))
-      .orderBy(asc(schema.spriteSets.slug));
-    const result = validateLayerStyle(spec, {
-      slug: layer.slug,
-      kind: layer.kind,
-      tileEncoding: (await rasterBuildOf(db, layer))?.tileEncoding,
-      sourceLayers: await sourceLayersOf(db, layer),
-      sprites: sets.map((s) => ({ id: spriteId(s.slug), url: spriteUrl(pubBaseUrl, s) })),
-      glyphs: glyphsUrl(pubBaseUrl),
-    });
-    if (!result.ok) throw new ApiError(422, "invalid_style", invalidStyleMessage(result.problems));
-    return spec;
-  }
-
   return {
     async list(layerId) {
       const layer = await getLayer(layerId);
@@ -274,7 +225,8 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
         throw new ApiError(400, "invalid_body", "Give spec or copyFrom, not both.");
       }
       const layer = await getLayer(layerId);
-      const spec = input.spec !== undefined ? await checkSpec(layer, input.spec) : undefined;
+      const spec =
+        input.spec !== undefined ? await checkSpec(db, pubBaseUrl, layer, input.spec) : undefined;
       return transact(db, async (tx) => {
         const locked = await lockLayer(tx, layerId, actor);
         await ensureNameFree(tx, layerId, name);
@@ -305,7 +257,10 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     async update(layerId, styleId, changes, actor) {
       const name = changes.name !== undefined ? cleanName(changes.name) : undefined;
       const layer = await getLayer(layerId);
-      const spec = changes.spec !== undefined ? await checkSpec(layer, changes.spec) : undefined;
+      const spec =
+        changes.spec !== undefined
+          ? await checkSpec(db, pubBaseUrl, layer, changes.spec)
+          : undefined;
       return transact(db, async (tx) => {
         const locked = await lockLayer(tx, layerId, actor);
         const stored = await getStyle(tx, layerId, styleId);

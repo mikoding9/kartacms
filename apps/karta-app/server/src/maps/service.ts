@@ -44,6 +44,7 @@
  *   and deleting a person updates their maps.
  */
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
+import type { Below } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
 import {
   and,
@@ -81,7 +82,9 @@ import {
   mapRowRuleAdminOnly,
   notOpenedSql,
 } from "../permissions/managed.js";
-import { nextFreeSlug, slugify } from "../registry/layers.js";
+import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
+import type { LayerStyleSpec } from "../registry/starting-styles.js";
+import { checkSpec } from "../styles/check.js";
 import { checkFilter, checkGroups, groupsInUse, translateFilter } from "./arrange.js";
 import { readableBy, sharedWith } from "./readers.js";
 
@@ -106,6 +109,10 @@ export interface MapLayerInput {
   filter?: RowRule | null | undefined;
   /** What a click and the pointer do (D-206); absent or null: a popup with the fields. */
   interaction?: LayerInteraction | null | undefined;
+  /** A style of this map alone (D-205); absent or null: `styleId`. */
+  style?: LayerStyleSpec | null | undefined;
+  /** Under the basemap's names or buildings (D-205); absent or null: above all of it. */
+  below?: Below | null | undefined;
 }
 
 export interface MapLayerJson extends MapLayerInput {
@@ -113,6 +120,8 @@ export interface MapLayerJson extends MapLayerInput {
   /** Null too for a layer hidden from the map's owner. */
   filter: RowRule | null;
   interaction: LayerInteraction | null;
+  style: LayerStyleSpec | null;
+  below: Below | null;
   /** Why the stored filter no longer works; the map then shows nothing of the layer (D-175). */
   filterProblem: string | null;
   /**
@@ -545,8 +554,24 @@ export function createMapService(
   options: {
     /** Deletes the picture of a map that is gone, best effort. */
     dropThumbnail?: ((id: string | null) => Promise<void>) | undefined;
+    /** Public URL of /pub, for the sprites and glyphs a style is checked with. */
+    pubBaseUrl?: string | undefined;
   } = {},
 ): MapService {
+  const { pubBaseUrl = "http://localhost/pub" } = options;
+
+  /** Refuses a style that the layer couldn't be drawn with, and says which layer it is. */
+  async function checkStyle(tx: Tx, layer: Layer, style: LayerStyleSpec): Promise<void> {
+    try {
+      await checkSpec(tx, pubBaseUrl, layer, style);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      throw new ApiError(e.status, e.code, `The style of “${layer.title}”: ${e.message}`, {
+        layerId: layer.id,
+      });
+    }
+  }
+
   async function summary(tx: Db | Tx, where: SQL | undefined, actor: MapActor | undefined) {
     return tx
       .select({
@@ -815,6 +840,8 @@ export function createMapService(
         groupId: schema.mapLayers.groupId,
         filter: schema.mapLayers.filter,
         interaction: schema.mapLayers.interaction,
+        style: schema.mapLayers.style,
+        below: schema.mapLayers.below,
         attributes: schema.layers.attributes,
         primaryKey: schema.layers.primaryKey,
         sourceType: schema.layers.sourceType,
@@ -845,6 +872,8 @@ export function createMapService(
         groupId: r.groupId,
         filter: r.hidden ? null : r.filter,
         interaction: r.hidden ? null : r.interaction,
+        style: r.hidden ? null : r.style,
+        below: r.below,
         filterProblem: r.hidden || r.filter === null ? null : filterProblem(r.filter, r),
         closed: r.closed,
         layer: {
@@ -1121,9 +1150,11 @@ export function createMapService(
    * checked; one sent back as it is stays, so that a map whose layer lost an
    * attribute can still be saved. A layer hidden from the actor keeps the one
    * it has, whatever was sent: they are told of none, and other readers would
-   * suddenly see every row. Only for the layers the map has or that they may add.
+   * suddenly see every row. Its popups and its own style are kept the same way, and
+   * a new or changed style is checked like a layer's (D-205). Only for the layers
+   * the map has or that they may add.
    */
-  async function withFilters(
+  async function withChecked(
     tx: Tx,
     mapId: string,
     layers: readonly MapLayerInput[],
@@ -1135,6 +1166,7 @@ export function createMapService(
         id: schema.layers.id,
         filter: schema.mapLayers.filter,
         interaction: schema.mapLayers.interaction,
+        style: schema.mapLayers.style,
         hidden: hiddenFrom(by),
       })
       .from(schema.mapLayers)
@@ -1143,13 +1175,7 @@ export function createMapService(
       .where(eq(schema.mapLayers.mapId, mapId));
     const before = new Map(had.map((l) => [l.id, l]));
     const rows = await tx
-      .select({
-        id: schema.layers.id,
-        kind: schema.layers.kind,
-        sourceType: schema.layers.sourceType,
-        attributes: schema.layers.attributes,
-        primaryKey: schema.layers.primaryKey,
-      })
+      .select()
       .from(schema.layers)
       .where(
         inArray(
@@ -1167,8 +1193,12 @@ export function createMapService(
       const stored = before.get(l.layerId);
       const layer = byId.get(l.layerId);
       if (stored?.hidden) {
-        out.push({ ...l, filter: stored.filter, interaction: stored.interaction });
+        const { filter, interaction, style } = stored;
+        out.push({ ...l, filter, interaction, style });
         continue;
+      }
+      if (l.style && layer && canonicalJson(l.style) !== canonicalJson(stored?.style ?? null)) {
+        await checkStyle(tx, layer, l.style);
       }
       if (!l.filter || !layer) {
         out.push({ ...l, filter: null });
@@ -1195,6 +1225,8 @@ export function createMapService(
         groupId: l.groupId ?? null,
         filter: l.filter ?? null,
         interaction: l.interaction ?? null,
+        style: l.style ?? null,
+        below: l.below ?? null,
         position,
       })),
     );
@@ -1346,7 +1378,7 @@ export function createMapService(
           // First, so a layer hidden from them answers as a missing one.
           await checkReadable(by, added);
           await checkLayers(tx, doc.layers);
-          const layers = await withFilters(tx, id, doc.layers, by);
+          const layers = await withChecked(tx, id, doc.layers, by);
           await refuseOpeningByKey(tx, current, doc, added, by);
           await tx
             .update(schema.maps)
@@ -1433,15 +1465,7 @@ export function createMapService(
           ownerId,
         },
         // A filter that no longer works is copied too: the copy looks the same.
-        layers.map(({ layerId, styleId, visible, opacity, groupId, filter, interaction }) => ({
-          layerId,
-          styleId,
-          visible,
-          opacity,
-          groupId,
-          filter,
-          interaction,
-        })),
+        layers.map(({ layer, styleName, closed, filterProblem, ...own }) => own),
         actor,
       );
     },

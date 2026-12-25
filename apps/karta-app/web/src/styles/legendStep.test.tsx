@@ -64,6 +64,8 @@ it("in the map editor", async () => {
             groupId: null,
             filter: null,
             interaction: null,
+            style: null,
+            below: null,
           },
         ],
         [],

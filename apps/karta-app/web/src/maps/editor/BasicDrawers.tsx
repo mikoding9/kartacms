@@ -1,49 +1,10 @@
-/** What the map editor's Basemap, View and Details drawers hold. */
+/** What the map editor's View and Details drawers hold. */
 import type { ReactNode } from "react";
 import { LuCrosshair, LuMaximize } from "react-icons/lu";
-import type { Basemap } from "../../api/types.ts";
-import { optionPicture } from "../../basemaps/BasemapPicture.tsx";
 import { MarkdownField } from "../../fields/MarkdownInput.tsx";
-import { SelectField } from "../../layers/shared.tsx";
 import { Button, TextField } from "../../ui/index.tsx";
 import { KeywordsField } from "../../ui/KeywordsField.tsx";
-import { basemapValue, type DraftErrors, describeView, type MapDraft } from "../draft.ts";
-
-export function BasemapDrawer({
-  draft,
-  basemaps,
-  readOnly,
-  onChange,
-}: {
-  draft: MapDraft;
-  basemaps: Basemap[] | undefined;
-  readOnly: boolean;
-  onChange: (value: string) => void;
-}) {
-  const usual = basemaps?.find((basemap) => basemap.isDefault);
-  const options = [
-    {
-      value: "",
-      label: usual ? `Instance default (${usual.name})` : "Instance default",
-      picture: optionPicture(usual),
-    },
-    ...(basemaps ?? []).map((basemap) => ({
-      value: basemap.id,
-      label: basemap.name,
-      picture: optionPicture(basemap),
-    })),
-    { value: "none", label: "None" },
-  ];
-  return (
-    <SelectField
-      label="Basemap"
-      disabled={readOnly}
-      value={basemapValue(draft)}
-      options={options}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  );
-}
+import { type DraftErrors, describeView, type MapDraft } from "../draft.ts";
 
 export function ViewDrawer({
   draft,

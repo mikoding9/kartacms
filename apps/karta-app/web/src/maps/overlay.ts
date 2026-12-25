@@ -12,7 +12,8 @@
  *   unchanged stay, so their tiles are not fetched again on every edit.
  */
 import { joinFilters, type MapFilterExpression } from "@karta/job-types/map-filter";
-import type { Style, StyleLayer } from "../api/types.ts";
+import { type BasemapLayer, type Below, placeBelow } from "@karta/job-types/map-scene";
+import type { Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { sourceLayerOf } from "../styles/preview.ts";
 import { canonicalJson } from "../styles/spec.ts";
 import { applyOpacity } from "./opacity.ts";
@@ -28,6 +29,10 @@ export interface OverlayLayerInput {
   slug: string;
   /** null: the layer's default style. */
   styleId: string | null;
+  /** The map's own style of it (D-205), instead of any other. */
+  style?: StyleSpec | null | undefined;
+  /** Under the basemap's names or buildings (D-205). */
+  below?: Below | null | undefined;
   visible: boolean;
   opacity: number;
   /** The layer's styles; null while not known. */
@@ -44,6 +49,8 @@ export interface OverlayLayerInput {
 export interface Overlay {
   sources: Record<string, SourceSpec>;
   layers: StyleLayer[];
+  /** The place of the style layers that aren't above the whole basemap, by id. */
+  below: Record<string, Below>;
   /** Slugs drawn without a source or style (not drawn). */
   missing: string[];
 }
@@ -59,7 +66,8 @@ export function chooseStyle(styles: readonly Style[], styleId: string | null): S
 
 /** The style layers of a map layer: of the style it is drawn with, else the fallback. */
 export function chooseStyleLayers(input: OverlayLayerInput): StyleLayer[] | null {
-  return chooseStyle(input.styles ?? [], input.styleId)?.spec.layers ?? input.fallback ?? null;
+  const spec = input.style ?? chooseStyle(input.styles ?? [], input.styleId)?.spec;
+  return spec?.layers ?? input.fallback ?? null;
 }
 
 /** Style layers namespaced into the map: `karta:<slug>:<id>`, reading the layer's source. */
@@ -93,7 +101,7 @@ export function buildOverlay(
   layers: OverlayLayerInput[],
   knownSources: Record<string, SourceSpec>,
 ): Overlay {
-  const overlay: Overlay = { sources: {}, layers: [], missing: [] };
+  const overlay: Overlay = { sources: {}, layers: [], below: {}, missing: [] };
   for (const input of layers) {
     const sourceId = sourceIdOf(input.slug);
     const source = knownSources[sourceId];
@@ -110,6 +118,7 @@ export function buildOverlay(
           : layer;
       const withOpacity = applyOpacity(filtered, input.opacity);
       overlay.layers.push(input.visible ? withOpacity : hide(withOpacity));
+      if (input.below) overlay.below[layer.id] = input.below;
     }
   }
   return overlay;
@@ -117,7 +126,7 @@ export function buildOverlay(
 
 /** The part of a MapLibre map the overlay needs (a subset of maplibre-gl's Map). */
 export interface OverlayTarget {
-  getStyle(): { layers?: { id: string }[]; sources?: Record<string, unknown> } | undefined;
+  getStyle(): { layers?: BasemapLayer[]; sources?: Record<string, unknown> } | undefined;
   removeLayer(id: string): unknown;
   addLayer(layer: never, beforeId?: string): unknown;
   removeSource(id: string): unknown;
@@ -128,7 +137,7 @@ const sameJson = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(
 
 /**
  * Replaces the kartaCMS sources and layers in the map with the overlay's, on
- * top of the basemap. A layer or source MapLibre refuses is skipped so the
+ * top of the basemap or below its names or buildings, as the server does. A layer or source MapLibre refuses is skipped so the
  * others still draw. Returns the number refused.
  */
 export function applyOverlay(map: OverlayTarget, overlay: Overlay): number {
@@ -152,9 +161,13 @@ export function applyOverlay(map: OverlayTarget, overlay: Overlay): number {
       failed += 1;
     }
   }
+  const base = (style?.layers ?? []).filter((layer) => !layer.id.startsWith(KARTA_PREFIX));
   for (const layer of overlay.layers) {
+    const below = overlay.below[layer.id];
+    const before = below && base[placeBelow(base, below)]?.id;
     try {
-      map.addLayer(layer as never);
+      if (before) map.addLayer(layer as never, before);
+      else map.addLayer(layer as never);
     } catch {
       failed += 1;
     }

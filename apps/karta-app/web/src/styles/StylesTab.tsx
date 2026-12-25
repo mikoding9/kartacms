@@ -27,12 +27,7 @@ import { toast } from "../ui/toast.tsx";
 import { geometryFamily } from "./model.ts";
 import { RasterStyleEditor } from "./RasterEditor.tsx";
 import { StyleEditor } from "./StyleEditor.tsx";
-
-/** A remote vector layer's source layers (D-095); undefined for every other layer. */
-export function remoteSourceLayers(layer: Layer): string[] | undefined {
-  if (layer.sourceType !== "remote" || layer.kind !== "vector") return undefined;
-  return layer.remote?.options?.sourceLayers ?? [];
-}
+import { remoteSourceLayers } from "./sourceLayers.ts";
 
 type StylesData = { styles: Style[] };
 

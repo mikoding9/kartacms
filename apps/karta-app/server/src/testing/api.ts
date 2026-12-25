@@ -85,7 +85,8 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     },
     log: () => {},
   });
-  const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
+  const pubBaseUrl = `${TEST_APP_URL}/pub`;
+  const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapImages = createMapImageService(db, storage, maps, {
     get userStorageMaxBytes() {
       return options.userStorageMaxBytes;
@@ -113,7 +114,6 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const offline = async () => {
     throw new Error("no network in tests");
   };
-  const pubBaseUrl = `${TEST_APP_URL}/pub`;
   const session = {
     api: {
       getSession: async ({ headers }: { headers: Headers }) => {

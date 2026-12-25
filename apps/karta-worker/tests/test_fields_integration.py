@@ -618,8 +618,9 @@ def full_layer(env: Env, name: str = "kind") -> tuple[str, str]:
     env.style(layer_id, {"layers": []}, "Third")
     map_id = env.map(layer_id, says["filter"])
     env.q(
-        "UPDATE karta.map_layers SET interaction = %s::jsonb WHERE map_id = %s",
+        "UPDATE karta.map_layers SET interaction = %s::jsonb, style = %s::jsonb WHERE map_id = %s",
         json.dumps(says["interaction"]),
+        json.dumps(says["style"]),
         map_id,
     )
     env.map(layer_id)
@@ -664,6 +665,7 @@ def test_rename_reaches_every_place(env: Env) -> None:
     assert says["style"] in [s["spec"] for s in after["styles"]]
     assert says["filter"] in [m["filter"] for m in after["map_layers"]]
     assert says["interaction"] in [m["interaction"] for m in after["map_layers"]]
+    assert says["style"] in [m["style"] for m in after["map_layers"]]
     assert {
         "before": feature(says["history"]),
         "after": feature({**says["history"], "size": 3}),

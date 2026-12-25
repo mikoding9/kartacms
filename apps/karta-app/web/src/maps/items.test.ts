@@ -21,6 +21,8 @@ const layer = (layerId: string, groupId: string | null = null): MapLayerInput =>
   groupId,
   filter: null,
   interaction: null,
+  style: null,
+  below: null,
 });
 
 /** "a G(b c) d", top first; "G-" is folded, "G()" empty. */

@@ -12,7 +12,9 @@
  *
  * It imports nothing of the admin panel except the standalone transformRequest.
  */
+
 import { hasPage, type SavedView } from "@karta/job-types/map-page";
+import { maxPitch } from "@karta/job-types/map-scene";
 import { flushSync } from "react-dom";
 import { MarkdownText } from "../fields/MarkdownText.tsx";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -49,6 +51,7 @@ import { popupContent, popupHeading, popupText, startPopup } from "../fields/pop
 import type { GetImage } from "../legend/icon.ts";
 import type { Legend } from "../legend/types.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
+import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import { PageContext, type PageData } from "../page/context.ts";
@@ -478,6 +481,8 @@ export function ViewerMap({
         style: firstStyle,
         transformRequest: createTransformRequest(() => latest.current.getToken()),
         attributionControl: false,
+        // Before the opening view, which can be that much tilted.
+        maxPitch: maxPitch(latest.current.meta.design?.scene),
       });
     } catch {
       setWebglFailed(true);
@@ -625,6 +630,7 @@ export function ViewerMap({
         };
       },
     });
+    redrawTerrain(map);
   }, [style]);
 
   // Measuring: a crosshair, Enter finishes, Escape clears; leaving the mode clears.
@@ -747,6 +753,10 @@ export function ViewerMap({
   /** Whether this page shows a draft: then the author says where the map is. */
   const isPreview = onMap !== undefined;
   const { flight, limits } = meta.design ?? {};
+  const pitch = maxPitch(meta.design?.scene);
+  useEffect(() => {
+    drawnMap?.setMaxPitch(pitch);
+  }, [drawnMap, pitch]);
   const minZoom = limits?.minZoom ?? null;
   const maxZoom = limits?.maxZoom ?? null;
   /** As text: each style brings an array of its own. */

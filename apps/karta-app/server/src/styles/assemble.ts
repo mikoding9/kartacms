@@ -6,9 +6,16 @@
  * its style layers the id `karta:<slug>:<local id>`. Local layers read the MVT
  * layer named after the slug; vector remote layers keep their own
  * `source-layer`, and raster layers have none (D-095). Our layers are drawn
- * above the basemap, in the order given.
+ * above the basemap, in the order given, or below its names or buildings (D-205).
  */
 import { joinFilters } from "@karta/job-types/map-filter";
+import {
+  type Below,
+  placeBelow,
+  sceneStyle,
+  styleBasemap,
+  TERRAIN_SOURCE,
+} from "@karta/job-types/map-scene";
 import type {
   LayerSpecification,
   SourceSpecification,
@@ -30,12 +37,18 @@ const POINT_ZOOM = 14;
 export function assembleStyle(input: AssembleInput): StyleSpecification {
   const ours = buildOurs(input.layers);
   const style = baseDocument(input.base);
+  style.layers = styleBasemap(style.layers, input.basemapLook);
 
   // A basemap cannot legitimately use our ids; on a collision, the basemap's give way.
   renameCollisions(style, ours);
 
   Object.assign(style.sources, ours.sources);
-  style.layers.push(...ours.layers);
+  style.layers = arranged(style.layers, ours);
+  Object.assign(style, sceneStyle(input.scene));
+  if (input.terrain) {
+    style.sources[TERRAIN_SOURCE] = input.terrain.source;
+    style.terrain = { source: TERRAIN_SOURCE, exaggeration: input.terrain.exaggeration };
+  }
 
   // Sprites: the basemap's, then one entry per built sprite set (D-063).
   const sprite = mergeSprites(style.sprite, input.assets?.sprites ?? []);
@@ -266,6 +279,8 @@ export function absoluteUrl(url: string, base: string): string {
 interface Ours {
   sources: Record<string, SourceSpecification>;
   layers: LayerSpecification[];
+  /** The place of those that aren't above the whole basemap. */
+  below: Map<LayerSpecification, Below>;
 }
 
 /** The id of one of our style layers in an assembled style. */
@@ -274,8 +289,17 @@ export function ourLayerId(slug: string, localId: string): string {
 }
 
 function buildOurs(layers: StyledLayer[]): Ours {
-  const ours: Ours = { sources: {}, layers: [] };
-  for (const { layer, spec, tilesUrl, source, visible = true, opacity = 1, filter } of layers) {
+  const ours: Ours = { sources: {}, layers: [], below: new Map() };
+  for (const {
+    layer,
+    spec,
+    tilesUrl,
+    source,
+    visible = true,
+    opacity = 1,
+    filter,
+    below,
+  } of layers) {
     const sourceId = `${KARTA_PREFIX}${layer.slug}`;
     ours.sources[sourceId] = source ?? vectorSource(layer, tilesUrl);
     const raster = layer.kind === "raster";
@@ -312,10 +336,28 @@ function buildOurs(layers: StyledLayer[]): Ours {
         assembled = { ...assembled, layout: { ...layout, visibility: "none" } };
       }
       assembled = applyOpacity(assembled, opacity);
-      ours.layers.push(assembled as unknown as LayerSpecification);
+      const drawn = assembled as unknown as LayerSpecification;
+      ours.layers.push(drawn);
+      if (below) ours.below.set(drawn, below);
     }
   }
   return ours;
+}
+
+/** The basemap's layers with ours among them, each at its place (D-205). */
+function arranged(base: LayerSpecification[], ours: Ours): LayerSpecification[] {
+  const at = (below: Below | null) =>
+    ours.layers.filter((layer) => (ours.below.get(layer) ?? null) === below);
+  const buildings = placeBelow(base, "buildings");
+  const names = placeBelow(base, "names");
+  return [
+    ...base.slice(0, buildings),
+    ...at("buildings"),
+    ...base.slice(buildings, names),
+    ...at("names"),
+    ...base.slice(names),
+    ...at(null),
+  ];
 }
 
 /** kartaCMS's own vector tiles of a layer. */

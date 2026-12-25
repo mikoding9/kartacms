@@ -1,0 +1,69 @@
+---
+title: Design a map's page
+description: "Arrange what visitors see around a map, give it your own look, and choose what a click does."
+---
+
+Visitors see a map on Karta's usual page until you design your own. Everything here belongs to one map, and shows to visitors when you choose **Save**.
+
+## Arrange the page
+
+1. Open the map and choose **Layout**.
+2. Start from the usual page, from a ready-made one, or empty. **Copy from another map** brings the design and pictures of a map you can edit.
+3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools and more.
+4. Click a part on the page to change it, or drag it to another place. You can also move everything with the buttons in the list.
+
+A panel stands in a corner, at the middle of a side, or fills a whole edge. For each panel and block you choose if it shows on wide screens, on phones, and where the map is part of another web page. On phones the panels become one sheet from below.
+
+## Choose a look
+
+**Look** has colours, borders, corners, shadows, spacing and fonts for the whole page. A panel or a block can differ: choose it in **Layout**. Karta warns you when text is hard to read on its background.
+
+### Your own CSS
+
+If you know CSS, write it under **Own CSS**. It reaches this map's page only. These names stay the same between versions as far as we can keep them:
+
+| Name | What it is |
+| --- | --- |
+| `.karta-page` | The whole page. `data-screen` is `desktop` or `phone`; `data-embed` is set inside another web page. |
+| `.karta-panel` | A panel. `data-id` is its id. |
+| `.karta-panel-plain` | A panel without a background. |
+| `.karta-blocks`, `.karta-block` | The blocks of a panel, and one block. |
+| `.karta-title`, `.karta-text`, `.karta-legend` | A block of one type. The other types have names like these. |
+| `.karta-anchor`, `.karta-dock` | Where panels stand. `data-place` says which place. |
+| `.karta-sheet` | The sheet from below, on phones. |
+| `.karta-button`, `.karta-tool`, `.karta-view` | Buttons, map tools and saved views. |
+| `.karta-popup`, `.karta-hover-label` | A popup, and the label under the pointer. |
+
+```css
+.karta-panel {
+  letter-spacing: 0.01em;
+}
+```
+
+`@import` and `@font-face` are left out. For a font of your own, an admin uploads it under **Assets**, and you choose it in **Look**.
+
+:::caution
+Do not hide the map's attribution. Most basemaps may only be used when it can be read.
+:::
+
+## Choose what a click does
+
+Under **Interaction**, for each layer:
+
+- a click opens a popup, a panel at the side, or nothing;
+- the text can be your own, in [Markdown](/docs/guides/public-catalogue/#descriptions), with values such as `{name}`;
+- a label or a highlight can show under the pointer.
+
+## Take visitors to a place
+
+Under **View** you can save views and give them names. Show them with a block, or let a button go to one. The map can open with a flight; visitors who ask their device for less motion do not get it.
+
+You can also limit how far visitors zoom and move.
+
+:::note
+Limits guide visitors. They do not protect data: someone can still read what lies outside them.
+:::
+
+## Next
+
+[Share the map](/docs/guides/share-a-map/).

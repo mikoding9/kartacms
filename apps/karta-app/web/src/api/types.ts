@@ -3,6 +3,7 @@
 import type { RasterSettings } from "@karta/job-types";
 import type { FieldRules } from "@karta/job-types/form-rules";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-page";
+import type { Below } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
 import type { CatalogueItem } from "../explore/api.ts";
 
@@ -776,6 +777,8 @@ export interface FieldUsage {
   maps: { id: string; title: string }[];
   /** How many more there are. */
   otherMaps: number;
+  /** How many maps have a style of their own for the layer that uses it (D-205). */
+  mapStyles: number;
   rowRules: number;
   settings: ("fields" | "search" | "time" | "featureId")[];
 }
@@ -923,6 +926,10 @@ export interface MapLayerInput {
   filter: RowRule | null;
   /** What a click on its features and the pointer over them do (D-206); null: a popup with the fields. */
   interaction: LayerInteraction | null;
+  /** A style of this map alone (D-205), drawn instead of `styleId`; null for none. */
+  style: StyleSpec | null;
+  /** Under the basemap's names or buildings (D-205); null: above all of it. */
+  below: Below | null;
 }
 
 /** A group of a map's layers (D-174). Its layers stand next to each other in the order. */
