@@ -9009,6 +9009,12 @@
                       "maximum": 9007199254740991,
                       "description": "How many more, that the caller can't open."
                     },
+                    "mapStyles": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't."
+                    },
                     "rowRules": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -9033,6 +9039,7 @@
                     "styles",
                     "maps",
                     "otherMaps",
+                    "mapStyles",
                     "rowRules",
                     "settings"
                   ]
@@ -15303,6 +15310,66 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "style": {
+                          "description": "A style of this map alone (D-205), like a layer style's `spec`, instead of `styleId`; null or absent for none. The layer and its other maps stay as they are.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "layers": {
+                                  "minItems": 1,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "type": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "type"
+                                    ],
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "metadata": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "required": [
+                                "layers"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "below": {
+                          "description": "Draws the layer under the names or the buildings of a vector basemap (D-205); null or absent: above all of it.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "names",
+                                "buildings"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -17335,6 +17402,209 @@
                             "type": "string",
                             "maxLength": 50000
                           },
+                          "basemap": {
+                            "description": "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
+                            "type": "object",
+                            "properties": {
+                              "groups": {
+                                "type": "object",
+                                "properties": {
+                                  "land": {
+                                    "type": "object",
+                                    "properties": {
+                                      "color": {
+                                        "description": "What is lighter or darker than the rest of the group stays so.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "water": {
+                                    "type": "object",
+                                    "properties": {
+                                      "color": {
+                                        "description": "What is lighter or darker than the rest of the group stays so.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "roads": {
+                                    "type": "object",
+                                    "properties": {
+                                      "color": {
+                                        "description": "What is lighter or darker than the rest of the group stays so.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "buildings": {
+                                    "type": "object",
+                                    "properties": {
+                                      "color": {
+                                        "description": "What is lighter or darker than the rest of the group stays so.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "borders": {
+                                    "type": "object",
+                                    "properties": {
+                                      "color": {
+                                        "description": "What is lighter or darker than the rest of the group stays so.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "names": {
+                                    "type": "object",
+                                    "properties": {
+                                      "color": {
+                                        "description": "What is lighter or darker than the rest of the group stays so.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "picture": {
+                                "description": "For a basemap of pictures; 0 is as it comes.",
+                                "type": "object",
+                                "properties": {
+                                  "brightness": {
+                                    "type": "integer",
+                                    "minimum": -100,
+                                    "maximum": 100
+                                  },
+                                  "contrast": {
+                                    "type": "integer",
+                                    "minimum": -100,
+                                    "maximum": 100
+                                  },
+                                  "saturation": {
+                                    "type": "integer",
+                                    "minimum": -100,
+                                    "maximum": 100
+                                  },
+                                  "hue": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 360
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "scene": {
+                            "description": "Globe, sky, light and 3D terrain (D-205).",
+                            "type": "object",
+                            "properties": {
+                              "globe": {
+                                "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
+                                "type": "boolean"
+                              },
+                              "sky": {
+                                "description": "Seen when the map is tilted, and around the globe.",
+                                "type": "object",
+                                "properties": {
+                                  "color": {
+                                    "type": "string",
+                                    "pattern": "^#[0-9a-f]{6}$"
+                                  },
+                                  "horizon": {
+                                    "type": "string",
+                                    "pattern": "^#[0-9a-f]{6}$"
+                                  },
+                                  "haze": {
+                                    "description": "How much the distance fades into the horizon, in percent.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "light": {
+                                "description": "On buildings and other raised shapes.",
+                                "type": "object",
+                                "properties": {
+                                  "direction": {
+                                    "description": "Where it comes from, in degrees from north, clockwise.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 360
+                                  },
+                                  "height": {
+                                    "description": "Degrees above the horizon.",
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 90
+                                  },
+                                  "strength": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "color": {
+                                    "type": "string",
+                                    "pattern": "^#[0-9a-f]{6}$"
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "terrain": {
+                                "type": "object",
+                                "properties": {
+                                  "layer": {
+                                    "type": "string",
+                                    "maxLength": 100,
+                                    "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                  },
+                                  "exaggeration": {
+                                    "type": "number",
+                                    "minimum": 0.1,
+                                    "maximum": 10
+                                  }
+                                },
+                                "required": [
+                                  "layer"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
                           "views": {
                             "maxItems": 50,
                             "type": "array",
@@ -18028,6 +18298,66 @@
                                                     "maxLength": 200
                                                   }
                                                 }
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "style": {
+                                            "description": "A style of this map alone (D-205), like a layer style's `spec`, instead of `styleId`; null or absent for none. The layer and its other maps stay as they are.",
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "layers": {
+                                                    "minItems": 1,
+                                                    "type": "array",
+                                                    "items": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "id": {
+                                                          "type": "string",
+                                                          "minLength": 1
+                                                        },
+                                                        "type": {
+                                                          "type": "string",
+                                                          "minLength": 1
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "id",
+                                                        "type"
+                                                      ],
+                                                      "additionalProperties": {}
+                                                    }
+                                                  },
+                                                  "metadata": {
+                                                    "type": "object",
+                                                    "propertyNames": {
+                                                      "type": "string"
+                                                    },
+                                                    "additionalProperties": {}
+                                                  }
+                                                },
+                                                "required": [
+                                                  "layers"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "below": {
+                                            "description": "Draws the layer under the names or the buildings of a vector basemap (D-205); null or absent: above all of it.",
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "names",
+                                                  "buildings"
+                                                ]
                                               },
                                               {
                                                 "type": "null"
@@ -19993,6 +20323,196 @@
                                               "type": "string",
                                               "maxLength": 50000
                                             },
+                                            "basemap": {
+                                              "description": "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
+                                              "type": "object",
+                                              "properties": {
+                                                "groups": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "land": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "color": {
+                                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        },
+                                                        "hidden": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    },
+                                                    "water": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "color": {
+                                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        },
+                                                        "hidden": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    },
+                                                    "roads": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "color": {
+                                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        },
+                                                        "hidden": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    },
+                                                    "buildings": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "color": {
+                                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        },
+                                                        "hidden": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    },
+                                                    "borders": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "color": {
+                                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        },
+                                                        "hidden": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    },
+                                                    "names": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "color": {
+                                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        },
+                                                        "hidden": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "picture": {
+                                                  "description": "For a basemap of pictures; 0 is as it comes.",
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "brightness": {
+                                                      "type": "integer",
+                                                      "minimum": -100,
+                                                      "maximum": 100
+                                                    },
+                                                    "contrast": {
+                                                      "type": "integer",
+                                                      "minimum": -100,
+                                                      "maximum": 100
+                                                    },
+                                                    "saturation": {
+                                                      "type": "integer",
+                                                      "minimum": -100,
+                                                      "maximum": 100
+                                                    },
+                                                    "hue": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 360
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "scene": {
+                                              "description": "Globe, sky, light and 3D terrain (D-205).",
+                                              "type": "object",
+                                              "properties": {
+                                                "globe": {
+                                                  "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
+                                                  "type": "boolean"
+                                                },
+                                                "sky": {
+                                                  "description": "Seen when the map is tilted, and around the globe.",
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "color": {
+                                                      "type": "string",
+                                                      "pattern": "^#[0-9a-f]{6}$"
+                                                    },
+                                                    "horizon": {
+                                                      "type": "string",
+                                                      "pattern": "^#[0-9a-f]{6}$"
+                                                    },
+                                                    "haze": {
+                                                      "description": "How much the distance fades into the horizon, in percent.",
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 100
+                                                    }
+                                                  }
+                                                },
+                                                "light": {
+                                                  "description": "On buildings and other raised shapes.",
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "direction": {
+                                                      "description": "Where it comes from, in degrees from north, clockwise.",
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 360
+                                                    },
+                                                    "height": {
+                                                      "description": "Degrees above the horizon.",
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 90
+                                                    },
+                                                    "strength": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 100
+                                                    },
+                                                    "color": {
+                                                      "type": "string",
+                                                      "pattern": "^#[0-9a-f]{6}$"
+                                                    }
+                                                  }
+                                                },
+                                                "terrain": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "layer": {
+                                                      "type": "string",
+                                                      "maxLength": 100,
+                                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                                    },
+                                                    "exaggeration": {
+                                                      "type": "number",
+                                                      "minimum": 0.1,
+                                                      "maximum": 10
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "layer"
+                                                  ]
+                                                }
+                                              }
+                                            },
                                             "views": {
                                               "maxItems": 50,
                                               "type": "array",
@@ -20456,6 +20976,66 @@
                                         }
                                       },
                                       "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "style": {
+                                  "description": "A style of this map alone (D-205), like a layer style's `spec`, instead of `styleId`; null or absent for none. The layer and its other maps stay as they are.",
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "layers": {
+                                          "minItems": 1,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "id": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "type": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "id",
+                                              "type"
+                                            ],
+                                            "additionalProperties": {}
+                                          }
+                                        },
+                                        "metadata": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {}
+                                        }
+                                      },
+                                      "required": [
+                                        "layers"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "below": {
+                                  "description": "Draws the layer under the names or the buildings of a vector basemap (D-205); null or absent: above all of it.",
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "names",
+                                        "buildings"
+                                      ]
                                     },
                                     {
                                       "type": "null"
@@ -22463,6 +23043,209 @@
                                     "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
                                     "type": "string",
                                     "maxLength": 50000
+                                  },
+                                  "basemap": {
+                                    "description": "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
+                                    "type": "object",
+                                    "properties": {
+                                      "groups": {
+                                        "type": "object",
+                                        "properties": {
+                                          "land": {
+                                            "type": "object",
+                                            "properties": {
+                                              "color": {
+                                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "hidden": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          },
+                                          "water": {
+                                            "type": "object",
+                                            "properties": {
+                                              "color": {
+                                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "hidden": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          },
+                                          "roads": {
+                                            "type": "object",
+                                            "properties": {
+                                              "color": {
+                                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "hidden": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          },
+                                          "buildings": {
+                                            "type": "object",
+                                            "properties": {
+                                              "color": {
+                                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "hidden": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          },
+                                          "borders": {
+                                            "type": "object",
+                                            "properties": {
+                                              "color": {
+                                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "hidden": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          },
+                                          "names": {
+                                            "type": "object",
+                                            "properties": {
+                                              "color": {
+                                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "hidden": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "picture": {
+                                        "description": "For a basemap of pictures; 0 is as it comes.",
+                                        "type": "object",
+                                        "properties": {
+                                          "brightness": {
+                                            "type": "integer",
+                                            "minimum": -100,
+                                            "maximum": 100
+                                          },
+                                          "contrast": {
+                                            "type": "integer",
+                                            "minimum": -100,
+                                            "maximum": 100
+                                          },
+                                          "saturation": {
+                                            "type": "integer",
+                                            "minimum": -100,
+                                            "maximum": 100
+                                          },
+                                          "hue": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 360
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "scene": {
+                                    "description": "Globe, sky, light and 3D terrain (D-205).",
+                                    "type": "object",
+                                    "properties": {
+                                      "globe": {
+                                        "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
+                                        "type": "boolean"
+                                      },
+                                      "sky": {
+                                        "description": "Seen when the map is tilted, and around the globe.",
+                                        "type": "object",
+                                        "properties": {
+                                          "color": {
+                                            "type": "string",
+                                            "pattern": "^#[0-9a-f]{6}$"
+                                          },
+                                          "horizon": {
+                                            "type": "string",
+                                            "pattern": "^#[0-9a-f]{6}$"
+                                          },
+                                          "haze": {
+                                            "description": "How much the distance fades into the horizon, in percent.",
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 100
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "light": {
+                                        "description": "On buildings and other raised shapes.",
+                                        "type": "object",
+                                        "properties": {
+                                          "direction": {
+                                            "description": "Where it comes from, in degrees from north, clockwise.",
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 360
+                                          },
+                                          "height": {
+                                            "description": "Degrees above the horizon.",
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 90
+                                          },
+                                          "strength": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 100
+                                          },
+                                          "color": {
+                                            "type": "string",
+                                            "pattern": "^#[0-9a-f]{6}$"
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "terrain": {
+                                        "type": "object",
+                                        "properties": {
+                                          "layer": {
+                                            "type": "string",
+                                            "maxLength": 100,
+                                            "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                          },
+                                          "exaggeration": {
+                                            "type": "number",
+                                            "minimum": 0.1,
+                                            "maximum": 10
+                                          }
+                                        },
+                                        "required": [
+                                          "layer"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "additionalProperties": false
                                   },
                                   "views": {
                                     "maxItems": 50,
@@ -35544,6 +36327,196 @@
                     "type": "string",
                     "maxLength": 50000
                   },
+                  "basemap": {
+                    "description": "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
+                    "type": "object",
+                    "properties": {
+                      "groups": {
+                        "type": "object",
+                        "properties": {
+                          "land": {
+                            "type": "object",
+                            "properties": {
+                              "color": {
+                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "water": {
+                            "type": "object",
+                            "properties": {
+                              "color": {
+                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "roads": {
+                            "type": "object",
+                            "properties": {
+                              "color": {
+                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "buildings": {
+                            "type": "object",
+                            "properties": {
+                              "color": {
+                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "borders": {
+                            "type": "object",
+                            "properties": {
+                              "color": {
+                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "names": {
+                            "type": "object",
+                            "properties": {
+                              "color": {
+                                "description": "What is lighter or darker than the rest of the group stays so.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "hidden": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "picture": {
+                        "description": "For a basemap of pictures; 0 is as it comes.",
+                        "type": "object",
+                        "properties": {
+                          "brightness": {
+                            "type": "integer",
+                            "minimum": -100,
+                            "maximum": 100
+                          },
+                          "contrast": {
+                            "type": "integer",
+                            "minimum": -100,
+                            "maximum": 100
+                          },
+                          "saturation": {
+                            "type": "integer",
+                            "minimum": -100,
+                            "maximum": 100
+                          },
+                          "hue": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 360
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "scene": {
+                    "description": "Globe, sky, light and 3D terrain (D-205).",
+                    "type": "object",
+                    "properties": {
+                      "globe": {
+                        "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
+                        "type": "boolean"
+                      },
+                      "sky": {
+                        "description": "Seen when the map is tilted, and around the globe.",
+                        "type": "object",
+                        "properties": {
+                          "color": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-f]{6}$"
+                          },
+                          "horizon": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-f]{6}$"
+                          },
+                          "haze": {
+                            "description": "How much the distance fades into the horizon, in percent.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          }
+                        }
+                      },
+                      "light": {
+                        "description": "On buildings and other raised shapes.",
+                        "type": "object",
+                        "properties": {
+                          "direction": {
+                            "description": "Where it comes from, in degrees from north, clockwise.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 360
+                          },
+                          "height": {
+                            "description": "Degrees above the horizon.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 90
+                          },
+                          "strength": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "color": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-f]{6}$"
+                          }
+                        }
+                      },
+                      "terrain": {
+                        "type": "object",
+                        "properties": {
+                          "layer": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                          },
+                          "exaggeration": {
+                            "type": "number",
+                            "minimum": 0.1,
+                            "maximum": 10
+                          }
+                        },
+                        "required": [
+                          "layer"
+                        ]
+                      }
+                    }
+                  },
                   "views": {
                     "maxItems": 50,
                     "type": "array",
@@ -35808,6 +36781,66 @@
             ],
             "description": "What a click on its features and the pointer over them do (D-206); null: a popup with the fields."
           },
+          "style": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "layers": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "type"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "layers"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A style of this map alone (D-205), drawn instead of `styleId`; null for none, and for a layer hidden from the map's owner."
+          },
+          "below": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "names",
+                  "buildings"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Under the basemap's names or buildings (D-205); null: above all of it."
+          },
           "filterProblem": {
             "description": "Why the filter no longer works, for people: an attribute is gone or changed its type. The map then shows nothing of the layer.",
             "type": [
@@ -35893,6 +36926,8 @@
           "groupId",
           "filter",
           "interaction",
+          "style",
+          "below",
           "filterProblem",
           "closed",
           "layer",

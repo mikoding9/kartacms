@@ -4,7 +4,7 @@
  * job in the same transaction; the worker changes the table and the catalogue
  * together, and checks again under the layer's lock.
  */
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, or, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
@@ -40,6 +40,8 @@ export interface FieldUsage {
   maps: { id: string; title: string }[];
   /** How many more maps do, that they can't read. */
   otherMaps: number;
+  /** Maps with a style of their own that names it (D-205): how many, never which. */
+  mapStyles: number;
   /** Teams whose row rule names it: how many, never which. */
   rowRules: number;
   settings: (typeof USAGE_SETTINGS)[number][];
@@ -175,11 +177,17 @@ export function createFieldChangeService(
         id: schema.maps.id,
         title: schema.maps.title,
         filter: schema.mapLayers.filter,
+        style: schema.mapLayers.style,
         seen: sql<boolean>`${readableBy(reader) ?? sql`true`}`,
       })
       .from(schema.mapLayers)
       .innerJoin(schema.maps, eq(schema.maps.id, schema.mapLayers.mapId))
-      .where(and(eq(schema.mapLayers.layerId, layer.id), isNotNull(schema.mapLayers.filter)))
+      .where(
+        and(
+          eq(schema.mapLayers.layerId, layer.id),
+          or(isNotNull(schema.mapLayers.filter), isNotNull(schema.mapLayers.style)),
+        ),
+      )
       .orderBy(asc(schema.maps.title), asc(schema.maps.id));
     const using = filtered.filter((m) => ruleAttributes(m.filter).has(name));
     const maps = using.filter((m) => m.seen).map(({ id, title }) => ({ id, title }));
@@ -196,6 +204,7 @@ export function createFieldChangeService(
         .map(({ id, name }) => ({ id, name })),
       maps,
       otherMaps: using.length - maps.length,
+      mapStyles: filtered.filter((m) => styleColumns(m.style).has(name)).length,
       rowRules: rules.filter((rule) => ruleAttributes(rule).has(name)).length,
       settings: USAGE_SETTINGS.filter((s) => named[s]),
     };

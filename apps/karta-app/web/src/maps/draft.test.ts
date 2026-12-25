@@ -20,6 +20,8 @@ const layer = (layerId: string): MapLayerInput => ({
   groupId: null,
   filter: null,
   interaction: null,
+  style: null,
+  below: null,
 });
 const group = (title: string, layers: MapLayerInput[] = []): MapItem => ({
   kind: "group",
@@ -124,7 +126,9 @@ describe("map draft", () => {
     expect(basemapParam({ basemapId: null, noBasemap: true }, saved, "def")).toBe("none");
     expect(basemapParam({ basemapId: "bm", noBasemap: false }, saved, "def")).toBe("bm");
     expect(basemapParam(saved, { basemapId: "bm", noBasemap: false }, "def")).toBe("def");
-    expect(mapStyleUrl("my map", "none")).toBe("/pub/maps/my%20map/style.json?basemap=none");
+    expect(mapStyleUrl("my map", "none")).toBe(
+      "/pub/maps/my%20map/style.json?plain=true&basemap=none",
+    );
   });
 
   it("rounds and bounds a camera", () => {

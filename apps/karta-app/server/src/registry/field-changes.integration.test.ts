@@ -437,7 +437,11 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       const shared = await addMap(admin, NAMED, planners);
       const secret = await addMap(admin, NAMED, others);
       await addMap(mia, WEST);
-      await addMap(mia, null);
+      const own = await addMap(mia, null);
+      await sql("update karta.map_layers set style = $2 where map_id = $1", [
+        own.id,
+        JSON.stringify({ layers: [{ id: "a", type: "fill", filter: ["has", "name"] }] }),
+      ]);
       await givePermission(testDb, readers.id, layer.id, ["read"], NAMED);
 
       const usage = await call("GET", fields("/name/usage"));
@@ -447,6 +451,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
         styles: [{ id: style.id, name: "By name" }],
         maps: [mine, shared].sort((a, b) => (a.title < b.title ? -1 : 1)),
         otherMaps: 1,
+        mapStyles: 1,
         rowRules: 1,
         settings: ["fields", "search", "time", "featureId"],
       });

@@ -1189,7 +1189,7 @@
                         ],
                         "additionalProperties": {}
                       },
-                      "description": "The basemap's layers, then Karta's, named `karta:<layer slug>:<style layer id>`."
+                      "description": "The basemap's layers, then Karta's, named `karta:<layer slug>:<style layer id>`; on a map, some of these may be below the basemap's names or buildings (D-205)."
                     },
                     "sprite": {
                       "description": "The basemap's sprite, then one `karta-<slug>` entry per sprite set.",
@@ -2047,7 +2047,7 @@
           "Styles"
         ],
         "summary": "A map's style, ready to load",
-        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\nA layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
+        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\nA layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.\n\nWhat the map changes in its own basemap, and its globe, sky, light and terrain (D-205), are in the document.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
         "parameters": [
           {
             "name": "slug",
@@ -2065,6 +2065,19 @@
             "description": "A basemap id, or `none` for no basemap. By default: see the route.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "plain",
+            "in": "query",
+            "required": false,
+            "description": "`true` leaves out what the map changes in its basemap, and its scene (D-205): for an editor that shows changes of its own.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -2128,7 +2141,7 @@
                         ],
                         "additionalProperties": {}
                       },
-                      "description": "The basemap's layers, then Karta's, named `karta:<layer slug>:<style layer id>`."
+                      "description": "The basemap's layers, then Karta's, named `karta:<layer slug>:<style layer id>`; on a map, some of these may be below the basemap's names or buildings (D-205)."
                     },
                     "sprite": {
                       "description": "The basemap's sprite, then one `karta-<slug>` entry per sprite set.",
@@ -4204,6 +4217,196 @@
                               "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
                               "type": "string",
                               "maxLength": 50000
+                            },
+                            "basemap": {
+                              "description": "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
+                              "type": "object",
+                              "properties": {
+                                "groups": {
+                                  "type": "object",
+                                  "properties": {
+                                    "land": {
+                                      "type": "object",
+                                      "properties": {
+                                        "color": {
+                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        },
+                                        "hidden": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    "water": {
+                                      "type": "object",
+                                      "properties": {
+                                        "color": {
+                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        },
+                                        "hidden": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    "roads": {
+                                      "type": "object",
+                                      "properties": {
+                                        "color": {
+                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        },
+                                        "hidden": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    "buildings": {
+                                      "type": "object",
+                                      "properties": {
+                                        "color": {
+                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        },
+                                        "hidden": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    "borders": {
+                                      "type": "object",
+                                      "properties": {
+                                        "color": {
+                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        },
+                                        "hidden": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    "names": {
+                                      "type": "object",
+                                      "properties": {
+                                        "color": {
+                                          "description": "What is lighter or darker than the rest of the group stays so.",
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        },
+                                        "hidden": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "picture": {
+                                  "description": "For a basemap of pictures; 0 is as it comes.",
+                                  "type": "object",
+                                  "properties": {
+                                    "brightness": {
+                                      "type": "integer",
+                                      "minimum": -100,
+                                      "maximum": 100
+                                    },
+                                    "contrast": {
+                                      "type": "integer",
+                                      "minimum": -100,
+                                      "maximum": 100
+                                    },
+                                    "saturation": {
+                                      "type": "integer",
+                                      "minimum": -100,
+                                      "maximum": 100
+                                    },
+                                    "hue": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 360
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "scene": {
+                              "description": "Globe, sky, light and 3D terrain (D-205).",
+                              "type": "object",
+                              "properties": {
+                                "globe": {
+                                  "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
+                                  "type": "boolean"
+                                },
+                                "sky": {
+                                  "description": "Seen when the map is tilted, and around the globe.",
+                                  "type": "object",
+                                  "properties": {
+                                    "color": {
+                                      "type": "string",
+                                      "pattern": "^#[0-9a-f]{6}$"
+                                    },
+                                    "horizon": {
+                                      "type": "string",
+                                      "pattern": "^#[0-9a-f]{6}$"
+                                    },
+                                    "haze": {
+                                      "description": "How much the distance fades into the horizon, in percent.",
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 100
+                                    }
+                                  }
+                                },
+                                "light": {
+                                  "description": "On buildings and other raised shapes.",
+                                  "type": "object",
+                                  "properties": {
+                                    "direction": {
+                                      "description": "Where it comes from, in degrees from north, clockwise.",
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 360
+                                    },
+                                    "height": {
+                                      "description": "Degrees above the horizon.",
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 90
+                                    },
+                                    "strength": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 100
+                                    },
+                                    "color": {
+                                      "type": "string",
+                                      "pattern": "^#[0-9a-f]{6}$"
+                                    }
+                                  }
+                                },
+                                "terrain": {
+                                  "type": "object",
+                                  "properties": {
+                                    "layer": {
+                                      "type": "string",
+                                      "maxLength": 100,
+                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                    },
+                                    "exaggeration": {
+                                      "type": "number",
+                                      "minimum": 0.1,
+                                      "maximum": 10
+                                    }
+                                  },
+                                  "required": [
+                                    "layer"
+                                  ]
+                                }
+                              }
                             },
                             "views": {
                               "maxItems": 50,

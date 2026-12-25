@@ -109,6 +109,10 @@ const UsageJson = z.strictObject({
     .array(z.strictObject({ id: Uuid, title: z.string() }))
     .meta({ description: "Maps whose filter on the layer names it, that the caller can open." }),
   otherMaps: z.number().int().meta({ description: "How many more, that the caller can't open." }),
+  mapStyles: z.number().int().meta({
+    description:
+      "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't.",
+  }),
   rowRules: z.number().int().meta({ description: "How many row rules name it." }),
   settings: z.array(z.enum(USAGE_SETTINGS)).meta({
     description:

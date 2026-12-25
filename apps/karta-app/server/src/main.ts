@@ -202,7 +202,7 @@ async function main(): Promise<void> {
   // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
-  const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
+  const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapDrafts = createMapDraftService(db, maps);
   const mapImages = createMapImageService(db, storage, maps, { userStorageMaxBytes });
   const teams = createTeamService(db);

@@ -63,6 +63,7 @@ The website and the admin panel should look like the same product: same colours,
 - With each release: add it to `docs/project/changelog.md`, and check the roadmap, the concepts and the landing page against the product's `CHANGELOG.md`.
 - Written on 25 December 2026, for `main` before 0.6.0: all documentation pages. They describe features that 0.5.0 does not have (photos and PDFs, editing registered tables, GitHub sign-in, personal teams, storage limits, the background role), so do not deploy them before that release. Compared again with `main` at `94592c4`, the last code change before the release: every button and tab the guides name is in the panel's code.
 - Taken on 25 December 2026, from 0.6.0 with sample data from Natural Earth: the screenshots. After 0.7.0: those of the map editor and the map viewer. Take the others again when their page changes.
+- Written on 25 December 2026, for 0.7.0: `guides/design-a-map.md` and changes in `guides/build-a-map.md`. Do not deploy them before that release.
 - Test every command in a guide against a clean checkout before publishing it. The first start is the part that breaks most easily: `create-token.sh` must run before `karta-app` starts, and Hatchet refuses an admin password without a capital letter or longer than 64 characters.
 
 At each step, report what you checked and what you did not.

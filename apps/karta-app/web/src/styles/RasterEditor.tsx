@@ -263,48 +263,17 @@ export function RasterStyleEditor({
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
         )}
-        {mode === "visual" ? (
-          !spec ? (
-            <Alert tone="info">Fix the JSON to use the controls.</Alert>
-          ) : dem ? (
-            <ReliefControls spec={spec} context={dem} disabled={!canManage} onChange={edit} />
-          ) : rasterIndex(spec) === -1 ? (
-            <Alert tone="info">This style has no raster layer. Add one in the JSON mode.</Alert>
-          ) : (
-            <RasterControls
-              spec={spec}
-              disabled={!canManage}
-              onChange={(property, value) => edit(setRasterPaint(spec, property, value))}
-            />
-          )
-        ) : (
-          <JsonEditor
-            text={text}
-            error={parsed.ok ? null : parsed.error}
-            disabled={!canManage}
-            visual={false}
-            help={
-              dem ? (
-                <>
-                  <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre{" "}
-                  <span className="font-mono">color-relief</span> and{" "}
-                  <span className="font-mono">hillshade</span> layers without{" "}
-                  <span className="font-mono">source</span>. The server checks them when you save.
-                </>
-              ) : (
-                <>
-                  <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre raster
-                  style layers without <span className="font-mono">source</span>. The server checks
-                  them when you save.
-                </>
-              )
-            }
-            onChange={(next) => {
-              setSaveError(null);
-              setText(next);
-            }}
-          />
-        )}
+        <RasterStyleFields
+          mode={mode}
+          text={text}
+          parsed={parsed}
+          dem={dem}
+          disabled={!canManage}
+          onChange={(next) => {
+            setSaveError(null);
+            setText(next);
+          }}
+        />
         <LegendSection
           layers={preview}
           valueStep={dem?.encoding?.scale}
@@ -317,6 +286,66 @@ export function RasterStyleEditor({
       </EditorFrame>
       {leaveDialog}
     </>
+  );
+}
+
+/** The controls of a raster layer's style, or its JSON. */
+export function RasterStyleFields({
+  mode,
+  text,
+  parsed,
+  dem,
+  disabled,
+  onChange,
+}: {
+  mode: Mode;
+  text: string;
+  /** What `text` says. */
+  parsed: ReturnType<typeof parseSpec>;
+  dem?: ReliefContext | undefined;
+  disabled: boolean;
+  onChange: (text: string) => void;
+}) {
+  const spec = parsed.ok ? parsed.spec : null;
+  const edit = (next: StyleSpec) => onChange(prettyJson(next));
+  return mode === "visual" ? (
+    !spec ? (
+      <Alert tone="info">Fix the JSON to use the controls.</Alert>
+    ) : dem ? (
+      <ReliefControls spec={spec} context={dem} disabled={disabled} onChange={edit} />
+    ) : rasterIndex(spec) === -1 ? (
+      <Alert tone="info">This style has no raster layer. Add one in the JSON mode.</Alert>
+    ) : (
+      <RasterControls
+        spec={spec}
+        disabled={disabled}
+        onChange={(property, value) => edit(setRasterPaint(spec, property, value))}
+      />
+    )
+  ) : (
+    <JsonEditor
+      text={text}
+      error={parsed.ok ? null : parsed.error}
+      disabled={disabled}
+      visual={false}
+      help={
+        dem ? (
+          <>
+            <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre{" "}
+            <span className="font-mono">color-relief</span> and{" "}
+            <span className="font-mono">hillshade</span> layers without{" "}
+            <span className="font-mono">source</span>. The server checks them when you save.
+          </>
+        ) : (
+          <>
+            <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre raster style
+            layers without <span className="font-mono">source</span>. The server checks them when
+            you save.
+          </>
+        )
+      }
+      onChange={onChange}
+    />
   );
 }
 

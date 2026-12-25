@@ -148,15 +148,19 @@ describe("buildOverlay", () => {
 });
 
 function fakeMap(layerIds: string[], sources: Record<string, unknown>) {
-  const state = { layers: layerIds.map((id) => ({ id })), sources: { ...sources } };
+  const state = {
+    layers: layerIds.map((id) => ({ id, type: id === "labels" ? "symbol" : "fill" })),
+    sources: { ...sources },
+  };
   return {
     state,
     getStyle: () => ({ layers: [...state.layers], sources: { ...state.sources } }),
     removeLayer: vi.fn((id: string) => {
       state.layers = state.layers.filter((layer) => layer.id !== id);
     }),
-    addLayer: vi.fn((layer: { id: string }) => {
-      state.layers.push({ id: layer.id });
+    addLayer: vi.fn((layer: { id: string }, before?: string) => {
+      const at = state.layers.findIndex((item) => item.id === before);
+      state.layers.splice(at === -1 ? state.layers.length : at, 0, { id: layer.id, type: "line" });
     }),
     removeSource: vi.fn((id: string) => {
       delete state.sources[id];
@@ -193,6 +197,22 @@ describe("applyOverlay", () => {
       "basemap",
       "karta:parks",
       "karta:roads",
+    ]);
+  });
+
+  it("draws the map's own style of a layer, under the basemap's names", () => {
+    const map = fakeMap(["background", "labels"], {});
+    const own = { layers: [{ id: "dots", type: "circle" }] };
+    const overlay = buildOverlay(
+      [input({ slug: "parks", style: own, below: "names" }), input({ slug: "roads" })],
+      SOURCES,
+    );
+    applyOverlay(map, overlay);
+    expect(map.state.layers.map((layer) => layer.id)).toEqual([
+      "background",
+      "karta:parks:dots",
+      "labels",
+      "karta:roads:line",
     ]);
   });
 

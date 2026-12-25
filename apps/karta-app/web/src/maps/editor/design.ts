@@ -160,7 +160,7 @@ export function addPanel(
 }
 
 /** An undefined value takes the setting off, so that a design holds no more than was set. */
-function merge<T extends object>(item: T, change: Partial<Record<string, unknown>>): T {
+export function merge<T extends object>(item: T, change: Partial<Record<string, unknown>>): T {
   return Object.fromEntries(
     Object.entries({ ...item, ...change }).filter(([, value]) => value !== undefined),
   ) as T;

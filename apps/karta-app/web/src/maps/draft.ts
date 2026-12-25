@@ -198,7 +198,8 @@ export function basemapParam(
   return draft.basemapId ?? defaultBasemapId ?? null;
 }
 
+/** Without the map's changes to its basemap and scene (D-205), which the canvas makes itself. */
 export function mapStyleUrl(slug: string, basemap: string | null): string {
-  const path = `/pub/maps/${encodeURIComponent(slug)}/style.json`;
-  return basemap === null ? path : `${path}?basemap=${encodeURIComponent(basemap)}`;
+  const path = `/pub/maps/${encodeURIComponent(slug)}/style.json?plain=true`;
+  return basemap === null ? path : `${path}&basemap=${encodeURIComponent(basemap)}`;
 }

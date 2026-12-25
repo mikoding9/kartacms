@@ -325,6 +325,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       snapshot,
       basemap,
       query: credentialQuery(new URL(c.req.url), map.slug),
+      plain: c.req.query("plain") === "true",
     });
     // Then the same for everyone who may read it (D-071, D-170).
     const varies = layers.some((l) => attachmentsVary(l));
@@ -733,7 +734,14 @@ const LayerStyleQuery = z.object({
 });
 
 /** `GET /pub/maps/:slug/style.json`. */
-const MapStyleQuery = z.object({ basemap: basemapParam, api_key: apiKeyParam });
+const MapStyleQuery = z.object({
+  basemap: basemapParam,
+  plain: z.enum(["true", "false"]).optional().meta({
+    description:
+      "`true` leaves out what the map changes in its basemap, and its scene (D-205): for an editor that shows changes of its own.",
+  }),
+  api_key: apiKeyParam,
+});
 
 /** The tile, TileJSON and file routes of a layer. */
 const LayerQuery = z.object({ map: mapParam, api_key: apiKeyParam });
@@ -744,7 +752,7 @@ const styleFields = {
   name: z.string(),
   sources: z.record(z.string(), z.looseObject({ type: z.string() })),
   layers: z.array(z.looseObject({ id: z.string(), type: z.string() })).meta({
-    description: `The basemap's layers, then ${APP_NAME}'s, named \`karta:<layer slug>:<style layer id>\`.`,
+    description: `The basemap's layers, then ${APP_NAME}'s, named \`karta:<layer slug>:<style layer id>\`; on a map, some of these may be below the basemap's names or buildings (D-205).`,
   }),
   sprite: z
     .union([z.string(), z.array(z.strictObject({ id: z.string(), url: z.string() }))])
@@ -1155,6 +1163,8 @@ export const pubDocs: RouteDoc[] = [
       "A public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.",
       "",
       "A layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.",
+      "",
+      "What the map changes in its own basemap, and its globe, sky, light and terrain (D-205), are in the document.",
       "",
       "`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
     ].join("\n"),

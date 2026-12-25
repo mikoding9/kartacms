@@ -28,6 +28,8 @@ const SAVED: MapDraft = {
           groupId: "g",
           filter: null,
           interaction: null,
+          style: null,
+          below: null,
         },
       ],
     },
@@ -89,6 +91,19 @@ describe("useServerDraft (D-207)", () => {
     rerender({ draft: SAVED, saved: SAVED });
     await wait(KEEP_MS);
     expect(puts()[1]).toEqual({ version: 1, baseRevision: 3, doc: null });
+  });
+
+  it("goes on writing after a change that was taken back at once", async () => {
+    const { result, rerender } = setup();
+    await wait(0);
+    rerender({ draft: titled("A"), saved: SAVED });
+    rerender({ draft: SAVED, saved: SAVED });
+    await wait(KEEP_MS);
+    expect(puts()).toEqual([]);
+    expect(result.current.state).toBe("kept");
+    rerender({ draft: titled("B"), saved: SAVED });
+    await wait(KEEP_MS);
+    expect(puts()).toMatchObject([{ doc: { title: "B" } }]);
   });
 
   it("sends one at a time, and what came meanwhile right after", async () => {

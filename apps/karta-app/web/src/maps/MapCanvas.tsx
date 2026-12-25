@@ -20,6 +20,8 @@
  * - `captureThumbnail` copies one frame inside its `render` event (map/thumbnail.ts),
  *   so the map does not need `preserveDrawingBuffer`.
  */
+import type { BasemapLook, MapScene } from "@karta/job-types/map-page";
+import { TERRAIN_SOURCE } from "@karta/job-types/map-scene";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   AttributionControl,
@@ -39,10 +41,12 @@ import type { MapView, StyleLayer } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
 import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
+import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { captureMap } from "../map/thumbnail.ts";
 import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "../map/tileToken.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { Alert, Spinner } from "../ui/index.tsx";
+import { applyBasemapLook, applyScene, type PlainStyle, plainStyle } from "./canvasScene.ts";
 import { type Extent, viewFromCamera } from "./draft.ts";
 import {
   applyOverlay,
@@ -114,7 +118,15 @@ export function MapCanvas({
   onMapReady,
   onStartingStyle,
   inspect,
+  basemapLook,
+  scene,
+  terrain = null,
 }: {
+  /** What the draft changes in the basemap, and its scene (D-205). */
+  basemapLook?: BasemapLook | undefined;
+  scene?: MapScene | undefined;
+  /** The elevation layer that the ground's heights come from. */
+  terrain?: { slug: string; exaggeration: number } | null;
   styleUrl: string;
   /** For the region's name. */
   title: string;
@@ -144,6 +156,8 @@ export function MapCanvas({
   const [basemapUnavailable, setBasemapUnavailable] = useState(false);
   /** Bumped on each style load, so the overlay is applied again. */
   const [styleGeneration, setStyleGeneration] = useState(0);
+  /** The loaded style as it came, and how its basemap is drawn now. */
+  const plainRef = useRef<PlainStyle | null>(null);
   /** kartaCMS sources seen in loaded styles and fetched layer documents. */
   const [sources, setSources] = useState<Record<string, SourceSpec>>({});
   const [docs, setDocs] = useState<Record<string, LayerDoc | "pending">>({});
@@ -183,6 +197,8 @@ export function MapCanvas({
 
     const setStyle = (url: string) => {
       state.styleLoaded = false;
+      // Nothing can be changed in a style that is still loading.
+      plainRef.current = null;
       setStatus({ kind: "loading" });
       map.setStyle(url, { diff: false });
     };
@@ -210,6 +226,7 @@ export function MapCanvas({
       state.camera = null;
       const style = map.getStyle();
       const metadata = style?.metadata as Record<string, unknown> | undefined;
+      plainRef.current = style ? plainStyle(style) : null;
       setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
       const found: Record<string, SourceSpec> = {};
       for (const [id, source] of Object.entries(style?.sources ?? {})) {
@@ -396,10 +413,33 @@ export function MapCanvas({
           ? { ...layer, fallback: doc.layers }
           : layer;
       });
-      applyOverlay(map, buildOverlay(inputs, sources));
+      const overlay = buildOverlay(inputs, sources);
+      const heights = terrain ? sources[sourceIdOf(terrain.slug)] : undefined;
+      const now = map.getTerrain();
+      if (heights?.type === "raster-dem") overlay.sources[TERRAIN_SOURCE] = heights;
+      // Its source can't be taken away while the ground stands on it.
+      else if (now) map.setTerrain(null);
+      applyOverlay(map, overlay);
+      if (terrain && heights?.type === "raster-dem") {
+        const { exaggeration } = terrain;
+        if (now?.source !== TERRAIN_SOURCE || now.exaggeration !== exaggeration) {
+          map.setTerrain({ source: TERRAIN_SOURCE, exaggeration });
+        }
+        redrawTerrain(map);
+      }
     }, OVERLAY_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [overlayReady, layers, docs, sources, status.kind, styleGeneration]);
+  }, [overlayReady, layers, docs, sources, status.kind, styleGeneration, terrain]);
+
+  // The basemap's colours and the scene, changed in place.
+  useEffect(() => {
+    const map = mapRef.current;
+    const plain = plainRef.current;
+    if (!map || !plain || styleGeneration === 0 || status.kind !== "ready") return;
+    applyBasemapLook(map, plain, basemapLook);
+    applyScene(map, plain, scene);
+    redrawTerrain(map);
+  }, [basemapLook, scene, status.kind, styleGeneration]);
 
   let overlay: ReactNode = null;
   if (status.kind === "error") {

@@ -18,8 +18,10 @@ import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "reac
 import { LuBraces, LuPalette } from "react-icons/lu";
 import { ApiError } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
+import type { FieldView } from "../fields/format.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { readLegendSettings } from "../legend/derive.ts";
+import type { GetImage } from "../legend/icon.ts";
 import type { LegendSettings } from "../legend/types.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import { Alert, Button, ConfirmDialog, Field, Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
@@ -70,7 +72,7 @@ interface Draft {
 const otherMetadata = (spec: StyleSpec) => withoutModel(spec).metadata;
 
 export function initialDraft(
-  style: Style,
+  style: Pick<Style, "spec">,
   family: GeometryFamily,
   mode?: Mode,
   sourceLayers?: string[],
@@ -110,7 +112,7 @@ function onlyLegendEdited(draft: Draft, edited: StyleSpec): boolean {
 /** The spec a draft saves as, which source it comes from, or the JSON's problem. */
 export function draftSpec(
   draft: Draft,
-  style: Style,
+  style: Pick<Style, "spec">,
   family: GeometryFamily,
   sourceLayers?: string[],
 ): { source: "visual" | "json"; spec: StyleSpec } | { source: "json"; error: string } {
@@ -145,75 +147,39 @@ export function withDraftLegend(
   return { ...draft, jsonText: prettyJson(withLegend(parsed.spec, settings)), edited: true };
 }
 
-export function StyleEditor({
-  layer,
+/** The draft of a style while it is edited, visually or as JSON. */
+export function useStyleDraft({
   style,
   family,
-  canManage,
-  onSaved,
-  onDirtyChange,
   sourceLayers,
-  menu,
+  onEdit,
 }: {
-  layer: Layer;
-  style: Style;
+  /** The style as it is stored. */
+  style: Pick<Style, "spec">;
   family: GeometryFamily;
-  canManage: boolean;
-  /** The style's "⋯" menu, shown in the toolbar. */
-  menu?: ReactNode;
-  /** A remote vector layer's source layers (D-095); undefined for other layers. */
   sourceLayers?: string[] | undefined;
-  onSaved: (style: Style) => void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onEdit?: (() => void) | undefined;
 }) {
-  const [saved, setSaved] = useState(style);
   const [draft, setDraft] = useState<Draft>(() =>
     initialDraft(style, family, undefined, sourceLayers),
   );
-  const [fonts, setFonts] = useState<string[] | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<{ title: string; message: string } | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [confirmJsonOnly, setConfirmJsonOnly] = useState(false);
-
-  const result = draftSpec(draft, saved, family, sourceLayers);
+  const result = draftSpec(draft, style, family, sourceLayers);
   const candidate = "spec" in result ? result.spec : null;
-  const dirty =
-    draft.edited && (candidate === null || canonicalJson(candidate) !== canonicalJson(saved.spec));
-  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty);
-
-  const stored = useSavedStyle({
-    style,
-    saved,
-    dirty,
-    setSaved,
-    show: (next) => {
-      setSaved(next);
-      setDraft(initialDraft(next, family, draft.mode, sourceLayers));
-      setSaveError(null);
-      setSwitchError(null);
-    },
-    onSaved,
-  });
-
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // The preview: the draft's layers, or the last ones that parsed.
   const candidateKey = candidate ? canonicalJson(candidate.layers) : null;
-  const [preview, setPreview] = useState<StyleLayer[]>(saved.spec.layers);
+  const [preview, setPreview] = useState<StyleLayer[]>(style.spec.layers);
   // biome-ignore lint/correctness/useExhaustiveDependencies: candidateKey stands for candidate's layers.
   useEffect(() => {
     if (candidate) setPreview(candidate.layers);
   }, [candidateKey]);
 
   // The legend reads the draft's metadata at once, or the last that parsed.
-  const lastSpec = useRef(saved.spec);
+  const lastSpec = useRef(style.spec);
   if (candidate) lastSpec.current = candidate;
   const legendSettings = readLegendSettings(lastSpec.current.metadata?.[LEGEND_KEY]);
-  const [map, setMap] = useState<MapLibreMap | null>(null);
-  const getImage = useMapImages(map);
 
-  const storedIsVisual = readModel(saved.spec.metadata) !== null;
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
   const parsed = useMemo(
     () => parseSpec(draft.jsonText, { sourceLayers }),
@@ -221,7 +187,7 @@ export function StyleEditor({
   );
 
   function update(change: Partial<Draft>) {
-    setSaveError(null);
+    onEdit?.();
     setDraft((current) => ({ ...current, ...change, edited: true }));
   }
 
@@ -281,7 +247,7 @@ export function StyleEditor({
       ? { ...defaultModel(family), sourceLayer: sourceLayers[0] ?? null }
       : defaultModel(family);
     // The JSON's metadata, edited or not: starting over replaces the layers only.
-    const metadata = otherMetadata(parsed.ok ? parsed.spec : saved.spec);
+    const metadata = otherMetadata(parsed.ok ? parsed.spec : style.spec);
     const text = prettyJson(modelToSpec(model, family, metadata));
     update({
       model,
@@ -294,10 +260,173 @@ export function StyleEditor({
     });
   }
 
+  return {
+    draft,
+    result,
+    candidate,
+    preview,
+    parsed,
+    legendSettings,
+    switchError,
+    switchTo,
+    startVisual,
+    update,
+    /** Starts over from a stored style, in the same mode. */
+    load(next: Pick<Style, "spec">) {
+      setDraft(initialDraft(next, family, draft.mode, sourceLayers));
+      setSwitchError(null);
+    },
+    changeModel(change: (model: EditorModel) => EditorModel) {
+      onEdit?.();
+      setDraft((current) =>
+        current.model
+          ? { ...current, model: change(current.model), storedLayers: null, edited: true }
+          : current,
+      );
+    },
+    changeLegend(settings: LegendSettings | null) {
+      onEdit?.();
+      setDraft((current) => withDraftLegend(current, settings, sourceLayers));
+    },
+  };
+}
+
+/** The controls of a style, in either mode, and its legend. */
+export function StyleControls({
+  editing,
+  layer,
+  family,
+  sourceLayers,
+  fonts,
+  fields,
+  getImage,
+  disabled,
+  visual,
+}: {
+  editing: ReturnType<typeof useStyleDraft>;
+  layer: Layer;
+  family: GeometryFamily;
+  sourceLayers?: string[] | undefined;
+  fonts: string[];
+  fields: FieldView[];
+  getImage: GetImage;
+  disabled: boolean;
+  /** The stored style has visual settings, which JSON edits would remove. */
+  visual: boolean;
+}) {
+  const { draft, candidate, parsed } = editing;
+  return (
+    <>
+      {editing.switchError && <Alert>{editing.switchError}</Alert>}
+      {draft.mode === "visual" ? (
+        draft.model ? (
+          <>
+            {draft.inferred && draft.storedLayers && (
+              <Alert tone="info">
+                This style has no visual settings yet; they were read from its layers. Saving from
+                the visual editor rewrites the layers.
+              </Alert>
+            )}
+            <VisualEditor
+              layer={layer}
+              sourceLayers={sourceLayers}
+              family={family}
+              model={draft.model}
+              fonts={fonts}
+              disabled={disabled}
+              onChange={editing.changeModel}
+            />
+          </>
+        ) : (
+          <JsonOnlyNotice
+            spec={candidate ?? { layers: editing.preview }}
+            canManage={!disabled}
+            onStart={editing.startVisual}
+          />
+        )
+      ) : (
+        <JsonEditor
+          text={draft.jsonText}
+          ownSourceLayer={sourceLayers !== undefined}
+          error={parsed.ok ? null : parsed.error}
+          disabled={disabled}
+          visual={draft.model !== null || visual}
+          onChange={(jsonText) => editing.update({ jsonText })}
+        />
+      )}
+      <LegendSection
+        layers={editing.preview}
+        settings={editing.legendSettings}
+        fields={fields}
+        getImage={getImage}
+        disabled={disabled || candidate === null}
+        note={!disabled && candidate === null ? "Fix the JSON to change the legend." : undefined}
+        onChange={editing.changeLegend}
+      />
+    </>
+  );
+}
+
+export function StyleEditor({
+  layer,
+  style,
+  family,
+  canManage,
+  onSaved,
+  onDirtyChange,
+  sourceLayers,
+  menu,
+}: {
+  layer: Layer;
+  style: Style;
+  family: GeometryFamily;
+  canManage: boolean;
+  /** The style's "⋯" menu, shown in the toolbar. */
+  menu?: ReactNode;
+  /** A remote vector layer's source layers (D-095); undefined for other layers. */
+  sourceLayers?: string[] | undefined;
+  onSaved: (style: Style) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const [saved, setSaved] = useState(style);
+  const [fonts, setFonts] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<{ title: string; message: string } | null>(null);
+  const [confirmJsonOnly, setConfirmJsonOnly] = useState(false);
+
+  const editing = useStyleDraft({
+    style: saved,
+    family,
+    sourceLayers,
+    onEdit: () => setSaveError(null),
+  });
+  const { draft, result, candidate } = editing;
+  const dirty =
+    draft.edited && (candidate === null || canonicalJson(candidate) !== canonicalJson(saved.spec));
+  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty);
+
+  const stored = useSavedStyle({
+    style,
+    saved,
+    dirty,
+    setSaved,
+    show: (next) => {
+      setSaved(next);
+      editing.load(next);
+      setSaveError(null);
+    },
+    onSaved,
+  });
+
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+
+  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const getImage = useMapImages(map);
+
+  const storedIsVisual = readModel(saved.spec.metadata) !== null;
   function discard() {
-    setDraft(initialDraft(saved, family, draft.mode, sourceLayers));
+    editing.load(saved);
     setSaveError(null);
-    setSwitchError(null);
   }
 
   async function save() {
@@ -308,7 +437,7 @@ export function StyleEditor({
     try {
       const response = await stored.save(candidate);
       setSaved(response.style);
-      setDraft(initialDraft(response.style, family, draft.mode, sourceLayers));
+      editing.load(response.style);
       toast.success("Saved. Maps using this style pick it up within a minute.");
       onSaved(response.style);
     } catch (error) {
@@ -342,7 +471,7 @@ export function StyleEditor({
         modeSwitch={
           <ModeSwitch
             current={draft.mode}
-            onSelect={switchTo}
+            onSelect={editing.switchTo}
             visualIcon={<LuPalette className="size-4" aria-hidden />}
           />
         }
@@ -368,7 +497,7 @@ export function StyleEditor({
           <LayerMap
             slug={layer.slug}
             styleId={saved.id}
-            previewLayers={preview}
+            previewLayers={editing.preview}
             fields={fields}
             popupTitle={layer.popupTitle ?? null}
             onMapReady={setMap}
@@ -387,71 +516,21 @@ export function StyleEditor({
         mapNote="The preview shows unsaved changes; other clients see the saved style."
       >
         {stored.notice}
-        {switchError && <Alert>{switchError}</Alert>}
         {saveError && (
           <Alert title={saveError.title}>
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
         )}
-        {draft.mode === "visual" ? (
-          draft.model ? (
-            <>
-              {draft.inferred && draft.storedLayers && (
-                <Alert tone="info">
-                  This style has no visual settings yet; they were read from its layers. Saving from
-                  the visual editor rewrites the layers.
-                </Alert>
-              )}
-              <VisualEditor
-                layer={layer}
-                sourceLayers={sourceLayers}
-                family={family}
-                model={draft.model}
-                fonts={fontList}
-                disabled={!canManage}
-                onChange={(change) => {
-                  setSaveError(null);
-                  setDraft((current) =>
-                    current.model
-                      ? {
-                          ...current,
-                          model: change(current.model),
-                          storedLayers: null,
-                          edited: true,
-                        }
-                      : current,
-                  );
-                }}
-              />
-            </>
-          ) : (
-            <JsonOnlyNotice
-              spec={candidate ?? saved.spec}
-              canManage={canManage}
-              onStart={startVisual}
-            />
-          )
-        ) : (
-          <JsonEditor
-            text={draft.jsonText}
-            ownSourceLayer={sourceLayers !== undefined}
-            error={parsed.ok ? null : parsed.error}
-            disabled={!canManage}
-            visual={draft.model !== null || storedIsVisual}
-            onChange={(jsonText) => update({ jsonText })}
-          />
-        )}
-        <LegendSection
-          layers={preview}
-          settings={legendSettings}
+        <StyleControls
+          editing={editing}
+          layer={layer}
+          family={family}
+          sourceLayers={sourceLayers}
+          fonts={fontList}
           fields={fields}
           getImage={getImage}
-          disabled={!canManage || candidate === null}
-          note={canManage && candidate === null ? "Fix the JSON to change the legend." : undefined}
-          onChange={(settings) => {
-            setSaveError(null);
-            setDraft((current) => withDraftLegend(current, settings, sourceLayers));
-          }}
+          disabled={!canManage}
+          visual={storedIsVisual}
         />
       </EditorFrame>
 

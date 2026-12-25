@@ -24,6 +24,8 @@ vi.mock("maplibre-gl", () => {
     getZoom = vi.fn(() => 10);
     jumpTo = vi.fn();
     setMinZoom = vi.fn();
+    setMaxPitch = vi.fn();
+    getTerrain = vi.fn(() => null);
     setMaxZoom = vi.fn();
     setMaxBounds = vi.fn();
     getImage = vi.fn((): unknown => undefined);

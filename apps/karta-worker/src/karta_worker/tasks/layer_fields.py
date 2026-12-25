@@ -574,26 +574,29 @@ class _LayerFields:
     def _rename_in_maps(self, conn: psycopg.Connection[Any]) -> None:
         # Saving a map takes a lock on the layer, so none is missed.
         rows = conn.execute(
-            "SELECT map_id, filter, interaction FROM karta.map_layers WHERE layer_id = %s "
-            "AND (filter IS NOT NULL OR interaction IS NOT NULL) ORDER BY map_id",
+            "SELECT map_id, filter, interaction, style FROM karta.map_layers "
+            "WHERE layer_id = %s AND coalesce(filter, interaction, style) IS NOT NULL "
+            "ORDER BY map_id",
             (self.layer_id,),
         ).fetchall()
         for row in rows:
             renamed = rename_in_rule(row["filter"], self.name, self.new_name)
             texts = rename_in_interaction(row["interaction"], self.name, self.new_name)
-            if (renamed, texts) == (row["filter"], row["interaction"]):
+            style = row["style"] and rename_in_style(row["style"], self.name, self.new_name)
+            if (renamed, texts, style) == (row["filter"], row["interaction"], row["style"]):
                 continue
             # The map first, as saving a map does. Its new revision tells an open editor
-            # that the filter or the text it holds is no longer the map's.
+            # that what it holds is no longer the map's.
             conn.execute(
                 "UPDATE karta.maps SET revision = revision + 1 WHERE id = %s", (row["map_id"],)
             )
             conn.execute(
-                "UPDATE karta.map_layers SET filter = %s::jsonb, interaction = %s::jsonb "
-                "WHERE map_id = %s AND layer_id = %s",
+                "UPDATE karta.map_layers SET filter = %s::jsonb, interaction = %s::jsonb, "
+                "style = %s::jsonb WHERE map_id = %s AND layer_id = %s",
                 (
                     None if renamed is None else _json(renamed),
                     None if texts is None else _json(texts),
+                    None if style is None else _json(style),
                     row["map_id"],
                     self.layer_id,
                 ),

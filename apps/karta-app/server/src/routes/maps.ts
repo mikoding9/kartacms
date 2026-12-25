@@ -4,6 +4,7 @@ import {
   MapDesignSchema,
 } from "@karta/job-types/map-design";
 import { safeAddress } from "@karta/job-types/map-page";
+import { BELOW } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -30,6 +31,7 @@ import {
 } from "../maps/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RowRuleJson } from "./layers.js";
 
 /** Web Mercator's latitude limit, as the contract rounds it. */
@@ -78,6 +80,15 @@ const MapLayer = z.object({
   interaction: LayerInteractionSchema.nullable().optional().meta({
     description:
       "What a click on its features and the pointer over them do (D-206); null or absent: a popup with the fields.",
+  }),
+  // Checked with the layer by the service (invalid_style).
+  style: LayerStyleSpec.nullable().optional().meta({
+    description:
+      "A style of this map alone (D-205), like a layer style's `spec`, instead of `styleId`; null or absent for none. The layer and its other maps stay as they are.",
+  }),
+  below: z.enum(BELOW).nullable().optional().meta({
+    description:
+      "Draws the layer under the names or the buildings of a vector basemap (D-205); null or absent: above all of it.",
   }),
 });
 
@@ -439,6 +450,13 @@ export const MapLayerSchema = named(
     interaction: LayerInteractionSchema.nullable().meta({
       description:
         "What a click on its features and the pointer over them do (D-206); null: a popup with the fields.",
+    }),
+    style: LayerStyleSpec.nullable().meta({
+      description:
+        "A style of this map alone (D-205), drawn instead of `styleId`; null for none, and for a layer hidden from the map's owner.",
+    }),
+    below: z.enum(BELOW).nullable().meta({
+      description: "Under the basemap's names or buildings (D-205); null: above all of it.",
     }),
     filterProblem: z.string().nullable().meta({
       description:

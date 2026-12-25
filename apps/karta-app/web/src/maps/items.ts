@@ -23,10 +23,21 @@ export function itemsFrom(
   groups: readonly MapGroup[],
 ): MapItem[] {
   const items: MapItem[] = [];
-  for (const { layerId, styleId, visible, opacity, groupId, filter, interaction } of [
-    ...layers,
-  ].reverse()) {
-    const layer = { layerId, styleId, visible, opacity, groupId, filter, interaction };
+  for (const given of [...layers].reverse()) {
+    const { layerId, styleId, visible, opacity, groupId, filter, interaction } = given;
+    const { style, below } = given;
+    // Only what is sent: a map's layers hold more.
+    const layer = {
+      layerId,
+      styleId,
+      visible,
+      opacity,
+      groupId,
+      filter,
+      interaction,
+      style,
+      below,
+    };
     const group = groups.find((entry) => entry.id === groupId);
     if (!group) {
       items.push(single(layer));
@@ -246,6 +257,8 @@ export function addLayers(items: readonly MapItem[], layerIds: readonly string[]
         groupId: null,
         filter: null,
         interaction: null,
+        style: null,
+        below: null,
       }),
     );
   return [...added.reverse(), ...items];

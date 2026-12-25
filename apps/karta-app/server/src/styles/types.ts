@@ -3,8 +3,14 @@
  * and kartaCMS layers (D-027, D-028). Implemented in src/styles/assemble.ts and
  * src/styles/basemap-cache.ts.
  */
+import type { BasemapLook, MapScene } from "@karta/job-types/map-design";
 import type { MapFilterExpression } from "@karta/job-types/map-filter";
-import type { SourceSpecification, StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
+import type { Below } from "@karta/job-types/map-scene";
+import type {
+  RasterDEMSourceSpecification,
+  SourceSpecification,
+  StyleSpecification,
+} from "@maplibre/maplibre-gl-style-spec";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 
@@ -35,6 +41,8 @@ export interface StyledLayer {
   opacity?: number | undefined;
   /** The map's display filter (D-175), joined to each style layer's own. */
   filter?: MapFilterExpression | undefined;
+  /** Under the basemap's names or buildings (D-205); absent or null: above all of it. */
+  below?: Below | null | undefined;
 }
 
 /** A saved initial view (D-068). */
@@ -71,8 +79,13 @@ export interface StyleAssets {
 export interface AssembleInput {
   name: string;
   base: BaseStyle;
-  /** Drawn in this order, above the basemap. */
+  /** Drawn in this order, above the basemap unless `below` says otherwise. */
   layers: StyledLayer[];
+  /** What the map changes in its basemap, and its scene (D-205). */
+  basemapLook?: BasemapLook | undefined;
+  scene?: MapScene | undefined;
+  /** The ground's heights, from an elevation layer. */
+  terrain?: { source: RasterDEMSourceSpecification; exaggeration: number } | undefined;
   /** Sprites, glyphs and fonts; omitted, the style gets none of kartaCMS's own. */
   assets?: StyleAssets | undefined;
   /**

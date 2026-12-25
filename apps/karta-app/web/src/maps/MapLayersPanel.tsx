@@ -7,7 +7,9 @@
  * moving it, or with its Group list.
  */
 import { Toggle } from "@base-ui/react/toggle";
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import type { Below } from "@karta/job-types/map-scene";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useState } from "react";
 import {
   LuArrowDown,
   LuArrowUp,
@@ -18,6 +20,7 @@ import {
   LuFilter,
   LuFolderPlus,
   LuGripVertical,
+  LuPalette,
   LuPlus,
   LuSearch,
   LuTrash2,
@@ -44,6 +47,7 @@ import {
   NumberField,
   Select,
   Slider,
+  Spinner,
   Tooltip,
 } from "../ui/index.tsx";
 import { useReorderRows } from "../ui/useReorder.ts";
@@ -72,6 +76,9 @@ import {
 import { LayerFilterDialog } from "./LayerFilterDialog.tsx";
 import { canFilter, filterAttributes, filterProblem } from "./layerFilter.ts";
 import { UNSEEN_LAYER } from "./layerNames.ts";
+import { chooseStyle } from "./overlay.ts";
+
+const MapStyleEditor = lazy(() => import("./editor/MapStyleEditor.tsx"));
 
 /** A longer legend shows this many rows until asked for all, as in the viewer. */
 const LEGEND_ROWS = 12;
@@ -108,8 +115,15 @@ export function MapLayersPanel({
   getImage,
   groupErrors = {},
   filterErrors = {},
+  styleErrors = {},
   disabled = false,
+  basemapHasNames = false,
+  map = null,
 }: {
+  /** A vector basemap: layers can lie under its names and buildings (D-205). */
+  basemapHasNames?: boolean;
+  /** The canvas, for the values and fonts that a style can use. */
+  map?: MapLibreMap | null;
   /** Read-only: Base UI controls are not disabled by a surrounding fieldset (D-140). */
   disabled?: boolean;
   /** Top first. */
@@ -122,7 +136,8 @@ export function MapLayersPanel({
   saveOpens: boolean;
   /** Every layer, for the picker; undefined while loading. */
   allLayers: Layer[] | undefined;
-  onChange: (items: MapItem[]) => void;
+  /** `what` names the setting, to join quick changes into one undo step. */
+  onChange: (items: MapItem[], what?: string) => void;
   onZoomTo: (layerId: string) => void;
   /** The style layers of layers without a style of their own, by slug, once known. */
   startingStyles: Record<string, StyleLayer[]>;
@@ -132,9 +147,13 @@ export function MapLayersPanel({
   groupErrors?: Record<string, string> | undefined;
   /** Why the server refused a layer's filter, by layer id. */
   filterErrors?: Record<string, string>;
+  /** Why it refused a layer's style for this map, by layer id. */
+  styleErrors?: Record<string, string>;
 }) {
   const [picking, setPicking] = useState(false);
   const [filtering, setFiltering] = useState<string | null>(null);
+  /** The layer whose style for this map is being edited (D-205). */
+  const [styling, setStyling] = useState<string | null>(null);
   const groups = allGroups(items);
   const layers = layersOf(items);
   const titleOf = (id: string) => {
@@ -196,7 +215,10 @@ export function MapLayersPanel({
         }}
         onChange={(change) => onChange(updateLayer(items, layerId, change))}
         onFilter={() => setFiltering(layerId)}
+        onStyle={() => setStyling(layerId)}
+        basemapHasNames={basemapHasNames}
         filterError={filterErrors[layerId]}
+        styleError={styleErrors[layerId]}
         onRemove={() => {
           onChange(removeLayer(items, layerId));
           reorder.setAnnouncement(`${titleOf(layerId)} removed from the map.`);
@@ -207,6 +229,30 @@ export function MapLayersPanel({
       />
     );
   };
+
+  const styled = layers.find((layer) => layer.layerId === styling);
+  const styledLayer = allLayers?.find((layer) => layer.id === styling);
+  if (styled?.style && styledLayer) {
+    return (
+      <Suspense fallback={<Spinner label="Loading the style editor" />}>
+        <MapStyleEditor
+          layer={styledLayer}
+          problem={styleErrors[styled.layerId]}
+          spec={styled.style}
+          map={map}
+          getImage={getImage}
+          disabled={disabled}
+          onChange={(style) =>
+            onChange(updateLayer(items, styled.layerId, { style }), `style:${styled.layerId}`)
+          }
+          onClose={() => {
+            reorder.keepFocus(styled.layerId);
+            setStyling(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -438,6 +484,9 @@ function GroupRow({
   );
 }
 
+/** Among the ids of styles, the map's own (D-205). */
+const OWN_STYLE = "own";
+
 function LayerRow({
   layer,
   info,
@@ -451,7 +500,10 @@ function LayerRow({
   onGroup,
   onChange,
   onFilter,
+  onStyle,
+  basemapHasNames,
   filterError,
+  styleError,
   onRemove,
   onZoomTo,
   startingStyle,
@@ -474,8 +526,12 @@ function LayerRow({
   onChange: (change: Partial<Omit<MapLayerInput, "layerId" | "groupId">>) => void;
   /** Opens the filter. */
   onFilter: () => void;
+  /** Opens the map's own style. */
+  onStyle: () => void;
+  basemapHasNames: boolean;
   /** Why the server refused the filter. */
   filterError: string | undefined;
+  styleError: string | undefined;
   onRemove: () => void;
   onZoomTo: () => void;
   startingStyle: StyleLayer[] | undefined;
@@ -495,11 +551,11 @@ function LayerRow({
     onChange({ opacity: Math.min(100, Math.max(0, Math.round(value))) / 100 });
   };
 
-  const { styleId, opacity } = layer;
+  const { styleId, style: own, opacity } = layer;
   const legend = useMemo(() => {
     if (!styles && !error) return null;
-    return draftLegend({ styleId, opacity }, styles, startingStyle, info);
-  }, [styles, error, styleId, opacity, startingStyle, info]);
+    return draftLegend({ styleId, style: own, opacity }, styles, startingStyle, info);
+  }, [styles, error, styleId, own, opacity, startingStyle, info]);
   const conditions =
     layer.filter && info ? conditionCount(layer.filter, filterAttributes(info)) : 0;
   const filterNote = filterError ?? (info && layer.filter && filterProblem(layer.filter, info));
@@ -599,8 +655,17 @@ function LayerRow({
               aria-label={`Style of ${title}`}
               disabled={disabled}
               className="min-w-0 flex-1"
-              value={layer.styleId ?? ""}
-              onValueChange={(next) => onChange({ styleId: next || null })}
+              value={own ? OWN_STYLE : (layer.styleId ?? "")}
+              onValueChange={(next) => {
+                if (next !== OWN_STYLE) return onChange({ styleId: next || null, style: null });
+                // Starts as what the map draws now.
+                const spec =
+                  chooseStyle(styles ?? [], layer.styleId)?.spec ??
+                  (startingStyle && { layers: startingStyle });
+                if (!spec) return;
+                onChange({ style: spec });
+                onStyle();
+              }}
               options={[
                 { value: "", label: defaultStyle ? `Default (${defaultStyle.name})` : "Default" },
                 ...(styles ?? []).map((style) => ({ value: style.id, label: style.name })),
@@ -608,8 +673,21 @@ function LayerRow({
                 ...(layer.styleId && styles && !styles.some((style) => style.id === layer.styleId)
                   ? [{ value: layer.styleId, label: "Unknown style" }]
                   : []),
+                ...(own || styles?.length || startingStyle
+                  ? [{ value: OWN_STYLE, label: "For this map only" }]
+                  : []),
               ]}
             />
+            {own && (
+              <IconButton
+                className="p-1"
+                label={`Edit the style of ${title}`}
+                disabled={disabled}
+                onClick={onStyle}
+              >
+                <LuPalette className="size-4" aria-hidden />
+              </IconButton>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
@@ -637,6 +715,26 @@ function LayerRow({
               %
             </span>
           </div>
+          {(basemapHasNames || layer.below) && (
+            <div className="flex items-center gap-2">
+              <label htmlFor={`${id}-below`} className="w-14 shrink-0 text-xs text-neutral-600">
+                Drawn
+              </label>
+              <Select
+                id={`${id}-below`}
+                aria-label={`Where ${title} is drawn`}
+                disabled={disabled}
+                className="min-w-0 flex-1"
+                value={layer.below ?? ""}
+                onValueChange={(next) => onChange({ below: (next || null) as Below | null })}
+                options={[
+                  { value: "", label: "Above the basemap" },
+                  { value: "names", label: "Under its names" },
+                  { value: "buildings", label: "Under its buildings and names" },
+                ]}
+              />
+            </div>
+          )}
           {groups.length > 0 && (
             <div className="flex items-center gap-2">
               <label htmlFor={`${id}-group`} className="w-14 shrink-0 text-xs text-neutral-600">
@@ -694,6 +792,7 @@ function LayerRow({
               )}
             </div>
           )}
+          {styleError && <p className="text-xs text-red-700">{styleError}</p>}
           {filterNote && (
             <p id={`${id}-filter`} className="text-xs text-red-700">
               {filterNote}

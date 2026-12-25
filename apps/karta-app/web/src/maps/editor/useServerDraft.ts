@@ -144,12 +144,14 @@ export function useServerDraft({
         if (!mounted.current) return;
         setState(elsewhere ? "elsewhere" : "failed");
         if (!elsewhere) timer.current = setTimeout(() => void flush(), RETRY_MS);
-      } finally {
-        running.current = null;
       }
     };
-    running.current = run();
-    return running.current;
+    // Cleared after it is set, also when there was nothing to send.
+    const all = run().finally(() => {
+      running.current = null;
+    });
+    running.current = all;
+    return all;
   }, [current, put]);
 
   const schedule = useCallback(() => {

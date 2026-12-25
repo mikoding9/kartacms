@@ -40,6 +40,7 @@ FIELD_COLUMNS: dict[tuple[str, str], str] = {
     ("styles", "spec"): "styles",
     ("map_layers", "filter"): "map filters",
     ("map_layers", "interaction"): "texts of popups and labels on maps",
+    ("map_layers", "style"): "styles of one map alone",
     ("permissions", "row_filter"): "row rules",
     ("feature_edits", "before"): "edit history",
     ("feature_edits", "after"): "edit history",

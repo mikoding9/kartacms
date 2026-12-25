@@ -10,6 +10,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Design a map's page** (D-203): in the editor's new Layout drawer, put panels anywhere around the map and fill them with blocks: title, text, pictures, buttons, layer list, legend, search, basemap switch, map tools, scale and dividers. Click a part to change it, or drag it. Each says whether it shows on wide screens, phones and in embeds; on phones the panels become a sheet from below. The design can be copied as JSON. A map without one looks as before. New: `design` on a map, `POST /api/maps/{id}/images`, `GET /api/maps/{id}/images/{name}` and `GET /pub/maps/{slug}/images/{name}`; `?basemap=` on a map's style takes the basemaps its page offers.
 - **A look for each map** (D-204): colours, borders, corners, shadows, transparency, spacing and fonts for the page, a panel or a block, with six looks to start from. Whoever may edit the map can also write CSS for it; it reaches that map's page only.
+- **A style for one map** (D-205): choose "For this map only" for a layer and change its colours, labels and legend there. The layer and other maps stay as they are. New in a map's `layers`: `style` and `below`, to draw a layer under the basemap's names or buildings.
+- **Your own colours for the basemap, a globe and 3D terrain** (D-205): recolour or hide land, water, roads, buildings, borders and names, adjust a picture basemap, and add a globe, sky, light, or heights from an elevation layer on the map. New: `basemap` and `scene` in a map's `design`, and `?plain=true` on a map's style, which leaves both out.
 - **Popups and interaction of your own** (D-206): for each layer of a map, choose what a click does, write the popup's text in Markdown with field values such as `{name}`, and show a label or a highlight under the pointer. New in a map's `layers`: `interaction`.
 - **Saved views, an opening flight and limits** (D-206): let visitors go to a place with a button or a list, and keep them within a zoom range or an area.
 - **Ready-made pages, and a design copied from another map**, to start from.
@@ -20,6 +22,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **A new map editor** (D-202): the map fills the screen, and round buttons at the right open floating drawers for layers, basemap, view and details. New are undo and redo, zoom, scale and coordinates, and a click that says which layer and feature is there.
 - The viewer link in a map's Share dialog ends in `#key=`, to show where a key goes, and says who can open it. Without a key it works as before.
+- `GET /api/layers/{id}/fields/{name}/usage` has `mapStyles`: how many maps have a style of their own that uses the field.
 
 ## [0.6.0] - 2026-12-25
 

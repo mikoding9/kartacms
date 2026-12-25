@@ -8,7 +8,7 @@ import { HIDE_ALL } from "@karta/job-types/map-filter";
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import type { z } from "zod";
 import { attachmentAccess, attachmentHint } from "../attachments/access.js";
-import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
+import type { CachedLayer, CachedMap, CachedMapLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { isSearchable } from "../data/search.js";
 import { groupsInUse } from "../maps/arrange.js";
 import { metadataView } from "../ogc/tileset.js";
@@ -53,18 +53,21 @@ export interface MapStyleInput {
   images?: string | undefined;
   /** What every tile URL carries: the map's slug, and credentials from the query string. */
   query: string;
+  /** Leaves the basemap and the scene as they come, for the editor to change (D-205). */
+  plain?: boolean | undefined;
 }
 
 /**
- * A map layer's style: the chosen one, else the layer's default, else the
+ * A map layer's style: the map's own (D-205), else the chosen one, else the layer's default, else the
  * starting style for its geometry type (a style missing from the cache, as
  * the layer preview does).
  */
 function layerSpec(
   snapshot: CatalogSnapshot,
   layer: CachedLayer,
-  styleId: string | null,
+  { styleId, style }: Pick<CachedMapLayer, "styleId" | "style">,
 ): LayerStyleSpec {
+  if (style) return style;
   const chosen =
     styleId !== null
       ? snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec
@@ -194,6 +197,7 @@ export function createMapStyles(deps: MapStyleDeps) {
     snapshot,
     basemap,
     query,
+    plain = false,
     images = `${pubBaseUrl}/maps/${encodeURIComponent(saved.slug)}/images/`,
   }: MapStyleInput): Promise<{ style: StyleSpecification; layers: CachedLayer[] }> {
     const layers: (StyledLayer & {
@@ -213,9 +217,10 @@ export function createMapStyles(deps: MapStyleDeps) {
       layers.push({
         // No bounds, nor a fitted view, from every row for a caller under a row rule (D-113).
         ...styled(metadataView(layer, access.rowFilter), query),
-        spec: layerSpec(snapshot, layer, ml.styleId),
+        spec: layerSpec(snapshot, layer, ml),
         visible: ml.visible,
         opacity: ml.opacity,
+        below: ml.below ?? null,
         // One that no longer fits the layer shows none of it (D-175).
         filter: ml.filter === "invalid" ? HIDE_ALL : ml.filter?.expression,
         groupId: ml.groupId ?? null,
@@ -228,10 +233,20 @@ export function createMapStyles(deps: MapStyleDeps) {
       });
     }
 
+    // The map's changes are to its own basemap, not to one a visitor chose instead (D-205).
+    const own = basemap !== undefined && basemap.id === basemapOf(map, snapshot)?.id;
+    const terrain = map.design?.scene?.terrain;
+    const ground = layers.find((l) => l.layer.id === terrain?.layer)?.source;
     const style = assembleStyle({
       name: map.title,
       base: await baseStyle(basemap),
       layers,
+      basemapLook: own && !plain ? map.design?.basemap : undefined,
+      scene: plain ? undefined : map.design?.scene,
+      terrain:
+        !plain && terrain && ground?.type === "raster-dem"
+          ? { source: ground, exaggeration: terrain.exaggeration ?? 1 }
+          : undefined,
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.bundledFonts }),
       view: map.view,
       metadata: {

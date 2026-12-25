@@ -1,5 +1,6 @@
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { MapFilterExpression } from "@karta/job-types/map-filter";
+import type { Below } from "@karta/job-types/map-scene";
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
 import pg from "pg";
@@ -117,6 +118,9 @@ export interface CachedMapLayer {
   filter?: { rule: RowRule; expression: MapFilterExpression } | "invalid" | null | undefined;
   /** What a click and the pointer do on its features (D-206). */
   interaction?: LayerInteraction | null | undefined;
+  /** The map's own style of the layer (D-205), instead of `styleId`. */
+  style?: LayerStyleSpec | null | undefined;
+  below?: Below | null | undefined;
 }
 
 /** A map and its layers, bottom first (D-026, D-068). */
@@ -463,6 +467,8 @@ export async function loadCatalog(
       groupId: schema.mapLayers.groupId,
       filter: schema.mapLayers.filter,
       interaction: schema.mapLayers.interaction,
+      style: schema.mapLayers.style,
+      below: schema.mapLayers.below,
     })
     .from(schema.mapLayers)
     .orderBy(asc(schema.mapLayers.mapId), asc(schema.mapLayers.position));
