@@ -57,7 +57,7 @@ For a private map, make a key first. The code then has the key in it, so visitor
 
 ## What visitors can do
 
-- Switch layers and groups on and off, and read the legend.
+- Switch layers and groups on and off, and read the legend. On a phone the panel starts folded, so that the map shows first.
 - Click a feature to see its values, and its photos.
 - Search features, if someone made fields [searchable](/docs/guides/fields-and-rules/#other-settings-of-a-layer). Search for places too, if the operator set up a geocoder.
 - Measure distances and areas.

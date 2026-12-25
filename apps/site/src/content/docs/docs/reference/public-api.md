@@ -42,3 +42,5 @@ Load a style in MapLibre GL JS and it brings everything: the basemap, the layers
 ```sh
 curl "https://maps.example.org/pub/catalogue?q=trees&type=layer"
 ```
+
+Without a search, a filter or an offset, the answer also has the About text and the featured items. Descriptions come as they were written, in Markdown.

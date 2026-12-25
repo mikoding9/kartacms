@@ -36,7 +36,7 @@ A style you change by hand can no longer be opened in the visual editor. Karta s
 Admins manage them under **Assets**:
 
 - **Icons:** upload SVG files, at most 256 KB each. They belong to a set. In most sets the style can choose the icon's colour.
-- **Fonts:** three Noto Sans fonts are included. You can upload TTF and OTF files, at most 20 MB each. An uploaded font does not work on top of a vector basemap, because such a basemap brings fonts of its own.
+- **Fonts:** three Noto Sans fonts are included. You can upload TTF and OTF files, at most 20 MB each. The page shows a sample of any text you type, and says which characters a font lacks. An uploaded font does not work on top of a vector basemap, because such a basemap brings fonts of its own. Chinese, Japanese and Korean, and scripts such as Devanagari and Khmer, always use a font of the reader's own device.
 
 ## Rasters
 

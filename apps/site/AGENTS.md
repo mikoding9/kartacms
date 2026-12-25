@@ -61,7 +61,7 @@ The website and the admin panel should look like the same product: same colours,
 
 - Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), and the documentation from `plan/site-map.md`. `src/pages/index.astro` is now the source of the landing page's words; the two landing-page files in `plan/` are a record of the first draft.
 - With each release: add it to `docs/project/changelog.md`, and check the roadmap, the concepts and the landing page against the product's `CHANGELOG.md`.
-- Written on 25 December 2026, for `main` before 0.6.0: all documentation pages. They describe features that 0.5.0 does not have (photos and PDFs, editing registered tables, GitHub sign-in, personal teams, storage limits, the background role), so do not deploy them before that release. The panel was being restyled then: before the release, compare every button and tab named in the guides with the panel.
+- Written on 25 December 2026, for `main` before 0.6.0: all documentation pages. They describe features that 0.5.0 does not have (photos and PDFs, editing registered tables, GitHub sign-in, personal teams, storage limits, the background role), so do not deploy them before that release. Compared again with `main` at `94592c4`, the last code change before the release: every button and tab the guides name is in the panel's code.
 - Once the owner says the screens have settled: the screenshots.
 - Test every command in a guide against a clean checkout before publishing it. The first start is the part that breaks most easily: `create-token.sh` must run before `karta-app` starts, and Hatchet refuses an admin password without a capital letter or longer than 64 characters.
 

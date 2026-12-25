@@ -33,7 +33,7 @@ A filter on a map is for display. People who can read the layer can still get th
 
 ## Background
 
-Choose one of the basemaps, or none. **Instance default** follows the choice of your admin, also when that changes later. A new installation has three basemaps from OpenFreeMap. Admins add others under **Assets**, in **Basemaps**.
+Choose one of the basemaps, or none. **Instance default** follows the choice of your admin, also when that changes later. A new installation has three basemaps from OpenFreeMap. Admins add others under **Assets**, in **Basemaps**, and see each one on a map before they save it.
 
 :::note
 A key in the address of a basemap reaches every visitor's browser. Limit that key to your own web address at the provider.
@@ -45,7 +45,7 @@ A key in the address of a basemap reaches every visitor's browser. Limit that ke
 
 ## Title, address and description
 
-Under the details you can change the map's title and description, and its **slug**: the last part of its address. When you change the slug, old links stop working.
+Under the details you can change the map's title and description, and its **slug**: the last part of its address. The description can use [Markdown](/docs/guides/public-catalogue/#descriptions). When you change the slug, old links stop working.
 
 ## Working with others
 

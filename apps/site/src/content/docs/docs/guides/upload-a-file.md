@@ -18,7 +18,7 @@ The file goes straight from your browser to the storage. The largest file is 2 G
 
 - **One layer for each table in the file.** A GeoPackage with three tables gives three layers. In KML, each folder is a table.
 - **The layers are private.** The team can read, export and edit them, and its publishers manage them.
-- **Karta keeps the original file.** Whoever manages the layer can download it again.
+- **Karta keeps the original file.** Whoever manages the layer can download it again, on the layer or under **Files**, in **Uploads**.
 
 ## Coordinate systems
 
