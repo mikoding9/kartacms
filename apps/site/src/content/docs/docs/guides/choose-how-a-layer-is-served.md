@@ -19,6 +19,8 @@ Start with **live**. It is the default, and always right. Move to **cached** whe
 
 A map can mix layers of all three modes.
 
+![The Publishing tab, with the modes Live, Cached and Published, and the zoom range.](../../../../assets/screens/screen-publishing.webp)
+
 ## Cached
 
 Set the **maximum age**: how long a tile may be used before it is made again. The default is one hour. It can be from one minute to 30 days.

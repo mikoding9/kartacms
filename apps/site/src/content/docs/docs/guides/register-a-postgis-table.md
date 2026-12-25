@@ -31,6 +31,8 @@ GRANT SELECT ON myschema.mytable TO karta_app, karta_worker;
 
 The new layer is private and live: its tiles come from the table on every request, so a change in the table shows at once.
 
+![The Add layer page with PostGIS table chosen. It lists three tables, and two of them have a Register button.](../../../../assets/screens/screen-add-table.webp)
+
 ## When the table changes
 
 - **Rows changed:** a live layer needs nothing. For a cached or published layer, see [Choose how a layer is served](/docs/guides/choose-how-a-layer-is-served/).

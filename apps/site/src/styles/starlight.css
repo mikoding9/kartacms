@@ -118,7 +118,7 @@ nav.sidebar a[aria-current="page"]:is(:hover, :focus) {
   box-shadow: inset 3px 0 0 var(--karta-color-nav-active);
 }
 
-/* Corner radii: 16 px for cards, 10 to 12 px inside them. */
+/* Corner radii: 8 px for cards, 6 px for buttons and inside cards. */
 .starlight-aside,
 .pagination-links a,
 .sl-link-card,
@@ -190,4 +190,17 @@ button[data-open-modal] {
 .timeline-now .sl-steps > li:nth-child(2)::before {
   background: radial-gradient(circle, var(--karta-color-primary) 35%, transparent 38%);
   box-shadow: inset 0 0 0 2px var(--karta-color-primary);
+}
+
+/* Screenshots: the link to the full size is made by src/middleware.ts. */
+.sl-markdown-content a.screen {
+  display: block;
+  margin-block: 1.5rem;
+}
+
+.sl-markdown-content a.screen img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--karta-color-border);
+  border-radius: var(--karta-radius-card);
 }

@@ -2,7 +2,7 @@
 
 The public website for Karta (kartaCMS): the landing page and the user documentation in one static site, built with Astro and Starlight. It is part of the kartaCMS repository but not of the product or its images ([D-184](../../docs/decisions/decision-log.md#d-184)).
 
-The landing page is built, with a placeholder for its screenshot. The documentation is written, without screenshots yet.
+The landing page and the documentation are written, with screenshots.
 
 ## Development
 

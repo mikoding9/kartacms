@@ -18,6 +18,8 @@ These settings work on every vector layer from a table or a file. They change ho
 A field you hide from popups is still in the tiles, the API and exports. To keep data from people, use [permissions](/docs/guides/people-teams-and-permissions/).
 :::
 
+![The Fields tab. Each field has a label and an "In popup" box, and a preview shows the popup of one city.](../../../../assets/screens/screen-fields.webp)
+
 ## Show as a link, an image or Markdown
 
 **Show as** changes how a value appears in popups:

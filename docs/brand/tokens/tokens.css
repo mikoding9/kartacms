@@ -36,9 +36,9 @@
   --karta-leading-heading: 1.15;
   --karta-leading-body: 1.5;
 
-  --karta-radius-card: 16px;
-  --karta-radius-inner: 12px;
-  --karta-radius-small: 10px;
+  --karta-radius-card: 8px;
+  --karta-radius-inner: 6px;
+  --karta-radius-small: 6px;
 }
 
 /* Dark theme (admin panel). Surfaces are brown-blacks from Soil and Ink. */
