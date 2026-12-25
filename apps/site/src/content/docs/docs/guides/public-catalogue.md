@@ -12,6 +12,8 @@ Give visitors a page where they can find your public maps and layers, at `/explo
 
 The catalogue lists **public** items only, also for people who are signed in. A private map or layer never shows.
 
+![A public catalogue with its own name and title, a search field, and three featured items.](../../../../assets/screens/screen-catalogue.webp)
+
 ## Give it your own look
 
 The form on the same page has a preview beside it, for desktop or phone, light or dark. Visitors see nothing of it until you save.
@@ -26,6 +28,8 @@ The form on the same page has a preview beside it, for desktop or phone, light o
 You can also hide **Sign in** at the top. People can still sign in at `/login`, so this protects nothing.
 
 This changes the catalogue only, not the map viewer, the sign-in page or the admin panel. "Published with kartaCMS" stays at the bottom, and you cannot add your own HTML or CSS.
+
+![The catalogue settings, with the form on the left and a preview of the public page on the right.](../../../../assets/screens/screen-catalogue-settings.webp)
 
 ## Make items easy to find
 

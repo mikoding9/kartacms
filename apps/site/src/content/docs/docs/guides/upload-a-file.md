@@ -14,6 +14,8 @@ Turn a file with points, lines or polygons into a layer. Admins and publishers c
 
 The file goes straight from your browser to the storage. The largest file is 2 GB, unless the operator changed it.
 
+![The Add layer page with Upload a file chosen: a team to pick, and a place to drop a file.](../../../../assets/screens/screen-add-file.webp)
+
 ## What you get
 
 - **One layer for each table in the file.** A GeoPackage with three tables gives three layers. In KML, each folder is a table.

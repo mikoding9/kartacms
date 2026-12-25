@@ -184,7 +184,7 @@ Both typefaces are licensed under the SIL Open Font License and are on Google Fo
 
 ## Shape
 
-- Cards: 16 px corner radius. Elements inside a card: 12 px or 10 px.
+- Cards: 8 px corner radius. Buttons, fields and elements inside a card: 6 px, as in the admin panel (D-198).
 - App icon: 23% corner radius.
 
 ## Tokens

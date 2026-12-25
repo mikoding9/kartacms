@@ -32,7 +32,7 @@ const services = [
       </marker>
     </defs>
 
-    <rect class="outside" x="10" y="8" width="380" height="44" rx="10"></rect>
+    <rect class="outside" x="10" y="8" width="380" height="44" rx="6"></rect>
     <text class="name" x="200" y="35">Browsers, QGIS, your own apps</text>
 
     <path class="line" d="M35 52 V222"></path>
@@ -40,7 +40,7 @@ const services = [
     <path class="line" d="M230 52 V100"></path>
     <text class="label" x="238" y="80">panel, tiles, features</text>
 
-    <rect class="karta" x="70" y="102" width="320" height="56" rx="10"></rect>
+    <rect class="karta" x="70" y="102" width="320" height="56" rx="6"></rect>
     <text class="name" x="230" y="126">karta-app</text>
     <text class="note" x="230" y="145">admin panel, APIs and tiles</text>
 
@@ -51,7 +51,7 @@ const services = [
           <text class="label" x={(x === 10 ? 85 : x + 40) + 8} y="194">
             {app}
           </text>
-          <rect class="service" x={x} y="224" width="120" height="56" rx="10" />
+          <rect class="service" x={x} y="224" width="120" height="56" rx="6" />
           <text class="name" x={x + 60} y="248">
             {name}
           </text>
@@ -66,7 +66,7 @@ const services = [
       ))
     }
 
-    <rect class="karta" x="10" y="346" width="380" height="56" rx="10"></rect>
+    <rect class="karta" x="10" y="346" width="380" height="56" rx="6"></rect>
     <text class="name" x="200" y="370">karta-worker</text>
     <text class="note" x="200" y="389">loads uploads, builds tile files, makes exports</text>
 

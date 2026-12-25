@@ -15,7 +15,7 @@ When a row cannot be edited, its panel says why.
 
 1. Open the layer's **Data** tab.
 2. Click a row, or a feature on the map.
-3. Choose **Edit**. Change the values in the form, or the shape on the map.
+3. Choose **Edit**, the pencil. Change the values in the form, or the shape on the map.
 4. Save.
 
 The feature and its form are under the rows and the map.
@@ -23,6 +23,8 @@ The feature and its form are under the rows and the map.
 While you draw, **Undo** and **Redo** step back and forward. Ctrl+Z and Shift+Ctrl+Z do the same, or ⌘ on a Mac.
 
 If someone else changed the feature meanwhile, Karta does not overwrite their work. It tells you, and you can load their version.
+
+![The Data tab while a city is being edited: the rows, the map with drawing tools, and the form under them.](../../../../assets/screens/screen-edit-feature.webp)
 
 ## Add and delete
 

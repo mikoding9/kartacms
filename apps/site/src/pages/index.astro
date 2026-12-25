@@ -1,4 +1,5 @@
 ---
+import { Image } from "astro:assets";
 import Balloon from "../art/Balloon.astro";
 import Castle from "../art/Castle.astro";
 import Flora from "../art/Flora.astro";
@@ -7,7 +8,7 @@ import Icon from "../art/Icon.astro";
 import Mode from "../art/Mode.astro";
 import Senecio from "../art/Senecio.astro";
 import Ticket from "../art/Ticket.astro";
-import heroTiles from "../assets/hero-tiles.svg?url";
+import styleEditor from "../assets/screens/screen-landing.webp";
 import ButtonLink from "../components/ButtonLink.astro";
 import Site from "../layouts/Site.astro";
 import { demo, links, VERSION } from "../links";
@@ -236,12 +237,16 @@ const parts = [
         ))
       }
     </ol>
-    {/* Replace with a screenshot of the map editor, taken from a running instance. */}
     <figure class="shot">
       <div class="frame">
-        <img src={heroTiles} alt="" width="1083" height="411" loading="lazy" />
+        <Image
+          src={styleEditor}
+          alt="The style editor of Karta. On the left, a colour for each kind of city. On the right, a map of Europe with the cities in those colours."
+          widths={[640, 1080, 1600, 2560]}
+          sizes="(min-width: 1240px) 1160px, 94vw"
+        />
       </div>
-      <figcaption>Placeholder. A screenshot of the map editor goes here.</figcaption>
+      <figcaption>The style editor, with sample data from Natural Earth.</figcaption>
     </figure>
   </section>
 

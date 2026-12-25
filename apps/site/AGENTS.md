@@ -39,7 +39,7 @@ Nothing at the moment.
 3. **Names.** Write "Karta", capital K, wherever people read the name. Write "kartaCMS" (exactly so) only in the HTML title and meta description, in licence and legal text, in the link to the repository, and where a reader could not tell what "Karta" refers to. Technical names are never changed: `kartacms` (repository, packages), `karta-app`, `karta-worker`, the `karta` and `karta_data` schemas, `KARTA_*` environment variables.
 4. **Plain language.** Short sentences, common words, one idea per sentence. Explain a technical term the first time it appears. No marketing superlatives ("blazing fast", "powerful", "seamless") and no claims without a source in the product repository. Do not use the em dash.
 5. **No invented material.** No testimonials, user counts, customer logos, benchmarks or comparisons with other products unless the owner supplies them.
-6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up. Do not take any until the owner says the screens have settled. Until they exist, leave a labelled placeholder; do not draw a fake interface. Guides name the buttons and tabs of the panel, and do not describe its layout.
+6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up, and never show a real person's data. They are in `src/assets/screens/`, at twice the size, in the light theme, with the sidebar folded and cut to the content. The map editor and the map viewer have none: they change in 0.7.0. Guides name the buttons and tabs of the panel, and do not describe its layout.
 7. **Accessibility.** Body text at least 4.5 to 1 against its background, visible keyboard focus, real headings in order, alt text on every image, and links inside running text underlined (the brand's link colour is too close to the text colour to mark a link by colour alone).
 8. **Ask before** adding a dependency beyond Astro, Starlight and their official integrations, and before anything in "Not decided".
 
@@ -55,14 +55,14 @@ The brand is in `docs/brand/`, used in place: never copy it here. Read `docs/bra
 - Ochre, Wheat and Sage are never body text on a light background.
 - Maps shown on the site keep blue `#1463FF` for drawing tools and orange `#FF7A1A` for highlights. The brand's browns and greens disappear on most basemaps.
 
-The website and the admin panel should look like the same product: same colours, same fonts, same corner radii (16 px for cards, 10 to 12 px inside them).
+The website and the admin panel should look like the same product: same colours, same fonts, same corner radii (8 px for cards, 6 px for buttons and inside cards).
 
 ## Where the work stands
 
 - Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), and the documentation from `plan/site-map.md`. `src/pages/index.astro` is now the source of the landing page's words; the two landing-page files in `plan/` are a record of the first draft.
 - With each release: add it to `docs/project/changelog.md`, and check the roadmap, the concepts and the landing page against the product's `CHANGELOG.md`.
 - Written on 25 December 2026, for `main` before 0.6.0: all documentation pages. They describe features that 0.5.0 does not have (photos and PDFs, editing registered tables, GitHub sign-in, personal teams, storage limits, the background role), so do not deploy them before that release. Compared again with `main` at `94592c4`, the last code change before the release: every button and tab the guides name is in the panel's code.
-- Once the owner says the screens have settled: the screenshots.
+- Taken on 25 December 2026, from 0.6.0 with sample data from Natural Earth: the screenshots. After 0.7.0: those of the map editor and the map viewer. Take the others again when their page changes.
 - Test every command in a guide against a clean checkout before publishing it. The first start is the part that breaks most easily: `create-token.sh` must run before `karta-app` starts, and Hatchet refuses an admin password without a capital letter or longer than 64 characters.
 
 At each step, report what you checked and what you did not.

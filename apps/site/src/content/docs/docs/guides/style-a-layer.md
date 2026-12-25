@@ -21,6 +21,8 @@ Choose how the features get their colour:
 
 Then set the line width and the outline, and turn on labels if you want them. The preview shows the change at once, but nothing is saved until you choose **Save**.
 
+![The Styles tab of a layer. On the left, colours for three kinds of city. On the right, a map with the cities in those colours.](../../../../assets/screens/screen-styles.webp)
+
 ## Legend
 
 Karta makes the legend from the style, so it always matches the map. You can give it a title, write a clearer label for each row, or hide it.

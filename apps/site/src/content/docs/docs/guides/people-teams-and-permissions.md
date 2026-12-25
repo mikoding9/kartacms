@@ -42,6 +42,8 @@ Open the layer's **Permissions** tab. For each team choose no access, the whole 
 
 A layer that a publisher uploads belongs to their team, which gets all of these at once.
 
+![The Permissions tab. One team reads the whole layer, one has no access, and one reads only the rows where continent is Africa.](../../../../assets/screens/screen-permissions.webp)
+
 ## Show a team only some rows
 
 A **row rule** lets a team see only the rows that match, for example `district is North`. You build it in a form, with conditions on the fields or an area on the map. The rule also counts for exports, editing and the API.
