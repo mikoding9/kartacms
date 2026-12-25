@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Creates a Hatchet API token for kartaCMS and stores it in .env as
-# HATCHET_CLIENT_TOKEN. Run once after the first `docker compose up`, then
-# restart the worker. Re-run with --force to replace an existing token.
+# HATCHET_CLIENT_TOKEN. Run once, after `docker compose up -d hatchet-lite` and
+# before the rest: karta-app and karta-worker don't start without a token. Re-run
+# with --force to replace an existing token.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -30,4 +31,4 @@ tmp=$(mktemp)
 grep -vE '^HATCHET_CLIENT_TOKEN=' "$ENV_FILE" > "$tmp" || true
 printf 'HATCHET_CLIENT_TOKEN=%s\n' "$token" >> "$tmp"
 mv "$tmp" "$ENV_FILE"
-echo "Wrote HATCHET_CLIENT_TOKEN to .env. Restart the worker: docker compose up -d"
+echo "Wrote HATCHET_CLIENT_TOKEN to .env. Now start the rest with it: docker compose up -d"

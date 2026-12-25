@@ -63,8 +63,15 @@ source. Run every command from this directory.
    \`KARTA_PUBLIC_APP_URL\`, \`KARTA_PUBLIC_STORAGE_URL\` and
    \`KARTA_STORAGE_CORS_ORIGINS\` (an \`https://\` address gets a certificate
    from Caddy). The \`*.localhost\` values work as they are, on this machine.
-2. \`docker compose pull\`, then \`docker compose up -d\`.
-3. \`deploy/hatchet/create-token.sh\`, then \`docker compose up -d\` again.
+   \`openssl rand -hex 24\` makes a good password. \`HATCHET_ADMIN_PASSWORD\`
+   needs a capital letter too, and at most 64 characters.
+2. \`docker compose pull\`, then \`docker compose up -d hatchet-lite\`.
+3. \`deploy/hatchet/create-token.sh\`, once: Karta needs this token to start. If
+   it fails, Hatchet is still starting: wait a few seconds and run it again.
+4. \`docker compose up -d\` starts the rest.
+
+With Hatchet elsewhere, leave out \`hatchet-lite\` and step 3, and set
+\`HATCHET_CLIENT_TOKEN\` to a token from its dashboard.
 
 \`COMPOSE_FILE\` in \`.env\` chooses the shape: \`deploy/compose.yaml\` runs
 everything on one machine; the other presets in \`deploy/\` run Karta against

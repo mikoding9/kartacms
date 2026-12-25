@@ -41,7 +41,7 @@ A **preset** in `deploy/` includes blocks and declares the start-up order betwee
 - Ports other than Caddy's bind to `KARTA_BIND_ADDRESS`, `127.0.0.1` by default; Docker's published ports bypass host firewalls. To serve another machine, use a private-network address: PostgreSQL, Hatchet Lite and RustFS speak no TLS there.
 - `karta-app`, the worker, Caddy and Hatchet Lite reach services on their own machine, outside Compose, as `host.docker.internal`.
 - The PostgreSQL image is `imresamu/postgis` (Alpine), pinned by digest (D-147): a multi-arch build of the PostGIS Docker images by one of their maintainers, because `postgis/postgis` publishes amd64 images only, and its Debian tags lag PostgreSQL's minor releases. `KARTA_POSTGRES_IMAGE` replaces it. On first start it runs `deploy/postgres/setup.sql` (see [Database roles](#database-roles)). Its databases sort text bytewise (musl); nothing in kartaCMS depends on a collation.
-- Hatchet Lite generates its own keys on first start. The worker's API token is created once with `deploy/hatchet/create-token.sh`, which writes it to `.env`.
+- Hatchet Lite generates its own keys on first start. The API token of `karta-app` and the worker is created once with `deploy/hatchet/create-token.sh`, which writes it to `.env`. `HATCHET_ADMIN_PASSWORD` needs 8 to 64 characters, with upper case, lower case and a digit.
 - In development, `sample-data` loads Natural Earth tables into a `sample` schema and grants kartaCMS's roles read access, as a database owner would.
 
 ## Option A: one machine, Docker Compose (production)
@@ -65,9 +65,9 @@ Browsers must reach object storage as well as `karta-app`, because public files 
 tar -xzf kartacms-deploy-X.Y.Z.tar.gz && cd kartacms-X.Y.Z
 cp .env.example .env              # change every change-me value; set the two public URLs
 docker compose pull
-docker compose up -d
-deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env
-docker compose up -d              # restarts the worker with its token
+docker compose up -d hatchet-lite # first: karta-app doesn't start without a token
+deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env; if it fails, wait a few seconds and repeat
+docker compose up -d              # the rest
 ```
 
 **From a checkout**, the same with `COMPOSE_FILE=deploy/compose.yaml` in `.env`; to run the code of the checkout rather than a release, build the images first (see Images above).
