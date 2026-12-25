@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Fields (managers, layers from a table or an upload;
+ * Layer detail › Fields (managers, layers from a table or an upload;
  * D-158, D-159): what each attribute is called, its order, whether popups show it
  * and how its values look, with a live popup of a real feature beside the list.
  * Presentation only: nothing here changes tiles, the API or exports, and the

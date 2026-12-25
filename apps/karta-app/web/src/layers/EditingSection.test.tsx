@@ -68,7 +68,7 @@ const openDialog = async () => {
   return within(await screen.findByRole("dialog"));
 };
 
-describe("Editing on the Overview (D-192)", () => {
+describe("Editing in the Data tab (D-192)", () => {
   it("unlocks a table without triggers, with what was shown", async () => {
     const { sent } = setup(findings(), {
       [`PUT ${PATH}`]: { body: { editing: findings(UNLOCKED) } },

@@ -32,6 +32,10 @@
  * (D-179). Photos and files (D-186) show in the panel and are changed under the form; the
  * queue that sends them is this tab's, so it goes on when either closes. A field change that ends meanwhile (D-178) loads the rows and the map
  * again; filters, sorting and an open form follow a rename.
+ *
+ * Below the rows is what goes with changing them (D-198): the lock of a registered
+ * table or the photos and files of an uploaded layer, and the edit history. A restore
+ * there shows in the rows and on the map, and a save shows in the history.
  */
 import {
   type KeyboardEvent,
@@ -89,7 +93,9 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { AttachmentsSection } from "./AttachmentsSection.tsx";
 import { canHaveAttachments } from "./attachmentSummary.ts";
+import { isReplaceable } from "./DataSourceSection.tsx";
 import {
   clampSplit,
   SPLIT_DEFAULT,
@@ -100,7 +106,9 @@ import {
   useMapShown,
   useSplit,
 } from "./dataPrefs.ts";
-import { restoredMessage, tilesNote } from "./edits.ts";
+import { EditHistory } from "./EditHistory.tsx";
+import { EditingSection } from "./EditingSection.tsx";
+import { editHistoryKey, featureHistoryKey, restoredMessage, tilesNote } from "./edits.ts";
 import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.tsx";
 import { FeatureHistory } from "./FeatureHistory.tsx";
 import { FeaturePanel } from "./FeaturePanel.tsx";
@@ -120,7 +128,7 @@ import {
   type ViewBox,
 } from "./items.ts";
 import { Card, cx, useReloadLayerData } from "./shared.tsx";
-import { editingSectionHref, isRegisteredTable } from "./tableEditing.ts";
+import { EDITING_ANCHOR, isRegisteredTable } from "./tableEditing.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const EditableMap = lazy(() =>
@@ -184,9 +192,9 @@ function ReadOnlyLine({
       {layer.editBlock === "locked"
         ? "Read-only: changes to this table are locked."
         : "Read-only for now: editing this table is paused."}{" "}
-      <Link href={editingSectionHref(layer.id)} className="link-inline">
+      <a href={`#${EDITING_ANCHOR}`} className="link-inline">
         Open Editing
-      </Link>
+      </a>
     </>
   );
 }
@@ -541,15 +549,26 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     await showSaved(result);
   };
 
+  /** The rows, what the layer says of them, and its edit history. */
+  const reloadShown = async () => {
+    setTilesVersion((current) => current + 1);
+    await Promise.all([
+      reloadRows(),
+      mutate(`/api/layers/${encodeURIComponent(layer.id)}`),
+      mutate(editHistoryKey(layer.id)),
+      broken && mutate(countUrl(layer.id, { rule, bbox, broken })),
+    ]);
+  };
+
   /** After an edit or a restore: the feature as it is now, in the table and on the map. */
   const showSaved = async (result: { item: Item | null; data?: string | undefined }) => {
-    setTilesVersion((current) => current + 1);
     if (result.item) {
       const { item, data } = result;
       void mutate(itemUrl(layer.id, item.id), { item, data }, { revalidate: false });
       // A restore brings its photos and files back too.
       const target = targetOf(item.id, data);
       if (target) changeLists(mutate, layer.id, target, (list) => list);
+      void mutate(featureHistoryKey(layer.id, item.id));
       setSelected({
         key: keyOf(item.id),
         id: item.id,
@@ -560,11 +579,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     } else {
       setSelected(null);
     }
-    await Promise.all([
-      reloadRows(),
-      mutate(`/api/layers/${encodeURIComponent(layer.id)}`),
-      broken && mutate(countUrl(layer.id, { rule, bbox, broken })),
-    ]);
+    await reloadShown();
   };
 
   const loadVersion = (item: Item) => {
@@ -664,9 +679,9 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
       {layer.editBlock === "paused" && can(user, "administer") && (
         <Alert tone="warning">
           Editing this table is paused.{" "}
-          <Link href={editingSectionHref(layer.id)} className="underline">
+          <a href={`#${EDITING_ANCHOR}`} className="underline">
             See why
-          </Link>
+          </a>
         </Alert>
       )}
 
@@ -904,8 +919,8 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
               {canManage ? (
                 <>
                   Rows have no id: pick a feature id column in{" "}
-                  <Link href={`/layers/${layer.id}`} className="link-inline">
-                    Settings
+                  <Link href={`/layers/${layer.id}/fields`} className="link-inline">
+                    Fields
                   </Link>{" "}
                   to link to single features.
                 </>
@@ -989,13 +1004,31 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
         {panel}
       </div>
 
-      <Card title="OGC API Features">
-        <CopyField
-          label="Features URL"
-          value={`${window.location.origin}/ogc/collections/${encodeURIComponent(layer.slug)}/items`}
-          description="For QGIS and other OGC API Features clients. Private layers need a tile token or key."
-        />
-      </Card>
+      {/* What goes with changing the rows (D-198): under them, so that they stay on top. */}
+      <div className="grid gap-6 pt-2 lg:grid-cols-2 lg:*:only:col-span-full">
+        {can(user, "administer") && isRegisteredTable(layer) && (
+          <EditingSection key={`editing-${layer.id}`} layer={layer} />
+        )}
+        {canManage && canHaveAttachments(layer) && (
+          <AttachmentsSection key={`attachments-${layer.id}`} layer={layer} />
+        )}
+        <Card title="OGC API Features">
+          <CopyField
+            label="Features URL"
+            value={`${window.location.origin}/ogc/collections/${encodeURIComponent(layer.slug)}/items`}
+            description="For QGIS and other OGC API Features clients. Private layers need a tile token or key."
+          />
+        </Card>
+      </div>
+      {canManage && (isReplaceable(layer) || isRegisteredTable(layer)) && (
+        <div className="pt-2 empty:hidden">
+          <EditHistory
+            key={`edits-${layer.id}`}
+            layer={layer}
+            onRestored={(result) => void (editing ? reloadShown() : showSaved(result))}
+          />
+        </div>
+      )}
     </div>
   );
 }

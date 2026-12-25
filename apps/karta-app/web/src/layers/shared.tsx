@@ -7,7 +7,8 @@ import type { IconType } from "react-icons";
 import { LuCircleDot, LuImage, LuPentagon, LuShapes, LuSpline } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { TEAMS_KEY } from "../api/access.ts";
-import type { Layer } from "../api/types.ts";
+import { api } from "../api/client.ts";
+import type { Layer, LayerUpdate } from "../api/types.ts";
 import { Badge, SelectField as KitSelectField, NumberField } from "../ui/index.tsx";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -246,6 +247,19 @@ export function useStoreLayer(): (layer: Layer) => Promise<void> {
         { revalidate: false },
       ),
     ]);
+  };
+}
+
+/** Returns a function that changes the layer, and shows it as the server answers it. */
+export function usePatchLayer(layer: Layer) {
+  const storeLayer = useStoreLayer();
+  return async (update: LayerUpdate): Promise<Layer> => {
+    const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
+      method: "PATCH",
+      body: update,
+    });
+    await storeLayer(result.layer);
+    return result.layer;
   };
 }
 

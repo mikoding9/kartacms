@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Features (managers, feature layers): the column OGC API
+ * Layer detail › Fields › Features (managers, feature layers): the column OGC API
  * Features identifies features by, the attribute `datetime` filters on (D-088,
  * D-089), and the text attributes the map viewer searches (D-134). None changes
  * tiles, so none bumps the revision.
@@ -149,36 +149,38 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
 
   return (
     <form className="space-y-4" onSubmit={save} noValidate>
-      <SelectField
-        label="Feature id"
-        options={idOptions}
-        value={idColumn}
-        disabled={noIds}
-        error={errors.id}
-        description={
-          noIds
-            ? "None available: no column is unique and not null with a single-column unique index."
-            : "Gives each feature a stable id and URL. Must be unique and not null."
-        }
-        onChange={(event) => {
-          setIdColumn(event.target.value);
-        }}
-      />
-      <SelectField
-        label="Time attribute"
-        options={timeOptions}
-        value={time}
-        disabled={settings.timeCandidates.length === 0}
-        error={errors.time}
-        description={
-          settings.timeCandidates.length === 0
-            ? "None available: the layer has no date or timestamp attribute."
-            : "The datetime filter uses this attribute."
-        }
-        onChange={(event) => {
-          setTime(event.target.value);
-        }}
-      />
+      <div className="grid gap-4 md:grid-cols-2">
+        <SelectField
+          label="Feature id"
+          options={idOptions}
+          value={idColumn}
+          disabled={noIds}
+          error={errors.id}
+          description={
+            noIds
+              ? "None available: no column is unique and not null with a single-column unique index."
+              : "Gives each feature a stable id and URL. Must be unique and not null."
+          }
+          onChange={(event) => {
+            setIdColumn(event.target.value);
+          }}
+        />
+        <SelectField
+          label="Time attribute"
+          options={timeOptions}
+          value={time}
+          disabled={settings.timeCandidates.length === 0}
+          error={errors.time}
+          description={
+            settings.timeCandidates.length === 0
+              ? "None available: the layer has no date or timestamp attribute."
+              : "The datetime filter uses this attribute."
+          }
+          onChange={(event) => {
+            setTime(event.target.value);
+          }}
+        />
+      </div>
       <Fieldset
         aria-describedby="search-attributes-help"
         className="space-y-1.5"

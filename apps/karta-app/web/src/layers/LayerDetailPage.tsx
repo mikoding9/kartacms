@@ -46,13 +46,9 @@ import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
 import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
 import { StylesTab } from "../styles/StylesTab.tsx";
-import { AttachmentsSection } from "./AttachmentsSection.tsx";
-import { canHaveAttachments } from "./attachmentSummary.ts";
 import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
 import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
-import { EditHistory } from "./EditHistory.tsx";
-import { EditingSection } from "./EditingSection.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { FieldsSection, hasOwnFields } from "./FieldsSection.tsx";
 import { useFieldChanges, useFollowFieldChanges } from "./fieldChanges.ts";
@@ -62,7 +58,6 @@ import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
 import { isRemote } from "./remote.ts";
 import { ScheduleSection } from "./ScheduleSection.tsx";
 import { isSchedulable } from "./schedule.ts";
-import { isRegisteredTable } from "./tableEditing.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -100,24 +95,29 @@ import {
   formatGeometry,
   isDeletable,
   ModeBadge,
-  NumberTextField,
   RemoteBadges,
   RowsLimitedBadge,
   sourceName,
+  usePatchLayer,
   useStoreLayer,
   VisibilityBadge,
 } from "./shared.tsx";
 
-export type LayerTab = "overview" | "data" | "styles" | "publishing" | "permissions";
+export type LayerTab = "overview" | "data" | "fields" | "styles" | "publishing" | "permissions";
 
 /** A layer read from a table (registered or uploaded) has rows to show and serve as features. */
 const hasFeatures = (layer: Layer) => layer.kind === "vector" && layer.sourceTable !== null;
 
+/** Its fields can be named and set up, by whoever manages it. */
+const hasFieldsTab = (layer: Layer) => layer.canManage && hasFeatures(layer);
+
 /**
- * One layer, in tabs: Overview (preview, metadata, visibility, zoom range,
- * source and links) at /layers/:id, Data (the rows, D-090) at /layers/:id/data
- * (feature layers), Styles at /layers/:id/styles[/:styleId]
- * (vector layers), Publishing (mode, maximum age, cache, builds) at
+ * One layer, in tabs (D-198): Overview (what it is and where it comes from: preview,
+ * metadata, visibility, source and links) at /layers/:id, Data (the rows, D-090, and
+ * what goes with changing them) at /layers/:id/data (feature layers), Fields (names,
+ * popup, feature settings) at /layers/:id/fields for whoever manages a feature layer,
+ * Styles at /layers/:id/styles[/:styleId] (vector layers), Publishing (mode, maximum
+ * age, cache, builds, zoom range) at
  * /layers/:id/publishing and Permissions (teams and row rules) at
  * /layers/:id/permissions, for admins. Whoever manages the layer (D-169) changes the
  * rest; others see the overview, data and styles, read-only (D-085).
@@ -203,6 +203,11 @@ function LayerDetail({
       <LayerTabs layer={layer} tab={tab} canAdminister={canAdminister} />
       {tab === "data" && hasFeatures(layer) ? (
         <DataTab layer={layer} canManage={canManage} />
+      ) : tab === "fields" && hasFieldsTab(layer) ? (
+        <div className="space-y-6">
+          <FieldsSection key={`fields-${layer.id}`} layer={layer} />
+          <FeatureSettingsSection key={`features-${layer.id}`} layer={layer} />
+        </div>
       ) : tab === "styles" && hasStyles ? (
         <AfterFieldChange layerId={layer.id}>
           <StylesTab layer={layer} canManage={canManage} styleId={styleId} />
@@ -248,6 +253,7 @@ function readOnlyText(layer: Layer, user: CurrentUser): string {
 const TAB_LABEL: Record<LayerTab, string> = {
   overview: "Overview",
   data: "Data",
+  fields: "Fields",
   styles: "Styles",
   publishing: "Publishing",
   permissions: "Permissions",
@@ -284,6 +290,9 @@ function LayerTabs({
     { value: "overview", label: "Overview", href: `/layers/${layer.id}` },
     ...(hasFeatures(layer)
       ? [{ value: "data" as const, label: "Data", href: `/layers/${layer.id}/data` }]
+      : []),
+    ...(hasFieldsTab(layer)
+      ? [{ value: "fields" as const, label: "Fields", href: `/layers/${layer.id}/fields` }]
       : []),
     ...(layer.kind === "vector" || isRemote(layer) || isUploadedRaster(layer)
       ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
@@ -352,26 +361,13 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
         <div className="space-y-6">
           <DetailsSection key={`details-${layer.id}`} layer={layer} canManage={canManage} />
           <VisibilitySection layer={layer} />
-          {/* A remote layer's zooms are part of its source; a raster's come from its build. */}
-          {!remote && !raster && (
-            <ZoomSection key={`zoom-${layer.id}`} layer={layer} canManage={canManage} />
-          )}
-          {canManage && hasFeatures(layer) && (
-            <FeatureSettingsSection key={`features-${layer.id}`} layer={layer} />
-          )}
         </div>
         <div className="space-y-6">
-          {canAdminister && isRegisteredTable(layer) && (
-            <EditingSection key={`editing-${layer.id}`} layer={layer} />
-          )}
           {canManage && isReplaceable(layer) && (
             <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
           )}
           {canManage && isSchedulable(layer) && (
             <ScheduleSection key={`schedule-${layer.id}`} layer={layer} />
-          )}
-          {canManage && canHaveAttachments(layer) && (
-            <AttachmentsSection key={`attachments-${layer.id}`} layer={layer} />
           )}
           {remote ? (
             <>
@@ -389,16 +385,6 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           <LinksSection layer={layer} />
         </div>
       </div>
-      {canManage && hasFeatures(layer) && (
-        <div className="mt-6">
-          <FieldsSection key={`fields-${layer.id}`} layer={layer} />
-        </div>
-      )}
-      {canManage && (isReplaceable(layer) || isRegisteredTable(layer)) && hasFeatures(layer) && (
-        <div className="mt-6 empty:hidden">
-          <EditHistory key={`edits-${layer.id}`} layer={layer} />
-        </div>
-      )}
     </div>
   );
 }
@@ -816,18 +802,6 @@ function LayerMapsNotice({
 }
 
 /** PATCH a layer and update the caches; returns an error message or null. */
-function usePatchLayer(layer: Layer) {
-  const storeLayer = useStoreLayer();
-  return async (update: LayerUpdate): Promise<Layer> => {
-    const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
-      method: "PATCH",
-      body: update,
-    });
-    await storeLayer(result.layer);
-    return result.layer;
-  };
-}
-
 function ThumbnailBar({
   layer,
   captureRef,
@@ -1167,89 +1141,6 @@ function VisibilitySection({ layer }: { layer: Layer }) {
   );
 }
 
-function ZoomSection({ layer, canManage }: { layer: Layer; canManage: boolean }) {
-  const patch = usePatchLayer(layer);
-  const [min, setMin] = useState(String(layer.minZoom));
-  const [max, setMax] = useState(String(layer.maxZoom));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const minZoom = Number(min);
-  const maxZoom = Number(max);
-  const dirty = minZoom !== layer.minZoom || maxZoom !== layer.maxZoom;
-
-  function validate(): string | null {
-    if (min.trim() === "" || max.trim() === "") return "Enter both zoom levels.";
-    if (!Number.isInteger(minZoom) || !Number.isInteger(maxZoom))
-      return "Zoom levels are whole numbers.";
-    if (minZoom < 0 || maxZoom > 24 || minZoom > maxZoom)
-      return "The zoom range must satisfy 0 ≤ minimum ≤ maximum ≤ 24.";
-    return null;
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    const problem = validate();
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    const update: LayerUpdate = {};
-    if (minZoom !== layer.minZoom) update.minZoom = minZoom;
-    if (maxZoom !== layer.maxZoom) update.maxZoom = maxZoom;
-    setBusy(true);
-    setError(null);
-    try {
-      await patch(update);
-      toast.success("Saved.");
-    } catch (caught) {
-      toast.error(layerMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card
-      title="Zoom range"
-      description="Tiles are served between these zoom levels. Changing the range bumps the layer's revision, so clients fetch fresh tiles."
-    >
-      <form className="space-y-4" onSubmit={save} noValidate>
-        <div className="grid grid-cols-2 gap-4">
-          <NumberTextField
-            label="Minimum zoom"
-            min={0}
-            max={24}
-            value={min}
-            onChange={(next) => {
-              setMin(next);
-            }}
-            disabled={!canManage}
-          />
-          <NumberTextField
-            label="Maximum zoom"
-            min={0}
-            max={24}
-            value={max}
-            onChange={(next) => {
-              setMax(next);
-            }}
-            disabled={!canManage}
-          />
-        </div>
-        {error && <Alert>{error}</Alert>}
-        {canManage && (
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
-              Save zoom range
-            </Button>
-          </div>
-        )}
-      </form>
-    </Card>
-  );
-}
-
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
@@ -1299,7 +1190,21 @@ function SourceSection({ layer }: { layer: Layer }) {
             "—"
           )}
         </Row>
+        {!layer.canManage && (
+          <Row label="Zoom range">
+            {layer.minZoom} to {layer.maxZoom}
+          </Row>
+        )}
       </dl>
+      {!layer.canManage && <AttributeList layer={layer} />}
+    </Card>
+  );
+}
+
+/** For who has no Fields tab. */
+function AttributeList({ layer }: { layer: Layer }) {
+  return (
+    <>
       <h3 className="mt-4 mb-2 text-sm font-medium text-neutral-800">
         Attributes ({layer.attributes.length})
       </h3>
@@ -1318,7 +1223,7 @@ function SourceSection({ layer }: { layer: Layer }) {
           ))}
         </ul>
       )}
-    </Card>
+    </>
   );
 }
 

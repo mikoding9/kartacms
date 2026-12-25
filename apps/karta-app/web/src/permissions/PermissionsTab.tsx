@@ -78,7 +78,7 @@ export function editBlockedNote(layer: Pick<Layer, "editBlock">): string | null 
     case "no_feature_id":
       return "The layer needs a feature id before it can be edited.";
     case "locked":
-      return "This table is locked. Allow changes first, under Editing on the Overview.";
+      return "This table is locked. Allow changes first, under Editing in the Data tab.";
     default:
       return null;
   }

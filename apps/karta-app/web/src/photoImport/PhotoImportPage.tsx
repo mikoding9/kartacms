@@ -150,7 +150,7 @@ function NewImport({
     <div className="space-y-6">
       {!layer.attachments?.enabled ? (
         <Alert tone="info" title="Photos and files are off for this layer">
-          <Link href={`/layers/${layer.id}`} className="underline">
+          <Link href={`/layers/${layer.id}/data`} className="underline">
             Turn them on under Photos and files
           </Link>
         </Alert>
@@ -293,7 +293,7 @@ function OneImport({
         <Step step={1} title="Looking into the zip" headingRef={headingRef}>
           <Working item={item} label="Looking into the zip">
             <span className="font-medium break-all">{item.filename}</span> is here. Nothing has been
-            added yet. You can leave this page: the layer's page brings you back.
+            added yet. You can leave this page: the layer's Data tab brings you back.
           </Working>
           <Buttons>
             <Button onClick={ask}>Cancel the import</Button>

@@ -126,6 +126,20 @@ afterEach(() => {
   localStorage.clear();
 });
 
+const TABLE_EDITING = {
+  problems: [],
+  tableReplaced: false,
+  fields: [],
+  shape: { editable: true, reason: null },
+  triggers: [],
+  sharedLogin: false,
+  grants: { table: "", columns: "" },
+  teams: [],
+  unlockedAt: null,
+  unlockedBy: null,
+  fingerprint: "f",
+};
+
 function renderTab(
   items: (request: StubRequest) => { status?: number; body?: unknown },
   options: {
@@ -136,7 +150,15 @@ function renderTab(
   } = {},
 ) {
   const target = options.layer ?? layer;
-  const stub = stubFetch({ [`GET /api/layers/${target.id}/items`]: items, ...options.routes });
+  const stub = stubFetch({
+    [`GET /api/layers/${target.id}/items`]: items,
+    // The sections under the rows (D-198); the tests of each are its own.
+    [`GET /api/layers/${target.id}/editing`]: {
+      body: { editing: { ...TABLE_EDITING, state: target.editBlock ?? "unlocked" } },
+    },
+    [`GET /api/layers/${target.id}/edits`]: { body: { edits: [], next: null } },
+    ...options.routes,
+  });
   renderAt(
     `/layers/${target.id}/data`,
     <CurrentUserProvider user={options.user ?? ((options.canAdminister ?? true) ? ADMIN : EDITOR)}>
@@ -621,15 +643,15 @@ describe("DataTab", () => {
     ).toBeInTheDocument();
   });
 
-  it("explains rows without an id, linking admins to the settings", async () => {
+  it("explains rows without an id, linking admins to the fields", async () => {
     renderTab(() => ({
       body: page({ featureId: null, rows: [row(1, { id: null }), row(2, { id: null })] }),
     }));
     await screen.findByText("Place 1");
     expect(screen.getByText(/Rows have no id: pick a feature id column in/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Fields" })).toHaveAttribute(
       "href",
-      `/layers/${layer.id}`,
+      `/layers/${layer.id}/fields`,
     );
     // Without an id, the columns keep the attributes' order.
     const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
@@ -766,6 +788,59 @@ describe("DataTab", () => {
       );
       // The saved feature stays selected, with its new geometry.
       expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 9,9,9,9 geometry Point");
+      // The history under the rows has the save too (D-198).
+      await waitFor(() =>
+        expect(
+          calls.filter((call) => call.path === `/api/layers/${layer.id}/edits`).length,
+        ).toBeGreaterThan(1),
+      );
+    });
+
+    it("shows a restore from the layer's history in the rows and on the map (D-198)", async () => {
+      const EDIT = {
+        id: "e1",
+        featureId: "2",
+        action: "update",
+        user: { id: "u1", name: "Ada", email: "ada@example.org" },
+        key: null,
+        createdAt: "2026-12-20T10:00:00Z",
+        before: { type: "Feature", id: 2, properties: { name: "Before" }, geometry: null },
+        after: { type: "Feature", id: 2, properties: { name: "Place 2" }, geometry: null },
+        restoreBlock: null,
+      };
+      const RESTORE = `/api/layers/${layer.id}/edits/e1/restore`;
+      const { calls } = renderTab(() => ({ body: page() }), {
+        layer: editable,
+        routes: {
+          [`GET /api/layers/${layer.id}/edits`]: { body: { edits: [EDIT], next: null } },
+          [`GET ${ITEMS}/2`]: { body: { item: item(2) } },
+          [`GET ${RESTORE}`]: {
+            body: {
+              featureId: "2",
+              action: "update",
+              laterEdits: 0,
+              leftOut: [],
+              changedElsewhere: [],
+              onlyElsewhere: false,
+              etag: "x",
+            },
+          },
+          [`POST ${RESTORE}`]: { body: { item: item(2), revision: 5, leftOut: [] } },
+          [`GET /api/layers/${layer.id}`]: { body: { layer: editable } },
+        },
+      });
+      await screen.findByText("Place 1");
+      const history = within(await screen.findByRole("region", { name: "Edit history" }));
+      await userEvent.click(await history.findByRole("button", { name: "Restore" }));
+      const dialog = within(await screen.findByRole("alertdialog"));
+      await dialog.findByText(/gets the values and shape/);
+      const before = calls.filter((call) => call.path === ITEMS).length;
+      await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+      expect(await screen.findByRole("region", { name: "Feature 2" })).toBeInTheDocument();
+      expect(screen.getByTestId("tiles")).toHaveTextContent("tiles 1");
+      await waitFor(() =>
+        expect(calls.filter((call) => call.path === ITEMS).length).toBeGreaterThan(before),
+      );
     });
 
     it("shows the feature's own history and restores from it (D-181)", async () => {
@@ -1387,7 +1462,7 @@ describe("a registered table (D-192)", () => {
     expect(panel).toHaveTextContent(text);
     expect(within(panel).getByRole("link", { name: "Open Editing" })).toHaveAttribute(
       "href",
-      `/layers/${layer.id}#editing`,
+      "#editing",
     );
     expect(within(panel).queryByRole("button", { name: /^Edit feature/ })).toBeNull();
     expect(screen.queryAllByRole("link", { name: "See why" })).toHaveLength(

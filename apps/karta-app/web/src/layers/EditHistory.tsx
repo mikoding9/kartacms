@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Edit history (managers, D-128): every saved feature
+ * Layer detail › Data › Edit history (managers, D-128): every saved feature
  * edit, newest first, each expandable to the attributes it changed and whether
  * the geometry changed. Paged by cursor with "Load more". Restore puts the
  * feature back to how it was before an edit (D-181), for who may edit the layer.
@@ -22,6 +22,7 @@ import {
   type FeatureEdit,
   type FeatureEditsPage,
   RESTORE_BLOCK_REASON,
+  type RestoreResult,
   restoredMessage,
 } from "./edits.ts";
 import { RestoreDialog } from "./RestoreDialog.tsx";
@@ -36,8 +37,10 @@ export const ACTION_TONE: Record<EditAction, "green" | "blue" | "red"> = {
 
 export function EditHistory({
   layer,
+  onRestored,
 }: {
   layer: Pick<Layer, "id" | "canEdit" | "mode" | "kind" | "sourceType">;
+  onRestored?: ((result: RestoreResult) => void) | undefined;
 }) {
   const registered = isRegisteredTable(layer);
   const [restoring, setRestoring] = useState<FeatureEdit | null>(null);
@@ -137,6 +140,7 @@ export function EditHistory({
           toast.success(restoredMessage(result, layer.mode));
           void mutate();
           void reload(`/api/layers/${encodeURIComponent(layer.id)}`);
+          onRestored?.(result);
         }}
       />
     </Card>

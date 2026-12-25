@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Editing (admins, registered tables, D-192): whether people
+ * Layer detail › Data › Editing (admins, registered tables, D-192): whether people
  * may change the table's features through Karta, and what stands in the way. Unlocking
  * shows what the server found in the table and sends its fingerprint back, so that
  * nobody agrees to something other than what they read.
@@ -74,7 +74,7 @@ export function EditingSection({ layer }: { layer: Layer }) {
     void mutate();
   }, [version, mutate]);
 
-  // From a link in another tab (#editing).
+  // From a link in Permissions (#editing).
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (window.location.hash !== `#${EDITING_ANCHOR}`) return;
