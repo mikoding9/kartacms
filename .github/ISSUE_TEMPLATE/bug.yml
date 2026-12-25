@@ -1,0 +1,74 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. Issues are public: remove passwords, keys, tokens and private data from logs and screenshots.
+
+        **Is it a security problem?** Don't write it here. [Report it privately](https://github.com/mikoding9/kartacms/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Open a layer
+        2. Choose ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Karta version
+      description: The version, or the commit if you built it yourself. `/api/health` on your instance shows it.
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How do you run it?
+      options:
+        - One machine (deploy/compose.yaml)
+        - Karta with outside services (deploy/compose.full.yaml)
+        - Parts on several machines
+        - Development setup
+        - The demo (demo.kartacms.com)
+        - Something else, or I don't know
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Uploads and processing
+        - Registered PostGIS tables
+        - Styles, icons and fonts
+        - Maps, viewer and catalogue
+        - Tiles and the OGC API
+        - Editing, photos and exports
+        - Sign-in, people and permissions
+        - Installing, upgrading or running it
+        - Website or documentation
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines around the error, for example from `docker compose logs karta-app` or `docker compose logs karta-worker`.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, your browser, or your versions of PostgreSQL and PostGIS. If a file causes it, say its format and size, or attach a small one you may share.

@@ -1,8 +1,27 @@
-# kartaCMS
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/svg/kartacms-logo-on-dark.svg">
+    <img src="docs/brand/svg/kartacms-logo.svg" alt="kartaCMS" height="72">
+  </picture>
+</h1>
 
-An open-source geospatial CMS for **publishing spatial data**. Register PostGIS tables or upload files, style them in the browser, arrange them into maps, and share those maps through standard APIs: OGC API – Tiles, OGC API – Features, and MapLibre styles.
+[![CI](https://github.com/mikoding9/kartacms/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mikoding9/kartacms/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/mikoding9/kartacms?color=3f4a2a)](https://github.com/mikoding9/kartacms/releases/latest) [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-3f4a2a)](LICENSE)
+
+**An open-source geospatial CMS.** Register PostGIS tables or upload files, style them in the browser, arrange them into maps, and share those maps through open standards: OGC API – Tiles, OGC API – Features, and MapLibre styles.
+
+[Website](https://kartacms.com) · [Documentation](https://kartacms.com/docs/) · [Demo](https://demo.kartacms.com/login) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
+
+![The style editor: cities coloured by kind on the left, and a live map of Europe with those colours on the right.](apps/site/src/assets/screens/screen-landing.webp)
 
 **Status:** version 0.6.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
+
+## Try it
+
+- **In your browser:** sign in to the [demo](https://demo.kartacms.com/login) with GitHub. You can upload data and make maps for about 3 days; then your account is deleted.
+- **On your own computer:** follow the [quick start](https://kartacms.com/docs/quick-start/). You need only Docker with Compose, not this repository.
+- **On a server:** see [Deployment](#deployment).
+
+To work on the code, see [Development](#development).
 
 ## What it does
 
@@ -36,7 +55,7 @@ It runs as two containers of its own, `karta-app` (Hono server and the React adm
 
 ## Contributing and security
 
-Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md); contributors sign the [CLA](CLA.md) once, on their first pull request. Report security problems privately, as [`SECURITY.md`](SECURITY.md) describes.
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md); contributors sign the [CLA](CLA.md) once, on their first pull request. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [`SECURITY.md`](SECURITY.md) describes.
 
 ## Development
 
