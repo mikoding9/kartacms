@@ -7,15 +7,16 @@ export type Db = NodePgDatabase<typeof schema> & { $client: pg.Pool };
 /**
  * Runtime connection pool. `statement_timeout` is set on every connection from
  * configuration, never with ALTER ROLE (D-050), so one heavy tile query cannot
- * hold a connection for long. The time zone is UTC on every connection.
+ * hold a connection for long. `poolMax` is KARTA_DB_POOL_MAX (D-210). The time zone is UTC on every connection.
  */
-export function createDb(url: string, statementTimeout: string): Db {
+export function createDb(url: string, statementTimeout: string, poolMax = 10): Db {
   const pool = new pg.Pool({
     connectionString: url,
     // UTC: timestamps rendered as text (tile properties) must not depend on the server's zone.
     // ISO dates too: a map's display filter compares them as text (D-175).
     options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC -c DateStyle=ISO`,
     application_name: "karta-app",
+    max: poolMax,
     // Waiting for a free one ends in an error, not in a standstill.
     connectionTimeoutMillis: 30_000,
   });

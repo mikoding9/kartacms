@@ -15,6 +15,7 @@ services:
       KARTA_MIGRATION_DATABASE_URL: ${KARTA_MIGRATION_DATABASE_URL:-${KARTA_DATABASE_URL:-postgresql://karta_owner:${KARTA_OWNER_DB_PASSWORD}@postgres:5432/karta}}
       KARTA_LISTEN_DATABASE_URL: ${KARTA_LISTEN_DATABASE_URL:-${KARTA_DATABASE_URL:-postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta}}
       KARTA_DB_STATEMENT_TIMEOUT: ${KARTA_DB_STATEMENT_TIMEOUT:-30s}
+      KARTA_DB_POOL_MAX: ${KARTA_DB_POOL_MAX:-10}
       KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
       KARTA_MIGRATE_ON_START: ${KARTA_MIGRATE_ON_START:-true}
       KARTA_CATALOG_TTL_SECONDS: ${KARTA_CATALOG_TTL_SECONDS:-60}
@@ -110,4 +111,6 @@ services:
     # when KARTA_SERVER_ROLE=tiles).
     # init: signals reach node, and nothing is left as a zombie.
     init: true
+    # The most memory the container may use, e.g. 1g; 0 is no limit (D-210).
+    mem_limit: ${KARTA_APP_MEMORY:-0}
     restart: unless-stopped

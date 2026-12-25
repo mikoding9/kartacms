@@ -272,6 +272,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Each map can style its layers and recolour its basemap for itself, with a globe, sky, light and 3D terrain.
 - People who sign up can make maps public, if the operator allows it. The catalogue lists what an admin lists, or everything public.
 
+**Milestone 44: several instances beside each other** (D-209, D-210)
+- `scripts/db-setup.sh --instance NAME` sets up one of several instances on one PostgreSQL server. None can connect to another's database.
+- Settings for the size of the connection pool, the tasks a worker runs at once, and the memory of the containers.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -370,6 +374,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Operations and deployment
 
 - The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`deploy/compose/storage.yaml` and `deploy/compose/app.yaml` with `.env.example`]
+- Several instances can share a PostgreSQL server only: each needs its own bucket and Hatchet tenant, and nothing here creates, upgrades or backs up instances as a group. How many fit on a machine is not measured yet, and the defaults of the limits are not tuned. [D-209, D-210]
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools (D-144). [`scripts/backup-lib.sh`]
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only (D-144).
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]

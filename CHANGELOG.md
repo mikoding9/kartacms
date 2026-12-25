@@ -6,6 +6,15 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **Several instances of Karta on one PostgreSQL server** (D-209): `scripts/db-setup.sh --instance NAME` makes a database and three logins for each, and none can connect to another's database. A single install stays as it is, and can't share a server with instances.
+- **Limits for one instance** (D-210): `KARTA_DB_POOL_MAX`, `KARTA_WORKER_SLOTS`, `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY`. Unset, nothing changes.
+
+### Fixed
+
+- `scripts/db-setup.sh` works again with an admin role that is not a superuser, as managed PostgreSQL services give. On PostgreSQL 16 and later it stopped with `must be able to SET ROLE`.
+
 ## [0.7.0] - 2026-12-26
 
 A map builder. Every map can have a page of its own: your panels, texts, pictures, colours, popups and views, designed in a full-screen editor with a live preview. People who sign up can show their maps to others, and an admin decides what the public catalogue lists.
