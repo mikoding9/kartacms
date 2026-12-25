@@ -36,6 +36,16 @@ describe("useJobEvents (D-145)", () => {
     expect(source.closed).toBe(true);
   });
 
+  it("leaves no stream open in a page the browser keeps for Back", () => {
+    renderHook(() => useJobEvents(() => {}));
+    const source = FakeEventSource.latest();
+    act(() => void window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+    expect(source.closed).toBe(true);
+    act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.latest().closed).toBe(false);
+  });
+
   it("opens nothing when disabled", () => {
     renderHook(() => useJobEvents(() => {}, false));
     expect(FakeEventSource.instances).toHaveLength(0);

@@ -56,6 +56,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - An admin could disable, demote or delete themselves, also as the last admin, through the API with their id in upper case.
 - A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
+- **The panel could stop loading** after about six page loads in one tab, on a server without HTTPS: pages that were left kept their live connection open.
 - **`karta-app` stops within 8 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24

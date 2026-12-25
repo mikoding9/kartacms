@@ -91,6 +91,16 @@ function close() {
   setConnected(false);
 }
 
+// A page that was left may live on in the browser's back/forward cache, its stream with
+// it. Without HTTPS a browser opens six connections to a server, so six such pages would
+// leave none for the next one.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", close);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && listeners.size > 0) open();
+  });
+}
+
 /** Calls `onEvent` for every job event while mounted; `enabled: false` subscribes to nothing. */
 export function useJobEvents(onEvent: (event: JobEvent) => void, enabled = true): void {
   const latest = useRef(onEvent);
