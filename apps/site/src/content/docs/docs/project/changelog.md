@@ -5,6 +5,20 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.7.0
+
+26 December 2026. A map builder: every map can have a page of its own.
+
+- A full-screen map editor with undo and redo, and a live preview in another tab or on your phone.
+- Panels anywhere around the map, with titles, texts, pictures, buttons, a layer list, a legend and more.
+- Colours, fonts and CSS for each map, with ready-made pages and looks to start from.
+- Layers and basemaps can look different on each map. A map can also have a globe or 3D terrain.
+- Popups in your own words, saved views, and an opening flight.
+- Unsaved changes to a map are kept, so you can close the tab and go on later.
+- People who sign up can publish their maps, if you allow it. An admin chooses what the public catalogue lists.
+
+**Before you upgrade:** what a publisher makes public from now on is listed in the catalogue only after an admin says so. To list everything public as before, turn on **Also list what publishers make public** in **Settings › Catalogue**.
+
 ## 0.6.0
 
 25 December 2026. Photos on features, sign-in with GitHub, a catalogue that looks like yours, and a calmer panel.

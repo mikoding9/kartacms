@@ -413,13 +413,15 @@ One person can't fill the disk for everyone (D-196), and someone who leaves can 
 
 ## Milestone 43: a map builder
 
-Every map becomes a page of its own that its author designs (D-202 to D-207). Built in five parts:
+Every map becomes a page of its own that its author designs (D-202 to D-208). Built in five parts:
 
 1. The editor as a full-screen map with drawers, and undo (43a).
 2. Drafts on the server and a live preview address (43b).
 3. Panels, blocks and pictures; phones and embeds (43c).
 4. Look, fonts, own CSS, ready-made layouts, popups, hover and saved views (43d).
 5. Styles for one map, basemap colours, globe, sky and terrain (43e).
+
+With it, people who sign up can publish their maps, and an admin decides what the catalogue lists (D-208).
 
 ## Then
 

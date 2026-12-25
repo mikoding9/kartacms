@@ -1,6 +1,6 @@
 # Status
 
-What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.6.0`, December 2026. The API is not stable before 1.0.0.
+What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.7.0`, December 2026. The API is not stable before 1.0.0.
 
 The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md); the plan is in the [roadmap](roadmap.md). This page is updated when a milestone ends.
 
@@ -266,10 +266,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Up to four featured maps or layers, an About text in Markdown, and links at the top and bottom.
 - Descriptions of maps and layers are Markdown.
 
-**Milestone 43: a map builder** (D-202 to D-207)
+**Milestone 43: a map builder** (D-202 to D-208)
 - A full-screen map editor with floating drawers, undo and redo. Unsaved changes are kept on the server, and a live preview in another tab follows them.
 - Each map can have its own page: panels and blocks around the map, a look, own CSS, popup texts, saved views, an opening flight and limits.
 - Each map can style its layers and recolour its basemap for itself, with a globe, sky, light and 3D terrain.
+- People who sign up can make maps public, if the operator allows it. The catalogue lists what an admin lists, or everything public.
 
 ## Known limitations and open items
 
