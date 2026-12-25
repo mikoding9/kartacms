@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createBasemapService } from "../basemaps/service.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
@@ -10,7 +11,7 @@ import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { type CatalogueService, createCatalogueService } from "./service.js";
 import { createSettingsService } from "./settings.js";
-import { createThumbnailService } from "./thumbnails.js";
+import { createThumbnailService, thumbnailDropper } from "./thumbnails.js";
 
 const USER_TABLES = `
   create schema city;
@@ -342,6 +343,52 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     const fresh = await maps.create({ title: "No picture yet" }, ownerId);
     expect(fresh.panelThumbnailUrl).toBeNull();
     expect(await thumbnails.ofMap(fresh.id, actor(ownerId))).toBeNull();
+  });
+
+  it("keeps a basemap's picture until its address changes (D-198)", async () => {
+    const thumbnails = createThumbnailService(db, storage, maps);
+    const tile = async () =>
+      new Response("png", { headers: { "content-type": "image/png" } }) as never;
+    const basemaps = createBasemapService(
+      db,
+      {
+        style: { fetchJson: async () => Promise.reject(new Error("offline")) },
+        tile: { fetch: tile },
+      },
+      { dropThumbnail: thumbnailDropper(storage) },
+    );
+    const url = "https://tiles.example.test/{z}/{x}/{y}.png";
+    const { id, thumbnailUrl } = await basemaps.create({
+      name: "Pictured",
+      type: "raster_tiles",
+      url,
+    });
+    expect(thumbnailUrl).toBeNull();
+    expect(await thumbnails.ofBasemap(id)).toBeNull();
+
+    const count = objects.size;
+    await thumbnails.forBasemap(id, "image/png", PNG);
+    const set = await thumbnails.forBasemap(id, "image/png", PNG);
+    expect(set).toMatch(new RegExp(`^/api/basemaps/${id}/thumbnail\\?v=[0-9a-f-]{36}$`));
+    // The one before is gone.
+    expect(objects.size).toBe(count + 1);
+    expect(await thumbnails.ofBasemap(id)).toMatchObject({ type: "image/png" });
+
+    expect((await basemaps.update(id, { name: "Renamed" })).thumbnailUrl).toBe(set);
+    expect((await basemaps.list()).find((b) => b.id === id)).toMatchObject({ thumbnailUrl: set });
+    expect((await basemaps.update(id, { url: `${url}?v=2` })).thumbnailUrl).toBeNull();
+    expect(objects.size).toBe(count);
+
+    await thumbnails.forBasemap(id, "image/png", PNG);
+    await basemaps.remove(id);
+    expect(objects.size).toBe(count);
+    for (const gone of [id, "nope"]) {
+      expect(await failure(thumbnails.forBasemap(gone, "image/png", PNG))).toBe(
+        "404 basemap_not_found",
+      );
+      expect(await failure(thumbnails.ofBasemap(gone))).toBe("404 basemap_not_found");
+    }
+    expect(objects.size).toBe(count);
   });
 
   it("lists the same items in the sitemap and the counts", async () => {

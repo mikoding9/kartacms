@@ -1,34 +1,42 @@
 /**
- * Assets › Basemaps (/assets/basemaps, D-070, D-141): the basemaps with the default marked. Admins
- * add and edit them (with a Check of the URL first), make one the default and
- * delete the others. A key in a URL is public, and the form says so.
+ * Assets › Basemaps (/assets/basemaps, D-070, D-141, D-198): a card with a picture per
+ * basemap, the default first. Admins add and edit them (with a preview that also checks the
+ * URL, and whose view becomes the picture), make one the default and delete the others. A
+ * key in a URL is public, and the form says so.
  */
-import { useState } from "react";
-import { LuCheck, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { LuCheck, LuEye, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { Basemap, BasemapCheck, BasemapInput } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { BasemapPicture, basemapPicture } from "../basemaps/BasemapPicture.tsx";
 import { SelectField } from "../layers/shared.tsx";
+import { captureMap, uploadThumbnail } from "../map/thumbnail.ts";
+import { SearchBox } from "../ui/DataTable.tsx";
 import {
+  ActionsMenu,
   Alert,
   Badge,
   Button,
   ConfirmDialog,
-  DataTable,
   EmptyState,
   FormDialog,
   PageHeader,
-  type TableColumn,
-  type TableFilter,
+  type PageMenuItem,
+  Spinner,
   TextField,
-  Tooltip,
-  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 
+const BasemapPreview = lazy(() => import("../basemaps/BasemapPreview.tsx"));
+
 const LIST = "/api/basemaps";
+
+/** With more basemaps than this, there is a search box. */
+const SEARCH_AFTER = 8;
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -53,17 +61,8 @@ export function shortUrl(url: string, max = 48): string {
 /** A URL with a query string may carry a provider key (D-070). */
 export const hasQuery = (url: string) => /\?./.test(url);
 
-const TYPE_FILTERS: TableFilter<Basemap>[] = [
-  {
-    id: "type",
-    label: "Type",
-    options: Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label })),
-    value: (basemap) => basemap.type,
-  },
-];
-
 const usedByText = (count: number) =>
-  count === 0 ? "No maps" : count === 1 ? "1 map" : `${count} maps`;
+  count === 0 ? "no maps" : count === 1 ? "1 map" : `${count} maps`;
 
 export function BasemapsPage() {
   const canAdminister = can(useCurrentUser(), "administer");
@@ -72,7 +71,7 @@ export function BasemapsPage() {
   const [editing, setEditing] = useState<Basemap | "new" | null>(null);
   const [toDelete, setToDelete] = useState<Basemap | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const table = useTableView({ sort: "name" });
+  const [search, setSearch] = useState("");
 
   if (!canAdminister) {
     return (
@@ -118,95 +117,11 @@ export function BasemapsPage() {
     }
   }
 
-  const columns: TableColumn<Basemap>[] = [
-    {
-      id: "name",
-      header: "Name",
-      accessorFn: (basemap) => basemap.name.toLowerCase(),
-      enableSorting: true,
-      enableHiding: false,
-      cell: ({ row: { original: basemap } }) => (
-        <span className="flex flex-wrap items-center gap-2 font-medium text-neutral-900">
-          {basemap.name}
-          {basemap.isDefault && <Badge tone="blue">Default</Badge>}
-        </span>
-      ),
-    },
-    {
-      id: "type",
-      header: "Type",
-      accessorFn: (basemap) => basemap.type,
-      enableSorting: true,
-      meta: { className: "text-neutral-700" },
-      cell: ({ row }) => TYPE_LABEL[row.original.type],
-    },
-    {
-      id: "url",
-      header: "URL",
-      meta: { className: "font-mono text-xs text-neutral-700" },
-      cell: ({ row }) => <span title={row.original.url}>{shortUrl(row.original.url)}</span>,
-    },
-    {
-      id: "usedBy",
-      header: "Used by",
-      accessorFn: (basemap) => basemap.usedBy ?? 0,
-      enableSorting: true,
-      sortDescFirst: true,
-      meta: { className: "text-neutral-700" },
-      cell: ({ row }) => usedByText(row.original.usedBy ?? 0),
-    },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Actions</span>,
-      enableHiding: false,
-      cell: ({ row: { original: basemap } }) => (
-        <span className="flex justify-end gap-1">
-          {!basemap.isDefault && (
-            <Tooltip label="Make default">
-              <Button
-                variant="ghost"
-                busy={busy === basemap.id}
-                onClick={() => makeDefault(basemap)}
-                aria-label={`Make ${basemap.name} the default`}
-              >
-                {busy !== basemap.id && <LuStar className="size-4" aria-hidden />}
-              </Button>
-            </Tooltip>
-          )}
-          <Tooltip label="Edit">
-            <Button
-              variant="ghost"
-              aria-label={`Edit ${basemap.name}`}
-              onClick={() => setEditing(basemap)}
-            >
-              <LuPencil className="size-4" aria-hidden />
-            </Button>
-          </Tooltip>
-          <Tooltip
-            label={
-              basemap.isDefault
-                ? "The default basemap cannot be deleted. Make another one the default first."
-                : "Delete"
-            }
-          >
-            <Button
-              variant="ghost"
-              aria-label={`Delete ${basemap.name}`}
-              aria-describedby={basemap.isDefault ? "basemap-default-reason" : undefined}
-              disabled={basemap.isDefault}
-              focusableWhenDisabled
-              className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
-              onClick={() => {
-                setToDelete(basemap);
-              }}
-            >
-              <LuTrash2 className="size-4" aria-hidden />
-            </Button>
-          </Tooltip>
-        </span>
-      ),
-    },
-  ];
+  const basemaps = data?.basemaps;
+  const wanted = search.trim().toLowerCase();
+  const shown = basemaps?.filter((basemap) =>
+    `${basemap.name} ${basemap.url}`.toLowerCase().includes(wanted),
+  );
 
   return (
     <div>
@@ -222,28 +137,40 @@ export function BasemapsPage() {
       />
       {error && !data ? (
         <Alert title="The basemaps could not be loaded">{error.message}</Alert>
+      ) : !basemaps || !shown ? (
+        <Spinner label="Loading basemaps" />
+      ) : basemaps.length === 0 ? (
+        <EmptyState title="No basemaps">Add one so maps have a background.</EmptyState>
       ) : (
-        <div className="space-y-3">
-          <p id="basemap-default-reason" className="sr-only">
-            The default basemap cannot be deleted. Make another one the default first.
-          </p>
-          <DataTable
-            id="basemaps"
-            label="Basemaps"
-            mode="client"
-            table={table}
-            columns={columns}
-            rows={data?.basemaps}
-            getRowId={(basemap) => basemap.id}
-            rowLabel={(basemap) => basemap.name}
-            filters={TYPE_FILTERS}
-            searchPlaceholder="Search name or URL"
-            searchText={(basemap) => `${basemap.name} ${basemap.url}`}
-            skeletonColumns={4}
-            empty={<EmptyState title="No basemaps">Add one so maps have a background.</EmptyState>}
-          />
+        <div className="space-y-4">
+          {basemaps.length > SEARCH_AFTER && (
+            <SearchBox
+              value={search}
+              label="Search basemaps"
+              placeholder="Search name or URL"
+              onChange={setSearch}
+            />
+          )}
+          {shown.length === 0 && (
+            <p className="text-sm text-neutral-500">No basemap matches “{search.trim()}”.</p>
+          )}
+          <ul
+            aria-label="Basemaps"
+            className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-5"
+          >
+            {shown.map((basemap) => (
+              <BasemapCard
+                key={basemap.id}
+                basemap={basemap}
+                busy={busy === basemap.id}
+                onEdit={() => setEditing(basemap)}
+                onMakeDefault={() => makeDefault(basemap)}
+                onDelete={() => setToDelete(basemap)}
+              />
+            ))}
+          </ul>
           <p className="text-xs text-neutral-500">
-            The default basemap cannot be deleted. Make another one the default first.
+            Map data in the OpenFreeMap pictures: © OpenMapTiles, © OpenStreetMap contributors.
           </p>
         </div>
       )}
@@ -281,6 +208,74 @@ export function BasemapsPage() {
   );
 }
 
+function BasemapCard({
+  basemap,
+  busy,
+  onEdit,
+  onMakeDefault,
+  onDelete,
+}: {
+  basemap: Basemap;
+  busy: boolean;
+  onEdit: () => void;
+  onMakeDefault: () => void;
+  onDelete: () => void;
+}) {
+  const items: PageMenuItem[] = [
+    ...(basemap.isDefault
+      ? []
+      : [
+          {
+            label: "Make default",
+            icon: <LuStar className="size-4" aria-hidden />,
+            disabled: busy,
+            onSelect: onMakeDefault,
+          },
+        ]),
+    { label: "Edit", icon: <LuPencil className="size-4" aria-hidden />, onSelect: onEdit },
+    {
+      label: "Delete",
+      danger: true,
+      disabled: basemap.isDefault || busy,
+      ...(basemap.isDefault && { hint: "Make another basemap the default first." }),
+      icon: <LuTrash2 className="size-4" aria-hidden />,
+      onSelect: onDelete,
+    },
+  ];
+  return (
+    <li
+      aria-label={basemap.name}
+      className="relative flex flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface shadow-xs transition hover:border-neutral-300 hover:shadow-md focus-within:ring-2 focus-within:ring-primary-600"
+    >
+      <BasemapPicture basemap={basemap} className="aspect-[16/10]" />
+      <div className="absolute top-2 right-2 z-10">
+        <ActionsMenu label={`Actions for ${basemap.name}`} items={items} />
+      </div>
+      <div className="flex flex-1 flex-col gap-1 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <button
+            type="button"
+            onClick={onEdit}
+            className="min-w-0 text-left text-base font-semibold text-neutral-900 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+          >
+            {basemap.name}
+          </button>
+          {basemap.isDefault && <Badge tone="blue">Default</Badge>}
+        </div>
+        <p className="truncate font-mono text-xs text-neutral-500" title={basemap.url}>
+          {shortUrl(basemap.url)}
+        </p>
+        <p className="mt-auto pt-2 text-xs text-neutral-600">
+          {TYPE_LABEL[basemap.type]} · Used by {usedByText(basemap.usedBy ?? 0)}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+/** How long Save waits for the preview before it goes on without a picture. */
+const PICTURE_WAIT_MS = 8_000;
+
 type CheckState =
   | { kind: "idle" }
   | { kind: "checking" }
@@ -303,6 +298,20 @@ function BasemapDialog({
   const [check, setCheck] = useState<CheckState>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; url?: string; form?: string }>({});
+
+  /** What the preview shows: the address in the form, or null until it is looked at. */
+  const [shown, setShown] = useState<Pick<Basemap, "type" | "url"> | null>(
+    basemap ? { type: basemap.type, url: basemap.url } : null,
+  );
+  const map = useRef<MapLibreMap | null>(null);
+  const moved = useRef(false);
+  const onMap = useCallback((next: MapLibreMap | null) => {
+    map.current = next;
+    moved.current = false;
+  }, []);
+  const onMoved = useCallback(() => {
+    moved.current = true;
+  }, []);
 
   const trimmedUrl = url.trim();
   const urlProblem =
@@ -329,11 +338,23 @@ function BasemapDialog({
         body: { type, url: trimmedUrl },
       });
       setCheck({ kind: "ok", name: result.name });
+      setShown({ type, url: trimmedUrl });
       if (name.trim() === "" && result.name) setName(result.name);
       if (attribution.trim() === "" && result.attribution) setAttribution(result.attribution);
     } catch (caught) {
       setCheck({ kind: "failed", message: toMessage(caught) });
     }
+  }
+
+  /** The view in the preview, once it is drawn; null when it can't be. */
+  async function takePicture(): Promise<Blob | null> {
+    const until = Date.now() + PICTURE_WAIT_MS;
+    // The preview may still be loading its code, its style or its tiles.
+    while (!map.current?.loaded()) {
+      if (Date.now() > until) return null;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return captureMap(map.current).catch(() => null);
   }
 
   async function submit() {
@@ -360,15 +381,23 @@ function BasemapDialog({
         body = Object.fromEntries(
           Object.entries(input).filter(([key, value]) => basemap[key as keyof Basemap] !== value),
         );
-        if (Object.keys(body).length === 0) {
-          await onDone(basemap);
-          return;
+      }
+      let saved = basemap;
+      if (!saved) {
+        saved = (await api<{ basemap: Basemap }>(LIST, { method: "POST", body })).basemap;
+      } else if (Object.keys(body).length > 0) {
+        const path = `${LIST}/${saved.id}`;
+        saved = (await api<{ basemap: Basemap }>(path, { method: "PATCH", body })).basemap;
+      }
+      // The basemap is saved from here on: a picture that fails is only a missing picture.
+      if (moved.current || !basemapPicture(saved)) {
+        if (!shown) setShown({ type, url: trimmedUrl });
+        const picture = await takePicture();
+        if (picture) {
+          await uploadThumbnail({ kind: "basemap", id: saved.id }, picture).catch(() => null);
         }
       }
-      const result = basemap
-        ? await api<{ basemap: Basemap }>(`${LIST}/${basemap.id}`, { method: "PATCH", body })
-        : await api<{ basemap: Basemap }>(LIST, { method: "POST", body });
-      await onDone(result.basemap);
+      await onDone(saved);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "basemap_name_taken")
         setErrors({ name: caught.message || "Another basemap has this name." });
@@ -387,82 +416,102 @@ function BasemapDialog({
       open
       onOpenChange={(open) => !open && !busy && onClose()}
       title={basemap ? `Edit ${basemap.name}` : "Add basemap"}
-      description="Saving checks the URL first, as the Check button does."
+      wide
+      description="Saving checks the URL first, as Preview does."
       submitLabel={basemap ? "Save" : "Add basemap"}
       busy={busy}
       onSubmit={submit}
     >
-      <TextField
-        label="Name"
-        value={name}
-        maxLength={100}
-        error={errors.name}
-        onChange={(event) => setName(event.target.value)}
-      />
-      <SelectField
-        label="Type"
-        value={type}
-        options={[
-          { value: "vector_style", label: "Vector style (a MapLibre style.json URL)" },
-          { value: "raster_tiles", label: "Raster tiles (a {z}/{x}/{y} tile URL)" },
-        ]}
-        onChange={(event) => {
-          setType(event.target.value as Basemap["type"]);
-          setCheck({ kind: "idle" });
-        }}
-      />
-      <div className="space-y-2">
-        <TextField
-          label="URL"
-          value={url}
-          spellCheck={false}
-          inputMode="url"
-          error={errors.url ?? urlProblem}
-          placeholder={
-            type === "vector_style"
-              ? "https://example.org/styles/streets/style.json"
-              : "https://tiles.example.org/{z}/{x}/{y}.png"
-          }
-          onChange={(event) => {
-            setUrl(event.target.value);
-            setCheck({ kind: "idle" });
-          }}
-        />
-        {hasQuery(trimmedUrl) && (
-          <Alert tone="info" title="A key in this URL is public">
-            If the query string holds a provider key, it reaches the browser of everyone who views a
-            map with this basemap, as it must for the browser to fetch tiles. Limit the key at the
-            provider, for example to your site's address (referrer).
-          </Alert>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            busy={check.kind === "checking"}
-            disabled={trimmedUrl === "" || urlProblem !== undefined}
-            onClick={runCheck}
-          >
-            Check
-          </Button>
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="space-y-4">
+          <TextField
+            label="Name"
+            value={name}
+            maxLength={100}
+            error={errors.name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <SelectField
+            label="Type"
+            value={type}
+            options={[
+              { value: "vector_style", label: "Vector style (a MapLibre style.json URL)" },
+              { value: "raster_tiles", label: "Raster tiles (a {z}/{x}/{y} tile URL)" },
+            ]}
+            onChange={(event) => {
+              setType(event.target.value as Basemap["type"]);
+              setCheck({ kind: "idle" });
+              setShown(null);
+            }}
+          />
+          <div className="space-y-2">
+            <TextField
+              label="URL"
+              value={url}
+              spellCheck={false}
+              inputMode="url"
+              error={errors.url ?? urlProblem}
+              placeholder={
+                type === "vector_style"
+                  ? "https://example.org/styles/streets/style.json"
+                  : "https://tiles.example.org/{z}/{x}/{y}.png"
+              }
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setCheck({ kind: "idle" });
+                setShown(null);
+              }}
+            />
+            {hasQuery(trimmedUrl) && (
+              <Alert tone="info" title="A key in this URL is public">
+                If the query string holds a provider key, it reaches the browser of everyone who
+                views a map with this basemap, as it must for the browser to fetch tiles. Limit the
+                key at the provider, for example to your site's address (referrer).
+              </Alert>
+            )}
+          </div>
+          <TextField
+            label="Attribution"
+            value={attribution}
+            description="Shown on maps, e.g. © OpenStreetMap contributors. A vector style usually brings its own."
+            onChange={(event) => setAttribution(event.target.value)}
+          />
+          {errors.form && <Alert>{errors.form}</Alert>}
+        </div>
+        <div className="space-y-2">
+          <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-neutral-100">
+            {shown ? (
+              <Suspense fallback={<Spinner label="Loading the preview" />}>
+                <BasemapPreview {...shown} onMap={onMap} onMoved={onMoved} />
+              </Suspense>
+            ) : (
+              <Button
+                busy={check.kind === "checking"}
+                disabled={trimmedUrl === "" || urlProblem !== undefined}
+                onClick={runCheck}
+              >
+                {check.kind !== "checking" && <LuEye className="size-4" aria-hidden />}
+                Preview
+              </Button>
+            )}
+          </div>
           {check.kind === "ok" && (
-            <span role="status" className="flex items-center gap-1 text-xs text-green-700">
+            <p role="status" className="flex items-center gap-1 text-xs text-green-700">
               <LuCheck className="size-4" aria-hidden />
               {check.name ? `Reachable: “${check.name}”.` : "Reachable."}
-            </span>
+            </p>
           )}
           {check.kind === "failed" && (
-            <span role="alert" className="text-xs text-red-600">
+            <p role="alert" className="text-xs text-red-600">
               {check.message}
-            </span>
+            </p>
           )}
+          <p className="text-xs text-neutral-500">
+            Saving takes the basemap's picture from here. Move the map if it covers another part of
+            the world.
+          </p>
         </div>
       </div>
-      <TextField
-        label="Attribution"
-        value={attribution}
-        description="Shown on maps, e.g. © OpenStreetMap contributors. A vector style usually brings its own."
-        onChange={(event) => setAttribution(event.target.value)}
-      />
-      {errors.form && <Alert>{errors.form}</Alert>}
     </FormDialog>
   );
 }

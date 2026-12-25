@@ -195,6 +195,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PATCH", "/basemaps/:id", admin],
   ["DELETE", "/basemaps/:id", admin],
   ["POST", "/basemaps/:id/default", admin],
+  ["GET", "/basemaps/:id/thumbnail", user, "read"],
+  ["PUT", "/basemaps/:id/thumbnail", admin],
   ["GET", "/sprite-sets", user, "read"],
   ["POST", "/sprite-sets", admin],
   ["PATCH", "/sprite-sets/:id", admin],

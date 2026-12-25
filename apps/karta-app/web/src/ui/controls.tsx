@@ -75,6 +75,8 @@ export function Input({ className, ...props }: ComponentProps<typeof BaseInput>)
 export interface SelectOption<V extends string = string> {
   value: V;
   label: string;
+  /** A small picture before the label, for choices that are about looks; decorative. */
+  picture?: ReactNode | undefined;
   disabled?: boolean | undefined;
 }
 
@@ -166,7 +168,10 @@ function PlainSelect<V extends string>({
                   <BaseSelect.ItemIndicator className="col-start-1 text-link">
                     <LuCheck className="size-4" aria-hidden />
                   </BaseSelect.ItemIndicator>
-                  <BaseSelect.ItemText className="col-start-2">{option.label}</BaseSelect.ItemText>
+                  <span className="col-start-2 flex items-center gap-2">
+                    {option.picture}
+                    <BaseSelect.ItemText>{option.label}</BaseSelect.ItemText>
+                  </span>
                 </BaseSelect.Item>
               ))}
             </BaseSelect.List>
@@ -232,7 +237,10 @@ function SearchSelect<V extends string>({
                   <Combobox.ItemIndicator className="col-start-1 text-link">
                     <LuCheck className="size-4" aria-hidden />
                   </Combobox.ItemIndicator>
-                  <span className="col-start-2">{option.label}</span>
+                  <span className="col-start-2 flex items-center gap-2">
+                    {option.picture}
+                    {option.label}
+                  </span>
                 </Combobox.Item>
               )}
             </Combobox.List>

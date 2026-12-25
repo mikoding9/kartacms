@@ -76,7 +76,7 @@ export function SelectField({
   label: string;
   description?: ReactNode;
   error?: string | undefined;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; picture?: ReactNode }[];
   placeholder?: string;
   className?: string;
   value: string;

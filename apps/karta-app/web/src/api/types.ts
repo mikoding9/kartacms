@@ -343,6 +343,8 @@ export interface Basemap {
   isDefault: boolean;
   /** How many maps chose this basemap explicitly (M4). */
   usedBy?: number;
+  /** Its picture (D-198); null for none. */
+  thumbnailUrl?: string | null;
 }
 
 export interface BasemapInput {
@@ -1382,7 +1384,7 @@ export interface ExportJson {
   requestedBy?: { id: string; name: string } | null;
 }
 
-/** PUT /api/maps/:id/thumbnail and PUT /api/layers/:id/thumbnail (D-123). */
+/** PUT /api/{maps|layers|basemaps}/:id/thumbnail (D-123, D-198). */
 export interface ThumbnailResponse {
   thumbnailUrl: string | null;
 }

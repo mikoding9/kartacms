@@ -328,10 +328,14 @@ async function main(): Promise<void> {
       // Replicas without /pub and /ogc keep no catalog (see above).
       onChange: role.tiles ? () => catalog.invalidate() : undefined,
       // The check fetches a style or tile 0/0/0 before a basemap is saved (D-070).
-      basemaps: createBasemapService(db, {
-        style: outbound("application/json", 5 * 1024 * 1024),
-        tile: outbound("image/*", 5 * 1024 * 1024),
-      }),
+      basemaps: createBasemapService(
+        db,
+        {
+          style: outbound("application/json", 5 * 1024 * 1024),
+          tile: outbound("image/*", 5 * 1024 * 1024),
+        },
+        { dropThumbnail: thumbnailDropper(storage) },
+      ),
     },
     pub: {
       catalog,

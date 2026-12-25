@@ -15,6 +15,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { Basemap, KartaMap, Layer, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { optionPicture } from "../basemaps/BasemapPicture.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { useMapImages } from "../map/useMapImages.ts";
@@ -421,8 +422,13 @@ function MapEditor({
     {
       value: "",
       label: defaultBasemap ? `Instance default (${defaultBasemap.name})` : "Instance default",
+      picture: optionPicture(defaultBasemap),
     },
-    ...(basemaps ?? []).map((basemap) => ({ value: basemap.id, label: basemap.name })),
+    ...(basemaps ?? []).map((basemap) => ({
+      value: basemap.id,
+      label: basemap.name,
+      picture: optionPicture(basemap),
+    })),
     { value: "none", label: "None" },
   ];
   const viewChanged = JSON.stringify(draft.view) !== JSON.stringify(saved.view);

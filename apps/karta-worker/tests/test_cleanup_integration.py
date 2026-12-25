@@ -375,9 +375,11 @@ def test_build_scoped_cleanup_leaves_exports_alone(env: Env, exports: Exports) -
 
 
 def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
-    map_id = str(uuid.uuid4())
-    layer_thumb, map_thumb, old_orphan, new_orphan = (str(uuid.uuid4()) for _ in range(4))
-    ids = [layer_thumb, map_thumb, old_orphan, new_orphan]
+    map_id, basemap_id = str(uuid.uuid4()), str(uuid.uuid4())
+    layer_thumb, map_thumb, basemap_thumb, old_orphan, new_orphan = (
+        str(uuid.uuid4()) for _ in range(5)
+    )
+    ids = [layer_thumb, map_thumb, basemap_thumb, old_orphan, new_orphan]
 
     def put(thumbnail_id: str, size: int) -> str:
         key = f"thumbnails/{thumbnail_id}"
@@ -386,6 +388,7 @@ def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
         return key
 
     layer_key, map_key, old_key = put(layer_thumb, 11), put(map_thumb, 12), put(old_orphan, 13)
+    basemap_key = put(basemap_thumb, 15)
     # Object times have a resolution of a second: make the last orphan clearly younger.
     time.sleep(2.2)
     new_key = put(new_orphan, 14)
@@ -404,6 +407,13 @@ def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
         map_id,
         f"test-cleanup-{map_id[:8]}",
         map_thumb,
+    )
+    env.q(
+        "INSERT INTO karta.basemaps (id, name, type, url, thumbnail_id, thumbnail_type) "
+        "VALUES (%s, %s, 'raster_tiles', 'https://t.example/{z}/{x}/{y}.png', %s, 'image/webp')",
+        basemap_id,
+        f"test-cleanup-{basemap_id[:8]}",
+        basemap_thumb,
     )
     try:
         # A one-hour grace: everything was written just now, so all stay.
@@ -430,7 +440,7 @@ def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
         assert (outcome["deleted_thumbnails"], outcome["thumbnail_errors"]) == (1, 0)
         assert outcome["bytes"] == 13
         assert not env.storage.exists(old_key)
-        for key in (layer_key, map_key, new_key):
+        for key in (layer_key, map_key, basemap_key, new_key):
             assert env.storage.exists(key)
 
         # No grace: the newer orphan goes too; the referenced ones stay.
@@ -440,9 +450,10 @@ def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
         env.jobs.append(result["job_id"])
         assert (result["deleted_thumbnails"], result["bytes"]) == (1, 14)
         assert not env.storage.exists(new_key)
-        assert env.storage.exists(layer_key) and env.storage.exists(map_key)
+        assert all(env.storage.exists(key) for key in (layer_key, map_key, basemap_key))
     finally:
         env.q("DELETE FROM karta.maps WHERE id = %s", map_id)
+        env.q("DELETE FROM karta.basemaps WHERE id = %s", basemap_id)
 
 
 def test_build_scoped_cleanup_leaves_thumbnails_alone(env: Env) -> None:

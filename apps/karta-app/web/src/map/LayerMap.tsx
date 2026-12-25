@@ -69,6 +69,7 @@ import type { Basemap, DemEncoding, StyleLayer } from "../api/types.ts";
 import { popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId } from "../attachments/popupFeature.ts";
 import type { Attachment } from "../attachments/types.ts";
+import { optionPicture } from "../basemaps/BasemapPicture.tsx";
 import type { FieldView } from "../fields/format.ts";
 import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
 import { formatValue } from "../raster/raster.ts";
@@ -714,10 +715,15 @@ export function LayerMap({
                   {
                     value: "",
                     label: defaultBasemap ? `${defaultBasemap.name} (default)` : "Default basemap",
+                    picture: optionPicture(defaultBasemap),
                   },
                   ...(basemaps ?? [])
                     .filter((basemap) => basemap.id !== defaultBasemap?.id)
-                    .map((basemap) => ({ value: basemap.id, label: basemap.name })),
+                    .map((basemap) => ({
+                      value: basemap.id,
+                      label: basemap.name,
+                      picture: optionPicture(basemap),
+                    })),
                   { value: "none", label: "No basemap" },
                 ]}
               />

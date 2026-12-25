@@ -5,6 +5,7 @@ import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import {
   imageTooLarge,
   MAX_THUMBNAIL_BYTES,
+  type StoredThumbnail,
   type ThumbnailService,
 } from "../catalogue/thumbnails.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
@@ -13,8 +14,8 @@ import type { MapActor } from "../maps/service.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
 /**
- * Thumbnails of maps and layers (D-123), under /api: the body is the image
- * itself. A layer's is for whoever manages it (D-169); a map's, whoever may edit the
+ * Thumbnails of maps, layers and basemaps (D-123, D-198), under /api: the body is the
+ * image itself. A layer's is for whoever manages it (D-169); a map's, whoever may edit the
  * map. Mounted before the map routes, so their 1 MB body limit comes second.
  */
 export function thumbnailRoutes(
@@ -66,17 +67,37 @@ export function thumbnailRoutes(
     if (!image) {
       return c.json(errorJson("thumbnail_not_found", `Map ${id} has no thumbnail.`), 404);
     }
-    const headers: Record<string, string> = {
-      "Content-Type": image.type,
-      // The URL names the picture (`?v=`); private, since the map may be.
-      "Cache-Control": "private, max-age=86400",
-      "X-Content-Type-Options": "nosniff",
-    };
-    if (image.length !== undefined) headers["Content-Length"] = String(image.length);
-    return new Response(image.body, { status: 200, headers });
+    return imageResponse(image);
+  });
+
+  // Admins only (the /api guards), as every change of a basemap.
+  routes.put("/basemaps/:id/thumbnail", limit, async (c) => {
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const url = await service().forBasemap(c.req.param("id"), c.req.header("content-type"), bytes);
+    return c.json({ thumbnailUrl: url });
+  });
+
+  routes.get("/basemaps/:id/thumbnail", async (c) => {
+    const id = c.req.param("id");
+    const image = await service().ofBasemap(id);
+    if (!image) {
+      return c.json(errorJson("thumbnail_not_found", `Basemap ${id} has no thumbnail.`), 404);
+    }
+    return imageResponse(image);
   });
 
   return routes;
+}
+
+function imageResponse(image: StoredThumbnail): Response {
+  const headers: Record<string, string> = {
+    "Content-Type": image.type,
+    // The URL names the picture (`?v=`); private, since the map may be.
+    "Cache-Control": "private, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (image.length !== undefined) headers["Content-Length"] = String(image.length);
+  return new Response(image.body, { status: 200, headers });
 }
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
@@ -106,7 +127,64 @@ const imageErrors: ErrorDoc[] = [
 const stored =
   "Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).";
 
+const imageAnswer: RouteDoc["responses"] = {
+  200: {
+    description: "The image.",
+    contentType: "image/webp",
+    headers: {
+      "Content-Type": "`image/png`, `image/jpeg` or `image/webp`.",
+      "Cache-Control": "`private, max-age=86400`.",
+    },
+  },
+};
+
+const noBasemap: ErrorDoc = {
+  status: 404,
+  code: "basemap_not_found",
+  when: "No such basemap.",
+};
+
 export const thumbnailDocs: RouteDoc[] = [
+  {
+    method: "put",
+    path: "/basemaps/:id/thumbnail",
+    operationId: "setBasemapThumbnail",
+    tag: "Basemaps",
+    summary: "Set a basemap's thumbnail",
+    description: `The picture the admin panel shows for the basemap, captured from the form's preview in the browser. ${stored}`,
+    auth: "admin",
+    internal: true,
+    params: { id: "The basemap's id." },
+    rawBody,
+    responses: {
+      200: {
+        description: "Stored.",
+        schema: z.strictObject({
+          thumbnailUrl: z
+            .string()
+            .meta({ description: "`/api/basemaps/<id>/thumbnail?v=<new id>`." }),
+        }),
+      },
+    },
+    errors: [...imageErrors, noBasemap],
+  },
+  {
+    method: "get",
+    path: "/basemaps/:id/thumbnail",
+    operationId: "getBasemapThumbnail",
+    tag: "Basemaps",
+    summary: "A basemap's thumbnail",
+    description:
+      "The picture shown for the basemap in the admin panel. The basemap's `thumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.",
+    auth: "user",
+    internal: true,
+    params: { id: "The basemap's id." },
+    responses: imageAnswer,
+    errors: [
+      noBasemap,
+      { status: 404, code: "thumbnail_not_found", when: "The basemap has no thumbnail." },
+    ],
+  },
   {
     method: "put",
     path: "/layers/:id/thumbnail",
@@ -158,16 +236,7 @@ export const thumbnailDocs: RouteDoc[] = [
     auth: "user",
     internal: true,
     params: { id: "The map's id." },
-    responses: {
-      200: {
-        description: "The image.",
-        contentType: "image/webp",
-        headers: {
-          "Content-Type": "`image/png`, `image/jpeg` or `image/webp`.",
-          "Cache-Control": "`private, max-age=86400`.",
-        },
-      },
-    },
+    responses: imageAnswer,
     errors: [
       {
         status: 404,

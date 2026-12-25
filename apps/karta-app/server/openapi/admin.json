@@ -1528,6 +1528,191 @@
         ]
       }
     },
+    "/basemaps/{id}/thumbnail": {
+      "put": {
+        "operationId": "setBasemapThumbnail",
+        "tags": [
+          "Basemaps"
+        ],
+        "summary": "Set a basemap's thumbnail",
+        "description": "The picture the admin panel shows for the basemap, captured from the form's preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The basemap's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type` (`image/png`, `image/jpeg` or `image/webp`).",
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "thumbnailUrl": {
+                      "type": "string",
+                      "description": "`/api/basemaps/<id>/thumbnail?v=<new id>`."
+                    }
+                  },
+                  "required": [
+                    "thumbnailUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_image`: `Content-Type` is not PNG, JPEG or WebP, or the body's first bytes are not an image of that type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`basemap_not_found`: No such basemap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`image_too_large`: The image is over 512 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "getBasemapThumbnail",
+        "tags": [
+          "Basemaps"
+        ],
+        "summary": "A basemap's thumbnail",
+        "description": "The picture shown for the basemap in the admin panel. The basemap's `thumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The basemap's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png`, `image/jpeg` or `image/webp`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, max-age=86400`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`basemap_not_found`: No such basemap.\n\n`thumbnail_not_found`: The basemap has no thumbnail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/basemaps/check": {
       "post": {
         "operationId": "checkBasemap",
@@ -22942,6 +23127,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "thumbnailUrl": {
+            "description": "`/api/basemaps/<id>/thumbnail?v=<thumbnail id>`, its picture for the admin panel; null for none. A new type or URL removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "usedBy": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -22958,6 +23150,7 @@
           "isDefault",
           "createdAt",
           "updatedAt",
+          "thumbnailUrl",
           "usedBy"
         ],
         "description": "A background map: a MapLibre style URL or a raster tile URL template."

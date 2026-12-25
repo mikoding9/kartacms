@@ -206,6 +206,9 @@ const EXPECTED: Record<string, string> = {
   updateBasemap: "admin_required admin_required admin_required admin_required admin_required 2xx",
   setDefaultBasemap:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getBasemapThumbnail: "2xx 2xx 2xx 2xx 2xx 2xx",
+  setBasemapThumbnail:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
   deleteBasemap: "admin_required admin_required admin_required admin_required admin_required 2xx",
   listSpriteSets: "2xx 2xx 2xx 2xx 2xx 2xx",
   getSpriteIconSvg: "2xx 2xx 2xx 2xx 2xx 2xx",
@@ -740,13 +743,17 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         return {
           id: await newKey(),
         };
-      case "basemaps":
+      case "basemaps": {
+        const thumbnail = randomUUID();
+        await api.storage.put(`thumbnails/${thumbnail}`, PNG);
         return {
           id: await idOf(
-            "insert into karta.basemaps (name, type, url) values ($1, 'raster_tiles', $2)",
-            [randomUUID(), TILES],
+            `insert into karta.basemaps (name, type, url, thumbnail_id, thumbnail_type)
+             values ($1, 'raster_tiles', $2, $3, 'image/png')`,
+            [randomUUID(), TILES, thumbnail],
           ),
         };
+      }
       case "sprite-sets": {
         const { set, icon } = await newIcon();
         return { id: set, iconId: icon };
@@ -879,7 +886,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateWebhook: { name: "Renamed" },
       updateCatalogueSettings: { enabled: false },
     };
-    if (route.operationId === "setLayerThumbnail" || route.operationId === "setMapThumbnail") {
+    if (/^set(Layer|Map|Basemap)Thumbnail$/.test(route.operationId)) {
       return { png: true };
     }
     if (route.operationId === "addSpriteIcons") return file("star.svg", SVG);

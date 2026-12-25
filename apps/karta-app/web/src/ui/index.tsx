@@ -550,6 +550,7 @@ export function FormDialog({
   submitLabel,
   busy = false,
   submitDisabled = false,
+  wide = false,
   onSubmit,
 }: {
   open: boolean;
@@ -558,6 +559,8 @@ export function FormDialog({
   description?: ReactNode;
   children: ReactNode;
   submitLabel: string;
+  /** Room for two columns. */
+  wide?: boolean;
   busy?: boolean;
   submitDisabled?: boolean;
   onSubmit: () => void;
@@ -566,7 +569,12 @@ export function FormDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
+        <Dialog.Popup
+          className={cx(
+            "fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl",
+            wide ? "w-[min(60rem,calc(100vw-2rem))]" : "w-[min(28rem,calc(100vw-2rem))]",
+          )}
+        >
           <Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
           {description && (
             <Dialog.Description render={<div />} className="mt-1 text-sm text-neutral-600">

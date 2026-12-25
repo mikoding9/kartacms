@@ -414,6 +414,9 @@ export const basemaps = karta.table(
     url: text("url").notNull(),
     attribution: text("attribution"),
     isDefault: boolean("is_default").notNull().default(false),
+    // Its picture, as a map's (D-123, D-198); null when there is none.
+    thumbnailId: uuid("thumbnail_id"),
+    thumbnailType: text("thumbnail_type"),
     ...timestamps,
   },
   (t) => [

@@ -149,12 +149,12 @@ export function captureMap(
   });
 }
 
-/** PUTs the image to `/api/{maps|layers}/{id}/thumbnail`; answers the new thumbnail URL. */
+/** PUTs the image to `/api/{maps|layers|basemaps}/{id}/thumbnail`; answers the new thumbnail URL. */
 export async function uploadThumbnail(
-  item: { kind: "map" | "layer"; id: string },
+  item: { kind: "map" | "layer" | "basemap"; id: string },
   image: Blob,
 ): Promise<string | null> {
-  const path = `/api/${item.kind === "map" ? "maps" : "layers"}/${encodeURIComponent(item.id)}/thumbnail`;
+  const path = `/api/${item.kind}s/${encodeURIComponent(item.id)}/thumbnail`;
   const result = await api<ThumbnailResponse>(path, { method: "PUT", body: image });
   return result?.thumbnailUrl ?? null;
 }

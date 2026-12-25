@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { basemapThumbnailUrl } from "../basemaps/service.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -115,14 +116,38 @@ export interface ThumbnailService {
    * A map's current picture for the admin panel (D-152), to whoever may read the
    * map, whatever its visibility; null when it has none or the object is gone.
    */
-  ofMap(
-    mapId: string,
-    actor: MapActor | undefined,
-  ): Promise<{ body: ReadableStream<Uint8Array>; type: string; length?: number } | null>;
+  ofMap(mapId: string, actor: MapActor | undefined): Promise<StoredThumbnail | null>;
+  /** The same as `forMap` for a basemap (D-198); the caller has checked for an admin. */
+  forBasemap(
+    basemapId: string,
+    contentType: string | undefined,
+    bytes: Uint8Array,
+  ): Promise<string>;
+  /** A basemap's picture, for anyone signed in; null when it has none or the object is gone. */
+  ofBasemap(basemapId: string): Promise<StoredThumbnail | null>;
+}
+
+export interface StoredThumbnail {
+  body: ReadableStream<Uint8Array>;
+  type: string;
+  length?: number;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The basemap's picture, or 404; `lock` for a change of it. */
+async function basemapThumbnail(db: Pick<Db, "select">, id: string, lock = false) {
+  const query = db
+    .select({ id: schema.basemaps.thumbnailId, type: schema.basemaps.thumbnailType })
+    .from(schema.basemaps)
+    .where(eq(schema.basemaps.id, id));
+  const [row] = UUID.test(id) ? await (lock ? query.for("update") : query) : [];
+  if (!row) throw new ApiError(404, "basemap_not_found", `No basemap with id ${id}.`);
+  return row;
 }
 
 /**
- * Thumbnails of layers and maps (D-123). The item is checked before the
+ * Thumbnails of layers, maps and basemaps (D-123, D-198). The item is checked before the
  * object is written, so a caller who may not edit it stores nothing; the row
  * is then pointed at the new object, checked again. No revision is bumped:
  * a thumbnail changes no tile and no map document.
@@ -134,7 +159,7 @@ export function createThumbnailService(
 ): ThumbnailService {
   const drop = thumbnailDropper(storage);
 
-  /** Stores the image, and `point`s the item at it, which resolves to the one it had. */
+  /** Stores the image, and `point`s the item at it, which resolves to the one it had. Returns its id. */
   async function replace(
     bytes: Uint8Array,
     type: ThumbnailType,
@@ -148,14 +173,24 @@ export function createThumbnailService(
       throw e;
     });
     await drop(before);
-    return `/pub/thumbnails/${id}`;
+    return id;
+  }
+
+  async function open(id: string, type: string): Promise<StoredThumbnail | null> {
+    const object = await storage.get(thumbnailKey(id));
+    if (!object) return null;
+    return {
+      body: object.body,
+      type,
+      ...(object.contentLength !== undefined ? { length: object.contentLength } : {}),
+    };
   }
 
   return {
     async forLayer(layerId, contentType, bytes, actor) {
       const { type } = checkThumbnail(contentType, bytes);
       await transact(db, (tx) => lockForChange(tx, actor, layerId));
-      return replace(bytes, type, (id) =>
+      const stored = await replace(bytes, type, (id) =>
         transact(db, async (tx) => {
           const { layer } = await lockForChange(tx, actor, layerId);
           await tx
@@ -165,24 +200,42 @@ export function createThumbnailService(
           return layer.thumbnailId;
         }),
       );
+      return `/pub/thumbnails/${stored}`;
     },
 
     async forMap(mapId, contentType, bytes, actor) {
       const { type } = checkThumbnail(contentType, bytes);
       await maps.checkEditable(mapId, actor);
-      return replace(bytes, type, (id) => maps.setThumbnail(mapId, { id, type }, actor));
+      const stored = await replace(bytes, type, (id) =>
+        maps.setThumbnail(mapId, { id, type }, actor),
+      );
+      return `/pub/thumbnails/${stored}`;
     },
 
     async ofMap(mapId, actor) {
       const thumbnail = await maps.thumbnailOf(mapId, actor);
-      if (!thumbnail) return null;
-      const object = await storage.get(thumbnailKey(thumbnail.id));
-      if (!object) return null;
-      return {
-        body: object.body,
-        type: thumbnail.type,
-        ...(object.contentLength !== undefined ? { length: object.contentLength } : {}),
-      };
+      return thumbnail ? open(thumbnail.id, thumbnail.type) : null;
+    },
+
+    async forBasemap(basemapId, contentType, bytes) {
+      const { type } = checkThumbnail(contentType, bytes);
+      await basemapThumbnail(db, basemapId);
+      const stored = await replace(bytes, type, (id) =>
+        transact(db, async (tx) => {
+          const before = await basemapThumbnail(tx, basemapId, true);
+          await tx
+            .update(schema.basemaps)
+            .set({ thumbnailId: id, thumbnailType: type })
+            .where(eq(schema.basemaps.id, basemapId));
+          return before.id;
+        }),
+      );
+      return basemapThumbnailUrl(basemapId, stored) ?? "";
+    },
+
+    async ofBasemap(basemapId) {
+      const { id, type } = await basemapThumbnail(db, basemapId);
+      return id && type ? open(id, type) : null;
     },
   };
 }
