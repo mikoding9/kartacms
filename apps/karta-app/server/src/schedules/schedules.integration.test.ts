@@ -1321,6 +1321,20 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(api.storage.objects.size).toBe(0);
     });
 
+    it("does not take a run for gone while it still waits for its row", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const made = runner({ beatMs: 5 });
+      const { input, runId } = await sent(id, made);
+      let done: Promise<unknown> | undefined;
+      await db.transaction(async (tx) => {
+        await tx.execute(`select 1 from karta.layer_schedules where layer_id = '${id}' for update`);
+        done = made.run(input, context({ runId }));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+      expect(await done).toEqual({ outcome: "loading" });
+    });
+
     it("tries a broken connection again, and counts one failure at the last try", async () => {
       const id = await newLayer();
       await newSchedule(id);
@@ -1477,6 +1491,9 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       const done = made.run(input, context({ runId }));
       await until("it downloads", async () => finish.length === 1);
       await made.stop();
+      // Given back although the storage never answers. `stop` waits only 50 ms here,
+      // which a busy machine can need for the write itself.
+      await until("it is given back", async () => (await row(id)).run_id === null);
       expect(await row(id)).toMatchObject({
         run_id: null,
         run_token: null,

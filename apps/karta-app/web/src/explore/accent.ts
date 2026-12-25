@@ -3,6 +3,7 @@
  * white or black until they can be read, so a pale yellow can't hide a button:
  * - `primary-600` fills buttons and marks focus: 3:1 on the page, 4.5:1 with its text;
  * - `primary-700`, its hover, is also text: 4.5:1 on the page and with that text;
+ * - 200 to 400, for borders and icons that only decorate, as clear as Karta's own;
  * - links 4.5:1 on every ground of theme.css, labels (800) 7:1 on their tint (50).
  */
 type Rgb = readonly [number, number, number];
@@ -79,6 +80,8 @@ export function shades(accent: string, dark: boolean): Shades {
   }
   const tint = (share: number) => mix(surface, fill, share);
   const faint = tint(dark ? 0.14 : 0.08);
+  const clear = (share: number, wanted: number) =>
+    format(mixUntil(tint(share), surface, away, wanted));
   const link = mixUntil(own, ground, away, 4.6);
   return {
     "on-primary": format(text),
@@ -86,9 +89,9 @@ export function shades(accent: string, dark: boolean): Shades {
     "link-strong": format(mix(link, away, 0.2)),
     "primary-50": format(faint),
     "primary-100": format(tint(0.16)),
-    "primary-200": format(tint(0.3)),
-    "primary-300": format(tint(0.5)),
-    "primary-400": format(tint(0.7)),
+    "primary-200": clear(0.3, 1.5),
+    "primary-300": clear(0.5, 2),
+    "primary-400": clear(0.7, 2.8),
     "primary-500": format(tint(0.85)),
     "primary-600": format(fill),
     "primary-700": format(hover),

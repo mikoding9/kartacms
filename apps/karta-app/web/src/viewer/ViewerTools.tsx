@@ -18,6 +18,9 @@ import type { ViewerMeta } from "./style.ts";
 /** Typing pauses this long before a search is sent. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
+/** A touch screen has no Enter or Esc to tell of. */
+const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 type Status = "idle" | "searching" | "done" | "failed";
 
 /** The found attribute's settings on the map (D-158). */
@@ -97,6 +100,8 @@ export function SearchBox({
     setOpen(false);
     picked.current = hitText(meta, hit);
     setQ(picked.current);
+    // The keyboard of a phone would cover the map.
+    if (isTouch()) input.current?.blur();
     onPick(hit);
   };
 
@@ -376,18 +381,18 @@ export function MapTools({
   );
 }
 
-/** A touch screen has no Enter or Esc to tell of. */
-const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
-
 export function MeasureReadout({
   mode,
   text,
   finished,
+  onFinish,
   onClose,
 }: {
   mode: MeasureMode;
   text: string | null;
   finished: boolean;
+  /** Absent until there is enough to measure, and once finished. */
+  onFinish: (() => void) | undefined;
   onClose: () => void;
 }) {
   const touch = isTouch();
@@ -414,6 +419,15 @@ export function MeasureReadout({
               : "Double-click or Enter to finish. Esc clears."}
         </p>
       </div>
+      {onFinish && (
+        <button
+          type="button"
+          onClick={onFinish}
+          className="shrink-0 rounded-md bg-primary-600 px-3 py-1.5 font-medium text-on-primary hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+        >
+          Finish
+        </button>
+      )}
       <button
         type="button"
         aria-label="Stop measuring"

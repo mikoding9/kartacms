@@ -12,6 +12,7 @@
  *
  * It imports nothing of the admin panel except the standalone transformRequest.
  */
+import { flushSync } from "react-dom";
 import { MarkdownText } from "../fields/MarkdownText.tsx";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -326,10 +327,16 @@ function ViewerMap({
   const popupRef = useRef<Popup | null>(null);
   // The measurement, read by the map's handlers; `readout` is what the panel shows.
   const measuring = useRef<Measuring>({ mode: null, points: [], finished: false });
+  const [picks, setPicks] = useState(0);
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null);
-  const [readout, setReadout] = useState<{ text: string | null; finished: boolean }>({
+  const [readout, setReadout] = useState<{
+    text: string | null;
+    finished: boolean;
+    enough: boolean;
+  }>({
     text: null,
     finished: false,
+    enough: false,
   });
   const [pngBusy, setPngBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -364,7 +371,12 @@ function ViewerMap({
     const shown = mode && hover && !finished && points.length > 0 ? [...points, hover] : points;
     const source = map.getSource(MEASURE_SOURCE) as GeoJSONSource | undefined;
     source?.setData(measureGeoJson(mode ?? "distance", mode ? shown : []));
-    setReadout({ text: mode ? measureText(mode, shown) : null, finished });
+    setReadout({
+      text: mode ? measureText(mode, shown) : null,
+      finished,
+      // The points alone, without the pointer.
+      enough: !finished && points.length >= (mode === "area" ? 3 : 2),
+    });
   }, []);
 
   useEffect(() => {
@@ -618,6 +630,7 @@ function ViewerMap({
         panelRef={panelRef}
         meta={meta}
         embed={embed}
+        picks={picks}
         visible={visible}
         legends={legends}
         getImage={getImage}
@@ -633,7 +646,11 @@ function ViewerMap({
               meta={meta}
               getToken={() => latest.current.getToken()}
               fetchImpl={fetchImpl}
-              onPick={(hit) => void showHit(hit)}
+              onPick={(hit) => {
+                // Folded before the popup looks for its room.
+                flushSync(() => setPicks((count) => count + 1));
+                void showHit(hit);
+              }}
             />
           ) : null
         }
@@ -683,6 +700,14 @@ function ViewerMap({
             mode={measureMode}
             text={readout.text}
             finished={readout.finished}
+            onFinish={
+              readout.enough
+                ? () => {
+                    measuring.current.finished = true;
+                    if (mapRef.current) drawMeasure(mapRef.current);
+                  }
+                : undefined
+            }
             onClose={() => setMeasureMode(null)}
           />
         )}
@@ -706,6 +731,7 @@ function ViewerHeader({
   panelRef,
   meta,
   embed,
+  picks,
   visible,
   legends,
   getImage,
@@ -715,6 +741,8 @@ function ViewerHeader({
   panelRef: RefObject<HTMLElement | null>;
   meta: ViewerMeta;
   embed: boolean;
+  /** How many search results were picked: on a phone each folds the panel. */
+  picks: number;
   visible: Record<string, boolean>;
   legends: ReadonlyMap<string, Legend | null>;
   getImage: GetImage;
@@ -725,6 +753,14 @@ function ViewerHeader({
   const id = useId();
   const [descriptionOpen, setDescriptionOpen] = useState(() => !isNarrow());
   const [layersOpen, setLayersOpen] = useState(() => !embed && !isNarrow());
+  const [seenPicks, setSeenPicks] = useState(picks);
+  if (seenPicks !== picks) {
+    setSeenPicks(picks);
+    if (isNarrow()) {
+      setDescriptionOpen(false);
+      setLayersOpen(false);
+    }
+  }
   const showDescription = !embed && meta.description !== null;
   const list = useMemo(() => layerList(meta), [meta]);
 

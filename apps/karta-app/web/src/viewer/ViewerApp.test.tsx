@@ -716,6 +716,32 @@ describe("ViewerApp", () => {
       await waitFor(() => expect(searches()).toBe(before + 1));
     });
 
+    it.each([
+      ["folds the panel and puts the keyboard away on a phone", true],
+      ["leaves the panel open on a wide screen", false],
+    ])("%s when a result is picked", async (_name, phone) => {
+      vi.stubGlobal("matchMedia", () => ({ matches: phone }));
+      try {
+        const { fetch } = fakeFetch(routes());
+        render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
+        await createdMap();
+        const layers = screen.getByRole("button", { name: "Layers" });
+        if (phone) await userEvent.click(layers);
+        expect(layers).toHaveAttribute("aria-expanded", "true");
+        const box = screen.getByRole("combobox", { name: "Search features and places" });
+        await userEvent.type(box, "Mauer");
+        const [first] = await screen.findAllByRole("option");
+        fireEvent.mouseDown(first as HTMLElement);
+        expect(layers).toHaveAttribute("aria-expanded", String(!phone));
+        expect(document.activeElement === box).toBe(!phone);
+        // It can be opened again.
+        await userEvent.click(layers);
+        expect(layers).toHaveAttribute("aria-expanded", String(phone));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("clears the search with its button and keeps the focus in the box", async () => {
       const { fetch } = fakeFetch(routes());
       render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
@@ -876,10 +902,16 @@ describe("ViewerApp", () => {
     await userEvent.click(within(tools).getByRole("button", { name: "Measure area" }));
     click(0, 0);
     click(0.01, 0);
+    // Two points are no area yet.
+    expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
     click(0.01, 0.01);
     expect(screen.getByRole("region", { name: "Area" })).toHaveTextContent(
       "61.82 ha · perimeter 3.80 km",
     );
+    // A phone has no Enter.
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.getByRole("region", { name: "Area" })).toHaveTextContent("Click to start again");
+    expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("region", { name: "Area" })).toHaveTextContent("Click the map");
 
