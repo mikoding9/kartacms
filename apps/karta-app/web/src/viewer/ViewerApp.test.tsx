@@ -435,8 +435,26 @@ describe("ViewerApp", () => {
     await userEvent.click(layers);
     expect(layers).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("checkbox", { name: "Parks" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Hide description" }));
+    await userEvent.click(screen.getByRole("button", { name: "Description" }));
     expect(screen.queryByText("Every park in the city.")).not.toBeVisible();
+  });
+
+  it("starts folded on a phone", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      const { fetch } = fakeFetch({
+        "GET /pub/maps/city/style.json": { status: 200, body: STYLE },
+      });
+      render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+      await createdMap();
+      for (const name of ["Description", "Layers"]) {
+        expect(screen.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Measure distance" }));
+      expect(screen.getByRole("region", { name: "Distance" })).toHaveTextContent("Tap the map");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("fits to the style's camera", async () => {
@@ -696,6 +714,18 @@ describe("ViewerApp", () => {
       expect(screen.getAllByRole("option")).toHaveLength(2);
       await userEvent.type(box, "s");
       await waitFor(() => expect(searches()).toBe(before + 1));
+    });
+
+    it("clears the search with its button and keeps the focus in the box", async () => {
+      const { fetch } = fakeFetch(routes());
+      render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
+      await createdMap();
+      const box = screen.getByRole("combobox", { name: "Search features and places" });
+      expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+      await userEvent.type(box, "Mauer");
+      await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(box).toHaveValue("");
+      expect(box).toHaveFocus();
     });
 
     it("finds features with the map token and places, then shows the pick", async () => {

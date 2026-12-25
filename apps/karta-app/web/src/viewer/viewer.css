@@ -17,3 +17,62 @@ body {
   color: var(--color-neutral-900);
   background: var(--color-neutral-50);
 }
+
+/* The map's own buttons, attribution and popups, in the look of the viewer's.
+   `#viewer` wins over MapLibre's styles, whichever file loads first. */
+.karta-viewer-control,
+#viewer .maplibregl-ctrl-group {
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow:
+    0 0 0 1px var(--color-neutral-200),
+    0 1px 3px rgb(0 0 0 / 0.15);
+}
+
+#viewer .maplibregl-ctrl-group {
+  overflow: hidden;
+}
+
+#viewer .maplibregl-ctrl-group button + button {
+  border-top-color: var(--color-neutral-200);
+}
+
+#viewer .maplibregl-ctrl-group button:focus-visible,
+#viewer .maplibregl-ctrl-attrib-button:focus-visible,
+#viewer .maplibregl-popup-close-button:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: -2px;
+}
+
+#viewer .maplibregl-ctrl-group button:not(:disabled):hover {
+  background-color: var(--color-neutral-100);
+}
+
+#viewer .maplibregl-map {
+  font-family: inherit;
+}
+
+#viewer .maplibregl-ctrl-attrib.maplibregl-compact {
+  font-size: 0.6875rem;
+  color: var(--color-neutral-600);
+}
+
+#viewer .maplibregl-ctrl-attrib a {
+  color: var(--color-neutral-700);
+}
+
+#viewer .karta-viewer-popup-frame .maplibregl-popup-content {
+  padding: 0.75rem;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.2);
+}
+
+#viewer .karta-viewer-popup-frame .maplibregl-popup-close-button {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-md);
+  font-size: 1rem;
+  color: var(--color-neutral-600);
+}
