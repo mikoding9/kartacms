@@ -43,6 +43,7 @@ from psycopg import sql
 from karta_job_types import LayerFieldsJob
 from karta_worker.db import Database
 from karta_worker.field_names import (
+    rename_in_interaction,
     rename_in_rule,
     rename_in_style,
     rule_attributes,
@@ -571,19 +572,31 @@ class _LayerFields:
         ).fetchall()
 
     def _rename_in_maps(self, conn: psycopg.Connection[Any]) -> None:
-        for row in self._map_filters(conn):
+        # Saving a map takes a lock on the layer, so none is missed.
+        rows = conn.execute(
+            "SELECT map_id, filter, interaction FROM karta.map_layers WHERE layer_id = %s "
+            "AND (filter IS NOT NULL OR interaction IS NOT NULL) ORDER BY map_id",
+            (self.layer_id,),
+        ).fetchall()
+        for row in rows:
             renamed = rename_in_rule(row["filter"], self.name, self.new_name)
-            if renamed == row["filter"]:
+            texts = rename_in_interaction(row["interaction"], self.name, self.new_name)
+            if (renamed, texts) == (row["filter"], row["interaction"]):
                 continue
             # The map first, as saving a map does. Its new revision tells an open editor
-            # that the filter it holds is no longer the map's.
+            # that the filter or the text it holds is no longer the map's.
             conn.execute(
                 "UPDATE karta.maps SET revision = revision + 1 WHERE id = %s", (row["map_id"],)
             )
             conn.execute(
-                "UPDATE karta.map_layers SET filter = %s::jsonb "
+                "UPDATE karta.map_layers SET filter = %s::jsonb, interaction = %s::jsonb "
                 "WHERE map_id = %s AND layer_id = %s",
-                (_json(renamed), row["map_id"], self.layer_id),
+                (
+                    None if renamed is None else _json(renamed),
+                    None if texts is None else _json(texts),
+                    row["map_id"],
+                    self.layer_id,
+                ),
             )
             self._notify(conn, "map", str(row["map_id"]))
 

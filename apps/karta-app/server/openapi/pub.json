@@ -1627,6 +1627,95 @@
         ]
       }
     },
+    "/maps/{slug}/fonts/{id}": {
+      "get": {
+        "operationId": "getMapPageFont",
+        "tags": [
+          "Styles"
+        ],
+        "summary": "A font of a map's page",
+        "description": "An uploaded font that the map's saved design uses for its texts (D-204), for whoever may read the map. A private map's needs the same credentials as its style.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The map's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The font's id, from the design.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The font.",
+            "content": {
+              "font/ttf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`font/ttf` or `font/otf`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, max-age=86400`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`font_not_found`: The caller can't read the map, or its design doesn't use the font.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
     "/maps/{slug}/images/{name}": {
       "get": {
         "operationId": "getMapPagePicture",
@@ -2176,6 +2265,7 @@
                               "const": 1
                             },
                             "panels": {
+                              "description": "Those at the same place stand one after the other, in this order. Absent: Karta's usual page.",
                               "maxItems": 20,
                               "type": "array",
                               "items": {
@@ -2200,6 +2290,87 @@
                                       }
                                     },
                                     "description": "Where it shows; everywhere by default."
+                                  },
+                                  "look": {
+                                    "type": "object",
+                                    "properties": {
+                                      "background": {
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "text": {
+                                        "description": "By default what reads well on `background`.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "accent": {
+                                        "description": "Of buttons, links and what is chosen.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "border": {
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "borderWidth": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 8
+                                      },
+                                      "radius": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 40
+                                      },
+                                      "shadow": {
+                                        "type": "string",
+                                        "enum": [
+                                          "none",
+                                          "s",
+                                          "m",
+                                          "l"
+                                        ]
+                                      },
+                                      "opacity": {
+                                        "description": "Of the background, in percent; less lets the map through.",
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 100
+                                      },
+                                      "blur": {
+                                        "description": "How much the map behind is blurred.",
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 40
+                                      },
+                                      "padding": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 60
+                                      },
+                                      "gap": {
+                                        "description": "Between the blocks of a panel.",
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 60
+                                      },
+                                      "font": {
+                                        "type": "string",
+                                        "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                        "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                      },
+                                      "headingFont": {
+                                        "type": "string",
+                                        "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                        "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                      },
+                                      "fontSize": {
+                                        "type": "integer",
+                                        "minimum": 10,
+                                        "maximum": 28
+                                      }
+                                    },
+                                    "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                   },
                                   "name": {
                                     "description": "For the author, in the editor.",
@@ -2318,6 +2489,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "title"
@@ -2373,6 +2625,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "text"
@@ -2426,6 +2759,87 @@
                                                 }
                                               },
                                               "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                             },
                                             "type": {
                                               "type": "string",
@@ -2497,6 +2911,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "button"
@@ -2540,6 +3035,24 @@
                                                     "type"
                                                   ],
                                                   "description": "Back to the opening view."
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "type": {
+                                                      "type": "string",
+                                                      "const": "view"
+                                                    },
+                                                    "view": {
+                                                      "type": "string",
+                                                      "maxLength": 40
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "type",
+                                                    "view"
+                                                  ],
+                                                  "description": "To one of the saved `views`, by its id."
                                                 }
                                               ]
                                             },
@@ -2584,6 +3097,87 @@
                                                 }
                                               },
                                               "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                             },
                                             "type": {
                                               "type": "string",
@@ -2643,6 +3237,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "legend"
@@ -2692,6 +3367,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "search"
@@ -2728,6 +3484,87 @@
                                                 }
                                               },
                                               "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                             },
                                             "type": {
                                               "type": "string",
@@ -2775,6 +3612,221 @@
                                                 }
                                               },
                                               "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "const": "views"
+                                            },
+                                            "heading": {
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "only": {
+                                              "description": "The ids of the saved views in it; absent: all.",
+                                              "maxItems": 50,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "maxLength": 40
+                                              }
+                                            },
+                                            "direction": {
+                                              "type": "string",
+                                              "enum": [
+                                                "column",
+                                                "row"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "type"
+                                          ]
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                            },
+                                            "show": {
+                                              "type": "object",
+                                              "properties": {
+                                                "desktop": {
+                                                  "type": "boolean"
+                                                },
+                                                "phone": {
+                                                  "type": "boolean"
+                                                },
+                                                "embed": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                             },
                                             "type": {
                                               "type": "string",
@@ -2834,6 +3886,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "scale"
@@ -2874,6 +4007,87 @@
                                               },
                                               "description": "Where it shows; everywhere by default."
                                             },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
                                             "type": {
                                               "type": "string",
                                               "const": "divider"
@@ -2903,13 +4117,203 @@
                                   "place",
                                   "blocks"
                                 ]
+                              }
+                            },
+                            "look": {
+                              "type": "object",
+                              "properties": {
+                                "background": {
+                                  "type": "string",
+                                  "pattern": "^#[0-9a-f]{6}$"
+                                },
+                                "text": {
+                                  "description": "By default what reads well on `background`.",
+                                  "type": "string",
+                                  "pattern": "^#[0-9a-f]{6}$"
+                                },
+                                "accent": {
+                                  "description": "Of buttons, links and what is chosen.",
+                                  "type": "string",
+                                  "pattern": "^#[0-9a-f]{6}$"
+                                },
+                                "border": {
+                                  "type": "string",
+                                  "pattern": "^#[0-9a-f]{6}$"
+                                },
+                                "borderWidth": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 8
+                                },
+                                "radius": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 40
+                                },
+                                "shadow": {
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "s",
+                                    "m",
+                                    "l"
+                                  ]
+                                },
+                                "opacity": {
+                                  "description": "Of the background, in percent; less lets the map through.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                "blur": {
+                                  "description": "How much the map behind is blurred.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 40
+                                },
+                                "padding": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 60
+                                },
+                                "gap": {
+                                  "description": "Between the blocks of a panel.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 60
+                                },
+                                "font": {
+                                  "type": "string",
+                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                },
+                                "headingFont": {
+                                  "type": "string",
+                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                },
+                                "fontSize": {
+                                  "type": "integer",
+                                  "minimum": 10,
+                                  "maximum": 28
+                                }
                               },
-                              "description": "Those at the same place stand one after the other, in this order."
+                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                            },
+                            "css": {
+                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                              "type": "string",
+                              "maxLength": 50000
+                            },
+                            "views": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                    "description": "Unique within the design; own CSS can name it as `data-id`."
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "maxLength": 200
+                                  },
+                                  "center": {
+                                    "type": "array",
+                                    "prefixItems": [
+                                      {
+                                        "type": "number",
+                                        "minimum": -180,
+                                        "maximum": 180
+                                      },
+                                      {
+                                        "type": "number",
+                                        "minimum": -90,
+                                        "maximum": 90
+                                      }
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
+                                  },
+                                  "zoom": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 24
+                                  },
+                                  "bearing": {
+                                    "type": "number",
+                                    "minimum": -180,
+                                    "maximum": 180
+                                  },
+                                  "pitch": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 85
+                                  },
+                                  "layers": {
+                                    "description": "The ids of the layers it shows, and it hides the others; absent: it changes none.",
+                                    "maxItems": 100,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "maxLength": 100
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "center",
+                                  "zoom"
+                                ]
+                              }
+                            },
+                            "flight": {
+                              "description": "The map opens with a flight, though not for those who ask for less motion.",
+                              "type": "boolean"
+                            },
+                            "limits": {
+                              "type": "object",
+                              "properties": {
+                                "minZoom": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 24
+                                },
+                                "maxZoom": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 24
+                                },
+                                "area": {
+                                  "description": "West, south, east, north: visitors can't leave it.",
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "number"
+                                    }
+                                  ],
+                                  "items": false,
+                                  "minItems": 4,
+                                  "maxItems": 4
+                                }
+                              }
                             }
                           },
                           "required": [
-                            "version",
-                            "panels"
+                            "version"
                           ]
                         },
                         "karta:images": {
@@ -3989,6 +5393,41 @@
             "description": "The map shows only some rows of the layer (D-175): each of its style layers' `filter` says which. Absent when it shows all.",
             "type": "boolean",
             "const": true
+          },
+          "interaction": {
+            "description": "What a click on its features and the pointer over them do on this map (D-206); absent: a popup with the fields.",
+            "type": "object",
+            "properties": {
+              "click": {
+                "description": "A popup, by default, a panel at the side of the map, or nothing.",
+                "type": "string",
+                "enum": [
+                  "popup",
+                  "side",
+                  "none"
+                ]
+              },
+              "text": {
+                "description": "Markdown with the feature's values, such as `**{name}**`, instead of the list of its fields.",
+                "type": "string",
+                "maxLength": 20000
+              },
+              "hover": {
+                "description": "A label, the feature highlighted, both, or nothing, by default.",
+                "type": "string",
+                "enum": [
+                  "none",
+                  "label",
+                  "highlight",
+                  "both"
+                ]
+              },
+              "label": {
+                "description": "The label's text with the feature's values; absent: as the popup's title.",
+                "type": "string",
+                "maxLength": 200
+              }
+            }
           },
           "attachments": {
             "description": "The features may have photos and PDFs (D-186), and this caller gets them. Absent otherwise, and for a published layer built before builds said which data they hold.",

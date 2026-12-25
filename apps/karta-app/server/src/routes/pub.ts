@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { MapDesignSchema } from "@karta/job-types/map-design";
-import { picturesOf } from "@karta/job-types/map-page";
+import { LayerInteractionSchema, MapDesignSchema } from "@karta/job-types/map-design";
+import { picturesOf, uploadedFonts } from "@karta/job-types/map-page";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import { openFont } from "../assets/fonts.js";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import { attachmentsVary } from "../attachments/access.js";
 import type { PublicAttachments } from "../attachments/public.js";
@@ -56,7 +57,7 @@ import type {
 import { PublicAttachmentSchema } from "./attachments.js";
 import { catalogueRoutes } from "./catalogue.js";
 import { MapGroupSchema } from "./maps.js";
-import { imageAnswer, imageResponse } from "./thumbnails.js";
+import { fontAnswer, imageAnswer, imageResponse } from "./thumbnails.js";
 
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
@@ -334,6 +335,24 @@ export function pubRoutes(deps: PubDeps): Hono {
       c.header("Vary", "Authorization");
     }
     return styleResponse(c, style);
+  });
+
+  /** An uploaded font that the texts of a map's page use (D-204), for whoever reads the map. */
+  pub.get("/maps/:slug/fonts/:id", async (c) => {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const map = snapshot.mapsBySlug.get(c.req.param("slug"));
+    const id = c.req.param("id");
+    const font =
+      map && canReadMap(who, map) && uploadedFonts(map.design).has(id)
+        ? await openFont(deps.storage, snapshot.fonts, id)
+        : null;
+    if (!font) {
+      return c.json(errorJson("font_not_found", "No such font, or it can't be read."), 404);
+    }
+    c.header("Vary", "Authorization");
+    return imageResponse(font);
   });
 
   /** A picture that the saved design of a map names (D-203), for whoever reads the map. */
@@ -783,6 +802,10 @@ export const LayerEntrySchema = named(
       description:
         "The map shows only some rows of the layer (D-175): each of its style layers' `filter` says which. Absent when it shows all.",
     }),
+    interaction: LayerInteractionSchema.optional().meta({
+      description:
+        "What a click on its features and the pointer over them do on this map (D-206); absent: a popup with the fields.",
+    }),
     attachments: z
       .strictObject({
         data: z.string().meta({
@@ -974,6 +997,26 @@ const ATTACHMENTS =
   "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address.";
 
 export const pubDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/maps/:slug/fonts/:id",
+    operationId: "getMapPageFont",
+    tag: "Styles",
+    summary: "A font of a map's page",
+    description:
+      "An uploaded font that the map's saved design uses for its texts (D-204), for whoever may read the map. A private map's needs the same credentials as its style.",
+    auth: "tile",
+    params: { slug: "The map's slug.", id: "The font's id, from the design." },
+    responses: fontAnswer,
+    errors: [
+      ...tokenErrors,
+      {
+        status: 404,
+        code: "font_not_found",
+        when: "The caller can't read the map, or its design doesn't use the font.",
+      },
+    ],
+  },
   {
     method: "get",
     path: "/maps/:slug/images/:name",

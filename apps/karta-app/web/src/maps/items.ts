@@ -23,8 +23,10 @@ export function itemsFrom(
   groups: readonly MapGroup[],
 ): MapItem[] {
   const items: MapItem[] = [];
-  for (const { layerId, styleId, visible, opacity, groupId, filter } of [...layers].reverse()) {
-    const layer = { layerId, styleId, visible, opacity, groupId, filter };
+  for (const { layerId, styleId, visible, opacity, groupId, filter, interaction } of [
+    ...layers,
+  ].reverse()) {
+    const layer = { layerId, styleId, visible, opacity, groupId, filter, interaction };
     const group = groups.find((entry) => entry.id === groupId);
     if (!group) {
       items.push(single(layer));
@@ -236,7 +238,15 @@ export function addLayers(items: readonly MapItem[], layerIds: readonly string[]
   const added = layerIds
     .filter((id) => !layerAt(items, id))
     .map((layerId) =>
-      single({ layerId, styleId: null, visible: true, opacity: 1, groupId: null, filter: null }),
+      single({
+        layerId,
+        styleId: null,
+        visible: true,
+        opacity: 1,
+        groupId: null,
+        filter: null,
+        interaction: null,
+      }),
     );
   return [...added.reverse(), ...items];
 }

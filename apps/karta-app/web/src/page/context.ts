@@ -2,7 +2,7 @@
  * What the blocks of a map's page need (D-203). The visitor's page gives them the
  * drawn map and its style; the editor its draft. The blocks don't know which.
  */
-import type { MapDesign, PageScreen } from "@karta/job-types/map-page";
+import type { PageDesign, PageScreen } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { createContext, type ReactNode, useContext } from "react";
 import type { GetImage } from "../legend/icon.ts";
@@ -11,7 +11,7 @@ import type { MeasureMode } from "../viewer/measure.ts";
 import type { ViewerGroup, ViewerLayer } from "../viewer/style.ts";
 
 export interface PageData {
-  design: MapDesign;
+  design: PageDesign;
   screen: PageScreen;
   title: string;
   description: string | null;
@@ -33,6 +33,10 @@ export interface PageData {
   map: MapLibreMap | null;
   /** To the opening view; null when there is none. */
   onFit: (() => void) | null;
+  /** To one of the saved views (D-206), by its id. */
+  onView: (id: string) => void;
+  /** The one the visitor went to last, while the map still is as it left it. */
+  view: string | null;
   measure: MeasureMode | null;
   onMeasure: (mode: MeasureMode | null) => void;
   onDownload: (withLegend: boolean) => void;

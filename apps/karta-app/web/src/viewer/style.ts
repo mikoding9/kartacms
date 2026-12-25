@@ -3,7 +3,7 @@
  * for the header and layer switcher, the "fit" target, and visibility changes.
  * Pure helpers, apart from the fetch, so they are tested without MapLibre.
  */
-import type { MapDesign } from "@karta/job-types/map-page";
+import type { LayerInteraction, MapDesign } from "@karta/job-types/map-page";
 import type { StyleSpecification } from "maplibre-gl";
 import type { StyleLayer } from "../api/types.ts";
 import { type AttachmentHint, readAttachmentHint } from "../attachments/popupFeature.ts";
@@ -33,6 +33,8 @@ export interface ViewerLayer {
   group: string | null;
   /** Set where the features may have photos and files, for the popup to ask (D-186). */
   attachments: AttachmentHint | null;
+  /** What a click and the pointer do (D-206); null: a popup with the fields. */
+  interaction: LayerInteraction | null;
 }
 
 /** A group's heading in the layer list, from `metadata["karta:groups"]`. */
@@ -85,6 +87,7 @@ function readLayer(value: unknown): ViewerLayer | null {
     legend: readLegendSettings(legend),
     group: typeof group === "string" ? group : null,
     attachments: readAttachmentHint(value.attachments),
+    interaction: isObject(value.interaction) ? (value.interaction as LayerInteraction) : null,
   };
 }
 
@@ -117,9 +120,7 @@ export function layerList(
 
 /** Checked by the server when it was saved; of another version nothing is known. */
 function readDesign(value: unknown): MapDesign | null {
-  return isObject(value) && value.version === 1 && Array.isArray(value.panels)
-    ? (value as unknown as MapDesign)
-    : null;
+  return isObject(value) && value.version === 1 ? (value as unknown as MapDesign) : null;
 }
 
 /** The title, description and layers of an assembled map style; unknown shapes are skipped. */

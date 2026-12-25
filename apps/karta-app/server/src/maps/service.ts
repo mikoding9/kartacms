@@ -43,7 +43,7 @@
  *   its layers. A change that names its author needs the person's row anyway,
  *   and deleting a person updates their maps.
  */
-import type { MapDesign } from "@karta/job-types/map-design";
+import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { RowRule } from "@karta/job-types/row-rule";
 import {
   and,
@@ -104,12 +104,15 @@ export interface MapLayerInput {
   groupId?: string | null | undefined;
   /** The rows the map shows, for display only (D-175); absent or null: all. */
   filter?: RowRule | null | undefined;
+  /** What a click and the pointer do (D-206); absent or null: a popup with the fields. */
+  interaction?: LayerInteraction | null | undefined;
 }
 
 export interface MapLayerJson extends MapLayerInput {
   groupId: string | null;
   /** Null too for a layer hidden from the map's owner. */
   filter: RowRule | null;
+  interaction: LayerInteraction | null;
   /** Why the stored filter no longer works; the map then shows nothing of the layer (D-175). */
   filterProblem: string | null;
   /**
@@ -811,6 +814,7 @@ export function createMapService(
         opacity: schema.mapLayers.opacity,
         groupId: schema.mapLayers.groupId,
         filter: schema.mapLayers.filter,
+        interaction: schema.mapLayers.interaction,
         attributes: schema.layers.attributes,
         primaryKey: schema.layers.primaryKey,
         sourceType: schema.layers.sourceType,
@@ -840,6 +844,7 @@ export function createMapService(
         opacity: r.opacity,
         groupId: r.groupId,
         filter: r.hidden ? null : r.filter,
+        interaction: r.hidden ? null : r.interaction,
         filterProblem: r.hidden || r.filter === null ? null : filterProblem(r.filter, r),
         closed: r.closed,
         layer: {
@@ -1129,6 +1134,7 @@ export function createMapService(
       .select({
         id: schema.layers.id,
         filter: schema.mapLayers.filter,
+        interaction: schema.mapLayers.interaction,
         hidden: hiddenFrom(by),
       })
       .from(schema.mapLayers)
@@ -1161,7 +1167,7 @@ export function createMapService(
       const stored = before.get(l.layerId);
       const layer = byId.get(l.layerId);
       if (stored?.hidden) {
-        out.push({ ...l, filter: stored.filter });
+        out.push({ ...l, filter: stored.filter, interaction: stored.interaction });
         continue;
       }
       if (!l.filter || !layer) {
@@ -1188,6 +1194,7 @@ export function createMapService(
         opacity: l.opacity,
         groupId: l.groupId ?? null,
         filter: l.filter ?? null,
+        interaction: l.interaction ?? null,
         position,
       })),
     );
@@ -1426,13 +1433,14 @@ export function createMapService(
           ownerId,
         },
         // A filter that no longer works is copied too: the copy looks the same.
-        layers.map(({ layerId, styleId, visible, opacity, groupId, filter }) => ({
+        layers.map(({ layerId, styleId, visible, opacity, groupId, filter, interaction }) => ({
           layerId,
           styleId,
           visible,
           opacity,
           groupId,
           filter,
+          interaction,
         })),
         actor,
       );

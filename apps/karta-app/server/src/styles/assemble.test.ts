@@ -445,9 +445,19 @@ describe("assembleStyle: sprites, glyphs and fonts (D-063, D-064)", () => {
         { id: "s2", slug: "parks", revision: 1, storagePrefix: "sprites/s2/builds/b/" },
       ],
       fonts: [
-        { name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x" },
+        {
+          id: "f",
+          name: "Open Sans Semibold",
+          sourceKey: "fonts/f/source.ttf",
+          storagePrefix: "fonts/f1/builds/x",
+        },
         // An uploaded font cannot shadow a bundled one; it is listed once.
-        { name: "Noto Sans Regular", storagePrefix: "fonts/f2/builds/y" },
+        {
+          id: "f",
+          name: "Noto Sans Regular",
+          sourceKey: "fonts/f/source.ttf",
+          storagePrefix: "fonts/f2/builds/y",
+        },
       ],
     },
     { pubBaseUrl: `${PUB}/`, bundledFonts: ["Noto Sans Bold", "Noto Sans Regular"] },

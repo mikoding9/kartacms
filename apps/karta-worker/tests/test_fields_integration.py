@@ -580,6 +580,12 @@ def named(name: str) -> dict[str, Any]:
             ],
             "metadata": {"karta:editor": {"categorized": {"attribute": name}, "scale": 1.0}},
         },
+        "interaction": {
+            "click": "side",
+            "text": "kind: **{" + name + "}**, {size}",
+            "hover": "label",
+            "label": "{" + name + "}",
+        },
         "fields": [
             {
                 "name": name,
@@ -611,6 +617,11 @@ def full_layer(env: Env, name: str = "kind") -> tuple[str, str]:
     env.style(layer_id, says["style"])
     env.style(layer_id, {"layers": []}, "Third")
     map_id = env.map(layer_id, says["filter"])
+    env.q(
+        "UPDATE karta.map_layers SET interaction = %s::jsonb WHERE map_id = %s",
+        json.dumps(says["interaction"]),
+        map_id,
+    )
     env.map(layer_id)
     env.edit(layer_id, says["history"], {**says["history"], "size": 3})
     env.edit(layer_id, None, {"size": 1})
@@ -652,6 +663,7 @@ def test_rename_reaches_every_place(env: Env) -> None:
     assert {"attr": "size", "op": "not_null"} in [p["row_filter"] for p in after["permissions"]]
     assert says["style"] in [s["spec"] for s in after["styles"]]
     assert says["filter"] in [m["filter"] for m in after["map_layers"]]
+    assert says["interaction"] in [m["interaction"] for m in after["map_layers"]]
     assert {
         "before": feature(says["history"]),
         "after": feature({**says["history"], "size": 3}),

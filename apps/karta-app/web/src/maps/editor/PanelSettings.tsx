@@ -1,9 +1,12 @@
-import type { PagePanel, PanelPlace } from "@karta/job-types/map-page";
+import { Collapsible } from "@base-ui/react/collapsible";
+import type { PageLook, PagePanel, PanelPlace } from "@karta/job-types/map-page";
 import { inSheet, isDocked } from "@karta/job-types/map-page";
 import { useId } from "react";
+import { LuChevronRight } from "react-icons/lu";
 import { DEFAULT_OFFSET, DEFAULT_WIDTH } from "../../page/parts.tsx";
 import { Checkbox, NumberField, SelectField, TextField } from "../../ui/index.tsx";
 import { type PanelChange, PLACE_NAMES } from "./design.ts";
+import { LookFields } from "./LookFields.tsx";
 
 const PLACES = (Object.keys(PLACE_NAMES) as PanelPlace[]).map((value) => ({
   value,
@@ -12,9 +15,11 @@ const PLACES = (Object.keys(PLACE_NAMES) as PanelPlace[]).map((value) => ({
 
 export function PanelSettings({
   panel,
+  pageLook,
   onChange,
 }: {
   panel: PagePanel;
+  pageLook: PageLook | undefined;
   onChange: (change: PanelChange) => void;
 }) {
   const docked = isDocked(panel.place);
@@ -156,7 +161,28 @@ export function PanelSettings({
         value={panel.name ?? ""}
         onChange={(event) => onChange({ name: event.target.value || undefined })}
       />
+      <OwnLook>
+        <LookFields
+          kind="panel"
+          look={panel.look}
+          outer={pageLook}
+          onChange={(look) => onChange({ look })}
+        />
+      </OwnLook>
     </div>
+  );
+}
+
+/** Folded: most parts look as the page does. */
+export function OwnLook({ children }: { children: React.ReactNode }) {
+  return (
+    <Collapsible.Root className="border-t border-neutral-200 pt-3">
+      <Collapsible.Trigger className="flex w-full items-center gap-1 rounded text-sm font-semibold text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600 data-panel-open:[&_svg]:rotate-90">
+        <LuChevronRight className="size-4 transition-transform" aria-hidden />
+        Look
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="pt-3">{children}</Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 

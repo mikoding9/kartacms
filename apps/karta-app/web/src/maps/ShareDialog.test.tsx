@@ -27,6 +27,7 @@ const mapLayer = (layer: typeof parks) => ({
   groupId: null,
   filter: null,
   filterProblem: null,
+  interaction: null,
   layer: {
     id: layer.id,
     slug: layer.slug,

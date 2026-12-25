@@ -22,6 +22,10 @@ vi.mock("maplibre-gl", () => {
     addLayer = vi.fn();
     flyTo = vi.fn();
     getZoom = vi.fn(() => 10);
+    jumpTo = vi.fn();
+    setMinZoom = vi.fn();
+    setMaxZoom = vi.fn();
+    setMaxBounds = vi.fn();
     getImage = vi.fn((): unknown => undefined);
     canvas = document.createElement("canvas");
     getCanvas() {
@@ -66,6 +70,12 @@ vi.mock("maplibre-gl", () => {
     setLngLat() {
       return this;
     }
+    isOpen = () => false;
+    setText(text: string) {
+      this.text = text;
+      return this;
+    }
+    text = "";
     setDOMContent(content: HTMLElement) {
       this.content = content;
       return this;
@@ -112,10 +122,17 @@ interface FakeMapT {
   fitBounds: ReturnType<typeof vi.fn>;
   flyTo: ReturnType<typeof vi.fn>;
   addLayer: ReturnType<typeof vi.fn>;
+  jumpTo: ReturnType<typeof vi.fn>;
+  getSource: ReturnType<typeof vi.fn>;
+  setMinZoom: ReturnType<typeof vi.fn>;
+  setMaxZoom: ReturnType<typeof vi.fn>;
+  setMaxBounds: ReturnType<typeof vi.fn>;
   canvas: HTMLCanvasElement;
   fire: (type: string, event?: Record<string, unknown>) => void;
 }
 interface FakePopupT {
+  options: unknown;
+  text: string;
   content: HTMLElement | null;
   removed: boolean;
 }
@@ -542,6 +559,87 @@ describe("ViewerApp", () => {
     });
   });
 
+  it("answers a click and the pointer as the author set it (D-206)", async () => {
+    const [parks, roads] = STYLE.metadata["karta:layers"];
+    const style = {
+      ...STYLE,
+      metadata: {
+        ...STYLE.metadata,
+        "karta:layers": [
+          {
+            ...parks,
+            interaction: { click: "side", text: "# {name}", hover: "both", label: "{name}!" },
+          },
+          { ...roads, visible: true, interaction: { click: "none" } },
+        ],
+      },
+    };
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: style } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    const setData = vi.fn();
+    map.getSource.mockReturnValue({ setData });
+    const geometry = { type: "Point", coordinates: [1, 2] };
+    const here = { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } };
+    // The road lies on top, but lets the click through.
+    map.queryRenderedFeatures.mockReturnValue([
+      { layer: { id: "karta:roads:a" }, properties: {} },
+      { layer: { id: "karta:parks:fill" }, properties: { name: "Oak *grove*" }, geometry },
+    ]);
+    map.fire("click", here);
+    const popup = fake.popups[0] as FakePopupT;
+    expect(popup.options).toMatchObject({ className: expect.stringContaining("karta-popup-side") });
+    await waitFor(() =>
+      expect(popup.content?.querySelector("h1, h2, h3, h4, strong, p")).toHaveTextContent(
+        "Oak *grove*",
+      ),
+    );
+    expect(popup.content?.querySelector("dl")).toBeNull();
+
+    map.fire("mousemove", here);
+    await waitFor(() => expect(fake.popups).toHaveLength(2));
+    expect((fake.popups[1] as FakePopupT).text).toBe("Oak *grove*!");
+    expect(setData).toHaveBeenLastCalledWith(
+      expect.objectContaining({ features: [{ type: "Feature", properties: {}, geometry }] }),
+    );
+    expect(map.canvas.style.cursor).toBe("pointer");
+    map.fire("mouseout");
+    expect((fake.popups[1] as FakePopupT).removed).toBe(true);
+  });
+
+  it("goes to saved views, keeps to the limits and opens with a flight (D-206)", async () => {
+    const view = { id: "v1", name: "Old town", center: [1, 2], zoom: 5, layers: ["l-roads"] };
+    const design = {
+      version: 1,
+      look: { background: "#0f172a", radius: 4 },
+      flight: true,
+      limits: { minZoom: 3, area: [0, 0, 10, 10] },
+      views: [view],
+      panels: [{ id: "p", place: "left", blocks: [{ id: "b", type: "views" }] }],
+    };
+    const style = { ...STYLE, metadata: { ...STYLE.metadata, "karta:design": design } };
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: style } });
+    const { container } = render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    act(() => map.fire("style.load"));
+    expect(map.setMinZoom).toHaveBeenLastCalledWith(3);
+    expect(map.setMaxZoom).toHaveBeenLastCalledWith(null);
+    expect(map.setMaxBounds).toHaveBeenLastCalledWith([0, 0, 10, 10]);
+    expect(map.jumpTo).toHaveBeenCalledTimes(1);
+    expect(map.flyTo).toHaveBeenCalledTimes(1);
+    const page = container.querySelector<HTMLElement>(".karta-page");
+    expect(page?.style.getPropertyValue("--karta-panel-radius")).toBe("4px");
+    map.setLayoutProperty.mockClear();
+    const button = await screen.findByRole("button", { name: "Old town" });
+    await userEvent.click(button);
+    expect(map.flyTo).toHaveBeenLastCalledWith({ center: [1, 2], zoom: 5, bearing: 0, pitch: 0 });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:parks:fill", "visibility", "none");
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:roads:a", "visibility", "visible");
+    act(() => map.fire("movestart", { originalEvent: {} }));
+    expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("shows a clicked kartaCMS feature's properties in a popup", async () => {
     const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: STYLE } });
     render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
@@ -947,7 +1045,8 @@ describe("ViewerApp", () => {
     render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
     const map = await createdMap();
     act(() => map.fire("style.load"));
-    expect(map.addLayer).toHaveBeenCalledTimes(3);
+    // Those of the measurement, and of what the pointer is over.
+    expect(map.addLayer).toHaveBeenCalledTimes(6);
 
     const tools = screen.getByRole("toolbar", { name: "Map tools" });
     await userEvent.click(within(tools).getByRole("button", { name: "Measure distance" }));

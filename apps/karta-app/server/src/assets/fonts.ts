@@ -32,6 +32,8 @@ export interface FontService {
     userId: string | null,
   ): Promise<{ font: FontJson; job: JobJson }>;
   remove(id: string): Promise<void>;
+  /** The uploaded file of one that is ready. */
+  file(id: string): Promise<FontFile>;
 }
 
 /** Largest font file accepted, in bytes (D-064). */
@@ -47,6 +49,25 @@ export function isFontFile(bytes: Uint8Array): boolean {
   if (bytes.byteLength < 12) return false;
   const tag = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0);
   return tag === "\u0000\u0001\u0000\u0000" || tag === "OTTO" || tag === "true";
+}
+
+export interface FontFile {
+  body: ReadableStream<Uint8Array>;
+  type: string;
+  length?: number | undefined;
+}
+
+/** A ready font's own file (D-204); null when there is none. */
+export async function openFont(
+  storage: Pick<Storage, "get">,
+  fonts: readonly { id: string; sourceKey: string }[],
+  id: string,
+): Promise<FontFile | null> {
+  const font = fonts.find((item) => item.id === id);
+  const object = font && (await storage.get(font.sourceKey));
+  if (!font || !object) return null;
+  const type = font.sourceKey.endsWith(".otf") ? "font/otf" : "font/ttf";
+  return { body: object.body, type, length: object.contentLength };
 }
 
 export function createFontService(
@@ -90,6 +111,18 @@ export function createFontService(
   }
 
   return {
+    async file(id) {
+      const rows = UUID.test(id)
+        ? await db
+            .select({ id: schema.fonts.id, sourceKey: schema.fonts.sourceKey })
+            .from(schema.fonts)
+            .where(and(eq(schema.fonts.id, id), eq(schema.fonts.status, "ready")))
+        : [];
+      const font = await openFont(storage, rows, id);
+      if (!font) throw new ApiError(404, "font_not_found", "No such font, or it isn't ready.");
+      return font;
+    },
+
     async list() {
       const bundled: FontJson[] = options.bundledFonts().map((name) => ({
         id: null,

@@ -9,11 +9,15 @@ import { PageContext, type PageData } from "../../page/context.ts";
 import "../../page/page.css";
 import { lazy, type ReactNode, type RefObject, Suspense } from "react";
 import { cx } from "../../layers/shared.tsx";
+import { fetchFont } from "../../page/hooks.ts";
+import { usePageLook } from "../../page/usePageLook.ts";
 
 const parts = () => import("../../page/parts.tsx");
 const PageDock = lazy(() => parts().then((m) => ({ default: m.PageDock })));
 const PageAnchors = lazy(() => parts().then((m) => ({ default: m.PageAnchors })));
 const PageSheet = lazy(() => parts().then((m) => ({ default: m.PageSheet })));
+
+const loadFont = (id: string) => fetchFont("/api/", id, undefined, fetch);
 
 export function EditorPage({
   page,
@@ -36,6 +40,7 @@ export function EditorPage({
   /** The map. */
   children: ReactNode;
 }) {
+  const look = usePageLook(page?.design ?? null, loadFont);
   const slot = (content: ReactNode) =>
     page && (
       <div inert className="contents">
@@ -57,6 +62,7 @@ export function EditorPage({
       <PageContext value={page}>
         <div
           ref={rootRef}
+          style={look}
           data-screen={phone ? "phone" : "desktop"}
           className={cx(
             "karta-page relative flex flex-col overflow-hidden bg-neutral-100",

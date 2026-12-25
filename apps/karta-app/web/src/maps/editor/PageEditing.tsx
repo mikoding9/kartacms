@@ -6,7 +6,7 @@
  * A press on a block drags the block, on a panel's edge or its handle the panel. A
  * panel with a single block moves as a whole.
  */
-import type { MapDesign } from "@karta/job-types/map-page";
+import type { PageDesign } from "@karta/job-types/map-page";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { LuGripVertical } from "react-icons/lu";
 import { BLOCK_NAMES, findBlock, findPanel, panelName } from "./design.ts";
@@ -57,7 +57,7 @@ export function PageEditing({
   onMoveBlock,
 }: {
   rootRef: RefObject<HTMLDivElement | null>;
-  design: MapDesign;
+  design: PageDesign;
   /** On a phone, places are the sheet's: parts are chosen, not dragged. */
   phone: boolean;
   selected: string | null;
@@ -305,7 +305,11 @@ export function PageEditing({
     height: box.bottom - box.top,
   });
   return (
-    <div ref={overlay} className="pointer-events-none absolute inset-0 z-30" aria-hidden>
+    <div
+      ref={overlay}
+      className="karta-editing pointer-events-none absolute inset-0 z-30"
+      aria-hidden
+    >
       {hover && hover.id !== selected && (
         <div
           className="absolute rounded outline-1 outline-map-draw outline-dashed"

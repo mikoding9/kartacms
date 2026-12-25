@@ -94,6 +94,7 @@ describe("readViewerMeta", () => {
         popupTitle: "name",
         legend: { title: "Green" },
         group: null,
+        interaction: null,
         attachments: null,
       },
       {
@@ -107,6 +108,7 @@ describe("readViewerMeta", () => {
         legend: null,
         group: null,
         attachments: null,
+        interaction: null,
       },
     ]);
     expect(layerOfStyleLayer(meta.layers, "karta:parks:line")?.title).toBe("Parks");

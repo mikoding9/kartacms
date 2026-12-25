@@ -1,4 +1,5 @@
 /** What the map editor's Basemap, View and Details drawers hold. */
+import type { ReactNode } from "react";
 import { LuCrosshair, LuMaximize } from "react-icons/lu";
 import type { Basemap } from "../../api/types.ts";
 import { optionPicture } from "../../basemaps/BasemapPicture.tsx";
@@ -49,37 +50,43 @@ export function ViewDrawer({
   saved,
   onUseCurrent,
   onFit,
+  children,
 }: {
   draft: MapDraft;
   saved: MapDraft;
   onUseCurrent: () => void;
   onFit: () => void;
+  /** Saved views and limits. */
+  children?: ReactNode;
 }) {
   const changed = JSON.stringify(draft.view) !== JSON.stringify(saved.view);
   return (
-    <section aria-labelledby="map-view-heading" className="space-y-2">
-      <h3 id="map-view-heading" className="text-sm font-semibold text-neutral-900">
-        Opening view
-      </h3>
-      <p className="text-sm text-neutral-700" data-testid="map-view">
-        {describeView(draft.view)}
-      </p>
-      {changed && <p className="text-xs text-neutral-500">Saved: {describeView(saved.view)}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={onUseCurrent}>
-          <LuCrosshair className="size-4" aria-hidden />
-          Use current view
-        </Button>
-        <Button onClick={onFit}>
-          <LuMaximize className="size-4" aria-hidden />
-          Fit to layers
-        </Button>
-      </div>
-      <p className="text-xs text-neutral-500">
-        Visitors open the map at this view. Moving around here doesn't change it. “Fit to layers”
-        follows the layers’ extent as it changes.
-      </p>
-    </section>
+    <div className="space-y-6">
+      <section aria-labelledby="map-view-heading" className="space-y-2">
+        <h3 id="map-view-heading" className="text-sm font-semibold text-neutral-900">
+          Opening view
+        </h3>
+        <p className="text-sm text-neutral-700" data-testid="map-view">
+          {describeView(draft.view)}
+        </p>
+        {changed && <p className="text-xs text-neutral-500">Saved: {describeView(saved.view)}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={onUseCurrent}>
+            <LuCrosshair className="size-4" aria-hidden />
+            Use current view
+          </Button>
+          <Button onClick={onFit}>
+            <LuMaximize className="size-4" aria-hidden />
+            Fit to layers
+          </Button>
+        </div>
+        <p className="text-xs text-neutral-500">
+          Visitors open the map at this view. Moving around here doesn't change it. “Fit to layers”
+          follows the layers’ extent as it changes.
+        </p>
+      </section>
+      {children}
+    </div>
   );
 }
 

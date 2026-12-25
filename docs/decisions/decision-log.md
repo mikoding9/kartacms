@@ -2034,6 +2034,7 @@ Reason: maps differ from one another more than their owners do. An author needs 
 - **The attribution always stays,** as the licences of the data ask.
 - **Pictures** are checked as in [D-199](#d-199), at most 2 MiB each and 30 in a design. They count in the storage of the person who sent them ([D-196](#d-196)); one that no design and no draft uses is deleted after a day. Those of a private map need the same access as the map.
 - **An address in a block** is `http`, `https`, `mailto`, `tel` or a path on the same site. A draft may hold a half-typed one; saving refuses it, and the page never makes a link of it.
+- **A design needs no panels.** Without them the page is Karta's usual one, and a look, views or limits still apply to it.
 - **The parts are the same code** in the editor, the preview and the visitor's page (`web/src/page/`). Visitors load it only for a map with a design. Everything that dragging does, the Layout drawer does too, for the keyboard.
 
 Reason: a page that its author can arrange freely, and that still works on a phone and in a small frame.
@@ -2042,8 +2043,8 @@ Reason: a page that its author can arrange freely, and that still works on a pho
 
 **D-204. A map's look: settings for everyone, own CSS for the rest. Partly reverses [D-199](#d-199), for maps only.**
 
-- **Settings** for colours, border, corners, shadow, transparency, spacing and fonts: for the page, then a panel, then a block. Fonts are the bundled ones and those an admin uploaded, never from a font service ([D-064](#d-064)).
-- **Own CSS** for whoever may edit the map. It applies to the visitor's page and its preview only, can't load other style sheets, and can't run scripts, since [D-182](#d-182) stays as it is. A documented list of names stays stable between versions; anything else may change.
+- **Settings** for colours, border, corners, shadow, transparency, spacing and fonts: for the page, then a panel, then a block. Fonts are the bundled ones and those an admin uploaded, never from a font service ([D-064](#d-064)). Visitors get an uploaded font only through a map that uses it. A part with a background of its own takes the text colour from around it only where that can be read.
+- **Own CSS** for whoever may edit the map. It applies to the visitor's page and its preview only, can't load other style sheets or fonts, and can't run scripts, since [D-182](#d-182) stays as it is. A documented list of names stays stable between versions; anything else may change. The browser parses it, and what it understood is applied inside the page's own element, so nothing in it reaches the panel around the editor.
 - **Hard to read is a warning, not a refusal.**
 - **No own HTML or JavaScript:** the page runs under the operator's address, where admins are signed in.
 
@@ -2064,8 +2065,8 @@ Reason: the look belongs to the map, and until now it could only be had by addin
 
 **D-206. Popups and interaction are part of the design. Extends [D-158](#d-158).**
 
-- **A click** shows a popup, a panel at the side, or nothing; **hovering** shows a label, a highlight, or nothing; for each layer. The content is the layer's fields, or a text in Markdown with their values, such as `{name}`.
-- **Saved views** are named cameras with their visible layers, for a block or a button. A map may open with a flight, though not for visitors who ask for less motion, and may limit zoom and area.
+- **A click** shows a popup, a panel at the side, or nothing; **hovering** shows a label, a highlight, or nothing; for each layer. The content is the layer's fields, or a text in Markdown with their values, such as `{name}`. A value is only ever text: it can't become Markdown, HTML or the end of a link.
+- **Saved views** are named cameras with their visible layers, for a block or a button. A map may open with a flight, though not for visitors who ask for less motion, and may limit zoom and area. Limits guide the visitor and protect nothing: the data outside them can still be read.
 
 Reason: what happens on a click is as much a part of a map as its colours.
 

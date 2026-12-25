@@ -1,8 +1,82 @@
-/* What Tailwind can't say of a map's page, for the visitor's page and the editor. */
-.karta-viewer-control {
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow:
-    0 0 0 1px var(--color-neutral-200),
-    0 1px 3px rgb(0 0 0 / 0.15);
+/* What Tailwind can't say of a map's page, for the visitor's page and the editor.
+   In a layer, so that a map's own CSS (D-204) needs no more than a class to win. */
+/* Tailwind's order, said here too: this file may come before it. */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .karta-page {
+    /* What own CSS fixes to the window stays on the page. */
+    contain: layout paint;
+  }
+
+  .karta-viewer-control {
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow:
+      0 0 0 1px var(--color-neutral-200),
+      0 1px 3px rgb(0 0 0 / 0.15);
+  }
+
+  /* A panel's background and border; its settings are in look.ts. */
+  .karta-box {
+    border: var(--karta-panel-border-width, 1px) solid
+      var(--karta-panel-border, var(--color-neutral-200));
+    border-radius: var(--karta-panel-radius, var(--radius-lg));
+    background: var(--karta-panel-background, var(--color-surface));
+    box-shadow: var(
+      --karta-panel-shadow,
+      0 4px 6px -1px rgb(0 0 0 / 0.1),
+      0 2px 4px -2px rgb(0 0 0 / 0.1)
+    );
+    backdrop-filter: var(--karta-panel-blur, none);
+  }
+
+  .karta-box-docked {
+    border-radius: 0;
+    border-width: 0;
+    box-shadow: none;
+  }
+
+  /* The line between a column or a bar and the map. */
+  [data-place="dock-left"] > .karta-box-docked {
+    border-right-width: var(--karta-panel-border-width, 1px);
+  }
+  [data-place="dock-right"] > .karta-box-docked {
+    border-left-width: var(--karta-panel-border-width, 1px);
+  }
+  [data-place="dock-top"] > .karta-box-docked {
+    border-bottom-width: var(--karta-panel-border-width, 1px);
+  }
+  [data-place="dock-bottom"] > .karta-box-docked {
+    border-top-width: var(--karta-panel-border-width, 1px);
+  }
+
+  .karta-panel {
+    margin: var(--karta-margin, 0);
+    width: var(--karta-width, auto);
+    max-width: var(--karta-max-width, none);
+    max-height: var(--karta-max-height, none);
+  }
+
+  .karta-blocks {
+    gap: var(--karta-gap, 0.5rem);
+  }
+
+  .karta-dock .karta-blocks.flex-wrap {
+    gap: var(--karta-gap, 0.5rem 1rem);
+  }
+
+  .karta-blocks-padded {
+    padding: var(--karta-panel-padding, 0.75rem 1rem);
+  }
+
+  /* A block with a look of its own (look.ts). */
+  .karta-block-box {
+    padding: var(--karta-block-padding, 0);
+    border: var(--karta-block-border-width, 0) solid var(--karta-block-border, currentcolor);
+    border-radius: var(--karta-block-radius, 0);
+    background: var(--karta-block-background, none);
+    box-shadow: var(--karta-block-shadow, none);
+    backdrop-filter: var(--karta-block-blur, none);
+  }
 }

@@ -215,6 +215,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["DELETE", "/sprite-sets/:id/icons/:iconId", admin],
   ["GET", "/sprite-sets/:id/icons/:iconId/svg", user, "read"],
   ["GET", "/fonts", user, "read"],
+  ["GET", "/fonts/:id/file", user, "read"],
   ["POST", "/fonts", admin],
   ["DELETE", "/fonts/:id", admin],
 

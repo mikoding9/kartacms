@@ -18,6 +18,8 @@ export const DESIGN_LIMITS = {
   label: 200,
   text: 20_000,
   address: 2000,
+  css: 50_000,
+  views: 50,
 } as const;
 
 /** A picture's name, as the server gave it when it was sent. */
@@ -39,7 +41,39 @@ const Show = z
   })
   .meta({ description: "Where it shows; everywhere by default." });
 
-const base = { id, show: Show.optional() };
+const Colour = z.string().regex(/^#[0-9a-f]{6}$/i, "a colour such as #3f4a2a");
+const Font = z
+  .string()
+  .regex(/^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$/)
+  .meta({
+    description:
+      "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id.",
+  });
+const px = (max: number, min = 0) => z.int().min(min).max(max);
+
+/** Each setting goes on from the page to its panels, and from a panel to its blocks. */
+const Look = z
+  .strictObject({
+    background: Colour.optional(),
+    text: Colour.optional().meta({ description: "By default what reads well on `background`." }),
+    accent: Colour.optional().meta({ description: "Of buttons, links and what is chosen." }),
+    border: Colour.optional(),
+    borderWidth: px(8).optional(),
+    radius: px(40).optional(),
+    shadow: z.enum(["none", "s", "m", "l"]).optional(),
+    opacity: z.int().min(0).max(100).optional().meta({
+      description: "Of the background, in percent; less lets the map through.",
+    }),
+    blur: px(40).optional().meta({ description: "How much the map behind is blurred." }),
+    padding: px(60).optional(),
+    gap: px(60).optional().meta({ description: "Between the blocks of a panel." }),
+    font: Font.optional(),
+    headingFont: Font.optional(),
+    fontSize: px(28, 10).optional(),
+  })
+  .meta({ description: "How it looks (D-204). What is absent is as in the panel, or the page." });
+
+const base = { id, show: Show.optional(), look: Look.optional() };
 
 const align = z.enum(["start", "center", "end"]);
 
@@ -61,6 +95,9 @@ const Address = z.string().max(DESIGN_LIMITS.address).meta({
 const Action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("link"), href: Address, newTab: z.boolean().optional() }),
   z.strictObject({ type: z.literal("fit") }).meta({ description: "Back to the opening view." }),
+  z.strictObject({ type: z.literal("view"), view: z.string().max(40) }).meta({
+    description: "To one of the saved `views`, by its id.",
+  }),
 ]);
 
 const Block = z.discriminatedUnion("type", [
@@ -131,6 +168,15 @@ const Block = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     ...base,
+    type: z.literal("views"),
+    heading: label.optional(),
+    only: z.array(z.string().max(40)).max(DESIGN_LIMITS.views).optional().meta({
+      description: "The ids of the saved views in it; absent: all.",
+    }),
+    direction: z.enum(["column", "row"]).optional(),
+  }),
+  z.strictObject({
+    ...base,
     type: z.literal("tools"),
     tools: z
       .array(z.enum(TOOLS))
@@ -167,8 +213,6 @@ export const PLACES = [
   "dock-bottom",
 ] as const;
 
-const px = (max: number) => z.int().min(0).max(max);
-
 const Panel = z.strictObject({
   ...base,
   name: label.optional().meta({ description: "For the author, in the editor." }),
@@ -201,21 +245,84 @@ const Panel = z.strictObject({
   blocks: z.array(Block).max(DESIGN_LIMITS.blocks),
 });
 
+const Position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
+const Zoom = z.number().min(0).max(24);
+
+const SavedView = z.strictObject({
+  id,
+  name: label,
+  center: Position,
+  zoom: Zoom,
+  bearing: z.number().min(-180).max(180).optional(),
+  pitch: z.number().min(0).max(85).optional(),
+  layers: layerIds.optional().meta({
+    description:
+      "The ids of the layers it shows, and it hides the others; absent: it changes none.",
+  }),
+});
+
+/** What a click on a layer's feature and the pointer over it do on one map (D-206). */
+export const LayerInteractionSchema = z.strictObject({
+  click: z.enum(["popup", "side", "none"]).optional().meta({
+    description: "A popup, by default, a panel at the side of the map, or nothing.",
+  }),
+  text: z.string().max(DESIGN_LIMITS.text).optional().meta({
+    description:
+      "Markdown with the feature's values, such as `**{name}**`, instead of the list of its fields.",
+  }),
+  hover: z.enum(["none", "label", "highlight", "both"]).optional().meta({
+    description: "A label, the feature highlighted, both, or nothing, by default.",
+  }),
+  label: label.optional().meta({
+    description: "The label's text with the feature's values; absent: as the popup's title.",
+  }),
+});
+export type LayerInteraction = z.infer<typeof LayerInteractionSchema>;
+
 const unique = (values: readonly string[]) => new Set(values).size === values.length;
 
 export const MapDesignSchema = z
   .strictObject({
     version: z.literal(1),
-    panels: z.array(Panel).max(DESIGN_LIMITS.panels).meta({
-      description: "Those at the same place stand one after the other, in this order.",
+    panels: z.array(Panel).max(DESIGN_LIMITS.panels).optional().meta({
+      description:
+        "Those at the same place stand one after the other, in this order. Absent: Karta's usual page.",
     }),
+    look: Look.optional(),
+    css: z.string().max(DESIGN_LIMITS.css).optional().meta({
+      description:
+        "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+    }),
+    views: z.array(SavedView).max(DESIGN_LIMITS.views).optional(),
+    flight: z.boolean().optional().meta({
+      description: "The map opens with a flight, though not for those who ask for less motion.",
+    }),
+    limits: z
+      .strictObject({
+        minZoom: Zoom.optional(),
+        maxZoom: Zoom.optional(),
+        area: z
+          .tuple([z.number(), z.number(), z.number(), z.number()])
+          .refine(([w, s, e, n]) => w < e && s < n && s >= -90 && n <= 90 && w >= -180 && e <= 180)
+          .optional()
+          .meta({ description: "West, south, east, north: visitors can't leave it." }),
+      })
+      .refine(
+        (l) => (l.minZoom ?? 0) <= (l.maxZoom ?? 24),
+        "The smallest zoom is above the largest.",
+      )
+      .optional(),
   })
   .refine(
-    ({ panels }) => unique(panels.flatMap((p) => [p.id, ...p.blocks.map((b) => b.id)])),
+    ({ panels = [] }) => unique(panels.flatMap((p) => [p.id, ...p.blocks.map((b) => b.id)])),
     "Two panels or blocks have the same id.",
   )
   .refine(
-    ({ panels }) =>
+    ({ views = [] }) => unique(views.map((view) => view.id)),
+    "Two saved views have the same id.",
+  )
+  .refine(
+    ({ panels = [] }) =>
       new Set(
         panels.flatMap((p) => p.blocks.flatMap((b) => (b.type === "picture" ? [b.image] : []))),
       ).size <= DESIGN_LIMITS.pictures,
@@ -223,7 +330,11 @@ export const MapDesignSchema = z
   );
 
 export type MapDesign = z.infer<typeof MapDesignSchema>;
-export type PagePanel = MapDesign["panels"][number];
+/** One with a page of its own; without, the page is the usual one. */
+export type PageDesign = MapDesign & { panels: NonNullable<MapDesign["panels"]> };
+export type PagePanel = PageDesign["panels"][number];
+export type PageLook = NonNullable<MapDesign["look"]>;
+export type SavedView = NonNullable<MapDesign["views"]>[number];
 export type PageBlock = PagePanel["blocks"][number];
 export type BlockType = PageBlock["type"];
 export type BlockOf<T extends BlockType> = Extract<PageBlock, { type: T }>;

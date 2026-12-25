@@ -237,6 +237,7 @@ const EXPECTED: Record<string, string> = {
   deleteSpriteIcon:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   listFonts: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getFontFile: "2xx 2xx 2xx 2xx 2xx 2xx",
   uploadFont: "admin_required admin_required admin_required admin_required admin_required 2xx",
   deleteFont: "admin_required admin_required admin_required admin_required admin_required 2xx",
 
@@ -804,9 +805,10 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         return { id: set, iconId: icon };
       }
       case "fonts":
+        await api.storage.put("fonts/a.ttf", PNG);
         return {
           id: await idOf(
-            "insert into karta.fonts (filename, source_key, name, status) values ('a.ttf', $1, $1, 'ready')",
+            "insert into karta.fonts (filename, source_key, name, status) values ('a.ttf', 'fonts/a.ttf', $1, 'ready')",
             [randomUUID()],
           ),
         };

@@ -166,6 +166,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         opacity: 1,
         groupId: null,
         filter: null,
+        interaction: null,
         filterProblem: null,
         closed: false,
         layer: {
@@ -414,6 +415,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         opacity: 1,
         groupId: null,
         filter: null,
+        interaction: null,
       },
     ]);
   });

@@ -2,7 +2,7 @@
 
 import type { RasterSettings } from "@karta/job-types";
 import type { FieldRules } from "@karta/job-types/form-rules";
-import type { MapDesign } from "@karta/job-types/map-page";
+import type { LayerInteraction, MapDesign } from "@karta/job-types/map-page";
 import type { RowRule } from "@karta/job-types/row-rule";
 import type { CatalogueItem } from "../explore/api.ts";
 
@@ -921,6 +921,8 @@ export interface MapLayerInput {
   groupId: string | null;
   /** The rows the map shows of it (D-175), for display only; null for all. */
   filter: RowRule | null;
+  /** What a click on its features and the pointer over them do (D-206); null: a popup with the fields. */
+  interaction: LayerInteraction | null;
 }
 
 /** A group of a map's layers (D-174). Its layers stand next to each other in the order. */

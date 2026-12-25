@@ -4,7 +4,7 @@
  *
  * Licensed MIT, like the rest of this package.
  */
-import type { MapDesign, PageBlock, PagePanel, PanelPlace } from "./map-design.ts";
+import type { MapDesign, PageBlock, PageDesign, PagePanel, PanelPlace } from "./map-design.ts";
 
 export type * from "./map-design.ts";
 
@@ -41,6 +41,24 @@ export function safeAddress(address: string): string | null {
   const text = address.trim();
   if (/^\/(?![/\\])/.test(text)) return text;
   return /^(?:https?:\/\/[^\s/\\?#]|mailto:[^\s]|tel:[^\s])/i.test(text) ? text : null;
+}
+
+/** Whether it has a page of its own. */
+export const hasPage = (design: MapDesign | null | undefined): design is PageDesign =>
+  design?.panels !== undefined;
+
+const UPLOADED = "upload:";
+
+/** The ids of the uploaded fonts a design's texts use. */
+export function uploadedFonts(design: MapDesign | null | undefined): Set<string> {
+  const looks = [
+    design?.look,
+    ...(design?.panels ?? []).flatMap((p) => [p.look, ...p.blocks.map((b) => b.look)]),
+  ];
+  const fonts = looks.flatMap((look) => [look?.font, look?.headingFont]);
+  return new Set(
+    fonts.flatMap((font) => (font?.startsWith(UPLOADED) ? [font.slice(UPLOADED.length)] : [])),
+  );
 }
 
 /** The names of the pictures a design shows. */
