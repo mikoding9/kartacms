@@ -39,6 +39,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **In a layer's Data tab, the selected feature and its form are under the table and the map,** over the whole width, so the map keeps its size while you draw.
 - **A shorter Overview for layers.** Fields and the feature settings have a tab of their own, Fields. Photos and files, Editing and Edit history are in Data, under the rows, and the zoom range is in Publishing.
 - **Download and Delete in each row of Files › Uploads,** and Abort while a file is being sent. A file that is in use says so. An upload can be downloaded also when no layer uses it any more, at `GET /api/uploads/{id}/download`.
+- **Fonts show a sample** of any text you type, and say which characters they lack. Several fonts can be uploaded at once.
 - **The shared map viewer** has a calmer look, and on phones it opens with its panel folded. Long layer titles in a group no longer push the legend and the group's fold button out of the panel.
 - **Basemaps have pictures,** on their page and where you choose one. Adding or editing a basemap shows it on a map first.
 - **Icon sets are tabs,** one open at a time, with a search over all of them. Icons are shown larger, with their whole name.

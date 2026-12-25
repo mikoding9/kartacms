@@ -125,7 +125,7 @@ Milestone 3 adds the Styles tab to the layer detail, and the Assets section (Ico
 - **Icons** (`/assets/icons/:slug?`): the sprite sets as the tabs of a web browser, one open at a time, with + for a new one (D-198). A tab shows how many icons its set has, or how many match the search, which looks in every set, and whether its build runs or failed. Each icon is drawn from its uploaded SVG (D-149). One not yet in the built sheet is dimmed and marked.
   - Admins create, rename and delete sets (not `default`), upload several SVGs at once, and rename and delete icons. The SPA checks the extension and the 256 KB limit before sending.
   - The list polls every 2 s while a set's build job is queued or running, and shows a failed build's error.
-- **Fonts** (`/assets/fonts`): the bundled and uploaded fonts with their status and build job. Admins upload a TTF or OTF (at most 20 MB) and delete uploaded fonts. The list polls while a font is building. There is no font sample yet.
+- **Fonts** (`/assets/fonts`): the bundled and uploaded fonts, each with a sample line drawn from its glyph files, so as a label looks (D-198). The text can be typed; the page says which characters a font lacks (labels leave them out) and which maps draw in the reader's own font whatever the label's font (Chinese, Japanese, Korean, and scripts from Devanagari to Khmer, as MapLibre does). A font shows its status, with its job, only while it is building or has failed. Admins upload TTF or OTF files, several at once (at most 20 MB each), and delete uploaded fonts. The list polls while a font is building. A note says that a vector basemap brings its own fonts (D-028).
 
 ### Milestone 4
 
@@ -279,7 +279,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **One `DataTable`** (`web/src/ui/DataTable.tsx`, on `@tanstack/react-table`): sortable headers, a search box, filters as Selects, a pager ("1–50 of 1,234", first/previous/next/last, 25/50/100 rows), a Columns menu kept per browser, a sticky header, the loading skeleton, the empty state, and "No matches" with "Clear filters".
 - **TanStack Table v9**: `DataTable.tsx` registers the features it uses once (`tableFeatures`: sorting, paging, column visibility, row selection, the sorted and paged row models, and the sort functions "auto" picks from), and its column meta (`className`, `label`). Pages declare columns as `TableColumn<Row>` and never import TanStack themselves.
 - **The view is in the URL** (`useTableView`): `q`, `sort`, `page`, `size` and each filter, defaults left out, so links and Back keep it.
-- **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Teams, API keys and Fonts sort and page in the browser.
+- **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Teams and API keys sort and page in the browser.
 - **Columns hidden by default** (`defaultHidden`) until the user shows them, e.g. the audit log's Route.
 - **Selection and bulk actions** (D-145): see below.
 - **Not on it**: icon sprite sets (tabs), the small tables inside cards (builds, edit history, permissions), and the Data tab, which has its own TanStack table for cursor paging (`FeatureTable`, D-153).

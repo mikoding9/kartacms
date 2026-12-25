@@ -319,14 +319,53 @@ describe("Fonts page", () => {
   it("lists bundled and uploaded fonts with their status", async () => {
     stubFetch({ "GET /api/fonts": { body: { fonts: [makeFont(), uploaded, failed] } } });
     renderAt("/assets/fonts", <FontsPage />);
-    const table = await screen.findByRole("table", { name: "Fonts" });
-    const rows = within(table).getAllByRole("row").slice(1);
+    const rows = await screen.findAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    expect(within(rows[0] as HTMLElement).getByText("Bundled")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("OpenSans-Bold.ttf")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).getByText(/already exists/)).toBeInTheDocument();
+    expect(
+      within(rows[2] as HTMLElement).getByRole("link", { name: "Build job of Noto.ttf" }),
+    ).toHaveTextContent("Failed");
     expect(screen.getByRole("button", { name: "Delete Open Sans Bold" })).toBeInTheDocument();
+  });
+
+  it("says what a font lacks and what no font changes, for the text typed (D-198)", async () => {
+    // Glyph files with an A alone, and no others.
+    const file = new Uint8Array([10, 6, 26, 4, 8, 65, 56, 12]);
+    const { calls } = stubFetch({
+      "GET /api/fonts": { body: { fonts: [makeFont()] } },
+      "GET /api/basemaps": {
+        body: { basemaps: [{ id: "b", name: "Liberty", type: "vector_style", isDefault: true }] },
+      },
+    });
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) =>
+      String(args[0]).startsWith("/pub/fonts/") ? new Response(file) : stubbed(...args),
+    );
+    renderAt("/assets/fonts", <FontsPage />);
+    expect(
+      await screen.findByText(/Your default basemap, Liberty, is a vector/),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Try your own text"), "Aß東");
+    expect(await screen.findByText("Not in this font, so labels leave it out: ß")).toBeVisible();
+    expect(screen.getByText(/reader's own font, whichever font you choose: 東$/)).toBeVisible();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("uploads several fonts, and says which one it refused", async () => {
+    const { calls } = stubFetch({
+      "GET /api/fonts": { body: { fonts: [makeFont()] } },
+      "POST /api/fonts": { status: 201, body: { font: makeFont(), job: makeJob() } },
+    });
+    renderAt("/assets/fonts", <FontsPage />);
+    const files = ["Inter.otf", "Inter.woff2", "Inter-Bold.ttf"].map((n) => new File(["OTTO"], n));
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(await screen.findByLabelText("Font files"), files);
+    expect(await screen.findByText(/2 fonts were uploaded/)).toBeInTheDocument();
+    expect(screen.getAllByText("Inter.woff2").length).toBeGreaterThan(0);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
   });
 
   it("uploads a font and polls while it builds", async () => {
@@ -347,7 +386,7 @@ describe("Fonts page", () => {
       },
     });
     renderAt("/assets/fonts", <FontsPage />);
-    const input = await screen.findByLabelText("Font file");
+    const input = await screen.findByLabelText("Font files");
     await userEvent.upload(input, new File(["OTTO"], "Inter.otf", { type: "font/otf" }));
     expect(await screen.findByText(/Inter.otf was uploaded/)).toBeInTheDocument();
     expect(

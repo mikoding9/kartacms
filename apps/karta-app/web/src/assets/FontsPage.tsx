@@ -2,38 +2,40 @@
  * Assets › Fonts: the bundled fonts and uploaded TTF/OTF fonts (D-064). An
  * upload starts a glyph_build job; the font's name comes from the file once
  * built. The list polls while a font is pending or its build is running.
+ * D-198: each font shows a sample, of a text the admin may type.
  */
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useDeferredValue, useRef, useState } from "react";
 import { LuTrash2, LuUpload } from "react-icons/lu";
+import useSWR from "swr";
 import { Link } from "wouter";
-import {
-  excerpt,
-  isJobActive,
-  JobStatusBadge,
-  POLL_MS,
-  usePolledSWR,
-} from "../activity/shared.tsx";
+import { excerpt, isJobActive, POLL_MS, usePolledSWR } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
-import type { Font, Job } from "../api/types.ts";
+import type { Basemap, Font, Job } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { APP_NAME } from "../brand/name.ts";
+import { SearchBox } from "../ui/DataTable.tsx";
 import {
   Alert,
   Badge,
   Button,
   ConfirmDialog,
-  DataTable,
   EmptyState,
   PageHeader,
-  type TableColumn,
-  type TableFilter,
+  Spinner,
+  TextField,
   Tooltip,
-  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { FontSample } from "./FontSample.tsx";
+import { deviceCharacters } from "./glyphs.ts";
 
 export const MAX_FONT_BYTES = 20 * 1024 * 1024;
 const LIST = "/api/fonts";
+/** With more fonts than this, there is a search box. */
+const SEARCH_AFTER = 8;
+/** Accents, a slash and figures: what place names ask of a font. */
+const SAMPLE_TEXT = "Jakarta, São Paulo, Kraków, Ærø 123";
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -52,30 +54,6 @@ export function checkFontFile(file: File): string | null {
   return null;
 }
 
-const STATUS: Record<Font["status"], { label: string; tone: "green" | "blue" | "red" }> = {
-  ready: { label: "Ready", tone: "green" },
-  pending: { label: "Building", tone: "blue" },
-  failed: { label: "Failed", tone: "red" },
-};
-
-const FONT_FILTERS: TableFilter<Font>[] = [
-  {
-    id: "source",
-    label: "Source",
-    options: [
-      { value: "bundled", label: "Bundled" },
-      { value: "uploaded", label: "Uploaded" },
-    ],
-    value: (font) => (font.builtIn ? "bundled" : "uploaded"),
-  },
-  {
-    id: "status",
-    label: "Status",
-    options: Object.entries(STATUS).map(([value, { label }]) => ({ value, label })),
-    value: (font) => font.status,
-  },
-];
-
 const fontLabel = (font: Font) => font.name ?? font.filename ?? "Unnamed font";
 
 export function FontsPage() {
@@ -86,31 +64,42 @@ export function FontsPage() {
   const [toDelete, setToDelete] = useState<Font | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const table = useTableView({ sort: "", filters: ["source", "status"] });
+  const [search, setSearch] = useState("");
+  const [typed, setTyped] = useState("");
+  const text = useDeferredValue(typed.trim() || SAMPLE_TEXT);
+  const device = deviceCharacters(text).join(" ");
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files ?? [])];
     event.target.value = "";
-    if (!file) return;
-    const problem = checkFontFile(file);
-    if (problem) {
-      toast.error(problem);
-      return;
-    }
-    const form = new FormData();
-    form.append("file", file, file.name);
+    if (files.length === 0) return;
     setUploading(true);
-    try {
-      await api<{ font: Font; job: Job }>(LIST, { method: "POST", body: form });
+    const sent: string[] = [];
+    // One after the other: a failure of one is said, and the others go on.
+    for (const file of files) {
+      const problem = checkFontFile(file);
+      if (problem) {
+        toast.error(problem, file.name);
+        continue;
+      }
+      const form = new FormData();
+      form.append("file", file, file.name);
+      try {
+        await api<{ font: Font; job: Job }>(LIST, { method: "POST", body: form });
+        sent.push(file.name);
+      } catch (caught) {
+        toast.error(toMessage(caught), file.name);
+      }
+    }
+    if (sent.length > 0) {
       await mutate();
       toast.success(
-        `${file.name} was uploaded. Its glyphs are being built; the font can be used once it is ready.`,
+        sent.length === 1
+          ? `${sent[0]} was uploaded. The font can be used once it is built.`
+          : `${sent.length} fonts were uploaded. Each can be used once it is built.`,
       );
-    } catch (caught) {
-      toast.error(toMessage(caught));
-    } finally {
-      setUploading(false);
     }
+    setUploading(false);
   }
 
   async function remove() {
@@ -128,104 +117,32 @@ export function FontsPage() {
     }
   }
 
-  const columns: TableColumn<Font>[] = [
-    {
-      id: "name",
-      header: "Name",
-      accessorFn: (font) => (font.name ?? "").toLowerCase(),
-      enableSorting: true,
-      enableHiding: false,
-      meta: { className: "font-medium text-neutral-900 align-top" },
-      cell: ({ row: { original: font } }) =>
-        font.name ?? <span className="text-neutral-500">Name known once built</span>,
-    },
-    {
-      id: "source",
-      header: "Source",
-      accessorFn: (font) => (font.builtIn ? "bundled" : "uploaded"),
-      enableSorting: true,
-      meta: { className: "text-neutral-700 align-top" },
-      cell: ({ row: { original: font } }) =>
-        font.builtIn ? (
-          "Bundled"
-        ) : (
-          <>
-            Uploaded {font.filename && <span className="font-mono text-xs">{font.filename}</span>}
-          </>
-        ),
-    },
-    {
-      id: "status",
-      header: "Status",
-      accessorFn: (font) => font.status,
-      enableSorting: true,
-      meta: { className: "align-top" },
-      cell: ({ row: { original: font } }) => (
-        <>
-          <span className="flex flex-wrap items-center gap-2">
-            <Badge tone={STATUS[font.status]?.tone ?? "gray"}>
-              {STATUS[font.status]?.label ?? font.status}
-            </Badge>
-            {font.job && (
-              <Link
-                href={`/jobs/${font.job.id}`}
-                aria-label={`Build job of ${fontLabel(font)}`}
-                className="inline-flex"
-              >
-                <JobStatusBadge status={font.job.status} />
-              </Link>
-            )}
-          </span>
-          {font.status === "failed" && font.error && (
-            <p className="mt-1 text-xs text-red-700">{excerpt(font.error, 160)}</p>
-          )}
-        </>
-      ),
-    },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Actions</span>,
-      enableHiding: false,
-      meta: { className: "text-right align-top" },
-      cell: ({ row: { original: font } }) =>
-        canAdminister &&
-        !font.builtIn &&
-        font.id && (
-          <Tooltip label="Delete">
-            <Button
-              variant="ghost"
-              aria-label={`Delete ${fontLabel(font)}`}
-              onClick={() => {
-                setDeleteError(null);
-                setToDelete(font);
-              }}
-            >
-              <LuTrash2 className="size-4" aria-hidden />
-            </Button>
-          </Tooltip>
-        ),
-    },
-  ];
+  const fonts = data?.fonts;
+  const wanted = search.trim().toLowerCase();
+  const shown = fonts?.filter((font) =>
+    `${font.name ?? ""} ${font.filename ?? ""}`.toLowerCase().includes(wanted),
+  );
 
   return (
     <div>
       <PageHeader
         title="Fonts"
-        description="Fonts for labels. The bundled fonts are always there; uploaded fonts are built into glyphs first. A vector basemap keeps its own fonts."
+        description={`Fonts for the labels of your layers. Some come with ${APP_NAME}; add your own as TrueType or OpenType files.`}
         actions={
           canAdminister ? (
             <>
               <input
                 ref={input}
                 type="file"
+                multiple
                 accept=".ttf,.otf,font/ttf,font/otf"
                 className="hidden"
-                aria-label="Font file"
+                aria-label="Font files"
                 onChange={upload}
               />
               <Button variant="primary" busy={uploading} onClick={() => input.current?.click()}>
                 {!uploading && <LuUpload className="size-4" aria-hidden />}
-                Upload font
+                Upload fonts
               </Button>
             </>
           ) : undefined
@@ -233,21 +150,61 @@ export function FontsPage() {
       />
       {error && !data ? (
         <Alert title="The fonts could not be loaded">{error.message}</Alert>
+      ) : !fonts || !shown ? (
+        <Spinner label="Loading fonts" />
       ) : (
-        <DataTable
-          id="fonts"
-          label="Fonts"
-          mode="client"
-          table={table}
-          columns={columns}
-          rows={data?.fonts}
-          getRowId={(font) => font.id ?? `bundled-${font.name}`}
-          filters={FONT_FILTERS}
-          searchPlaceholder="Search fonts"
-          searchText={(font) => `${font.name ?? ""} ${font.filename ?? ""}`}
-          skeletonColumns={4}
-          empty={<EmptyState title="No fonts" />}
-        />
+        <div className="space-y-5">
+          <BasemapNote />
+          <div className="flex flex-wrap items-end gap-4">
+            <TextField
+              label="Try your own text"
+              value={typed}
+              maxLength={60}
+              placeholder={SAMPLE_TEXT}
+              className="w-full sm:w-96"
+              onChange={(event) => setTyped(event.target.value)}
+            />
+            {fonts.length > SEARCH_AFTER && (
+              <SearchBox
+                value={search}
+                label="Search fonts"
+                placeholder="Search fonts"
+                onChange={setSearch}
+              />
+            )}
+          </div>
+          {device && (
+            <p className="text-xs text-neutral-600">
+              Maps draw these in the reader's own font, whichever font you choose: {device}
+            </p>
+          )}
+          {fonts.length === 0 ? (
+            <EmptyState title="No fonts" />
+          ) : shown.length === 0 ? (
+            <p className="text-sm text-neutral-500">No font matches “{search.trim()}”.</p>
+          ) : (
+            <ul
+              aria-label="Fonts"
+              className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-surface"
+            >
+              {shown.map((font) => (
+                <FontRow
+                  key={font.id ?? `bundled-${font.name}`}
+                  font={font}
+                  text={text}
+                  onDelete={
+                    canAdminister && !font.builtIn && font.id
+                      ? () => {
+                          setDeleteError(null);
+                          setToDelete(font);
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       <ConfirmDialog
         open={toDelete !== null}
@@ -266,5 +223,89 @@ export function FontsPage() {
         )}
       </ConfirmDialog>
     </div>
+  );
+}
+
+/** A font that shows nowhere is a puzzle: a vector basemap's fonts are the map's (D-028). */
+function BasemapNote() {
+  const { data } = useSWR<{ basemaps: Basemap[] }>("/api/basemaps");
+  const standard = data?.basemaps.find((basemap) => basemap.isDefault);
+  return (
+    <Alert tone="info" title="A vector basemap brings its own fonts">
+      Labels use the fonts here on maps with a raster basemap, or none.
+      {standard?.type === "vector_style" &&
+        ` Your default basemap, ${standard.name}, is a vector one.`}
+    </Alert>
+  );
+}
+
+function FontRow({
+  font,
+  text,
+  onDelete,
+}: {
+  font: Font;
+  text: string;
+  onDelete: (() => void) | undefined;
+}) {
+  const label = fontLabel(font);
+  return (
+    <li
+      aria-label={label}
+      className="grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[14rem_minmax(0,1fr)_2.25rem]"
+    >
+      <div className="min-w-0">
+        <p className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-900">{label}</p>
+        {font.filename && font.name && (
+          <p className="truncate font-mono text-xs text-neutral-500" title={font.filename}>
+            {font.filename}
+          </p>
+        )}
+      </div>
+      <div className="col-span-2 row-start-2 min-w-0 md:col-span-1 md:row-start-1 md:col-start-2">
+        {font.status === "ready" && font.name ? (
+          <FontSample font={font.name} text={text} />
+        ) : (
+          <>
+            <BuildState font={font} />
+            {font.status === "failed" && font.error && (
+              <p className="mt-1 text-xs text-red-700">{excerpt(font.error, 160)}</p>
+            )}
+          </>
+        )}
+      </div>
+      {onDelete && (
+        <Tooltip label="Delete">
+          <Button
+            variant="ghost"
+            className="col-start-2 row-start-1 md:col-start-3"
+            aria-label={`Delete ${label}`}
+            onClick={onDelete}
+          >
+            <LuTrash2 className="size-4" aria-hidden />
+          </Button>
+        </Tooltip>
+      )}
+    </li>
+  );
+}
+
+/** While a font can't be used: being built, or failed, leading to the job. */
+function BuildState({ font }: { font: Font }) {
+  const badge =
+    font.status === "failed" ? (
+      <Badge tone="red">Failed</Badge>
+    ) : (
+      <Badge tone="blue">Building</Badge>
+    );
+  if (!font.job) return badge;
+  return (
+    <Link
+      href={`/jobs/${font.job.id}`}
+      aria-label={`Build job of ${fontLabel(font)}`}
+      className="inline-flex"
+    >
+      {badge}
+    </Link>
   );
 }
