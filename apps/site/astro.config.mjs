@@ -1,9 +1,12 @@
 // @ts-check
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { preview } from "./src/preview.ts";
+
+const SITE = "https://kartacms.com";
 
 export default defineConfig({
-  site: "https://kartacms.com",
+  site: SITE,
   integrations: [
     starlight({
       // Goes into every page's HTML title, so it is the full product name.
@@ -22,6 +25,14 @@ export default defineConfig({
           tag: "link",
           attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
         },
+        // The same picture as the landing page's, in src/layouts/Site.astro.
+        {
+          tag: "meta",
+          attrs: { property: "og:image", content: `${SITE}${preview.path}` },
+        },
+        { tag: "meta", attrs: { property: "og:image:width", content: `${preview.width}` } },
+        { tag: "meta", attrs: { property: "og:image:height", content: `${preview.height}` } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: preview.alt } },
       ],
       customCss: [
         "@fontsource-variable/inter",
