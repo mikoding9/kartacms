@@ -10,7 +10,16 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
 import { Toggle as BaseToggle } from "@base-ui/react/toggle";
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   LuArrowRight,
   LuLayoutGrid,
@@ -25,9 +34,11 @@ import useSWRInfinite from "swr/infinite";
 import { Link, useSearchParams } from "wouter";
 import { PARNASSUM_GROUND, Parnassum } from "../brand/Parnassum.tsx";
 import { Fieldset, IconButton, Select, ToggleGroup } from "../ui/controls.tsx";
+import { heroColour } from "./accent.ts";
 import {
   type CataloguePage as CatalogueAnswer,
   type CatalogueItem,
+  type CatalogueLook,
   type CatalogueSort,
   type CatalogueType,
   catalogueUrl,
@@ -41,6 +52,7 @@ import {
   readFilters,
 } from "./api.ts";
 import { formatDate, geometryLabel, typeLabel } from "./format.ts";
+import { LookProvider, pageTitle, useLook } from "./look.ts";
 import { type ResultsView, rememberSearch, useResultsView } from "./prefs.ts";
 import {
   Badge,
@@ -77,14 +89,15 @@ export function CataloguePage() {
       { revalidateFirstPage: false, revalidateOnFocus: false },
     );
 
+  const look = useLook();
   const first = data?.[0];
   // The title, intro and keyword filters stay in place while new filters load.
   const lastFirst = useRef<CatalogueAnswer | undefined>(undefined);
   if (first) lastFirst.current = first;
   const frame = first ?? lastFirst.current;
   useEffect(() => {
-    if (frame) document.title = frame.title;
-  }, [frame]);
+    if (frame) document.title = pageTitle(frame.title, look);
+  }, [frame, look]);
   useEffect(() => rememberSearch(filtersToSearch(filters).toString()), [filters]);
   const [view, setView] = useResultsView();
 
@@ -145,13 +158,7 @@ export function CataloguePage() {
               Results
             </h2>
             {view === "grid" ? (
-              <ul className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {items.map((item) => (
-                  <li key={`${item.type}:${item.slug}`} className="flex">
-                    <Card item={item} onKeyword={(keyword) => update({ keyword })} />
-                  </li>
-                ))}
-              </ul>
+              <CardGrid items={items} onKeyword={(keyword) => update({ keyword })} />
             ) : (
               <ul className="mt-6 divide-y divide-neutral-200 border-y border-neutral-200">
                 {items.map((item) => (
@@ -192,15 +199,101 @@ export function CataloguePage() {
   );
 }
 
-function Hero({ page, children }: { page: CatalogueAnswer | undefined; children: ReactNode }) {
+function CardGrid({
+  items,
+  onKeyword,
+}: {
+  items: CatalogueItem[];
+  onKeyword: (keyword: string) => void;
+}) {
   return (
-    <div className="relative isolate overflow-hidden" style={{ background: PARNASSUM_GROUND }}>
+    <ul className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {items.map((item) => (
+        <li key={`${item.type}:${item.slug}`} className="flex">
+          <Card item={item} onKeyword={onKeyword} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const nothing = () => {};
+
+/** The page as it would look (D-199), for the settings: nothing in it does anything. */
+export function CatalogueStill({ page }: { page: CatalogueAnswer }) {
+  return (
+    <LookProvider value={page.look}>
+      <PageShell>
+        <Hero page={page}>
+          <SearchBox query="" onSearch={nothing} />
+          <KeywordFilter keywords={page.keywords} selected={null} onSelect={nothing} />
+        </Hero>
+        <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+          <Toolbar
+            filters={readFilters(new URLSearchParams())}
+            total={page.total}
+            view="grid"
+            onType={nothing}
+            onSort={nothing}
+            onView={nothing}
+          />
+          <CardGrid items={page.items} onKeyword={nothing} />
+        </div>
+      </PageShell>
+    </LookProvider>
+  );
+}
+
+/** White, or a little softer over the painting, whose dark ground is known. */
+const HERO_TEXT = {
+  painting: { "--hero-soft": "rgb(255 255 255 / 0.8)", "--hero-mark": "#E8C98A" },
+  other: { "--hero-soft": "#ffffff", "--hero-mark": "#ffffff" },
+} as Record<string, CSSProperties>;
+
+/** What is behind the heading (D-199): the painting, the owner's picture, or their colour. */
+function HeroGround({ look }: { look: CatalogueLook }) {
+  if (look.hero === "plain") return null;
+  if (look.hero === "picture" && look.heroUrl) {
+    return (
+      <>
+        <img
+          src={look.heroUrl}
+          alt=""
+          data-testid="explore-picture"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <div
+          aria-hidden
+          className="hero-shade absolute inset-0"
+          style={{ "--shade": look.heroShade / 100 } as CSSProperties}
+        />
+      </>
+    );
+  }
+  return (
+    <>
       <Parnassum format="wide" testId="explore-art" />
       {/* Darker on the left, where the text sits. */}
       <div
         aria-hidden
         className="absolute inset-0 bg-linear-to-r from-black/60 via-black/25 to-transparent"
       />
+    </>
+  );
+}
+
+function Hero({ page, children }: { page: CatalogueAnswer | undefined; children: ReactNode }) {
+  const look = useLook();
+  const painting = look?.hero === "painting";
+  return (
+    <div
+      className="relative isolate overflow-hidden"
+      style={{
+        background: !look || painting ? PARNASSUM_GROUND : heroColour(look.accent),
+        ...HERO_TEXT[!look || painting ? "painting" : "other"],
+      }}
+    >
+      {look && <HeroGround look={look} />}
       <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-10 sm:px-6 sm:pt-16 sm:pb-12 lg:px-8">
         <div className="max-w-2xl">
           {page ? (
@@ -209,7 +302,7 @@ function Hero({ page, children }: { page: CatalogueAnswer | undefined; children:
                 {page.title}
               </h1>
               {page.intro && (
-                <p className="mt-3 text-base whitespace-pre-line text-white/85 sm:text-lg">
+                <p className="mt-3 text-base whitespace-pre-line text-(--hero-soft) sm:text-lg">
                   {page.intro}
                 </p>
               )}
@@ -237,7 +330,7 @@ function Counts({ counts }: { counts: CatalogueAnswer["counts"] | undefined }) {
     counts.layers > 0 && plural(counts.layers, "layer", "layers"),
   ].filter(Boolean);
   return (
-    <p className="mt-4 text-sm font-medium tracking-wide text-[#E8C98A]">{parts.join(" · ")}</p>
+    <p className="mt-4 text-sm font-medium tracking-wide text-(--hero-mark)">{parts.join(" · ")}</p>
   );
 }
 
@@ -429,7 +522,7 @@ function KeywordFilter({
     <Fieldset
       className="mt-5"
       legend="Keywords"
-      legendClassName="mb-2 text-xs font-semibold tracking-wide text-white/70 uppercase"
+      legendClassName="mb-2 text-xs font-semibold tracking-wide text-(--hero-soft) uppercase"
     >
       <div className="flex flex-wrap gap-2">
         {shown.map((item) => {
@@ -442,14 +535,16 @@ function KeywordFilter({
               className={cx(
                 "inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-sm backdrop-blur-sm transition-colors",
                 active
-                  ? "border-[#E8C98A] bg-[#E8C98A] text-[#3b2a20]"
+                  ? "border-(--hero-mark) bg-(--hero-mark) text-[#3b2a20]"
                   : "border-white/25 bg-black/25 text-white hover:border-white/50 hover:bg-black/40",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8C98A]",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--hero-mark)",
               )}
             >
               {item.keyword}
               {item.count !== null && (
-                <span className={active ? "text-[#3b2a20]/70" : "text-white/60"}>{item.count}</span>
+                <span className={active ? "text-[#3b2a20]/80" : "text-(--hero-soft)"}>
+                  {item.count}
+                </span>
               )}
               {active && <LuX aria-hidden className="size-3.5" />}
             </BaseToggle>

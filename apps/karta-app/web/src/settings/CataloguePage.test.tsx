@@ -1,10 +1,12 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogueSettings, CatalogueSettingsUpdate } from "../api/types.ts";
 import { findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { CataloguePage, countsText } from "./CataloguePage.tsx";
+import type { CataloguePreviewProps } from "./CataloguePreview.tsx";
 
+const shown = vi.hoisted(() => ({ current: null as CataloguePreviewProps | null }));
 const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
@@ -24,8 +26,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+vi.mock("./CataloguePreview.tsx", () => ({
+  default: (props: CataloguePreviewProps) => {
+    shown.current = props;
+    return null;
+  },
+}));
+vi.mock("./catalogueImages.ts", async (original) => ({
+  ...(await original<typeof import("./catalogueImages.ts")>()),
+  shrink: async (file: File) => {
+    if (file.name === "bad.txt") throw new Error("This file can't be read as a picture.");
+    return new Blob(["small"], { type: "image/png" });
+  },
+}));
+
+const LOOK = {
+  name: null,
+  logo: null,
+  logoDark: null,
+  hero: "painting",
+  heroImage: null,
+  heroShade: 60,
+  accent: null,
+} as const;
+
 const OFF: CatalogueSettings = {
-  catalogue: { enabled: false, title: null, intro: null },
+  catalogue: { ...LOOK, enabled: false, title: null, intro: null },
   publicCounts: { maps: 3, layers: 1 },
 };
 
@@ -94,7 +120,7 @@ describe("CataloguePage", () => {
   it("saves the title and intro, with empty meaning none", async () => {
     const { calls } = renderPage(
       {},
-      { ...OFF, catalogue: { enabled: true, title: "Open data", intro: null } },
+      { ...OFF, catalogue: { ...LOOK, enabled: true, title: "Open data", intro: null } },
     );
     const title = await screen.findByLabelText("Title");
     expect(title).toHaveValue("Open data");
@@ -103,9 +129,57 @@ describe("CataloguePage", () => {
     await userEvent.clear(title);
     await userEvent.type(screen.getByLabelText("Intro"), "  Maps of the city.  ");
     await userEvent.click(save);
-    expect(await findToast("Saved.")).toBeInTheDocument();
+    expect(await findToast("Saved. Visitors see it within seconds.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ title: null, intro: "Maps of the city." }]);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("shows the look before it is saved, and sends pictures with Save (D-199)", async () => {
+    let sent = 0;
+    const { calls } = renderPage({
+      "POST /api/settings/catalogue/images/logo": () => {
+        sent++;
+        return { status: 201, body: { image: "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d90.png" } };
+      },
+    });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:logo");
+    await userEvent.type(await screen.findByLabelText("Name"), "City");
+    expect(screen.queryByLabelText("File for: Logo for the dark theme")).toBeNull();
+    const logo = screen.getByLabelText("File for: Logo");
+    await userEvent.upload(logo, new File(["x"], "logo.png", { type: "image/png" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use your own colour" }));
+    await waitFor(() =>
+      expect(shown.current?.look).toMatchObject({
+        name: "City",
+        logoUrl: "blob:logo",
+        accent: "#3f4a2a",
+      }),
+    );
+    expect(sent).toBe(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await findToast("Saved.")).toBeInTheDocument();
+    expect(patches(calls)).toEqual([
+      { name: "City", logo: "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d90.png", accent: "#3f4a2a" },
+    ]);
+    expect(screen.getByRole("img", { name: "Logo, as chosen" })).toHaveAttribute(
+      "src",
+      "/api/settings/catalogue/images/6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d90.png",
+    );
+  });
+
+  it("needs a picture for the picture heading, and says when a file is none", async () => {
+    renderPage();
+    await userEvent.type(await screen.findByLabelText("Name"), "City");
+    await userEvent.click(screen.getByRole("radio", { name: "Your own picture" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    // Until then the preview keeps the painting.
+    expect(shown.current?.look.hero).toBe("painting");
+    const file = new File(["x"], "bad.txt", { type: "image/png" });
+    await userEvent.upload(screen.getByLabelText("File for: Picture"), file);
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't be read as a picture");
+    await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("");
   });
 
   it("refuses a title over 100 characters before sending", async () => {

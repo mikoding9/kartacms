@@ -8,11 +8,12 @@ layer (``only_layers``), and removes everything at the end.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -454,6 +455,35 @@ def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
     finally:
         env.q("DELETE FROM karta.maps WHERE id = %s", map_id)
         env.q("DELETE FROM karta.basemaps WHERE id = %s", basemap_id)
+
+
+def test_cleanup_keeps_the_catalogues_pictures(env: Env) -> None:
+    used, unused, dark = f"{uuid.uuid4()}.png", f"{uuid.uuid4()}.webp", f"{uuid.uuid4()}.jpg"
+    names = [used, unused, dark]
+    for name in names:
+        env.storage.put(f"catalogue/{name}", b"p" * 9, "image/png")
+        env.keys.append(f"catalogue/{name}")
+    before = env.q("SELECT value FROM karta.instance_settings WHERE key = 'catalogue'")
+    env.q(
+        "INSERT INTO karta.instance_settings (key, value) VALUES ('catalogue', %s::jsonb) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        json.dumps({"enabled": False, "logo": used, "logoDark": dark}),
+    )
+    counts = {"deleted_thumbnails": 0, "thumbnail_errors": 0, "bytes": 0}
+    try:
+        for cutoff, deleted in ((timedelta(hours=-1), 0), (timedelta(hours=1), 1)):
+            assert cleanup.cleanup_catalogue_images(
+                env.db, env.storage, counts, names, lambda: True, datetime.now(UTC) + cutoff
+            )
+            assert counts["deleted_thumbnails"] == deleted
+        assert [env.storage.exists(f"catalogue/{n}") for n in names] == [True, False, True]
+    finally:
+        env.q("DELETE FROM karta.instance_settings WHERE key = 'catalogue'")
+        for row in before:
+            env.q(
+                "INSERT INTO karta.instance_settings (key, value) VALUES ('catalogue', %s::jsonb)",
+                json.dumps(row["value"]),
+            )
 
 
 def test_build_scoped_cleanup_leaves_thumbnails_alone(env: Env) -> None:

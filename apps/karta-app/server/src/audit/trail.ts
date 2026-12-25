@@ -65,6 +65,9 @@ const NOT_CHANGES = new Set([
   "POST /api/layers/:id/exports/estimate",
   "POST /api/basemaps/check",
   "POST /api/remote/probe",
+  // Changes nothing until the setting names the picture, and that is recorded.
+  "POST /api/settings/catalogue/images/logo",
+  "POST /api/settings/catalogue/images/hero",
 ]);
 
 export interface DescribedChange {

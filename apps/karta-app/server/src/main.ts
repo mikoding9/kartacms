@@ -285,6 +285,7 @@ async function main(): Promise<void> {
       settings,
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
+      catalogueStorage: storage,
       audit,
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
       teams,

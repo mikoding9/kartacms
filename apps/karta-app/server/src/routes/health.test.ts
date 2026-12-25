@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogueSetting, SettingsService } from "../catalogue/settings.js";
+import { CATALOGUE_DEFAULT } from "../catalogue/settings.js";
 import { type ApiDeps, apiRoutes } from "./api.js";
 
 /** Any other dependency: a callable that answers itself, so building the routes works. */
@@ -29,12 +30,20 @@ async function health(overrides: Partial<ApiDeps>) {
 
 describe("GET /api/health catalogue (D-148)", () => {
   it("names the public catalogue when it is on", async () => {
-    const settings = settingsWith(async () => ({ enabled: true, title: "Open data", intro: null }));
+    const settings = settingsWith(async () => ({
+      ...CATALOGUE_DEFAULT,
+      enabled: true,
+      title: "Open data",
+    }));
     expect((await health({ settings })).catalogue).toEqual({ title: "Open data" });
   });
 
   it("is null when the catalogue is off or there are no settings", async () => {
-    const off = settingsWith(async () => ({ enabled: false, title: "Open data", intro: null }));
+    const off = settingsWith(async () => ({
+      ...CATALOGUE_DEFAULT,
+      enabled: false,
+      title: "Open data",
+    }));
     expect((await health({ settings: off })).catalogue).toBeNull();
     expect((await health({ settings: undefined })).catalogue).toBeNull();
   });

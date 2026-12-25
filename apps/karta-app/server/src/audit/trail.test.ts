@@ -52,6 +52,7 @@ describe("describeChange (D-145)", () => {
 
   it.each([
     ["POST", "/api/tile-tokens"],
+    ["POST", "/api/settings/catalogue/images/logo"],
     ["POST", "/api/uploads/:id/parts"],
     ["POST", "/api/layers/:id/exports/estimate"],
     ["POST", "/api/basemaps/check"],

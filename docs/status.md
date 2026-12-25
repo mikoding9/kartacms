@@ -261,6 +261,9 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - API keys show when they were last used, and the audit log is filtered by person and days.
 - The shared map viewer opens folded on phones.
 
+**Milestone 42: a catalogue that looks like its owner's** (D-199)
+- An admin gives `/explore` a name, a logo, a picture behind the heading and a colour, and sees the result beside the form before saving. Karta keeps text and buttons readable whatever the colour.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).

@@ -40,6 +40,7 @@ import type { TableEditingService } from "../registry/table-editing.js";
 import type { RemoteService } from "../remote/service.js";
 import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
+import type { Storage } from "../storage/types.js";
 import type { StyleService } from "../styles/service.js";
 import type { TeamService } from "../teams/service.js";
 import type { TileTokenService } from "../tiles/types.js";
@@ -150,11 +151,13 @@ export interface ApiDeps {
   /** Instance settings (D-122); without them, the settings routes answer 503. */
   settings?: SettingsService | undefined;
   /** For the catalogue setting's counts of public items (D-122). */
-  catalogue?: Pick<CatalogueService, "publicCounts"> | undefined;
+  catalogue?: Pick<CatalogueService, "publicCounts" | "search"> | undefined;
   /** The dashboard's figures (D-145); without it, styles count 0 and admin figures are null. */
   stats?: StatsService | undefined;
   /** Thumbnails of maps and layers (D-123); without it, they answer 503. */
   thumbnails?: ThumbnailService | undefined;
+  /** Where the catalogue's own pictures are (D-199); without it, their routes answer 503. */
+  catalogueStorage?: Pick<Storage, "get" | "head" | "put"> | undefined;
   /** The audit log (D-145); without it, changes are not recorded and the list is empty. */
   audit?: AuditService | undefined;
   /** Webhooks (D-177); without it, their routes answer 503. */
@@ -281,7 +284,14 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", userRoutes(deps.users, deps.personData));
   api.route("/", teamRoutes(deps.teams));
   api.route("/", webhookRoutes(deps.webhooks));
-  api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));
+  api.route(
+    "/",
+    settingsRoutes({
+      settings: deps.settings,
+      catalogue: deps.catalogue,
+      storage: deps.catalogueStorage,
+    }),
+  );
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
   api.route("/", tileTokenRoutes(deps.tokens, deps.now, deps.permissions));
 

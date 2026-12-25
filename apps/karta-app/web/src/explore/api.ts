@@ -23,9 +23,22 @@ export interface CatalogueItem {
   };
 }
 
+/** The owner's look (D-199); addresses are relative to the app's URL. */
+export interface CatalogueLook {
+  name: string | null;
+  logoUrl: string | null;
+  logoDarkUrl: string | null;
+  hero: "painting" | "picture" | "plain";
+  heroUrl: string | null;
+  /** Percent of black over the picture. */
+  heroShade: number;
+  accent: string | null;
+}
+
 export interface CataloguePage {
   title: string;
   intro: string | null;
+  look: CatalogueLook;
   total: number;
   items: CatalogueItem[];
   keywords: Array<{ keyword: string; count: number }>;

@@ -256,6 +256,14 @@ const EXPECTED: Record<string, string> = {
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   updateCatalogueSettings:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
+  previewCatalogueItems:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  addCatalogueLogo:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  addCatalogueHero:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getCatalogueSettingsImage:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
   getBackgroundStatus:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   listAuditEvents: "admin_required admin_required admin_required admin_required admin_required 2xx",
@@ -743,6 +751,11 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         return {
           id: await newKey(),
         };
+      case "settings": {
+        const name = `${randomUUID()}.png`;
+        await api.storage.put(`catalogue/${name}`, PNG);
+        return { name };
+      }
       case "basemaps": {
         const thumbnail = randomUUID();
         await api.storage.put(`thumbnails/${thumbnail}`, PNG);
@@ -886,7 +899,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateWebhook: { name: "Renamed" },
       updateCatalogueSettings: { enabled: false },
     };
-    if (/^set(Layer|Map|Basemap)Thumbnail$/.test(route.operationId)) {
+    if (/^(set(Layer|Map|Basemap)Thumbnail|addCatalogue(Logo|Hero))$/.test(route.operationId)) {
       return { png: true };
     }
     if (route.operationId === "addSpriteIcons") return file("star.svg", SVG);

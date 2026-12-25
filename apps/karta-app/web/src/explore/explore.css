@@ -27,3 +27,18 @@ body {
 input[type="search"]::-webkit-search-cancel-button {
   appearance: none;
 }
+
+/* Over the owner's picture (D-199): even where the text is, lighter to the right of it. */
+.hero-shade {
+  background: rgb(0 0 0 / var(--shade));
+}
+
+@media (width >= 64rem) {
+  .hero-shade {
+    background: linear-gradient(
+      to right,
+      rgb(0 0 0 / var(--shade)) 70%,
+      rgb(0 0 0 / calc(var(--shade) * 0.5))
+    );
+  }
+}

@@ -1396,6 +1396,14 @@ export interface CatalogueSetting {
   enabled: boolean;
   title: string | null;
   intro: string | null;
+  /** The owner's look (D-199). Pictures by name, as `POST …/images/{use}` answered it. */
+  name: string | null;
+  logo: string | null;
+  logoDark: string | null;
+  hero: "painting" | "picture" | "plain";
+  heroImage: string | null;
+  heroShade: number;
+  accent: string | null;
 }
 
 /** GET and PATCH /api/settings/catalogue (admins). */
@@ -1406,11 +1414,7 @@ export interface CatalogueSettings {
 }
 
 /** PATCH /api/settings/catalogue. Title ≤ 100, intro ≤ 1000; empty is null. */
-export interface CatalogueSettingsUpdate {
-  enabled?: boolean;
-  title?: string | null;
-  intro?: string | null;
-}
+export type CatalogueSettingsUpdate = Partial<CatalogueSetting>;
 
 // ---------------------------------------------------------------------------
 // Scheduled refresh (D-176)
