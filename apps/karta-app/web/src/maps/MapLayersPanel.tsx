@@ -1,8 +1,8 @@
 /**
  * The map editor's layer list: top layer first (the API order is bottom first),
- * with reordering by drag and drop or the keyboard (Move up/down, or
- * Alt+ArrowUp/Down on a row), visibility, opacity, style, filter (D-175), remove
- * and zoom to layer; and the "Add layers" picker. Layers can stand in groups
+ * with reordering by drag and drop or the keyboard (Alt+ArrowUp/Down on a row, or
+ * its menu), visibility, remove and zoom to layer; and the "Add layers" picker.
+ * A layer is one line, and opens for its style, opacity and filter (D-175). Layers can stand in groups
  * (D-174), which move, fold and are named here; a layer goes in and out by
  * moving it, or with its Group list.
  */
@@ -37,6 +37,7 @@ import { inlineSymbols } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
 import { LegendView, Swatch } from "../legend/Legend.tsx";
 import {
+  ActionsMenu,
   Badge,
   Button,
   Checkbox,
@@ -44,6 +45,7 @@ import {
   FormDialog,
   IconButton,
   Input,
+  type PageMenuItem,
   Select,
   Slider,
   Spinner,
@@ -118,7 +120,12 @@ export function MapLayersPanel({
   disabled = false,
   basemapHasNames = false,
   map = null,
+  openIds,
+  onOpenIds,
 }: {
+  /** The layers whose settings are shown; kept by the page, as the drawer closes. */
+  openIds: ReadonlySet<string>;
+  onOpenIds: (ids: ReadonlySet<string>) => void;
   /** A vector basemap: layers can lie under its names and buildings (D-205). */
   basemapHasNames?: boolean;
   /** The canvas, for the values and fonts that a style can use. */
@@ -198,6 +205,13 @@ export function MapLayersPanel({
         disabled={disabled}
         layer={layer}
         info={info}
+        open={openIds.has(layerId)}
+        onOpen={(open) => {
+          const next = new Set(openIds);
+          if (open) next.add(layerId);
+          else next.delete(layerId);
+          onOpenIds(next);
+        }}
         closed={closedIds.has(layerId)}
         saveOpens={saveOpens}
         isTop={stepItem(items, layerId, -1) === null}
@@ -288,11 +302,11 @@ export function MapLayersPanel({
       ) : (
         <>
           <p id="map-layers-help" className="text-xs text-neutral-500">
-            The top of the list is drawn on top. Drag a row by its handle, or press Alt+Up or
-            Alt+Down on it.
+            The top of the list is drawn on top. Click a layer for its settings. Drag it by its
+            handle, or press Alt+Up or Alt+Down on it.
             {groups.length > 0 && " Layers move in and out of open groups on the way."}
           </p>
-          <ol ref={reorder.listRef} aria-label="Map layers, top first" className="space-y-2">
+          <ol ref={reorder.listRef} aria-label="Map layers, top first" className="space-y-1.5">
             {items.map((item, index) =>
               item.kind === "layer" ? (
                 layerRow(item.layer, null)
@@ -429,29 +443,21 @@ function GroupRow({
             onChange={(event) => onChange({ title: event.target.value })}
             className="h-7! min-w-0 flex-1 py-0.5! font-medium"
           />
-          <IconButton
-            className="p-1"
-            label={`Move group ${title} up`}
-            disabled={isTop}
-            onClick={() => reorder.step(group.id, -1)}
-          >
-            <LuArrowUp className="size-4" aria-hidden />
-          </IconButton>
-          <IconButton
-            className="p-1"
-            label={`Move group ${title} down`}
-            disabled={isBottom}
-            onClick={() => reorder.step(group.id, 1)}
-          >
-            <LuArrowDown className="size-4" aria-hidden />
-          </IconButton>
-          <IconButton
-            className="p-1"
-            label={`Remove group ${title}, keep its layers`}
-            onClick={onRemove}
-          >
-            <LuUngroup className="size-4" aria-hidden />
-          </IconButton>
+          {!disabled && (
+            <ActionsMenu
+              compact
+              label={`Actions for group ${title}`}
+              items={[
+                ...moveItems(isTop, isBottom, (by) => reorder.step(group.id, by)),
+                {
+                  label: "Ungroup",
+                  hint: "Its layers stay on the map.",
+                  icon: <LuUngroup className="size-4" aria-hidden />,
+                  onSelect: onRemove,
+                },
+              ]}
+            />
+          )}
         </div>
         {error && (
           <p id={`${id}-error`} className="mt-1 pl-14 text-xs text-red-600">
@@ -475,12 +481,29 @@ function GroupRow({
         id={`${id}-layers`}
         aria-label={`Layers in group ${title}, top first`}
         hidden={!open || layers.length === 0}
-        className="mt-2 space-y-2"
+        className="mt-1.5 space-y-1.5"
       >
         {children}
       </ol>
     </li>
   );
+}
+
+function moveItems(isTop: boolean, isBottom: boolean, step: (by: -1 | 1) => void): PageMenuItem[] {
+  return [
+    {
+      label: "Move up",
+      icon: <LuArrowUp className="size-4" aria-hidden />,
+      disabled: isTop,
+      onSelect: () => step(-1),
+    },
+    {
+      label: "Move down",
+      icon: <LuArrowDown className="size-4" aria-hidden />,
+      disabled: isBottom,
+      onSelect: () => step(1),
+    },
+  ];
 }
 
 /** Among the ids of styles, the map's own (D-205). */
@@ -489,6 +512,8 @@ const OWN_STYLE = "own";
 function LayerRow({
   layer,
   info,
+  open: chosenOpen,
+  onOpen,
   closed,
   saveOpens,
   isTop,
@@ -512,6 +537,9 @@ function LayerRow({
   disabled: boolean;
   layer: MapLayerInput;
   info: LayerInfo | undefined;
+  /** Its settings are shown. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
   closed: boolean;
   saveOpens: boolean;
   isTop: boolean;
@@ -561,13 +589,16 @@ function LayerRow({
 
   // A lone swatch goes beside the title, as in the viewer.
   const swatch = legend && inlineSymbols(legend);
+  // Read-only, the button does nothing: show the settings.
+  const open = info !== undefined && (disabled || chosenOpen);
+  const notes = [layer.filter && "Filtered", own && "Own style"].filter(Boolean).join(", ");
 
   return (
     <li
       aria-label={title}
       {...reorder.rowProps(layer.layerId)}
       className={cx(
-        "rounded-md border bg-surface p-2",
+        "rounded-md border bg-surface px-2 py-1",
         reorder.isDropTarget(layer.layerId)
           ? "border-primary-500 ring-2 ring-primary-200"
           : "border-neutral-200",
@@ -600,51 +631,77 @@ function LayerRow({
           </Toggle>
         </Tooltip>
         {swatch && layer.visible && <Swatch symbols={swatch} getImage={getImage} />}
-        <span
-          className={cx(
-            "min-w-0 flex-1 truncate font-medium",
-            !layer.visible && "text-neutral-500",
-          )}
-          title={title}
-        >
-          {title}
-        </span>
-        <IconButton
-          className="p-1"
-          label={`Move ${title} up`}
-          disabled={isTop}
-          onClick={() => reorder.step(layer.layerId, -1)}
-        >
-          <LuArrowUp className="size-4" aria-hidden />
-        </IconButton>
-        <IconButton
-          className="p-1"
-          label={`Move ${title} down`}
-          disabled={isBottom}
-          onClick={() => reorder.step(layer.layerId, 1)}
-        >
-          <LuArrowDown className="size-4" aria-hidden />
-        </IconButton>
-        <IconButton
-          className="p-1"
-          label={`Zoom to ${title}`}
-          disabled={!info?.extent}
-          onClick={onZoomTo}
-        >
-          <LuZoomIn className="size-4" aria-hidden />
-        </IconButton>
-        <IconButton className="p-1" label={`Remove ${title}`} onClick={onRemove}>
-          <LuTrash2 className="size-4" aria-hidden />
-        </IconButton>
+        {info ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? `${id}-settings` : undefined}
+            aria-description={notes || undefined}
+            title={title}
+            onClick={() => onOpen(!open)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 pl-1 text-left focus-visible:outline-2 focus-visible:outline-primary-600"
+          >
+            <span
+              className={cx(
+                "min-w-0 flex-1 truncate font-medium",
+                !layer.visible && "text-neutral-500",
+              )}
+            >
+              {title}
+            </span>
+            {!open && layer.filter && (
+              <LuFilter className="size-3.5 shrink-0 text-neutral-400" aria-hidden />
+            )}
+            {!open && own && (
+              <LuPalette className="size-3.5 shrink-0 text-neutral-400" aria-hidden />
+            )}
+            {open ? (
+              <LuChevronDown className="size-4 shrink-0 text-neutral-500" aria-hidden />
+            ) : (
+              <LuChevronRight className="size-4 shrink-0 text-neutral-500" aria-hidden />
+            )}
+          </button>
+        ) : (
+          <span className="min-w-0 flex-1 truncate py-1 pl-1 font-medium" title={title}>
+            {title}
+          </span>
+        )}
+        {!disabled && (
+          <ActionsMenu
+            compact
+            label={`Actions for ${title}`}
+            items={[
+              {
+                label: "Zoom to layer",
+                icon: <LuZoomIn className="size-4" aria-hidden />,
+                disabled: !info?.extent,
+                onSelect: onZoomTo,
+              },
+              ...moveItems(isTop, isBottom, (by) => reorder.step(layer.layerId, by)),
+              {
+                label: "Remove from map",
+                icon: <LuTrash2 className="size-4" aria-hidden />,
+                danger: true,
+                onSelect: onRemove,
+              },
+            ]}
+          />
+        )}
       </div>
       {closed && (
-        <p className="mt-1 pl-7 text-xs text-amber-800">
+        <p className="mb-1 pl-7 text-xs text-amber-800">
           Visitors no longer see this layer.
           {saveOpens && " Saving the map shows it to them again."}
         </p>
       )}
-      {info && (
-        <div className="mt-2 grid gap-2 pl-7">
+      {styleError && <p className="mb-1 pl-7 text-xs text-red-700">{styleError}</p>}
+      {filterNote && (
+        <p id={`${id}-filter`} className="mb-1 pl-7 text-xs text-red-700">
+          {filterNote}
+        </p>
+      )}
+      {open && (
+        <div id={`${id}-settings`} className="mt-1 grid gap-2 pb-1.5 pl-7">
           <div className="flex items-center gap-2">
             <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-neutral-600">
               Style
@@ -787,12 +844,6 @@ function LayerRow({
                 </IconButton>
               )}
             </div>
-          )}
-          {styleError && <p className="text-xs text-red-700">{styleError}</p>}
-          {filterNote && (
-            <p id={`${id}-filter`} className="text-xs text-red-700">
-              {filterNote}
-            </p>
           )}
           {legend && !swatch && layer.visible && (
             <Collapsible summary="Legend" defaultOpen triggerClassName="text-xs">

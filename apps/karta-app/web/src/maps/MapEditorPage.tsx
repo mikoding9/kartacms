@@ -272,6 +272,8 @@ function MapEditor({
     "The latest changes are not kept yet. They are lost if you leave.",
   );
   const [previewing, setPreviewing] = useState(false);
+  /** The layers whose settings are open, also after another drawer. */
+  const [openLayers, setOpenLayers] = useState<ReadonlySet<string>>(new Set());
   const [following, setFollowing] = useState(false);
 
   /** Opens the visitor's page of the draft in a tab of its own, which then follows it. */
@@ -901,6 +903,8 @@ function MapEditor({
                     ? history.change((current) => ({ ...current, items }), what)
                     : update({ items })
                 }
+                openIds={openLayers}
+                onOpenIds={setOpenLayers}
                 basemapHasNames={ownBasemap?.type === "vector_style"}
                 map={canvasMap}
                 styleErrors={styleErrors}

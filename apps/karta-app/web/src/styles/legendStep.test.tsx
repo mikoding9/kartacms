@@ -78,6 +78,8 @@ it("in the map editor", async () => {
       onZoomTo={vi.fn()}
       startingStyles={{}}
       getImage={none}
+      openIds={new Set(["l"])}
+      onOpenIds={vi.fn()}
     />,
   );
   expect(await screen.findByText("Less than 10")).toBeInTheDocument();

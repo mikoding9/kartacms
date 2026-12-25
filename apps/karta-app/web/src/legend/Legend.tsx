@@ -11,6 +11,7 @@ import {
   circleRadius,
   dashes,
   outlineWidth,
+  POINT_WIDTH,
   SWATCH_HEIGHT,
   SWATCH_WIDTH,
   strokeScale,
@@ -65,14 +66,16 @@ function Block({
     );
   }
   const long = block.rows.length > limit;
+  // A row's text starts at the same place in the whole block.
+  const narrow = block.rows.every((row) => onlyPoints(row.symbols));
   const rows = long && !all ? block.rows.slice(0, limit) : block.rows;
   return (
     <div>
       {heading}
       <ul id={id} className="space-y-0.5">
         {rows.map((row) => (
-          <li key={row.key} className="flex items-start gap-2">
-            <Swatch symbols={row.symbols} getImage={getImage} />
+          <li key={row.key} className="flex items-start gap-1.5">
+            <Swatch symbols={row.symbols} getImage={getImage} narrow={narrow} />
             {row.label !== null && (
               <span className="min-w-0 leading-4 [overflow-wrap:anywhere]">{row.label}</span>
             )}
@@ -104,7 +107,7 @@ function GradientBar({ gradient }: { gradient: LegendGradient }) {
             backgroundImage: `linear-gradient(to right, ${stops})`,
             opacity: gradient.opacity,
           }}
-          className="h-3 w-full rounded-sm outline outline-1 -outline-offset-1 outline-neutral-500/40"
+          className="h-2.5 w-full rounded-sm outline outline-1 -outline-offset-1 outline-neutral-500/40"
         />
       </div>
       <p className="mt-0.5 flex justify-between gap-2">
@@ -116,14 +119,21 @@ function GradientBar({ gradient }: { gradient: LegendGradient }) {
   );
 }
 
+const onlyPoints = (symbols: readonly LegendSymbol[]) =>
+  symbols.every((symbol) => symbol.kind === "circle");
+
 /** One row's pictures, side by side. */
 export function Swatch({
   symbols,
   getImage,
+  narrow = onlyPoints(symbols),
 }: {
   symbols: readonly LegendSymbol[];
   getImage: GetImage;
+  /** Without the room at the sides that lines and areas need. */
+  narrow?: boolean;
 }) {
+  const width = narrow ? POINT_WIDTH : SWATCH_WIDTH;
   return (
     <span aria-hidden className="inline-flex shrink-0 gap-1 text-neutral-500">
       {symbols.map((symbol, index) =>
@@ -135,9 +145,9 @@ export function Swatch({
             // biome-ignore lint/suspicious/noArrayIndexKey: symbols have no other identity.
             key={index}
             aria-hidden="true"
-            width={SWATCH_WIDTH}
+            width={width}
             height={SWATCH_HEIGHT}
-            viewBox={`0 0 ${SWATCH_WIDTH} ${SWATCH_HEIGHT}`}
+            viewBox={`${(SWATCH_WIDTH - width) / 2} 0 ${width} ${SWATCH_HEIGHT}`}
           >
             <Shape symbol={symbol} />
           </svg>
