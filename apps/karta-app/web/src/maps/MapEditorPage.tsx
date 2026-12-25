@@ -12,15 +12,15 @@ import { hasPage, type MapDesign } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  LuGlobe,
   LuInfo,
   LuLayers,
-  LuLocateFixed,
-  LuMap,
   LuMonitor,
   LuMousePointerClick,
   LuPalette,
   LuPanelsTopLeft,
   LuRedo2,
+  LuScanEye,
   LuSmartphone,
   LuTelescope,
   LuUndo2,
@@ -575,7 +575,7 @@ function MapEditor({
       problem:
         errors.groups !== undefined || Object.keys({ ...filterErrors, ...styleErrors }).length > 0,
     },
-    { id: "basemap", label: "Basemap", icon: LuMap },
+    { id: "basemap", label: "Basemap", icon: LuGlobe },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
     { id: "look", label: "Look", icon: LuPalette },
     { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
@@ -844,7 +844,7 @@ function MapEditor({
                 className={following ? "bg-primary-50 text-primary-700" : undefined}
                 onClick={() => setFollowing((value) => !value)}
               >
-                <LuLocateFixed className="size-4" aria-hidden />
+                <LuScanEye className="size-4" aria-hidden />
               </IconButton>
             )}
             <span className="mx-1 h-5 w-px bg-neutral-300" aria-hidden />
