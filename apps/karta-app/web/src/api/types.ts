@@ -2,6 +2,7 @@
 
 import type { RasterSettings } from "@karta/job-types";
 import type { FieldRules } from "@karta/job-types/form-rules";
+import type { MapDesign } from "@karta/job-types/map-page";
 import type { RowRule } from "@karta/job-types/row-rule";
 import type { CatalogueItem } from "../explore/api.ts";
 
@@ -986,6 +987,8 @@ export interface KartaMap {
   layers: MapLayer[];
   /** In no particular order: a group stands where its layers do. */
   groups: MapGroup[];
+  /** How its page looks (D-202); null: as a map without a design. */
+  design: MapDesign | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1016,7 +1019,7 @@ export interface MapTeamChoice {
   unreadable: NamedLayer[];
 }
 
-export type MapSummary = Omit<KartaMap, "layers" | "groups"> & {
+export type MapSummary = Omit<KartaMap, "layers" | "groups" | "design"> & {
   layerCount: number;
   /** Up to 5, the top one first; without those hidden from the user. */
   layerTitles?: string[];
@@ -1035,6 +1038,7 @@ export interface MapSaveBody {
   view: MapView | null;
   layers: MapLayerInput[];
   groups: MapGroup[];
+  design: MapDesign | null;
 }
 
 /** A map by name. */

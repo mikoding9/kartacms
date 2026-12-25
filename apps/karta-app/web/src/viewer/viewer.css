@@ -2,8 +2,10 @@
    admin panel's classes stay out of this page. */
 @import "tailwindcss" source(none);
 @import "../brand/theme.css";
+@import "../page/page.css";
 @source "./";
 @source "../legend";
+@source "../page";
 
 html,
 body,
@@ -20,7 +22,6 @@ body {
 
 /* The map's own buttons, attribution and popups, in the look of the viewer's.
    `#viewer` wins over MapLibre's styles, whichever file loads first. */
-.karta-viewer-control,
 #viewer .maplibregl-ctrl-group {
   border-radius: var(--radius-md);
   background: var(--color-surface);

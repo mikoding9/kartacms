@@ -583,6 +583,7 @@ describe("Sharing a map, for its owner", () => {
       } as unknown as KartaMap["layers"][number],
     ],
     groups: [],
+    design: null,
     createdAt: "",
     updatedAt: "",
   };

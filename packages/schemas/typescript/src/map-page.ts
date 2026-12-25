@@ -1,0 +1,55 @@
+/**
+ * The parts of a map's page (D-203) that both the visitor's page and the editor
+ * need, without the validator of map-design.ts: the types are its own.
+ *
+ * Licensed MIT, like the rest of this package.
+ */
+import type { MapDesign, PageBlock, PagePanel, PanelPlace } from "./map-design.ts";
+
+export type * from "./map-design.ts";
+
+/** Below this width of the page (not of the window) it is a phone's, in CSS pixels. */
+export const PHONE_WIDTH = 640;
+
+/** Where the page is: panels and blocks say in which of them they show. */
+export interface PageScreen {
+  phone: boolean;
+  embed: boolean;
+}
+
+export const isDocked = (place: PanelPlace): boolean => place.startsWith("dock-");
+
+export function showsOn({ show }: Pick<PageBlock, "show">, { phone, embed }: PageScreen): boolean {
+  if (embed && show?.embed === false) return false;
+  return (phone ? show?.phone : show?.desktop) !== false;
+}
+
+/** Blocks that are controls of the map, which stay beside it on a phone. */
+const ON_THE_MAP: ReadonlySet<PageBlock["type"]> = new Set(["tools", "scale"]);
+
+/** Whether the panel goes into the sheet that a phone shows from below. */
+export function inSheet(panel: PagePanel): boolean {
+  if (panel.phone === "place") return false;
+  return panel.phone === "sheet" || !panel.blocks.every((block) => ON_THE_MAP.has(block.type));
+}
+
+/**
+ * An address a button or a picture may lead to; null for any other, such as
+ * `javascript:`. A path stays on this site.
+ */
+export function safeAddress(address: string): string | null {
+  const text = address.trim();
+  if (/^\/(?![/\\])/.test(text)) return text;
+  return /^(?:https?:\/\/[^\s/\\?#]|mailto:[^\s]|tel:[^\s])/i.test(text) ? text : null;
+}
+
+/** The names of the pictures a design shows. */
+export function picturesOf(design: MapDesign | null | undefined): Set<string> {
+  const names = new Set<string>();
+  for (const panel of design?.panels ?? []) {
+    for (const block of panel.blocks) {
+      if (block.type === "picture" && block.image) names.add(block.image);
+    }
+  }
+  return names;
+}

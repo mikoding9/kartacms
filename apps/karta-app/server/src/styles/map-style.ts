@@ -48,6 +48,8 @@ export interface MapStyleInput {
   saved?: CachedMap | undefined;
   snapshot: CatalogSnapshot;
   basemap: Basemap | undefined;
+  /** Where the pictures of its design are, with a trailing slash. */
+  images?: string | undefined;
   /** What every tile URL carries: the map's slug, and credentials from the query string. */
   query: string;
 }
@@ -104,6 +106,23 @@ export function basemapOf(
     (map.basemapId ? snapshot.basemaps.find((b) => b.id === map.basemapId) : undefined) ??
     snapshot.basemaps.find((b) => b.isDefault)
   );
+}
+
+/** The basemaps that the map's page lets visitors choose from (D-203), its own first. */
+function basemapChoices(
+  map: CachedMap,
+  snapshot: Pick<CatalogSnapshot, "basemaps">,
+): { id: string; name: string }[] {
+  const ids = (map.design?.panels ?? []).flatMap((panel) =>
+    panel.blocks.flatMap((block) => (block.type === "basemaps" ? block.basemaps : [])),
+  );
+  if (ids.length === 0) return [];
+  const own = basemapOf(map, snapshot);
+  const known = [...new Set(ids)].flatMap((id) => {
+    const basemap = snapshot.basemaps.find((b) => b.id === id);
+    return basemap && basemap !== own ? [basemap] : [];
+  });
+  return [...(own ? [own] : []), ...known].map(({ id, name }) => ({ id, name }));
 }
 
 export type MapStyles = ReturnType<typeof createMapStyles>;
@@ -172,6 +191,7 @@ export function createMapStyles(deps: MapStyleDeps) {
     snapshot,
     basemap,
     query,
+    images = `${pubBaseUrl}/maps/${encodeURIComponent(saved.slug)}/images/`,
   }: MapStyleInput): Promise<{ style: StyleSpecification; layers: CachedLayer[] }> {
     const layers: (StyledLayer & {
       groupId: string | null;
@@ -226,6 +246,14 @@ export function createMapStyles(deps: MapStyleDeps) {
           map.groups ?? [],
           layers.map((l) => ({ layerId: l.layer.id, groupId: l.groupId })),
         ),
+        // Only for a map that has one: without it, the viewer's page is as it always was.
+        ...(map.design
+          ? {
+              "karta:design": map.design,
+              "karta:images": images,
+              "karta:basemaps": basemapChoices(map, snapshot),
+            }
+          : {}),
       },
     });
     return { style, layers: layers.map((l) => l.layer) };

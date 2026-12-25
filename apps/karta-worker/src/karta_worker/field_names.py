@@ -118,6 +118,7 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("maps", "groups"): "groups of layers",
     ("maps", "keywords"): "text for people",
     ("map_drafts", "doc"): "unsaved: the editor shows which of its filters no longer work",
+    ("maps", "design"): "how its page looks",
     ("map_teams", "granted_layer_ids"): "ids",
     ("instance_settings", "value"): "settings of the instance",
     ("remote_sources", "url"): "remote layers have no fields here",

@@ -24,6 +24,7 @@ const SAVED: MapDraft = {
       ],
     },
   ],
+  design: null,
 };
 const titled = (title: string): MapDraft => ({ ...SAVED, title });
 

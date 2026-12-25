@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { MapDesignSchema } from "@karta/job-types/map-design";
+import { picturesOf } from "@karta/job-types/map-page";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
@@ -13,6 +15,7 @@ import { SEARCH_QUERY, searchMap, searchQuery } from "../data/search.js";
 import type { DataService } from "../data/service.js";
 import { errorJson } from "../errors.js";
 import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geocoder.js";
+import { openMapImage } from "../maps/images.js";
 import type { CountTile } from "../metrics/requests.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
@@ -53,6 +56,7 @@ import type {
 import { PublicAttachmentSchema } from "./attachments.js";
 import { catalogueRoutes } from "./catalogue.js";
 import { MapGroupSchema } from "./maps.js";
+import { imageAnswer, imageResponse } from "./thumbnails.js";
 
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
@@ -330,6 +334,24 @@ export function pubRoutes(deps: PubDeps): Hono {
       c.header("Vary", "Authorization");
     }
     return styleResponse(c, style);
+  });
+
+  /** A picture that the saved design of a map names (D-203), for whoever reads the map. */
+  pub.get("/maps/:slug/images/:name", async (c) => {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const map = snapshot.mapsBySlug.get(c.req.param("slug"));
+    const name = c.req.param("name");
+    const image =
+      map && canReadMap(who, map) && picturesOf(map.design).has(name)
+        ? await openMapImage(deps.storage, name)
+        : null;
+    if (!image) {
+      return c.json(errorJson("image_not_found", "No such picture, or it can't be read."), 404);
+    }
+    c.header("Vary", "Authorization");
+    return imageResponse(image);
   });
 
   /**
@@ -809,6 +831,19 @@ const MapStyleSchema = z.looseObject({
       description:
         "The groups of the layers in `karta:layers` (D-174), bottom first. A group's layers stand next to each other; `folded` is how it starts.",
     }),
+    "karta:design": MapDesignSchema.optional().meta({
+      description: "How the map's page looks (D-202). Absent for a map without a design.",
+    }),
+    "karta:images": z.string().optional().meta({
+      description: "The address that a picture's name follows; beside a design.",
+    }),
+    "karta:basemaps": z
+      .array(z.strictObject({ id: Uuid, name: z.string() }))
+      .optional()
+      .meta({
+        description:
+          "The basemaps its page lets visitors choose from, for `?basemap=`, the map's own first; beside a design.",
+      }),
   }),
 });
 
@@ -939,6 +974,26 @@ const ATTACHMENTS =
   "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address.";
 
 export const pubDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/maps/:slug/images/:name",
+    operationId: "getMapPagePicture",
+    tag: "Styles",
+    summary: "A picture on a map's page",
+    description:
+      "A picture that the map's saved design names (D-203), for whoever may read the map. A private map's needs the same credentials as its style.",
+    auth: "tile",
+    params: { slug: "The map's slug.", name: "The picture's name." },
+    responses: imageAnswer,
+    errors: [
+      ...tokenErrors,
+      {
+        status: 404,
+        code: "image_not_found",
+        when: "The caller can't read the map, or its design doesn't name the picture.",
+      },
+    ],
+  },
   {
     method: "get",
     path: "/maps/:slug/search",

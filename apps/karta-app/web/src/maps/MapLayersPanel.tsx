@@ -28,13 +28,11 @@ import {
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { Layer, MapGroup, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
-import { fieldViews } from "../fields/layerFields.ts";
 import { conditionCount } from "../layers/filters.ts";
 import { cx } from "../layers/shared.tsx";
-import { deriveLegend, inlineSymbols, readLegendSettings } from "../legend/derive.ts";
+import { inlineSymbols } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
 import { LegendView, Swatch } from "../legend/Legend.tsx";
-import { LEGEND_KEY } from "../styles/legendSettings.ts";
 import {
   Badge,
   Button,
@@ -50,6 +48,7 @@ import {
 } from "../ui/index.tsx";
 import { useReorderRows } from "../ui/useReorder.ts";
 import { MAX_GROUP_TITLE, MAX_MAP_GROUPS, MAX_MAP_LAYERS } from "./draft.ts";
+import { draftLegend } from "./editor/draftLegend.ts";
 import { layerStylesKey } from "./editor/LayerStyles.tsx";
 import {
   addGroup,
@@ -73,7 +72,6 @@ import {
 import { LayerFilterDialog } from "./LayerFilterDialog.tsx";
 import { canFilter, filterAttributes, filterProblem } from "./layerFilter.ts";
 import { UNSEEN_LAYER } from "./layerNames.ts";
-import { chooseStyle } from "./overlay.ts";
 
 /** A longer legend shows this many rows until asked for all, as in the viewer. */
 const LEGEND_ROWS = 12;
@@ -89,6 +87,8 @@ export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "
   attributes?: Layer["attributes"];
   geometryColumn?: Layer["geometryColumn"];
   fields?: Layer["fields"];
+  /** For the page's search box (D-134). */
+  searchAttributes?: Layer["searchAttributes"];
   /** For the filter (D-175). */
   sourceType?: Layer["sourceType"];
   primaryKey?: Layer["primaryKey"];
@@ -495,22 +495,11 @@ function LayerRow({
     onChange({ opacity: Math.min(100, Math.max(0, Math.round(value))) / 100 });
   };
 
+  const { styleId, opacity } = layer;
   const legend = useMemo(() => {
     if (!styles && !error) return null;
-    const style = chooseStyle(styles ?? [], layer.styleId);
-    const layers = style?.spec.layers ?? startingStyle;
-    if (!layers) return null;
-    const { attributes, geometryColumn = null, fields } = info ?? {};
-    return deriveLegend({
-      layers,
-      settings: readLegendSettings(style?.spec.metadata?.[LEGEND_KEY]),
-      fields: attributes
-        ? fieldViews({ attributes, geometryColumn, ...(fields && { fields }) })
-        : [],
-      opacity: layer.opacity,
-      valueStep: info?.build?.encoding?.scale,
-    });
-  }, [styles, error, layer.styleId, layer.opacity, startingStyle, info]);
+    return draftLegend({ styleId, opacity }, styles, startingStyle, info);
+  }, [styles, error, styleId, opacity, startingStyle, info]);
   const conditions =
     layer.filter && info ? conditionCount(layer.filter, filterAttributes(info)) : 0;
   const filterNote = filterError ?? (info && layer.filter && filterProblem(layer.filter, info));

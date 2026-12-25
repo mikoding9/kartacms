@@ -138,6 +138,10 @@ describe("readViewerMeta", () => {
     expect(readViewerMeta({})).toEqual({
       title: "Map",
       mapSlug: null,
+      design: null,
+      images: null,
+      basemaps: [],
+      basemap: null,
       description: null,
       layers: [],
       groups: [],

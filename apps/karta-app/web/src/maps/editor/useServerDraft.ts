@@ -34,8 +34,14 @@ export function docFromDraft({ items, description, ...rest }: MapDraft): DraftDo
   };
 }
 
-export function draftFromDoc({ layers, groups, description, ...rest }: DraftDoc): MapDraft {
-  return { ...rest, description: description ?? "", items: itemsFrom(layers, groups) };
+export function draftFromDoc({
+  layers,
+  groups,
+  description,
+  design = null,
+  ...rest
+}: DraftDoc): MapDraft {
+  return { ...rest, design, description: description ?? "", items: itemsFrom(layers, groups) };
 }
 
 /** Unsaved changes from before, for the author to go on with or not. */

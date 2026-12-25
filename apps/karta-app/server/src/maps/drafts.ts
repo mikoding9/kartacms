@@ -10,6 +10,7 @@
  * - NOTIFY carries only the draft's id and version, or the editor's camera,
  *   which is not kept: a payload may be 8000 bytes at most.
  */
+import type { MapDesign } from "@karta/job-types/map-design";
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { CachedMap, CachedMapLayer, CatalogSnapshot } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
@@ -36,6 +37,8 @@ export interface MapDraftDoc {
   view: schema.MapView | null;
   layers: MapLayerInput[];
   groups: schema.MapGroup[];
+  /** Absent: the saved one. */
+  design?: MapDesign | null | undefined;
 }
 
 export interface MapDraftJson {
@@ -180,6 +183,7 @@ export function drawnDraft(
     noBasemap: doc.noBasemap,
     view: doc.view,
     groups: doc.groups,
+    design: doc.design === undefined ? saved.design : doc.design,
     layers,
   };
 }

@@ -28,8 +28,10 @@ import {
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
+  lazy,
   type ReactNode,
   type RefObject,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -37,17 +39,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { LuChevronDown, LuChevronUp, LuMaximize, LuX } from "react-icons/lu";
+import { LuMaximize, LuX } from "react-icons/lu";
 import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
 import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
-import { inlineSymbols } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
-import { LegendView, Swatch } from "../legend/Legend.tsx";
 import type { Legend } from "../legend/types.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { useMapImages } from "../map/useMapImages.ts";
+import { PageContext, type PageData } from "../page/context.ts";
+import { usePhone, usePictures } from "../page/hooks.ts";
+import { LayerSwitcher, SectionButton } from "../page/LayerSwitcher.tsx";
 import { downloadPng, pngFileName } from "./exportPng.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
@@ -56,7 +59,6 @@ import {
   fetchMapStyle,
   fitTarget,
   KARTA_PREFIX,
-  type LayerGroupEntry,
   layerLegend,
   layerList,
   layerOfStyleLayer,
@@ -67,6 +69,12 @@ import {
 } from "./style.ts";
 import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
 import { MapTools, MeasureReadout, SearchBox } from "./ViewerTools.tsx";
+
+// Only a map with a design needs them (D-203).
+const parts = () => import("../page/parts.tsx");
+const PageDock = lazy(() => parts().then((m) => ({ default: m.PageDock })));
+const PageAnchors = lazy(() => parts().then((m) => ({ default: m.PageAnchors })));
+const PageSheet = lazy(() => parts().then((m) => ({ default: m.PageSheet })));
 
 setWorkerUrl(maplibreWorkerUrl);
 registerPmtilesProtocol();
@@ -132,8 +140,23 @@ function popupPadding(panel: HTMLElement | null) {
   return room;
 }
 
-/** Longer legends are cut, with a button for the rest. */
-const LEGEND_ROWS = 12;
+/** The same for a designed page: the room that panels with a background take at the edges. */
+function pagePadding(area: HTMLElement) {
+  const room = { top: 0, bottom: 0, left: 0, right: 0 };
+  const map = area.getBoundingClientRect();
+  for (const panel of area.querySelectorAll(".karta-panel:not(.karta-panel-plain)")) {
+    const box = panel.getBoundingClientRect();
+    const place = panel.parentElement?.dataset.place ?? "";
+    if (place.endsWith("left")) room.left = Math.max(room.left, box.right - map.left);
+    else if (place.endsWith("right")) room.right = Math.max(room.right, map.right - box.left);
+    else if (place === "top") room.top = Math.max(room.top, box.bottom - map.top);
+    else if (place === "bottom") room.bottom = Math.max(room.bottom, map.bottom - box.top);
+  }
+  // Without room for a popup between them, it may lie over them.
+  if (map.width - room.left - room.right < 340) room.left = room.right = 0;
+  if (map.height - room.top - room.bottom < 200) room.top = room.bottom = 0;
+  return room;
+}
 
 /** After a tile 401, a new token is fetched at most this often. */
 const TILE_REFRESH_INTERVAL_MS = 30_000;
@@ -267,11 +290,21 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
       </main>
     );
   }
+  /** The visitor chose another basemap (D-203): the same map with it. */
+  const showBasemap = async (id: string) => {
+    if (where.slug === null) return false;
+    const token = tokenRef.current?.current();
+    const result = await fetchMapStyle(where.slug, token, fetchImpl, id);
+    if (result.kind !== "ok") return false;
+    setPhase({ kind: "ready", style: result.style, meta: readViewerMeta(result.style) });
+    return true;
+  };
   return (
     <ViewerMap
       style={phase.style}
       meta={phase.meta}
       embed={where.embed}
+      onBasemap={showBasemap}
       fetchImpl={fetchImpl}
       getToken={() => tokenRef.current?.current()}
       refreshToken={tokenRef.current ? () => tokenRef.current?.refresh() : undefined}
@@ -304,6 +337,7 @@ export function ViewerMap({
   fetchImpl,
   getToken,
   refreshToken,
+  onBasemap,
   onMap,
 }: {
   style: StyleSpecification;
@@ -313,10 +347,14 @@ export function ViewerMap({
   getToken: () => string | undefined;
   /** Set for a key-shared link; undefined for a public map. */
   refreshToken: (() => Promise<string> | undefined) | undefined;
+  /** Draws the map with another basemap; false when that failed. */
+  onBasemap: (id: string) => Promise<boolean>;
   /** Gets the map, and null when it goes. Must be stable. */
   onMap?: ((map: MapLibreMap | null) => void) | undefined;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   /** How many styles have loaded: 0 until the first. */
@@ -385,6 +423,11 @@ export function ViewerMap({
     );
   };
 
+  const { design } = meta;
+  const roomRef = useRef(() => popupPadding(null));
+  roomRef.current = () =>
+    design && areaRef.current ? pagePadding(areaRef.current) : popupPadding(panelRef.current);
+
   const attachmentsRef = useRef(attachmentsFor);
   attachmentsRef.current = attachmentsFor;
 
@@ -424,7 +467,6 @@ export function ViewerMap({
     drawnStyle.current = firstStyle;
     setDrawnMap(map);
     onMap?.(map);
-    map.addControl(new NavigationControl(), "top-right");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
     map.on("style.load", () => {
@@ -469,7 +511,7 @@ export function ViewerMap({
       popupRef.current = new Popup({
         maxWidth: "320px",
         className: "karta-viewer-popup-frame",
-        padding: popupPadding(panelRef.current),
+        padding: roomRef.current(),
       })
         .setLngLat(event.lngLat)
         .setDOMContent(content)
@@ -615,7 +657,7 @@ export function ViewerMap({
     popupRef.current = new Popup({
       maxWidth: "320px",
       className: "karta-viewer-popup-frame",
-      padding: popupPadding(panelRef.current),
+      padding: roomRef.current(),
     })
       .setLngLat(target.point)
       .setDOMContent(content)
@@ -675,111 +717,173 @@ export function ViewerMap({
     }
   };
 
-  return (
-    <div className="relative h-full w-full overflow-hidden bg-neutral-100">
-      <section aria-label={`Map: ${meta.title}`} className="absolute inset-0">
-        <div ref={containerRef} className="h-full w-full" />
-      </section>
-      <ViewerHeader
-        panelRef={panelRef}
-        meta={meta}
-        embed={embed}
-        picks={picks}
-        visible={visible}
-        legends={legends}
-        getImage={getImage}
-        onToggle={(layers, next) =>
-          setVisible((current) => ({
-            ...current,
-            ...Object.fromEntries(layers.map((layer) => [layer.layerId, next])),
-          }))
-        }
-        search={
-          meta.search.features || meta.search.places ? (
-            <SearchBox
-              meta={meta}
-              getToken={() => latest.current.getToken()}
-              fetchImpl={fetchImpl}
-              onPick={(hit) => {
-                // Folded before the popup looks for its room.
-                flushSync(() => setPicks((count) => count + 1));
-                void showHit(hit);
-              }}
-            />
-          ) : null
-        }
-      />
-      {fit && (
-        <button
-          type="button"
-          onClick={fitMap}
-          aria-label="Fit the map"
-          title="Fit the map"
-          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center karta-viewer-control text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
-        >
-          <LuMaximize className="size-4" aria-hidden />
-        </button>
-      )}
-      {!webglFailed && (
-        <MapTools
-          mode={measureMode}
-          onMode={setMeasureMode}
-          onPng={(withLegend) => void savePng(withLegend)}
-          hasLegend={legendItems.length > 0}
-          pngBusy={pngBusy}
-          top={fit ? 146 : 107}
-        />
-      )}
-      {/* Above the attribution, one over the other when both show. */}
-      <div className="pointer-events-none absolute inset-x-2.5 bottom-12 z-10 flex flex-col items-center gap-2">
-        {notice && (
-          <div
-            role="alert"
-            className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-900 shadow-md"
-          >
-            <p>{notice}</p>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              title="Dismiss"
-              onClick={() => setNotice(null)}
-              className="-mr-1 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-            >
-              <LuX className="size-4" aria-hidden />
-            </button>
-          </div>
-        )}
-        {measureMode && (
-          <MeasureReadout
-            mode={measureMode}
-            text={readout.text}
-            finished={readout.finished}
-            onFinish={
-              readout.enough
-                ? () => {
-                    measuring.current.finished = true;
-                    if (mapRef.current) drawMeasure(mapRef.current);
-                  }
-                : undefined
-            }
-            onClose={() => setMeasureMode(null)}
+  const toggle = (layers: readonly ViewerLayer[], next: boolean) =>
+    setVisible((current) => ({
+      ...current,
+      ...Object.fromEntries(layers.map((layer) => [layer.layerId, next])),
+    }));
+  const search =
+    meta.search.features || meta.search.places
+      ? (placeholder?: string) => (
+          <SearchBox
+            meta={meta}
+            placeholder={placeholder}
+            getToken={() => latest.current.getToken()}
+            fetchImpl={fetchImpl}
+            onPick={(hit) => {
+              // Folded before the popup looks for its room.
+              flushSync(() => setPicks((count) => count + 1));
+              void showHit(hit);
+            }}
           />
-        )}
+        )
+      : null;
+  const phone = usePhone(rootRef);
+  const picture = usePictures(meta.images, getToken, fetchImpl);
+  const page: PageData | null = design && {
+    design,
+    screen: { phone, embed },
+    title: meta.title,
+    description: meta.description,
+    layers: meta.layers,
+    groups: meta.groups,
+    legends,
+    getImage,
+    visible,
+    onToggle: toggle,
+    search,
+    basemaps: meta.basemaps,
+    basemap: meta.basemap,
+    onBasemap: (id) =>
+      void onBasemap(id).then((done) => {
+        if (!done) setNotice("This basemap could not be loaded. Try again in a moment.");
+      }),
+    picture,
+    map: drawnMap,
+    onFit: fit && fitMap,
+    measure: measureMode,
+    onMeasure: setMeasureMode,
+    onDownload: (withLegend) => void savePng(withLegend),
+    downloading: pngBusy,
+    onNotice: setNotice,
+  };
+  // A designed page has a block for them.
+  const usual = design === null;
+  useEffect(() => {
+    if (!drawnMap || !usual) return;
+    const control = new NavigationControl();
+    drawnMap.addControl(control, "top-right");
+    return () => {
+      // The map may be gone already, and its controls with it.
+      if (mapRef.current === drawnMap) drawnMap.removeControl(control);
+    };
+  }, [drawnMap, usual]);
+  const slot = (content: ReactNode) => page && <Suspense>{content}</Suspense>;
+
+  return (
+    <PageContext value={page}>
+      {/* The same tree with and without a design, so that the map stays when one comes. */}
+      <div
+        ref={rootRef}
+        className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
+        data-screen={phone ? "phone" : "desktop"}
+        data-embed={embed || undefined}
+      >
+        {slot(<PageDock side="dock-top" />)}
+        <div className="flex min-h-0 flex-1">
+          {slot(<PageDock side="dock-left" />)}
+          <div ref={areaRef} className="karta-map relative min-w-0 flex-1 [container-type:size]">
+            <section aria-label={`Map: ${meta.title}`} className="absolute inset-0">
+              <div ref={containerRef} className="h-full w-full" />
+            </section>
+            {slot(<PageAnchors />)}
+            {!page && (
+              <ViewerHeader
+                panelRef={panelRef}
+                meta={meta}
+                embed={embed}
+                picks={picks}
+                visible={visible}
+                legends={legends}
+                getImage={getImage}
+                onToggle={toggle}
+                search={search?.() ?? null}
+              />
+            )}
+            {!page && fit && (
+              <button
+                type="button"
+                onClick={fitMap}
+                aria-label="Fit the map"
+                title="Fit the map"
+                className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center karta-viewer-control text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
+              >
+                <LuMaximize className="size-4" aria-hidden />
+              </button>
+            )}
+            {!page && !webglFailed && (
+              <MapTools
+                mode={measureMode}
+                onMode={setMeasureMode}
+                onPng={(withLegend) => void savePng(withLegend)}
+                hasLegend={legendItems.length > 0}
+                pngBusy={pngBusy}
+                top={fit ? 146 : 107}
+              />
+            )}
+            {/* Above the attribution, one over the other when both show. */}
+            <div className="pointer-events-none absolute inset-x-2.5 bottom-12 z-10 flex flex-col items-center gap-2">
+              {notice && (
+                <div
+                  role="alert"
+                  className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-900 shadow-md"
+                >
+                  <p>{notice}</p>
+                  <button
+                    type="button"
+                    aria-label="Dismiss"
+                    title="Dismiss"
+                    onClick={() => setNotice(null)}
+                    className="-mr-1 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+                  >
+                    <LuX className="size-4" aria-hidden />
+                  </button>
+                </div>
+              )}
+              {measureMode && (
+                <MeasureReadout
+                  mode={measureMode}
+                  text={readout.text}
+                  finished={readout.finished}
+                  onFinish={
+                    readout.enough
+                      ? () => {
+                          measuring.current.finished = true;
+                          if (mapRef.current) drawMeasure(mapRef.current);
+                        }
+                      : undefined
+                  }
+                  onClose={() => setMeasureMode(null)}
+                />
+              )}
+            </div>
+            {webglFailed && (
+              <p
+                role="alert"
+                className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-lg border border-neutral-200 bg-surface p-3 text-center text-sm shadow-md"
+              >
+                This browser cannot show maps (WebGL unavailable).
+              </p>
+            )}
+          </div>
+          {slot(<PageDock side="dock-right" />)}
+        </div>
+        {slot(<PageDock side="dock-bottom" />)}
+        {phone && slot(<PageSheet />)}
       </div>
-      {webglFailed && (
-        <p
-          role="alert"
-          className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-lg border border-neutral-200 bg-surface p-3 text-center text-sm shadow-md"
-        >
-          This browser cannot show maps (WebGL unavailable).
-        </p>
-      )}
-    </div>
+    </PageContext>
   );
 }
-
-const checkbox =
-  "mt-0.5 size-4 shrink-0 accent-primary-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-600";
 
 function ViewerHeader({
   panelRef,
@@ -817,35 +921,6 @@ function ViewerHeader({
   }
   const showDescription = !embed && meta.description !== null;
   const list = useMemo(() => layerList(meta), [meta]);
-
-  const layerRow = (layer: ViewerLayer) => {
-    const shown = visible[layer.layerId] !== false;
-    const legend = legends.get(layer.layerId) ?? null;
-    const inline = legend && inlineSymbols(legend);
-    return (
-      <div key={layer.layerId}>
-        <label className="flex cursor-pointer items-start gap-2 py-1 text-sm">
-          <input
-            type="checkbox"
-            className={checkbox}
-            checked={shown}
-            onChange={(event) => onToggle([layer], event.target.checked)}
-          />
-          {inline && (
-            <span className="mt-0.5 flex shrink-0">
-              <Swatch symbols={inline} getImage={getImage} />
-            </span>
-          )}
-          <span className="min-w-0 [overflow-wrap:anywhere]">{layer.title}</span>
-        </label>
-        {legend && !inline && shown && (
-          <div className="mt-0.5 mb-2 pl-6">
-            <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
-          </div>
-        )}
-      </div>
-    );
-  };
 
   return (
     <header
@@ -892,113 +967,17 @@ function ViewerHeader({
             />
             <fieldset id={`${id}-layers`} hidden={!layersOpen} className="min-w-0">
               <legend className="sr-only">Layers</legend>
-              {list.map((entry) =>
-                "layers" in entry ? (
-                  <LayerGroup
-                    key={entry.group.id}
-                    entry={entry}
-                    visible={visible}
-                    onToggle={onToggle}
-                  >
-                    {entry.layers.map(layerRow)}
-                  </LayerGroup>
-                ) : (
-                  layerRow(entry)
-                ),
-              )}
+              <LayerSwitcher
+                list={list}
+                visible={visible}
+                legends={legends}
+                getImage={getImage}
+                onToggle={onToggle}
+              />
             </fieldset>
           </div>
         )}
       </div>
     </header>
-  );
-}
-
-/** Opens and closes a part of the panel. The name stays; `aria-expanded` says the state. */
-function SectionButton({
-  label,
-  open,
-  controls,
-  onToggle,
-}: {
-  label: string;
-  open: boolean;
-  controls: string;
-  onToggle: () => void;
-}) {
-  const Chevron = open ? LuChevronUp : LuChevronDown;
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-controls={controls}
-      onClick={onToggle}
-      className="flex w-full items-center justify-between rounded-md py-1 pr-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600"
-    >
-      {label}
-      <Chevron className="size-3.5" aria-hidden />
-    </button>
-  );
-}
-
-/**
- * A group's heading (D-174): its checkbox shows or hides all its layers, mixed
- * while only some show, and its button folds them away. Folding hides nothing on
- * the map.
- */
-function LayerGroup({
-  entry: { group, layers },
-  visible,
-  onToggle,
-  children,
-}: {
-  entry: LayerGroupEntry;
-  visible: Record<string, boolean>;
-  onToggle: (layers: readonly ViewerLayer[], visible: boolean) => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  const [open, setOpen] = useState(!group.folded);
-  const count = layers.filter((layer) => visible[layer.layerId] !== false).length;
-  const mixed = count > 0 && count < layers.length;
-  return (
-    // A fieldset grows with its content unless told not to, which pushed the
-    // legends and the fold button out of the panel.
-    <fieldset className="min-w-0">
-      <legend className="sr-only">{group.title}</legend>
-      <div className="flex items-start gap-1">
-        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1 text-sm font-medium">
-          <input
-            type="checkbox"
-            className={checkbox}
-            ref={(input) => {
-              // Only a property: HTML has no attribute for the mixed state.
-              if (input) input.indeterminate = mixed;
-            }}
-            checked={count === layers.length}
-            // From mixed, a click shows them all.
-            onChange={(event) => onToggle(layers, event.target.checked)}
-          />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{group.title}</span>
-        </label>
-        <button
-          type="button"
-          aria-label={`Layers in ${group.title}`}
-          aria-expanded={open}
-          aria-controls={`${id}-group`}
-          onClick={() => setOpen((value) => !value)}
-          className="shrink-0 rounded-md p-1 py-[7px] text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600"
-        >
-          {open ? (
-            <LuChevronUp className="size-3.5" aria-hidden />
-          ) : (
-            <LuChevronDown className="size-3.5" aria-hidden />
-          )}
-        </button>
-      </div>
-      <div id={`${id}-group`} hidden={!open} className="pl-6">
-        {children}
-      </div>
-    </fieldset>
   );
 }

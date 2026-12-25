@@ -138,6 +138,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     // Bottom first: parks is drawn below roads.
     layers: [mapLayer(parks), mapLayer(roads)],
     groups: [],
+    design: null,
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-20T10:00:00Z",
     ...overrides,
@@ -188,7 +189,7 @@ async function ready() {
 }
 
 /** The drawer opens unless it is open already. */
-async function openDrawer(name: "Layers" | "Basemap" | "View" | "Details") {
+async function openDrawer(name: "Layers" | "Basemap" | "Layout" | "View" | "Details") {
   const button = await screen.findByRole("button", { name });
   if (button.getAttribute("aria-expanded") !== "true") await userEvent.click(button);
 }
@@ -394,6 +395,50 @@ describe("MapEditorPage", () => {
     expect(fit).toHaveBeenCalledWith([0, 0, 20, 20]);
   });
 
+  it("designs the map's page in the Layout drawer (D-203)", async () => {
+    let body: MapSaveBody | undefined;
+    renderEditor({
+      "PUT /api/maps/m1": (request) => {
+        body = request.body as MapSaveBody;
+        return { body: { map: makeMap({ revision: 4, design: body.design }) } };
+      },
+    });
+    await ready();
+    await openDrawer("Layout");
+    await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
+    // The page shows around the same map.
+    expect(await screen.findByRole("heading", { level: 1, name: "City" })).toBeInTheDocument();
+    const panels = screen.getByRole("list", { name: "Panels" });
+    expect(within(panels).getAllByRole("button", { name: /^Move .* up$/ })).toHaveLength(7);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add panel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a block" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Button" }));
+    const label = screen.getByLabelText("Label");
+    await userEvent.clear(label);
+    await userEvent.type(label, "Our site");
+    await chooseOption(screen.getByRole("combobox", { name: "What it does" }), "Open an address");
+    await userEvent.type(screen.getByLabelText("Address"), "javascript:x");
+    await userEvent.click(saveButton());
+    expect(await screen.findByText(/Use an address such as/)).toBeInTheDocument();
+    expect(body).toBeUndefined();
+
+    await userEvent.clear(screen.getByLabelText("Address"));
+    await userEvent.type(screen.getByLabelText("Address"), "https://example.org");
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved.");
+    expect(body?.design?.panels.at(-1)).toMatchObject({
+      place: "bottom-left",
+      blocks: [
+        {
+          type: "button",
+          label: "Our site",
+          action: { type: "link", href: "https://example.org" },
+        },
+      ],
+    });
+  });
+
   it("saves the whole draft, bottom first, with the revision", async () => {
     let body: MapSaveBody | undefined;
     const { calls } = renderEditor({
@@ -429,6 +474,7 @@ describe("MapEditorPage", () => {
       keywords: [],
       basemapId: null,
       noBasemap: false,
+      design: null,
       view: { center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 },
       layers: [
         {

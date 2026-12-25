@@ -40,6 +40,7 @@ import { createMailer } from "./mail/mailer.js";
 import { advisoryLock, CLEANUP_LOCK_KEY, startMaintenance } from "./maintenance.js";
 import { DRAFTS_CHANNEL, DraftEvents } from "./maps/draft-events.js";
 import { createMapDraftService } from "./maps/drafts.js";
+import { createMapImageService } from "./maps/images.js";
 import { createMapService } from "./maps/service.js";
 import { createMetrics } from "./metrics/metrics.js";
 import { clientAddress } from "./net/client-address.js";
@@ -203,6 +204,7 @@ async function main(): Promise<void> {
   const catalogue = createCatalogueService(db);
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
   const mapDrafts = createMapDraftService(db, maps);
+  const mapImages = createMapImageService(db, storage, maps, { userStorageMaxBytes });
   const teams = createTeamService(db);
   // Remote basemap styles, fetched through the outbound guard (rule 13).
   const basemapStyles = createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
@@ -312,6 +314,7 @@ async function main(): Promise<void> {
       settings,
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
+      mapImages,
       catalogueStorage: storage,
       audit,
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
@@ -468,7 +471,12 @@ async function main(): Promise<void> {
   const cleanup = role.background
     ? startMaintenance({
         lock: advisoryLock(config.listenDatabaseUrl, CLEANUP_LOCK_KEY),
-        tasks: { ...uploadCleanup(uploads), "old map drafts": () => mapDrafts.deleteOld() },
+        tasks: {
+          ...uploadCleanup(uploads),
+          "old map drafts": () => mapDrafts.deleteOld(),
+          // After them: a draft may be what still names one.
+          "unused map pictures": () => mapImages.deleteUnused(),
+        },
         log,
       })
     : undefined;
