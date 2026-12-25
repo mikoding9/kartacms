@@ -60,14 +60,21 @@ afterEach(() => {
   FakeEventSource.all = [];
   viewer.props = [];
   viewer.easeTo.mockReset();
+  document.title = "";
 });
 
 const stream = () => FakeEventSource.all.at(-1) as FakeEventSource;
 
+/** Shown, and settled: its title is set last, once its map is known. */
+const opened = async () => {
+  await screen.findByRole("heading", { name: "First" });
+  await waitFor(() => expect(document.title).toBe("Preview: First"));
+};
+
 describe("PreviewApp (D-207)", () => {
   it("draws the draft with the visitor's page, and follows it", async () => {
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
-    await screen.findByRole("heading", { name: "First" });
+    await opened();
     expect(stream().url).toBe("/api/map-drafts/d1/events");
     expect(viewer.props.at(-1)).toMatchObject({ embed: false });
     expect(screen.getByRole("complementary", { name: "Preview" })).toHaveTextContent(
@@ -88,14 +95,11 @@ describe("PreviewApp (D-207)", () => {
 
   it("goes where the editor looks", async () => {
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
-    await screen.findByRole("heading", { name: "First" });
-    // The page may be there a moment before its map is known.
-    await waitFor(() => {
-      stream().send("camera", { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 });
-      expect(viewer.easeTo).toHaveBeenCalledWith(
-        expect.objectContaining({ center: [1, 2], zoom: 3 }),
-      );
-    });
+    await opened();
+    stream().send("camera", { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 });
+    expect(viewer.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [1, 2], zoom: 3 }),
+    );
   });
 
   it("asks to sign in, and says when the draft is gone", async () => {
@@ -107,7 +111,7 @@ describe("PreviewApp (D-207)", () => {
 
     tokenStatus = 200;
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
-    await screen.findByRole("heading", { name: "First" });
+    await opened();
     answer = { status: 404 };
     stream().send("gone");
     await screen.findByRole("heading", { name: "This preview is not available" });
@@ -116,7 +120,7 @@ describe("PreviewApp (D-207)", () => {
 
   it("keeps what it shows while the connection is down", async () => {
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
-    await screen.findByRole("heading", { name: "First" });
+    await opened();
     await waitFor(() => expect(FakeEventSource.all).toHaveLength(1));
     act(() => stream().onerror?.());
     expect(screen.getByRole("status")).toHaveTextContent("Reconnecting…");
