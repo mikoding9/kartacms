@@ -28,6 +28,8 @@ import type { ExportService } from "../exports/service.js";
 import type { JobEventSource } from "../jobs/events.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
+import type { DraftEventSource } from "../maps/draft-events.js";
+import type { MapDraftService } from "../maps/drafts.js";
 import { teamUnreadableLayers, unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
@@ -41,6 +43,7 @@ import type { RemoteService } from "../remote/service.js";
 import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
 import type { Storage } from "../storage/types.js";
+import type { MapStyles } from "../styles/map-style.js";
 import type { StyleService } from "../styles/service.js";
 import type { TeamService } from "../teams/service.js";
 import type { TileTokenService } from "../tiles/types.js";
@@ -62,6 +65,7 @@ import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
 import { layerFieldRoutes } from "./layer-fields.js";
 import { layerPresenter, layerReadGuard, layerRightOf, layerRoutes } from "./layers.js";
+import { mapDraftRoutes } from "./map-drafts.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { scheduleRoutes } from "./schedules.js";
@@ -95,6 +99,10 @@ export interface ApiDeps {
   spriteSets: SpriteSetService;
   fonts: FontService;
   maps: MapService;
+  /** Drafts and what their preview reads (D-207); without them, their routes answer 503. */
+  mapDrafts?: MapDraftService | undefined;
+  draftEvents?: DraftEventSource | undefined;
+  mapStyles?: MapStyles | undefined;
   basemaps: BasemapService;
   apiKeys: ApiKeyService;
   users: UserService;
@@ -226,7 +234,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.use("*", async (c, next) => {
     await next();
     const change = c.req.method !== "GET" && c.req.method !== "HEAD";
-    if (change && c.res.status < 400 && !c.req.path.endsWith("/tile-tokens")) deps.onChange?.();
+    // Neither is in the catalog.
+    const elsewhere = /\/(tile-tokens|draft|camera)$/.test(c.req.path);
+    if (change && c.res.status < 400 && !elsewhere) deps.onChange?.();
   });
   if (deps.audit)
     api.use("*", auditTrail(deps.audit, deps.log ?? ((m) => console.warn(`[karta-app] ${m}`))));
@@ -265,6 +275,18 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       unreadableLayers(deps.catalog, deps.now),
       teamUnreadableLayers(deps.catalog, deps.now),
     ),
+  );
+  api.route(
+    "/",
+    mapDraftRoutes({
+      drafts: deps.mapDrafts,
+      events: deps.draftEvents,
+      mapStyles: deps.mapStyles,
+      catalog: deps.catalog,
+      unreadable: unreadableLayers(deps.catalog, deps.now),
+      personNow: personResolver(deps.resolveUser, deps.apiKeys),
+      now: deps.now,
+    }),
   );
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));

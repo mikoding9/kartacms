@@ -14,7 +14,7 @@ const target = `http://127.0.0.1:${process.env.KARTA_PORT ?? 3000}`;
  * serves it): /m or /m/… (D-073), and /explore or /explore/… (D-122).
  */
 export const isViewerPath = (path: string) =>
-  (/^\/m(\/|$)/.test(path) || isExplorePath(path)) && !/\/[^/]*\.[^/]*$/.test(path);
+  (/^\/(m|preview)(\/|$)/.test(path) || isExplorePath(path)) && !/\/[^/]*\.[^/]*$/.test(path);
 
 /**
  * Serves viewer.html for /m/* and /explore* on the Vite dev and preview

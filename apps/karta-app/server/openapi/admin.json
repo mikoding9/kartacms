@@ -14280,6 +14280,280 @@
         ]
       }
     },
+    "/map-drafts/{id}/camera": {
+      "post": {
+        "operationId": "sendMapDraftCamera",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Show previews where the editor looks",
+        "description": "Passed on to open previews of the caller's own draft (D-207); it is not kept.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The draft's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "view": {
+                    "type": "object",
+                    "properties": {
+                      "center": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": -180,
+                            "maximum": 180
+                          },
+                          {
+                            "type": "number",
+                            "minimum": -85.06,
+                            "maximum": 85.06
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "zoom": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 24
+                      },
+                      "bearing": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "pitch": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 85
+                      }
+                    },
+                    "required": [
+                      "center",
+                      "zoom",
+                      "bearing",
+                      "pitch"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "view"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Passed on."
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/map-drafts/{id}/events": {
+      "get": {
+        "operationId": "streamMapDraft",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Stream a draft's versions",
+        "description": "Server-sent events (`text/event-stream`, D-207). `event: draft` has the draft's `version`, at the start and after every change; read the style again then. `event: camera` is where its editor looks, while they share it. `event: gone`: the draft was deleted or the caller may no longer edit its map. `event: ping` comes every 25 seconds. The server ends a stream after 15 minutes; browsers connect again.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The draft's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event stream; it stays open.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/map-drafts/{id}/style.json": {
+      "get": {
+        "operationId": "getMapDraftStyle",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Get the style of a draft",
+        "description": "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The draft's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A MapLibre style.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/maps": {
       "get": {
         "operationId": "listMaps",
@@ -15274,6 +15548,698 @@
           },
           {
             "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/maps/{id}/draft": {
+      "get": {
+        "operationId": "getMapDraft",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Get one's own draft of a map",
+        "description": "What the caller changed in the editor and has not saved (D-207). For whoever may edit the map; not for API keys.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft, or null when there is none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "draft": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "mapId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "baseRevision": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "doc": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "slug": {
+                                      "type": "string",
+                                      "maxLength": 20000
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "maxLength": 20000
+                                    },
+                                    "description": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 20000
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "keywords": {
+                                      "maxItems": 200,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 20000
+                                      }
+                                    },
+                                    "basemapId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "noBasemap": {
+                                      "type": "boolean"
+                                    },
+                                    "view": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "center": {
+                                              "type": "array",
+                                              "prefixItems": [
+                                                {
+                                                  "type": "number",
+                                                  "minimum": -180,
+                                                  "maximum": 180
+                                                },
+                                                {
+                                                  "type": "number",
+                                                  "minimum": -85.06,
+                                                  "maximum": 85.06
+                                                }
+                                              ],
+                                              "items": false,
+                                              "minItems": 2,
+                                              "maxItems": 2
+                                            },
+                                            "zoom": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 24
+                                            },
+                                            "bearing": {
+                                              "type": "number",
+                                              "minimum": -180,
+                                              "maximum": 180
+                                            },
+                                            "pitch": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 85
+                                            }
+                                          },
+                                          "required": [
+                                            "center",
+                                            "zoom",
+                                            "bearing",
+                                            "pitch"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "layers": {
+                                      "maxItems": 100,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "layerId": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          },
+                                          "styleId": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 100
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "visible": {
+                                            "type": "boolean"
+                                          },
+                                          "opacity": {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 1
+                                          },
+                                          "groupId": {
+                                            "description": "One of `groups` (D-174); null or absent for none.",
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "format": "uuid"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "filter": {
+                                            "description": "The rows the map shows of the layer (D-175), a row rule; null or absent for all. For display only: who reads the map can still read the others.",
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "propertyNames": {
+                                                  "type": "string"
+                                                },
+                                                "additionalProperties": {},
+                                                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "layerId",
+                                          "styleId",
+                                          "visible",
+                                          "opacity"
+                                        ]
+                                      }
+                                    },
+                                    "groups": {
+                                      "maxItems": 200,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "format": "uuid"
+                                          },
+                                          "title": {
+                                            "type": "string",
+                                            "maxLength": 20000
+                                          },
+                                          "folded": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "title",
+                                          "folded"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "slug",
+                                    "title",
+                                    "description",
+                                    "keywords",
+                                    "basemapId",
+                                    "noBasemap",
+                                    "view",
+                                    "layers",
+                                    "groups"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "updatedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "mapId",
+                            "baseRevision",
+                            "version",
+                            "doc",
+                            "updatedAt"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "draft"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "putMapDraft",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Keep one's own draft of a map",
+        "description": "Replaces the caller's draft (D-207) and tells open previews. Visitors see nothing of it until the map is saved with `PUT /maps/{id}`. Drafts nobody touched for 30 days are deleted.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The version this one follows; null when there was no draft yet."
+                  },
+                  "baseRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The map's `revision` that the changes started from."
+                  },
+                  "doc": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "slug": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "description": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 20000
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "keywords": {
+                            "maxItems": 200,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 20000
+                            }
+                          },
+                          "basemapId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "noBasemap": {
+                            "type": "boolean"
+                          },
+                          "view": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "center": {
+                                    "type": "array",
+                                    "prefixItems": [
+                                      {
+                                        "type": "number",
+                                        "minimum": -180,
+                                        "maximum": 180
+                                      },
+                                      {
+                                        "type": "number",
+                                        "minimum": -85.06,
+                                        "maximum": 85.06
+                                      }
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
+                                  },
+                                  "zoom": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 24
+                                  },
+                                  "bearing": {
+                                    "type": "number",
+                                    "minimum": -180,
+                                    "maximum": 180
+                                  },
+                                  "pitch": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 85
+                                  }
+                                },
+                                "required": [
+                                  "center",
+                                  "zoom",
+                                  "bearing",
+                                  "pitch"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "layers": {
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "layerId": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                "styleId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "visible": {
+                                  "type": "boolean"
+                                },
+                                "opacity": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "groupId": {
+                                  "description": "One of `groups` (D-174); null or absent for none.",
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "filter": {
+                                  "description": "The rows the map shows of the layer (D-175), a row rule; null or absent for all. For display only: who reads the map can still read the others.",
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {},
+                                      "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "layerId",
+                                "styleId",
+                                "visible",
+                                "opacity"
+                              ]
+                            }
+                          },
+                          "groups": {
+                            "maxItems": 200,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "maxLength": 20000
+                                },
+                                "folded": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "title",
+                                "folded"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "slug",
+                          "title",
+                          "description",
+                          "keywords",
+                          "basemapId",
+                          "noBasemap",
+                          "view",
+                          "layers",
+                          "groups"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The map as the editor has it; null when nothing is unsaved any more."
+                  }
+                },
+                "required": [
+                  "version",
+                  "baseRevision",
+                  "doc"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version",
+                    "updatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`draft_changed`: `version` is not the draft's: it was changed in another tab or browser.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
           }
         ]
       }

@@ -57,6 +57,7 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 | `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, visibility (public, private; private by default; a public map's layers are readable through it, D-071), opened_layer_ids (the layers a public map reads whole for everyone though they aren't public, D-170; empty while private), view (centre, zoom, bearing, pitch; empty: fit to the layers), groups (the titles of its layer groups, D-174), revision (for whole-map saves, D-069) |
 | `map_layers` | map_id → maps, layer_id → layers (a layer at most once per map), style_id → styles (empty: the layer's default), position, visible, opacity (D-068), group_id (which of the map's groups it is in, D-174), filter (a rule for the rows this map shows, D-175) |
 | `map_teams` | map_id → maps, team_id → teams (once per map), grants (an admin made it, so only admins change the map), granted_layer_ids (the layers the team reads whole through the map (D-168); empty for an owner's share), created_by → users, created_at (D-133) |
+| `map_drafts` | id (in the preview's address), map_id → maps, user_id → users (one per map and person), base_revision (the map's revision it started from), doc (the unsaved map; null when nothing is unsaved), version (a write names the one it follows), created_at, updated_at. Never in the catalog; deleted after 30 days without a change (D-207) |
 | `basemaps` | id, name, type (vector style, raster tiles), url, attribution, is_default |
 
 - A map is a first-class entity with an owner, like a project, and is what people share.
@@ -119,6 +120,8 @@ erDiagram
   teams ||--o{ permissions : "is given"
   teams ||--o{ map_teams : "is shared maps through"
   maps ||--o{ map_teams : "is shared through"
+  maps ||--o{ map_drafts : "has unsaved changes in"
+  users ||--o{ map_drafts : "is changing maps in"
   teams ||--o{ uploads : "owns"
   layers ||--o{ permissions : "is protected by"
   users ||--o{ api_keys : "owns"

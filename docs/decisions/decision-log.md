@@ -2074,6 +2074,8 @@ Reason: what happens on a click is as much a part of a map as its colours.
 - **One draft per map and person,** saved about half a second after a change. Visitors see nothing until Save, which checks the revision as before.
 - **`/preview/<draft>`** is the viewer with that draft, for whoever is signed in and may edit the map. Tiles are read with that person's own rights, so it is no way around sharing.
 - **Server-sent events** tell the page that the draft has a new version, through a NOTIFY that names only the draft and its version, so it works with several replicas. The page then fetches the draft; after a break it fetches the latest, so nothing is missed.
+- **Going on with an old draft:** the editor asks. If someone saved the map since, it says that saving replaces their version, and then does so: the author has been told, and would lose their own work otherwise.
+- **The editor can lead the preview** ("Preview follows my view"): where it looks is passed on and not kept.
 - **Drafts are on `/api` only,** never in the catalog or on the tile path. Those untouched for 30 days are deleted.
 
 Reason: the author sees the finished map at its real size, on a second screen or a phone, while working on it, and a closed tab loses nothing.

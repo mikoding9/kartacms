@@ -83,6 +83,10 @@ export interface JobEventSource {
 export interface JobEventHubOptions {
   /** Direct connection for LISTEN; without one the hub stays silent (tests, the tiles role). */
   listenUrl?: string | undefined;
+  /** Other channels to hear on the same connection: channel → what takes its payloads. */
+  also?: Record<string, (payload: string | undefined) => void> | undefined;
+  /** Called when the connection is back after a break, in which messages were lost. */
+  onReconnect?: (() => void) | undefined;
   log?: ((message: string) => void) | undefined;
 }
 
@@ -164,7 +168,10 @@ export class JobEventHub implements JobEventSource {
       this.scheduleReconnect();
     };
     client.on("notification", (msg) => {
-      if (msg.channel !== JOBS_CHANNEL) return;
+      if (msg.channel !== JOBS_CHANNEL) {
+        this.options.also?.[msg.channel]?.(msg.payload);
+        return;
+      }
       const event = parseJobEvent(msg.payload);
       if (event) this.publish(event);
     });
@@ -172,7 +179,9 @@ export class JobEventHub implements JobEventSource {
     client.on("end", () => lost("connection ended"));
     try {
       await client.connect();
-      await client.query(`listen ${JOBS_CHANNEL}`);
+      for (const channel of [JOBS_CHANNEL, ...Object.keys(this.options.also ?? {})]) {
+        await client.query(`listen ${channel}`);
+      }
     } catch (e) {
       await client.end().catch(() => {});
       throw e;
@@ -187,6 +196,7 @@ export class JobEventHub implements JobEventSource {
       try {
         await this.connect();
         this.log("Job events listener reconnected.");
+        this.options.onReconnect?.();
       } catch {
         this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, 30_000);
         this.scheduleReconnect();

@@ -621,7 +621,7 @@ describe("MapEditorPage", () => {
     expect(within(dialog).getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 
-  it("asks before leaving with unsaved changes", async () => {
+  it("asks before leaving while changes are not on the server", async () => {
     // The guard compares links with the browser's address, which the memory router does not set.
     window.history.replaceState(null, "", "/maps/m1");
     const { current } = renderEditor();
@@ -630,11 +630,84 @@ describe("MapEditorPage", () => {
     expect(rows()).toEqual(["Roads"]);
     await userEvent.click(screen.getByRole("link", { name: "Maps" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
-    expect(within(dialog).getByText(/The map has unsaved changes/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/not kept yet/)).toBeInTheDocument();
     expect(current()).toBe("/maps/m1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
     expect(current()).toBe("/maps");
     window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps the draft on the server, so leaving asks nothing (D-207)", async () => {
+    window.history.replaceState(null, "", "/maps/m1");
+    const { current, calls } = renderEditor({
+      "GET /api/maps/m1/draft": { body: { draft: null } },
+      "PUT /api/maps/m1/draft": { body: { id: "d1", version: 1 } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Parks" }));
+    await waitFor(
+      () =>
+        expect(calls.some((c) => c.path === "/api/maps/m1/draft" && c.method === "PUT")).toBe(true),
+      { timeout: 2000 },
+    );
+    await screen.findByTitle(/Kept for you/);
+    await userEvent.click(screen.getByRole("link", { name: "Maps" }));
+    expect(current()).toBe("/maps");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("offers changes from before; starting from the saved map can be undone", async () => {
+    const { layers, groups } = makeMap();
+    const doc = {
+      title: "Left here",
+      slug: "city",
+      description: "",
+      keywords: [],
+      basemapId: null,
+      noBasemap: false,
+      view: null,
+      layers: layers.map(({ layerId, styleId, visible, opacity, groupId, filter }) => ({
+        layerId,
+        styleId,
+        visible,
+        opacity,
+        groupId,
+        filter,
+      })),
+      groups,
+    };
+    const draft = { id: "d1", version: 2, baseRevision: 2, doc, updatedAt: "2026-12-24T10:00:00Z" };
+    renderEditor({
+      "GET /api/maps/m1/draft": { body: { draft } },
+      "PUT /api/maps/m1/draft": { body: { id: "d1", version: 3 } },
+    });
+    const dialog = await screen.findByRole("alertdialog", { name: "Go on with your changes?" });
+    expect(dialog).toHaveTextContent("your version replaces theirs");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start from the saved map" }));
+    const heading = () => screen.getByRole("heading", { level: 1 });
+    await waitFor(() => expect(heading()).toHaveTextContent("City"));
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(heading()).toHaveTextContent("Left here");
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("opens the preview in a new tab", async () => {
+    const tab = { location: { href: "" }, close: vi.fn() };
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => tab),
+    );
+    renderEditor({
+      "GET /api/maps/m1/draft": { body: { draft: null } },
+      "PUT /api/maps/m1/draft": { body: { id: "d1", version: 1 } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(tab.location.href).toBe("/preview/d1"));
+    expect(await screen.findByRole("button", { name: "Preview follows my view" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 
   it("opens Share, and a visibility change keeps the draft", async () => {

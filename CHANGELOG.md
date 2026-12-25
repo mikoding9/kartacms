@@ -6,6 +6,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **A live preview of a map** (D-207): Preview in the map editor opens the visitor's page in a new tab, also on another screen or a phone, and it follows every change within a second. It is for signed-in people who may edit the map.
+- **Unsaved map changes are kept** (D-207): close the tab, and the editor offers to go on where you were. Visitors still see nothing until you save.
+
 ### Changed
 
 - **A new map editor** (D-202): the map fills the screen, and round buttons at the right open floating drawers for layers, basemap, view and details. New are undo and redo, zoom, scale and coordinates, and a click that says which layer and feature is there.

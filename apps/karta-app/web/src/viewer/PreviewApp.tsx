@@ -1,0 +1,221 @@
+/**
+ * /preview/<draft> (D-207): the visitor's page, drawn from a draft that someone
+ * is editing, and following it. It is the viewer itself with another style, so it
+ * shows what visitors will get. For those who are signed in and may edit the
+ * map; tiles are read with their own rights.
+ */
+import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LuEye, LuX } from "react-icons/lu";
+import { openDraftStream } from "./draftStream.ts";
+import { type DraftNote, fetchDraftStyle, readDraftNote, readViewerMeta } from "./style.ts";
+import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
+import { ViewerMap } from "./ViewerApp.tsx";
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "signed-out" }
+  | { kind: "gone" }
+  | { kind: "failed"; message: string }
+  | { kind: "ready"; style: StyleSpecification };
+
+const RETRY_MS = 5000;
+
+export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeof fetch }) {
+  const fetchImpl = useMemo<typeof fetch>(
+    () => fetchProp ?? ((input, init) => fetch(input, init)),
+    [fetchProp],
+  );
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [connected, setConnected] = useState(true);
+  const token = useRef<MapTokenSource | null>(null);
+  const map = useRef<MapLibreMap | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+    let busy = false;
+    let again = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stream = () => {};
+    const end = (kind: "signed-out" | "gone") => {
+      if (stopped) return;
+      stream();
+      setPhase({ kind });
+    };
+    const source = startMapToken(null, {
+      fetch: fetchImpl,
+      onRejected: () => end("signed-out"),
+    });
+    token.current = source;
+
+    /** Reads the style; a change that comes meanwhile is read right after it. */
+    const load = async () => {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      clearTimeout(retry);
+      do {
+        again = false;
+        const result = await fetchDraftStyle(id, fetchImpl);
+        if (stopped) return;
+        if (result.kind === "ok") setPhase({ kind: "ready", style: result.style });
+        else if (result.kind !== "failed") end(result.kind);
+        else {
+          // What is drawn already stays.
+          const { message } = result;
+          setPhase((now) => (now.kind === "ready" ? now : { kind: "failed", message }));
+          retry = setTimeout(() => void load(), RETRY_MS);
+        }
+      } while (again);
+      busy = false;
+    };
+
+    source.ready.then(
+      () => {
+        if (stopped) return;
+        void load();
+        let first = true;
+        stream = openDraftStream(id, {
+          onVersion: () => {
+            // The first says what `load` is just reading, unless it changed in between.
+            if (first && busy) again = true;
+            else void load();
+            first = false;
+          },
+          onCamera: (view) => map.current?.easeTo({ ...view, duration: 400 }),
+          onGone: () => void load(),
+          onConnected: setConnected,
+        });
+      },
+      (error: unknown) => {
+        if (stopped) return;
+        if (error instanceof KeyRejectedError) end("signed-out");
+        else setPhase({ kind: "failed", message: "The preview could not be opened." });
+      },
+    );
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      stream();
+      source.stop();
+      token.current = null;
+    };
+  }, [id, fetchImpl]);
+
+  const style = phase.kind === "ready" ? phase.style : null;
+  const meta = useMemo(() => (style ? readViewerMeta(style) : null), [style]);
+  const note = useMemo(() => (style ? readDraftNote(style) : null), [style]);
+  useEffect(() => {
+    document.title = meta ? `Preview: ${meta.title}` : "Preview";
+  }, [meta]);
+  const getToken = useCallback(() => token.current?.current(), []);
+  const refreshToken = useCallback(() => token.current?.refresh(), []);
+  const onMap = useCallback((next: MapLibreMap | null) => {
+    map.current = next;
+  }, []);
+
+  if (style && meta) {
+    return (
+      <>
+        <ViewerMap
+          style={style}
+          meta={meta}
+          embed={false}
+          fetchImpl={fetchImpl}
+          getToken={getToken}
+          refreshToken={refreshToken}
+          onMap={onMap}
+        />
+        {note && <PreviewNote note={note} connected={connected} />}
+      </>
+    );
+  }
+  return (
+    <main className="flex h-full items-center justify-center p-6 text-neutral-900">
+      <div role="status" className="max-w-md text-center text-sm text-neutral-600">
+        {phase.kind === "loading" && <p>Loading preview…</p>}
+        {phase.kind === "failed" && <p>{phase.message}</p>}
+        {phase.kind === "gone" && (
+          <>
+            <h1 className="text-lg font-semibold text-neutral-900">
+              This preview is not available
+            </h1>
+            <p className="mt-2">
+              It may have been deleted, or you may not edit its map. Open it again from the map's
+              editor.
+            </p>
+          </>
+        )}
+        {phase.kind === "signed-out" && (
+          <>
+            <h1 className="text-lg font-semibold text-neutral-900">Sign in to see this preview</h1>
+            <p className="mt-2">
+              <a href="/" target="_blank" rel="noopener" className="text-link underline">
+                Sign in
+              </a>
+              , then reload this page.
+            </p>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+const pill =
+  "absolute bottom-2.5 left-2.5 z-20 rounded-lg border border-neutral-200 bg-surface text-xs text-neutral-700 shadow-md";
+
+/** Says that this is no published page, and what visitors wouldn't see of it. */
+function PreviewNote({ note, connected }: { note: DraftNote; connected: boolean }) {
+  const [open, setOpen] = useState(true);
+  const state = !connected ? "Reconnecting…" : note.unsaved ? "Not saved yet" : "As saved";
+  const details = [
+    ...(note.closed.length > 0 ? [`Visitors don't see ${note.closed.join(", ")}.`] : []),
+    ...(note.hidden > 0
+      ? [
+          note.hidden === 1
+            ? "One layer is left out: you can't read it."
+            : `${note.hidden} layers are left out: you can't read them.`,
+        ]
+      : []),
+  ];
+  if (!open) {
+    return (
+      <button
+        type="button"
+        aria-label="About this preview"
+        title="About this preview"
+        onClick={() => setOpen(true)}
+        className={`${pill} p-1.5`}
+      >
+        <LuEye className="size-4" aria-hidden />
+      </button>
+    );
+  }
+  return (
+    <aside aria-label="Preview" className={`${pill} max-w-72 px-2.5 py-1.5`}>
+      <div className="flex items-center gap-1.5">
+        <LuEye className="size-3.5 shrink-0" aria-hidden />
+        <p role="status">
+          <strong className="font-semibold">Preview</strong> · {state}
+        </p>
+        <button
+          type="button"
+          aria-label="Hide this note"
+          title="Hide this note"
+          onClick={() => setOpen(false)}
+          className="-mr-1 rounded p-0.5 hover:bg-neutral-100"
+        >
+          <LuX className="size-3.5" aria-hidden />
+        </button>
+      </div>
+      {details.map((line) => (
+        <p key={line} className="mt-1">
+          {line}
+        </p>
+      ))}
+    </aside>
+  );
+}

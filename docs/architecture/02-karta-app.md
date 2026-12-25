@@ -50,6 +50,7 @@ Three prefixes, then the SPA fallback mounted last on `/*` (D-053).
 `src/spa.ts` serves the built web package, mounted last on `/*`.
 
 - `GET /m/<slug>` (no file extension) answers `viewer.html`, the shared map viewer. `/m` and `/m/` alone answer it with status 404; the viewer shows its "not available" page.
+- `GET /preview/<draft>` answers `viewer.html` too (D-207), but may not be shown in a frame and is `noindex`.
 - Every other client route answers `index.html`, the admin SPA.
 - Both pages are `Cache-Control: no-cache`. Hashed files under `/assets/` are cached for a year. A missing file is a 404, never HTML.
 - **Content Security Policy** (D-182, `src/csp.ts`), the same for both pages but for framing. There is no setting for it; a reverse proxy can add a stricter one, and the browser then applies both.
@@ -488,6 +489,7 @@ Four lists page, sort and filter on the server. Common parameters: `limit` 1 to 
 
 - **Audit trail**: a middleware on `/api`, after the session check, records each successful POST, PUT, PATCH and DELETE in `karta.audit_events` (actor and email, action, item type, id, title, route pattern, status, details). The item and action come from the matched route; the id and title from the response or a lookup, never secrets. A handler sets `c.set("audit", {...})` to add detail or `false` to leave a request out. Deleting a team records who was in it. What single sign-on changes, an account made or a role or teams, is recorded with the actor "Single sign-on" and `via: "single_sign_on"`. Best effort: written after the change, and a failed write is logged, never returned. Sign-ins come from better-auth's session hook.
 - **Job events**: the `jobs_notify_change` trigger sends `karta_jobs` notifications (`id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`). The hub (`src/jobs/events.ts`) holds one LISTEN connection per `api` replica, reconnecting with backoff, adds `routine` (the same rule as the list's), and fans them out. `GET /api/events` is a server-sent event stream: `event: job` (admins every job, publishers their own and those of layers they manage, others their own; asked again before each send, so a lost role, team or session counts at once), `event: ping` every 25 s, `retry: 5000`; a stream ends after 15 minutes or when its replica stops, a slow client keeps at most 500 pending events. No replay.
+- **Map drafts** (D-207, `src/maps/drafts.ts`, `src/routes/map-drafts.ts`): `GET` and `PUT /api/maps/:id/draft` are one's own draft. `GET /api/map-drafts/:id/style.json` gives the style of any draft whose map the caller may edit, built by the same code as `/pub/maps/:slug/style.json` (`src/styles/map-style.ts`), with the caller's own rights to layers. `GET /api/map-drafts/:id/events` is a server-sent event stream: a write sends `karta_drafts` with the draft's id and version, heard on the connection of the job events, and the stream then reads the version, and the right to it, from the database; it does so at each ping too, and after a lost connection. The background role deletes drafts untouched for 30 days.
 - **`GET /api/stats`**: counts of layers (those the caller reads), maps and styles; for admins also users, storage bytes (uploads, current builds, exports) and jobs running or failed in the last 24 hours, `null` for others.
 - **`/api/jobs?mine=true`** narrows the list to the jobs the caller started.
 
@@ -564,7 +566,7 @@ What they send and how to check it is in [`webhooks.md`](../webhooks.md). The co
 | Style routes (`/ogc`: styles shaped like OGC API Styles) and delivery routes (`/pub`: assembled map styles, sprites, glyphs) | Style service | Assembles each map's style on top of its basemap from stored styles; serves sprites and glyphs |
 | File redirect and proxy routes (`/pub`) | Tile engine | Checks permission and redirects to a fresh pre-signed URL; proxies remote layers when switched on |
 | File and job routes (`/api`: uploads, job status) | Job service | Records jobs, enqueues work including purges, signs upload URLs |
-| SPA fallback (`/*`, mounted last) | | Serves the admin SPA, and the shared map viewer on `/m/*` |
+| SPA fallback (`/*`, mounted last) | | Serves the admin SPA, the shared map viewer on `/m/*` and the preview of a draft on `/preview/*` |
 
 The CMS item API and OGC Features are two URL shapes over the same data service.
 

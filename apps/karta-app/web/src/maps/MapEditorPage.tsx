@@ -11,8 +11,10 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  LuEye,
   LuInfo,
   LuLayers,
+  LuLocateFixed,
   LuMap,
   LuRedo2,
   LuSave,
@@ -60,6 +62,8 @@ import { type DrawerDef, EditorDrawer, EditorRail, GLASS } from "./editor/Editor
 import { LayerStyles } from "./editor/LayerStyles.tsx";
 import { MapReadout } from "./editor/MapReadout.tsx";
 import { useDraftHistory } from "./editor/useDraftHistory.ts";
+import { useServerDraft } from "./editor/useServerDraft.ts";
+import { useSharedCamera } from "./editor/useSharedCamera.ts";
 import { layersOf } from "./items.ts";
 import { drawnFilter } from "./layerFilter.ts";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
@@ -112,6 +116,8 @@ function refusedFilter(error: unknown, layers: readonly MapLayerInput[]): Refuse
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
 
 type DrawerId = "layers" | "basemap" | "view" | "details";
+
+const FULL = { dateStyle: "medium", timeStyle: "short" } as const;
 
 /** On a phone the drawers cover most of the map, so it starts without one. */
 const isNarrow = () => window.matchMedia?.("(max-width: 47.99rem)").matches ?? false;
@@ -218,10 +224,37 @@ function MapEditor({
   const [reloading, setReloading] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const kept = useServerDraft({
+    mapId: initial.id,
+    enabled: !readOnly,
+    revision: saved.revision,
+    draft,
+    saved: savedDraft,
+  });
+  // What the server keeps is offered again next time (D-207).
   const { dialog: guardDialog } = useUnsavedChangesGuard(
-    dirty,
-    "The map has unsaved changes. They are lost if you leave.",
+    dirty && kept.state !== "kept",
+    "The latest changes are not kept yet. They are lost if you leave.",
   );
+  const [previewing, setPreviewing] = useState(false);
+  const [following, setFollowing] = useState(false);
+
+  /** Opens the visitor's page of the draft in a tab of its own, which then follows it. */
+  async function openPreview() {
+    // At once, or the browser takes it for a pop-up nobody asked for.
+    const tab = window.open("", "_blank");
+    setPreviewing(true);
+    try {
+      const address = `/preview/${await kept.open()}`;
+      if (tab) tab.location.href = address;
+      else toast.error("Your browser blocked the new tab.", "The preview could not be opened");
+    } catch (error) {
+      tab?.close();
+      toast.error(mapMessage(error), "The preview could not be opened");
+    } finally {
+      setPreviewing(false);
+    }
+  }
 
   const [stylesById, setStylesById] = useState<Record<string, Style[]>>({});
   const onStyles = useCallback(
@@ -241,6 +274,7 @@ function MapEditor({
   );
   const [canvasMap, setCanvasMap] = useState<MapLibreMap | null>(null);
   const getImage = useMapImages(canvasMap);
+  useSharedCamera(canvasMap, following ? kept.id : null);
 
   const infoById = useMemo(() => {
     const info = new Map<string, LayerInfo>();
@@ -550,7 +584,18 @@ function MapEditor({
               {draft.title || "Untitled map"}
             </h1>
             {saved.visibility === "public" && <Badge tone="green">Public</Badge>}
-            {dirty && <Badge tone="amber">Unsaved changes</Badge>}
+            {dirty && (
+              <Badge
+                tone={kept.state === "failed" ? "red" : "amber"}
+                title={
+                  kept.state === "failed"
+                    ? "They could not be kept on the server. It is tried again; don't close this tab."
+                    : "Kept for you. Visitors see them once you save."
+                }
+              >
+                {kept.state === "failed" ? "Changes not kept" : "Unsaved changes"}
+              </Badge>
+            )}
           </div>
           {readOnly && (
             <div className="mt-1 space-y-2 pb-1 text-sm text-neutral-600">
@@ -577,6 +622,21 @@ function MapEditor({
               <Alert tone="warning">
                 Visitors no longer see {layerNames(toRemove)}; remove{" "}
                 {toRemove.length === 1 ? "it" : "them"} to save.
+              </Alert>
+            </div>
+          )}
+          {kept.state === "elsewhere" && (
+            <div className="my-1">
+              <Alert tone="warning">
+                You changed this map in another tab or browser. Changes made here are not kept until
+                you decide.{" "}
+                <button
+                  type="button"
+                  className="font-medium text-link underline"
+                  onClick={kept.takeOver}
+                >
+                  Go on here
+                </button>
               </Alert>
             </div>
           )}
@@ -619,6 +679,25 @@ function MapEditor({
             >
               Discard
             </Button>
+            <Button
+              busy={previewing}
+              title="Open the visitor's page in a new tab. It follows your changes."
+              onClick={() => void openPreview()}
+            >
+              {!previewing && <LuEye className="size-4" aria-hidden />}
+              Preview
+            </Button>
+            {kept.id && (
+              <IconButton
+                label="Preview follows my view"
+                tooltipSide="bottom"
+                aria-pressed={following}
+                className={following ? "bg-primary-50 text-primary-700" : undefined}
+                onClick={() => setFollowing((value) => !value)}
+              >
+                <LuLocateFixed className="size-4" aria-hidden />
+              </IconButton>
+            )}
             {(canAdminister || ownMap) && (
               <Button onClick={() => setSharing(true)}>
                 <LuShare2 className="size-4" aria-hidden />
@@ -702,6 +781,37 @@ function MapEditor({
       )}
 
       <ConfirmDialog
+        open={kept.offer !== null}
+        // Closing it any other way starts from the saved map; undo brings the changes back.
+        onOpenChange={(open) => {
+          if (open || !kept.offer) return;
+          const { draft: before } = kept.offer;
+          history.change(() => before);
+          history.change((current) => (current === before ? savedDraft : current));
+          kept.settle();
+        }}
+        title="Go on with your changes?"
+        confirmLabel="Go on"
+        cancelLabel="Start from the saved map"
+        onConfirm={() => {
+          const before = kept.offer?.draft;
+          if (before) history.change(() => before);
+          kept.settle();
+        }}
+      >
+        <p>
+          You changed this map on{" "}
+          {kept.offer && new Date(kept.offer.updatedAt).toLocaleString(undefined, FULL)} and didn't
+          save it.
+        </p>
+        {kept.offer?.outdated && (
+          <p className="mt-2">
+            Someone saved the map since you began. If you go on and save, your version replaces
+            theirs.
+          </p>
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
         open={grants !== null}
         onOpenChange={(open) => !open && !saving && setGrants(null)}
         title="Let these teams read the layers?"
@@ -748,13 +858,13 @@ function MapEditor({
       >
         {conflict === "deleted" ? (
           <p>
-            A layer, style or basemap on this map was deleted meanwhile. Reload the map (your
-            changes are lost), or keep editing and remove or change what was deleted.
+            A layer, style or basemap on this map was deleted meanwhile. Reload the map, or keep
+            editing and remove or change what was deleted.
           </p>
         ) : (
           <p>
-            Someone else saved this map. Reload it (your changes are lost) or keep editing. Your
-            changes cannot be saved over theirs.
+            Reload it to see their version. Your changes stay yours: after reloading you can go on
+            with them, and then save them over theirs.
           </p>
         )}
       </ConfirmDialog>
