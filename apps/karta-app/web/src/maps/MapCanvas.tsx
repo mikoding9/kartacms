@@ -488,7 +488,7 @@ export function MapCanvas({
   return (
     <section
       aria-label={`Map: ${title}`}
-      className="relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
+      className="map-editor-canvas relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
     >
       <div className="absolute inset-0">
         <div ref={containerRef} className="h-full w-full" />
