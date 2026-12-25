@@ -265,7 +265,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 ### Sidebar layout (after 0.1.0; D-141)
 
-- **Order** (Audit log added by D-145): Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Webhooks, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 14 items; publishers Maps, Layers, Files, Jobs, API keys and Account; others the same without Jobs. The logo leads to the dashboard (D-146). A section with no item for the user is hidden.
+- **Order** (Audit log added by D-145): Maps, Layers, **Files**, Jobs; **Assets** (Basemaps, Icons, Fonts); **Access** (**People**, API keys); **Settings** (Catalogue, Webhooks, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 14 items; publishers Maps, Layers, Files, Jobs, API keys and Account; others the same without Jobs. The logo leads to the dashboard (D-146). A section with no item for the user is hidden.
 - **Pages with tabs** (`PageTabs`, links with their own URLs, as on Layer detail):
   - **Files** (`/files` opens the first tab): Uploads (`/files/uploads`, publishers and admins), then Exports (`/files/exports`, everyone). Someone without the Uploads tab sees no tab row.
   - **People** (admins): Users (`/access/users`) and Teams (`/access/teams`).

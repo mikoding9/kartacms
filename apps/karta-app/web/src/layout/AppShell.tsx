@@ -90,14 +90,14 @@ const NAV: NavSection[] = [
     label: "Assets",
     needs: "administer",
     items: [
-      { label: "Icons", href: "/assets/icons", icon: LuShapes, isActive: under("/assets/icons") },
-      { label: "Fonts", href: "/assets/fonts", icon: LuType, isActive: under("/assets/fonts") },
       {
         label: "Basemaps",
         href: "/assets/basemaps",
         icon: LuGlobe,
         isActive: under("/assets/basemaps"),
       },
+      { label: "Icons", href: "/assets/icons", icon: LuShapes, isActive: under("/assets/icons") },
+      { label: "Fonts", href: "/assets/fonts", icon: LuType, isActive: under("/assets/fonts") },
     ],
   },
   {

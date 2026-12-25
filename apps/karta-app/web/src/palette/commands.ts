@@ -44,6 +44,13 @@ export const PAGES: PaletteItem[] = [
   },
   { id: "page:/jobs", group: "Pages", label: "Jobs", href: "/jobs", needs: "manage_layers" },
   {
+    id: "page:/assets/basemaps",
+    group: "Pages",
+    label: "Assets › Basemaps",
+    href: "/assets/basemaps",
+    needs: "administer",
+  },
+  {
     id: "page:/assets/icons",
     group: "Pages",
     label: "Assets › Icons",
@@ -57,13 +64,6 @@ export const PAGES: PaletteItem[] = [
     label: "Assets › Fonts",
     href: "/assets/fonts",
     keywords: "glyphs",
-    needs: "administer",
-  },
-  {
-    id: "page:/assets/basemaps",
-    group: "Pages",
-    label: "Assets › Basemaps",
-    href: "/assets/basemaps",
     needs: "administer",
   },
   {
