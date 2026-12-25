@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { MAX_MARKDOWN, markdownLine, showMarkdown } from "./markdown.ts";
 import { eased, isTangled, renderMarkdown } from "./markdownNodes.ts";
 
-function html(source: string): string {
+function html(source: string, breaks = false): string {
   const element = document.createElement("div");
-  const nodes = renderMarkdown(source);
+  const nodes = renderMarkdown(source, breaks);
   if (!nodes) throw new Error("shown as text");
   element.append(nodes);
   return element.innerHTML;
@@ -272,6 +272,28 @@ describe("showMarkdown", () => {
     expect(stopped.innerHTML).toBe("**a**");
     expect(long.children).toHaveLength(0);
     expect(tangled.textContent).toBe(">".repeat(500));
+  });
+});
+
+describe("a description (D-201)", () => {
+  it("keeps its line breaks", () => {
+    expect(html("a\nb")).toBe("<p>a\nb</p>");
+    expect(html("a\nb **c\nd**\n\n- e\n  f", true)).toBe(
+      "<p>a<br>b <strong>c<br>d</strong></p><ul><li><p>e<br>f</p></li></ul>",
+    );
+    expect(html("`a\nb`", true)).toBe("<p><code>a\nb</code></p>");
+  });
+
+  it("doesn't need the parser when it has no marks", async () => {
+    const plain = document.createElement("div");
+    showMarkdown(plain, "Every park - with 3 ponds.\nAsk (Mr. X), 10:30!", undefined, {
+      breaks: true,
+    });
+    const other = document.createElement("div");
+    showMarkdown(other, "- one", undefined, { breaks: true });
+    await waitFor(() => expect(other.querySelector("li")).not.toBeNull());
+    expect(plain).toHaveClass("karta-markdown-plain");
+    expect(plain.textContent).toBe("Every park - with 3 ponds.\nAsk (Mr. X), 10:30!");
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * Markdown fields (D-189), the light part: a line without marks for a table cell or a
+ * Markdown fields (D-189) and descriptions (D-201), the light part: a line without marks for a table cell or a
  * title, and `showMarkdown`, which loads the parser (markdownNodes.ts) only when a text
  * is about to be shown.
  */
@@ -11,6 +11,18 @@ let ready: Render | undefined;
 /** Longer texts are shown as they are. */
 export const MAX_MARKDOWN = 20_000;
 
+export interface MarkdownOptions {
+  /**
+   * For descriptions, which were plain text once: a line break stays one, where
+   * Markdown would join the lines.
+   */
+  breaks?: boolean;
+}
+
+/** What may be a mark or an address. A text without any looks the same undrawn. */
+const MAYBE_MARKED =
+  /[*_~`#<>|[\]\\&@]|^\s*(?:[-+=]|\d{1,9}[.)]\s)|^(?: {4}|\t)|https?:\/\/|www\./im;
+
 /**
  * Fills the element with the text, at first as it is, then drawn. `changed` is called
  * once it is drawn. Whatever goes wrong, the text stays. Answers how to stop: the
@@ -20,6 +32,7 @@ export function showMarkdown(
   element: HTMLElement,
   source: string,
   changed: () => void = () => {},
+  { breaks = false }: MarkdownOptions = {},
 ): () => void {
   let stopped = false;
   element.classList.add("karta-markdown", "karta-markdown-plain");
@@ -28,7 +41,7 @@ export function showMarkdown(
     if (stopped) return;
     let nodes: DocumentFragment | null;
     try {
-      nodes = render(source);
+      nodes = render(source, breaks);
     } catch {
       return;
     }
@@ -37,7 +50,8 @@ export function showMarkdown(
     element.replaceChildren(nodes);
     changed();
   };
-  if (source.trim() !== "" && source.length <= MAX_MARKDOWN) {
+  const plain = breaks && !MAYBE_MARKED.test(source);
+  if (!plain && source.trim() !== "" && source.length <= MAX_MARKDOWN) {
     if (ready) draw(ready);
     else {
       import("./markdownNodes.ts").then(

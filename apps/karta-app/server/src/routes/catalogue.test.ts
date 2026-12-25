@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AuthEnv } from "../auth/guard.js";
-import type { CatalogueLayerRow, CatalogueQuery } from "../catalogue/service.js";
+import type { CatalogueItem, CatalogueLayerRow, CatalogueQuery } from "../catalogue/service.js";
 import { CATALOGUE_DEFAULT, type CatalogueSetting } from "../catalogue/settings.js";
 import type { ThumbnailService } from "../catalogue/thumbnails.js";
 import { checkThumbnail } from "../catalogue/thumbnails.js";
@@ -42,6 +42,23 @@ const TREES: CatalogueLayerRow = {
   maps: [{ slug: "city", title: "City" }],
 };
 
+const CITY: CatalogueItem = {
+  id: "0b7e0c1e-3c54-4b0e-8f0e-0f5d3a1b2c3d",
+  type: "map",
+  slug: "city",
+  title: "City",
+  description: null,
+  keywords: [],
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  thumbnailUrl: null,
+  url: "/m/city",
+};
+/** A listed one and one that is not public. */
+const FEATURED = [
+  { type: "map" as const, id: CITY.id },
+  { type: "layer" as const, id: "0b7e0c1e-3c54-4b0e-8f0e-0f5d3a1b2c3e" },
+];
+
 let setting: CatalogueSetting;
 const searched: CatalogueQuery[] = [];
 
@@ -56,22 +73,12 @@ function pub() {
           searched.push(query);
           return {
             total: 1,
-            items: [
-              {
-                type: "map",
-                slug: "city",
-                title: "City",
-                description: null,
-                keywords: [],
-                updatedAt: "2026-12-01T00:00:00.000Z",
-                thumbnailUrl: null,
-                url: "/m/city",
-              },
-            ],
+            items: [CITY],
             keywords: [{ keyword: "Nature", count: 1 }],
             counts: { maps: 1, layers: 0 },
           };
         },
+        featured: async (refs) => refs.flatMap(({ id }) => (id === CITY.id ? [CITY] : [])),
         layer: async (slug) => (slug === "trees" ? TREES : undefined),
         thumbnailType: async (id) => (id === THUMB ? "image/png" : undefined),
       },
@@ -107,6 +114,22 @@ describe("GET /pub/catalogue (D-122)", () => {
     expect(list.look.logoUrl).toBe(`/pub/catalogue/images/${LOGO}`);
     setting = { ...setting, enabled: false };
     expect((await json(await get())).error).toBe("catalogue_off");
+  });
+
+  it("has the About text, links and featured items, but not on a search (D-200)", async () => {
+    const link = { label: "Contact", url: "mailto:gis@example.test" };
+    setting = { ...setting, about: "**Ours**", featured: FEATURED, headerLinks: [link] };
+    const front = await json(await pub().request("/pub/catalogue?sort=title&q="));
+    expectDocumented("searchCatalogue", 200, front);
+    const { id: _, ...city } = CITY;
+    expect(front).toMatchObject({ about: "**Ours**", featured: [city], items: [city] });
+    expect(front.look).toMatchObject({ headerLinks: [link], footerLinks: [], signIn: true });
+    expect(JSON.stringify(front)).not.toContain(CITY.id);
+    for (const search of ["q=park", "type=map", "keyword=x", "offset=24"]) {
+      const body = await json(await pub().request(`/pub/catalogue?${search}`));
+      expectDocumented("searchCatalogue", 200, body);
+      expect(body).toMatchObject({ about: null, featured: [], total: 1 });
+    }
   });
 
   it("answers 404 catalogue_off while off, before reading the query", async () => {
@@ -226,9 +249,10 @@ describe("/api/settings/catalogue (D-122)", () => {
         },
         catalogue: {
           publicCounts: async () => ({ maps: 2, layers: 3 }),
-          search: async () => ({
-            total: 0,
-            items: [],
+          featured: async (refs) => refs.flatMap(({ id }) => (id === CITY.id ? [CITY] : [])),
+          search: async ({ q }) => ({
+            total: 1,
+            items: q === "nothing" ? [] : [CITY],
             keywords: [],
             counts: { maps: 0, layers: 0 },
           }),
@@ -266,6 +290,7 @@ describe("/api/settings/catalogue (D-122)", () => {
     expect(before).toEqual({
       catalogue: CATALOGUE_DEFAULT,
       publicCounts: { maps: 2, layers: 3 },
+      featured: [],
     });
     const res = await call("PATCH", { enabled: true, title: "  Open data ", intro: "   " });
     const after = await json(res);
@@ -315,6 +340,55 @@ describe("/api/settings/catalogue (D-122)", () => {
     expect((await api(false).send("logo", PNG)).status).toBe(403);
   });
 
+  it("takes the About text, links and featured items (D-200)", async () => {
+    const { app, call } = api();
+    const change = {
+      about: "# Hello",
+      featured: FEATURED,
+      headerLinks: [{ label: " Home ", url: " https://city.example/a " }],
+      footerLinks: [{ label: "Mail", url: "mailto:gis@example.test" }],
+      signIn: false,
+    };
+    const res = await call("PATCH", change);
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expectDocumented("updateCatalogueSettings", 200, body);
+    expect(body.catalogue).toMatchObject({
+      ...change,
+      headerLinks: [{ label: "Home", url: "https://city.example/a" }],
+    });
+    // The private one stays in the setting, and isn't shown.
+    expect(body.featured).toEqual([CITY]);
+
+    const items = await app.request("/api/settings/catalogue/items?q=city");
+    const found = await json(items);
+    expectDocumented("previewCatalogueItems", 200, found);
+    expect(found.items).toEqual([CITY]);
+    const none = await app.request("/api/settings/catalogue/items?q=nothing");
+    expect((await json(none)).items).toEqual([]);
+    expect((await app.request("/api/settings/catalogue/items?limit=1")).status).toBe(400);
+  });
+
+  it("refuses addresses that aren't web or mail ones", async () => {
+    const { call } = api();
+    for (const url of [
+      "javascript:alert(1)",
+      "JavaScript://example.org/%0Aalert(1)",
+      " javascript:alert(1)",
+      "data:text/html,x",
+      "//evil.example",
+      "/admin",
+      "city.example",
+      "https:city.example",
+      "https://",
+      "https://a b",
+      "mailto:",
+    ]) {
+      const res = await call("PATCH", { footerLinks: [{ label: "x", url }] });
+      expect(res.status, url).toBe(400);
+    }
+  });
+
   it("refuses long text and unknown fields", async () => {
     const { call } = api();
     for (const body of [
@@ -327,6 +401,13 @@ describe("/api/settings/catalogue (D-122)", () => {
       { heroShade: 20 },
       { hero: "video" },
       { logo: "../../x.png" },
+      { about: "x".repeat(20_001) },
+      { featured: [FEATURED[0], FEATURED[0]] },
+      { featured: [{ type: "map", id: "city" }] },
+      { headerLinks: Array(4).fill({ label: "x", url: "https://city.example" }) },
+      { footerLinks: Array(9).fill({ label: "x", url: "https://city.example" }) },
+      { headerLinks: [{ label: " ", url: "https://city.example" }] },
+      { signIn: "no" },
       "x",
     ]) {
       const res = await call("PATCH", body);

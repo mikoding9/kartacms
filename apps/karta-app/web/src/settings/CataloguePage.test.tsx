@@ -44,15 +44,21 @@ const LOOK = {
   name: null,
   logo: null,
   logoDark: null,
-  hero: "painting",
+  hero: "painting" as const,
   heroImage: null,
   heroShade: 60,
   accent: null,
-} as const;
+  about: null,
+  featured: [] as CatalogueSettings["catalogue"]["featured"],
+  headerLinks: [],
+  footerLinks: [],
+  signIn: true,
+};
 
 const OFF: CatalogueSettings = {
   catalogue: { ...LOOK, enabled: false, title: null, intro: null },
   publicCounts: { maps: 3, layers: 1 },
+  featured: [],
 };
 
 /** A PATCH that applies the update to `state` and answers it. */
@@ -180,6 +186,99 @@ describe("CataloguePage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("can't be read as a picture");
     await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("takes links, with a full address (D-200)", async () => {
+    const { calls } = renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a link: At the top" }));
+    const address = screen.getByLabelText("At the top, link 1: address");
+    await userEvent.type(screen.getByLabelText("At the top, link 1: text"), "City");
+    await userEvent.type(address, "javascript:alert(1)");
+    expect(screen.queryByText(/Use a full address/)).toBeNull();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(await screen.findByText(/Use a full address/)).toBeInTheDocument();
+    expect(address).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    // Not in the preview either.
+    await userEvent.clear(address);
+    await userEvent.type(address, "https://city.example");
+    // An empty row is no link.
+    await userEvent.click(screen.getByRole("button", { name: "Add a link: At the bottom" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show “Sign in” at the top" }));
+    const link = { label: "City", url: "https://city.example" };
+    await waitFor(() =>
+      expect(shown.current?.look).toMatchObject({
+        headerLinks: [link],
+        footerLinks: [],
+        signIn: false,
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await findToast("Saved.")).toBeInTheDocument();
+    expect(patches(calls)).toEqual([{ headerLinks: [link], signIn: false }]);
+  });
+
+  it("features public maps and layers in an order (D-200)", async () => {
+    const item = (id: string, title: string, type: "map" | "layer") => ({
+      id,
+      type,
+      slug: id,
+      title,
+      description: null,
+      keywords: [],
+      updatedAt: "2026-12-20T10:00:00Z",
+      thumbnailUrl: null,
+      url: `/m/${id}`,
+    });
+    const parks = item("a", "Parks", "map");
+    const rivers = item("b", "Rivers", "layer");
+    const { calls } = renderPage(
+      { "GET /api/settings/catalogue/items": { body: { items: [parks, rivers] } } },
+      {
+        ...OFF,
+        catalogue: {
+          ...OFF.catalogue,
+          featured: [
+            { type: "map", id: "a" },
+            { type: "map", id: "gone" },
+          ],
+        },
+        featured: [parks],
+      },
+    );
+    const list = await screen.findByRole("list", { name: "Featured" });
+    expect(list).toHaveTextContent("A map that isn't public");
+    await userEvent.click(screen.getByRole("combobox", { name: "Add a public map or layer" }));
+    // Parks is in already.
+    const option = await screen.findByRole("option", { name: /Rivers/ });
+    expect(screen.queryByRole("option", { name: /Parks/ })).toBeNull();
+    await userEvent.click(option);
+    await userEvent.click(screen.getByRole("button", { name: "Remove A map that isn't public" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Rivers up" }));
+    await waitFor(() => expect(shown.current?.featured).toEqual([rivers, parks]));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(patches(calls)).toEqual([
+        {
+          featured: [
+            { type: "layer", id: "b" },
+            { type: "map", id: "a" },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it("takes an About text, which it can preview", async () => {
+    const { calls } = renderPage();
+    await userEvent.type(await screen.findByLabelText("Text"), "**Us**");
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = screen.getByRole("region", { name: "Preview of Text" });
+    await waitFor(() => expect(preview.querySelector("strong")).toHaveTextContent("Us"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patches(calls)).toEqual([{ about: "**Us**" }]));
+    expect(shown.current?.about).toBe("**Us**");
   });
 
   it("refuses a title over 100 characters before sending", async () => {

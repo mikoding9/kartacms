@@ -15,6 +15,9 @@ export const DEFAULT_LOOK: CatalogueLook = {
   heroUrl: null,
   heroShade: 60,
   accent: null,
+  headerLinks: [],
+  footerLinks: [],
+  signIn: true,
 };
 
 const LookContext = createContext<CatalogueLook | null>(DEFAULT_LOOK);

@@ -12,6 +12,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { type DescribedAttribute, describedAttributes } from "../registry/fields.js";
+import type { FeaturedRef } from "./settings.js";
 
 export type CatalogueItemType = "map" | "layer";
 export type CatalogueSort = "updated" | "title";
@@ -37,6 +38,8 @@ export interface CatalogueLayerInfo {
 }
 
 export interface CatalogueItem {
+  /** For the settings only; the public answers leave it out. */
+  id: string;
   type: CatalogueItemType;
   slug: string;
   title: string;
@@ -98,6 +101,8 @@ export interface SitemapEntry {
 
 export interface CatalogueService {
   search(query: CatalogueQuery): Promise<CatalogueResult>;
+  /** Those of the given maps and layers that are listed, in the given order (D-200). */
+  featured(refs: readonly FeaturedRef[]): Promise<CatalogueItem[]>;
   /** A public layer the catalogue lists, or undefined for a private or unknown one. */
   layer(slug: string): Promise<CatalogueLayerRow | undefined>;
   /** A public map's head-tag fields, whatever the catalogue setting. */
@@ -136,6 +141,21 @@ const LISTED_LAYER = sql`l.visibility = 'public' and (
   or (b.format = 'cog' and b.tiles_key is not null)
 )`;
 
+/** Every public map and layer that the catalogue lists. */
+const listedItems = () => sql`
+  select 'map'::text as type, m.id, m.slug, m.title, m.description, m.keywords,
+         m.updated_at, ${MAP_THUMBNAIL} as thumbnail_id,
+         null::text as kind, null::text as geometry_type, null::text as source_type
+  from ${schema.maps} m
+  where m.visibility = 'public'
+  union all
+  select 'layer'::text, l.id, l.slug, l.title, l.description, l.keywords,
+         l.updated_at, l.thumbnail_id,
+         l.kind::text, l.geometry_type, l.source_type::text
+  from ${schema.layers} l
+  left join ${schema.builds} b on b.id = l.current_build_id
+  where ${LISTED_LAYER}`;
+
 /**
  * A public map's thumbnail, unless the map holds a layer that is neither public
  * nor opened by it (D-170): the picture may show it. `m` is the map.
@@ -163,6 +183,31 @@ function extentOf(value: unknown): [number, number, number, number] | null {
   return [w as number, s as number, e as number, n as number];
 }
 
+function itemOf(r: Record<string, unknown>): CatalogueItem {
+  const itemType = r.type as CatalogueItemType;
+  const slug = String(r.slug);
+  return {
+    id: String(r.id),
+    type: itemType,
+    slug,
+    title: String(r.title),
+    description: (r.description as string | null) ?? null,
+    keywords: asStrings(r.keywords),
+    updatedAt: iso(r.updated_at),
+    thumbnailUrl: thumbnailUrl((r.thumbnail_id as string | null) ?? null),
+    url: itemUrl(itemType, slug),
+    ...(itemType === "layer"
+      ? {
+          layer: {
+            kind: r.kind as CatalogueLayerInfo["kind"],
+            geometryType: (r.geometry_type as string | null) ?? null,
+            sourceType: r.source_type as CatalogueLayerInfo["sourceType"],
+          },
+        }
+      : {}),
+  };
+}
+
 export function createCatalogueService(db: Db): CatalogueService {
   return {
     async search(query) {
@@ -180,18 +225,7 @@ export function createCatalogueService(db: Db): CatalogueService {
         counts: { maps: number; layers: number };
       }>(sql`
         with items as (
-          select 'map'::text as type, m.slug, m.title, m.description, m.keywords,
-                 m.updated_at, ${MAP_THUMBNAIL} as thumbnail_id,
-                 null::text as kind, null::text as geometry_type, null::text as source_type
-          from ${schema.maps} m
-          where m.visibility = 'public'
-          union all
-          select 'layer'::text, l.slug, l.title, l.description, l.keywords,
-                 l.updated_at, l.thumbnail_id,
-                 l.kind::text, l.geometry_type, l.source_type::text
-          from ${schema.layers} l
-          left join ${schema.builds} b on b.id = l.current_build_id
-          where ${LISTED_LAYER}
+          ${listedItems()}
         ),
         matched as (
           select * from items i
@@ -230,35 +264,27 @@ export function createCatalogueService(db: Db): CatalogueService {
           ), '[]'::json) as keywords
       `);
       const row = result.rows[0];
-      const items = (row?.items ?? []).map((r): CatalogueItem => {
-        const itemType = r.type as CatalogueItemType;
-        const slug = String(r.slug);
-        return {
-          type: itemType,
-          slug,
-          title: String(r.title),
-          description: (r.description as string | null) ?? null,
-          keywords: asStrings(r.keywords),
-          updatedAt: iso(r.updated_at),
-          thumbnailUrl: thumbnailUrl((r.thumbnail_id as string | null) ?? null),
-          url: itemUrl(itemType, slug),
-          ...(itemType === "layer"
-            ? {
-                layer: {
-                  kind: r.kind as CatalogueLayerInfo["kind"],
-                  geometryType: (r.geometry_type as string | null) ?? null,
-                  sourceType: r.source_type as CatalogueLayerInfo["sourceType"],
-                },
-              }
-            : {}),
-        };
-      });
+      const items = (row?.items ?? []).map(itemOf);
       return {
         total: row?.total ?? 0,
         items,
         keywords: row?.keywords ?? [],
         counts: row?.counts ?? { maps: 0, layers: 0 },
       };
+    },
+
+    async featured(refs) {
+      if (refs.length === 0) return [];
+      const wanted = sql.join(
+        refs.map(({ type, id }, at) => sql`(${type}::text, ${id}::uuid, ${at}::int)`),
+        sql`, `,
+      );
+      const result = await db.execute<Record<string, unknown>>(sql`
+        select i.* from (${listedItems()}) i
+        join (values ${wanted}) w (type, id, at) on w.type = i.type and w.id = i.id
+        order by w.at
+      `);
+      return result.rows.map(itemOf);
     },
 
     async layer(slug) {

@@ -17285,6 +17285,80 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "about": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "featured": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "map",
+                                  "layer"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id"
+                            ]
+                          }
+                        },
+                        "headerLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ]
+                          }
+                        },
+                        "footerLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ]
+                          }
+                        },
+                        "signIn": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -17297,7 +17371,12 @@
                         "hero",
                         "heroImage",
                         "heroShade",
-                        "accent"
+                        "accent",
+                        "about",
+                        "featured",
+                        "headerLinks",
+                        "footerLinks",
+                        "signIn"
                       ]
                     },
                     "publicCounts": {
@@ -17319,11 +17398,108 @@
                         "layers"
                       ],
                       "description": "How many public maps and layers the catalogue lists while on."
+                    },
+                    "featured": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "map",
+                              "layer"
+                            ]
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "keywords": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "thumbnailUrl": {
+                            "description": "`/pub/thumbnails/<id>`, relative to the app's URL; null when there is none.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The item's page, relative to the app's URL: `/m/<slug>` for a map, `/explore/layers/<slug>` for a layer."
+                          },
+                          "layer": {
+                            "description": "Layers only.",
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "vector",
+                                  "raster"
+                                ]
+                              },
+                              "geometryType": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceType": {
+                                "type": "string",
+                                "enum": [
+                                  "postgis_table",
+                                  "upload",
+                                  "remote"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "geometryType",
+                              "sourceType"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "slug",
+                          "title",
+                          "description",
+                          "keywords",
+                          "updatedAt",
+                          "thumbnailUrl",
+                          "url"
+                        ]
+                      },
+                      "description": "Those of `catalogue.featured` that are public, as the catalogue shows them."
                     }
                   },
                   "required": [
                     "catalogue",
-                    "publicCounts"
+                    "publicCounts",
+                    "featured"
                   ]
                 }
               }
@@ -17472,6 +17648,94 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "about": {
+                    "description": "Markdown under the list (D-200), at most 20000 characters. HTML in it is shown as text.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "featured": {
+                    "description": "Maps and layers above the list, in this order. One that isn't public isn't shown, and this never makes it public.",
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "map",
+                            "layer"
+                          ]
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "headerLinks": {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "url"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "footerLinks": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "url"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "signIn": {
+                    "description": "Whether the header has \"Sign in\". `/login` works either way.",
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -17557,6 +17821,80 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "about": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "featured": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "map",
+                                  "layer"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id"
+                            ]
+                          }
+                        },
+                        "headerLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ]
+                          }
+                        },
+                        "footerLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ]
+                          }
+                        },
+                        "signIn": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -17569,7 +17907,12 @@
                         "hero",
                         "heroImage",
                         "heroShade",
-                        "accent"
+                        "accent",
+                        "about",
+                        "featured",
+                        "headerLinks",
+                        "footerLinks",
+                        "signIn"
                       ]
                     },
                     "publicCounts": {
@@ -17591,11 +17934,108 @@
                         "layers"
                       ],
                       "description": "How many public maps and layers the catalogue lists while on."
+                    },
+                    "featured": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "map",
+                              "layer"
+                            ]
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "keywords": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "thumbnailUrl": {
+                            "description": "`/pub/thumbnails/<id>`, relative to the app's URL; null when there is none.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The item's page, relative to the app's URL: `/m/<slug>` for a map, `/explore/layers/<slug>` for a layer."
+                          },
+                          "layer": {
+                            "description": "Layers only.",
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "vector",
+                                  "raster"
+                                ]
+                              },
+                              "geometryType": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceType": {
+                                "type": "string",
+                                "enum": [
+                                  "postgis_table",
+                                  "upload",
+                                  "remote"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "geometryType",
+                              "sourceType"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "slug",
+                          "title",
+                          "description",
+                          "keywords",
+                          "updatedAt",
+                          "thumbnailUrl",
+                          "url"
+                        ]
+                      },
+                      "description": "Those of `catalogue.featured` that are public, as the catalogue shows them."
                     }
                   },
                   "required": [
                     "catalogue",
-                    "publicCounts"
+                    "publicCounts",
+                    "featured"
                   ]
                 }
               }
@@ -17908,8 +18348,20 @@
           "Settings"
         ],
         "summary": "What the catalogue would list first",
-        "description": "The latest public maps and layers, also while the catalogue is off.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The latest public maps and layers, or those that match `q`, also while the catalogue is off.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Words to find in the title, description or keywords.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The items.",
@@ -17927,7 +18379,96 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/CatalogueItem"
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "map",
+                              "layer"
+                            ]
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "keywords": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "thumbnailUrl": {
+                            "description": "`/pub/thumbnails/<id>`, relative to the app's URL; null when there is none.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The item's page, relative to the app's URL: `/m/<slug>` for a map, `/explore/layers/<slug>` for a layer."
+                          },
+                          "layer": {
+                            "description": "Layers only.",
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "vector",
+                                  "raster"
+                                ]
+                              },
+                              "geometryType": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceType": {
+                                "type": "string",
+                                "enum": [
+                                  "postgis_table",
+                                  "upload",
+                                  "remote"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "geometryType",
+                              "sourceType"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "slug",
+                          "title",
+                          "description",
+                          "keywords",
+                          "updatedAt",
+                          "thumbnailUrl",
+                          "url"
+                        ]
                       }
                     },
                     "keywords": {
@@ -17978,6 +18519,16 @@
                     "keywords",
                     "counts"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -23733,94 +24284,6 @@
           "usedBy"
         ],
         "description": "A background map: a MapLibre style URL or a raster tile URL template."
-      },
-      "CatalogueItem": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "map",
-              "layer"
-            ]
-          },
-          "slug": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "keywords": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "thumbnailUrl": {
-            "description": "`/pub/thumbnails/<id>`, relative to the app's URL; null when there is none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "url": {
-            "type": "string",
-            "description": "The item's page, relative to the app's URL: `/m/<slug>` for a map, `/explore/layers/<slug>` for a layer."
-          },
-          "layer": {
-            "description": "Layers only.",
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "vector",
-                  "raster"
-                ]
-              },
-              "geometryType": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sourceType": {
-                "type": "string",
-                "enum": [
-                  "postgis_table",
-                  "upload",
-                  "remote"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "geometryType",
-              "sourceType"
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "slug",
-          "title",
-          "description",
-          "keywords",
-          "updatedAt",
-          "thumbnailUrl",
-          "url"
-        ],
-        "description": "A public map or layer, as the catalogue lists it."
       },
       "Delivery": {
         "anyOf": [

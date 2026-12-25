@@ -8,6 +8,7 @@
  * visibility; search, a "show" filter and the sort live in the URL; grid or
  * list (kept per browser), the list with bulk delete; actions in a ⋯ menu.
  */
+
 import { Toggle } from "@base-ui/react/toggle";
 import { useState } from "react";
 import {
@@ -30,6 +31,7 @@ import { type ApiError, api } from "../api/client.ts";
 import type { KartaMap, Layer, MapSummary } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { markdownLine } from "../fields/markdown.ts";
 import { formatDate } from "../layers/shared.tsx";
 import { relativeTime } from "../notifications/format.ts";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
@@ -630,7 +632,9 @@ function MapCard({ map, actions }: { map: MapSummary; actions: MapActions }) {
           <SharingBadge map={map} />
         </div>
         {map.description && (
-          <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{map.description}</p>
+          <p className="mt-1 line-clamp-2 text-sm text-neutral-600">
+            {markdownLine(map.description)}
+          </p>
         )}
         <dl className="mt-3 flex flex-wrap gap-1.5">
           <div className={CHIP}>
@@ -703,7 +707,9 @@ function MapsTable({
             {row.original.title}
           </Link>
           {row.original.description && (
-            <p className="line-clamp-1 text-xs text-neutral-500">{row.original.description}</p>
+            <p className="line-clamp-1 text-xs text-neutral-500">
+              {markdownLine(row.original.description)}
+            </p>
           )}
         </div>
       ),

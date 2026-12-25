@@ -9,6 +9,7 @@ import {
   LuLayers,
   LuLogIn,
   LuMap,
+  LuMenu,
   LuMonitor,
   LuMoon,
   LuSun,
@@ -20,7 +21,7 @@ import logoOnDarkUrl from "../brand/karta-logo-on-dark.svg";
 import { APP_NAME, PRODUCT_NAME } from "../brand/name.ts";
 import { THEME_CHOICES, type ThemeChoice, useResolvedTheme, useTheme } from "../theme/theme.ts";
 import { accentCss } from "./accent.ts";
-import { getJson } from "./api.ts";
+import { type CatalogueLink, getJson } from "./api.ts";
 import { useLook } from "./look.ts";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -29,9 +30,16 @@ export const cx = (...classes: (string | false | null | undefined)[]) =>
 export const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600";
 
+const MENU_TRIGGER = cx(
+  "inline-flex size-9 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 data-popup-open:bg-neutral-100",
+  FOCUS_RING,
+);
+
 /** The frame of every explore page: a top bar, the content, and a footer (D-150). */
 export function PageShell({ children }: { children: ReactNode }) {
-  const accent = useLook()?.accent;
+  const look = useLook();
+  const accent = look?.accent;
+  const links = look?.headerLinks ?? [];
   const css = useMemo(() => (accent ? accentCss(accent) : null), [accent]);
   return (
     <div className="flex min-h-full flex-col bg-surface text-neutral-900">
@@ -48,27 +56,34 @@ export function PageShell({ children }: { children: ReactNode }) {
             <Brand />
           </Link>
           <nav aria-label="Site" className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <Link
-              href="/explore"
-              className={cx(
-                "rounded-md px-2 py-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900",
-                FOCUS_RING,
-              )}
-            >
+            {/* With links of the owner's (D-200), a phone gets them all in a menu. */}
+            <Link href="/explore" className={cx(HEADER_LINK, links.length > 0 && "max-md:hidden")}>
               Explore
             </Link>
+            {links.map((link) => (
+              <a
+                key={link.url + link.label}
+                href={link.url}
+                className={cx(HEADER_LINK, "max-md:hidden")}
+              >
+                {link.label}
+              </a>
+            ))}
             <ThemeMenu />
-            {/* A full page load: sign-in is the admin panel's page. */}
-            <a
-              href="/login"
-              className={cx(
-                "ml-1 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-100",
-                FOCUS_RING,
-              )}
-            >
-              <LuLogIn aria-hidden className="size-4" />
-              Sign in
-            </a>
+            {look?.signIn && (
+              // A full page load: sign-in is the admin panel's page.
+              <a
+                href="/login"
+                className={cx(
+                  "ml-1 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-100",
+                  FOCUS_RING,
+                )}
+              >
+                <LuLogIn aria-hidden className="size-4" />
+                Sign in
+              </a>
+            )}
+            {links.length > 0 && <LinksMenu links={links} />}
           </nav>
         </div>
       </header>
@@ -107,6 +122,38 @@ function Brand() {
   );
 }
 
+const HEADER_LINK = cx(
+  "max-w-48 truncate rounded-md px-2 py-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900",
+  FOCUS_RING,
+);
+
+/** The header's links, where the screen is too narrow to show them. */
+function LinksMenu({ links }: { links: CatalogueLink[] }) {
+  const item =
+    "block cursor-pointer truncate px-3 py-2 text-sm outline-none select-none data-highlighted:bg-neutral-100";
+  return (
+    <Menu.Root>
+      <Menu.Trigger aria-label="More links" className={cx(MENU_TRIGGER, "md:hidden")}>
+        <LuMenu aria-hidden className="size-4.5" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">
+          <Menu.Popup className="max-w-72 min-w-40 rounded-md border border-neutral-200 bg-surface py-1 text-neutral-900 shadow-lg outline-none">
+            <Menu.LinkItem render={<Link href="/explore" />} closeOnClick className={item}>
+              Explore
+            </Menu.LinkItem>
+            {links.map((link) => (
+              <Menu.LinkItem key={link.url + link.label} href={link.url} className={item}>
+                {link.label}
+              </Menu.LinkItem>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
 const THEME_ICONS: Record<ThemeChoice, IconType> = {
   system: LuMonitor,
   light: LuSun,
@@ -121,13 +168,7 @@ export function ThemeMenu() {
   const Shown = resolved === "dark" ? LuMoon : LuSun;
   return (
     <Menu.Root>
-      <Menu.Trigger
-        aria-label="Theme"
-        className={cx(
-          "inline-flex size-9 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 data-popup-open:bg-neutral-100",
-          FOCUS_RING,
-        )}
-      >
+      <Menu.Trigger aria-label="Theme" className={MENU_TRIGGER}>
         <Shown aria-hidden className="size-4.5" />
       </Menu.Trigger>
       <Menu.Portal>
@@ -168,12 +209,29 @@ const FOOTER_LINK = cx(
 );
 
 function Footer() {
+  const links = useLook()?.footerLinks ?? [];
   // The version, when the server says it; the footer stands without it.
   const { data: health } = useSWR<{ version?: string }>("/api/health", getJson, {
     shouldRetryOnError: false,
   });
   return (
     <footer className="border-t border-neutral-200 bg-neutral-50">
+      {links.length > 0 && (
+        <nav
+          aria-label="Links"
+          className="mx-auto flex max-w-7xl flex-wrap gap-x-6 gap-y-2 px-4 pt-6 text-sm sm:px-6 lg:px-8"
+        >
+          {links.map((link) => (
+            <a
+              key={link.url + link.label}
+              href={link.url}
+              className={cx(FOOTER_LINK, "max-w-full truncate")}
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+      )}
       <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 text-xs text-neutral-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <p>
           Published with {PRODUCT_NAME}

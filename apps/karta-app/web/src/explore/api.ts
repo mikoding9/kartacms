@@ -33,12 +33,25 @@ export interface CatalogueLook {
   /** Percent of black over the picture. */
   heroShade: number;
   accent: string | null;
+  headerLinks: CatalogueLink[];
+  footerLinks: CatalogueLink[];
+  /** Whether "Sign in" is shown. */
+  signIn: boolean;
+}
+
+/** The server takes only `https`, `http` and `mailto` addresses (D-200). */
+export interface CatalogueLink {
+  label: string;
+  url: string;
 }
 
 export interface CataloguePage {
   title: string;
   intro: string | null;
   look: CatalogueLook;
+  /** Markdown; null with a search or filter, as `featured` is empty then (D-200). */
+  about: string | null;
+  featured: CatalogueItem[];
   total: number;
   items: CatalogueItem[];
   keywords: Array<{ keyword: string; count: number }>;

@@ -151,7 +151,7 @@ export interface ApiDeps {
   /** Instance settings (D-122); without them, the settings routes answer 503. */
   settings?: SettingsService | undefined;
   /** For the catalogue setting's counts of public items (D-122). */
-  catalogue?: Pick<CatalogueService, "publicCounts" | "search"> | undefined;
+  catalogue?: Pick<CatalogueService, "publicCounts" | "search" | "featured"> | undefined;
   /** The dashboard's figures (D-145); without it, styles count 0 and admin figures are null. */
   stats?: StatsService | undefined;
   /** Thumbnails of maps and layers (D-123); without it, they answer 503. */

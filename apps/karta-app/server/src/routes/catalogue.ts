@@ -4,6 +4,7 @@ import { APP_NAME } from "../brand.js";
 import { type CatalogueImage, openCatalogueImage } from "../catalogue/images.js";
 import { DEFAULT_CATALOGUE_TITLE } from "../catalogue/pages.js";
 import {
+  type CatalogueItem,
   type CatalogueLayerRow,
   type CatalogueService,
   DEFAULT_CATALOGUE_LIMIT,
@@ -11,7 +12,13 @@ import {
   TOP_KEYWORDS,
   thumbnailUrl,
 } from "../catalogue/service.js";
-import { catalogueLook, HEROES, type SettingsService, showsImage } from "../catalogue/settings.js";
+import {
+  catalogueLook,
+  HEROES,
+  MAX_FEATURED,
+  type SettingsService,
+  showsImage,
+} from "../catalogue/settings.js";
 import { thumbnailKey } from "../catalogue/thumbnails.js";
 import { errorJson } from "../errors.js";
 import { named, Timestamp } from "../openapi/schemas.js";
@@ -25,7 +32,7 @@ const searchText = z
   .refine((text) => !text.includes("\0"), "This text holds a NUL character.");
 
 export interface CatalogueRouteDeps {
-  catalogue?: Pick<CatalogueService, "search" | "layer" | "thumbnailType"> | undefined;
+  catalogue?: Pick<CatalogueService, "search" | "featured" | "layer" | "thumbnailType"> | undefined;
   settings?: Pick<SettingsService, "catalogue"> | undefined;
   storage: Pick<Storage, "get">;
   /** Public URL of /ogc, for the developer links. */
@@ -138,14 +145,23 @@ export function catalogueRoutes(deps: CatalogueRouteDeps): Hono {
     if (!parsed.success) {
       return c.json(errorJson("invalid_query", z.prettifyError(parsed.error)), 400);
     }
-    const result = await on.catalogue.search(parsed.data);
+    const { q, type, keyword, offset } = parsed.data;
+    // What an admin put on the front page (D-200) isn't sent again with each search.
+    const front = !q?.trim() && !type && !keyword?.trim() && !offset;
+    const [{ items, ...result }, featured] = await Promise.all([
+      on.catalogue.search(parsed.data),
+      front ? on.catalogue.featured(on.value.featured) : [],
+    ]);
     // The setting and the items change without notice; caches revalidate.
     c.header("Cache-Control", "public, no-cache");
     return c.json({
       title: on.value.title ?? DEFAULT_CATALOGUE_TITLE,
       intro: on.value.intro,
       look: catalogueLook(on.value),
+      about: front ? on.value.about : null,
+      featured: featured.map(publicItem),
       ...result,
+      items: items.map(publicItem),
     });
   });
 
@@ -194,6 +210,9 @@ export function catalogueRoutes(deps: CatalogueRouteDeps): Hono {
   return routes;
 }
 
+/** Ids are for the admin panel. */
+const publicItem = ({ id: _, ...item }: CatalogueItem) => item;
+
 /** A picture anyone may keep: its id or name never names other bytes. */
 function publicImage(image: CatalogueImage): Response {
   const headers: Record<string, string> = {
@@ -207,7 +226,7 @@ function publicImage(image: CatalogueImage): Response {
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
-const ItemSchema = named(
+export const CatalogueItemSchema = named(
   "CatalogueItem",
   "A public map or layer, as the catalogue lists it.",
   z.strictObject({
@@ -237,7 +256,7 @@ const ItemSchema = named(
 
 export const CatalogueResultSchema = z.strictObject({
   total: z.number().int().meta({ description: "Items that match, before paging." }),
-  items: z.array(ItemSchema),
+  items: z.array(CatalogueItemSchema),
   keywords: z.array(z.strictObject({ keyword: z.string(), count: z.number().int() })).meta({
     description: `The ${TOP_KEYWORDS} most used keywords over every listed item (not only the matches), for filters.`,
   }),
@@ -245,6 +264,8 @@ export const CatalogueResultSchema = z.strictObject({
     description: "Every listed map and layer, before any filter (D-150).",
   }),
 });
+
+const LinkAnswer = z.strictObject({ label: z.string(), url: z.string() });
 
 const CatalogueSchema = z.strictObject({
   title: z.string().meta({
@@ -260,11 +281,21 @@ const CatalogueSchema = z.strictObject({
       heroUrl: z.string().nullable(),
       heroShade: z.number().int(),
       accent: z.string().nullable(),
+      headerLinks: z.array(LinkAnswer),
+      footerLinks: z.array(LinkAnswer),
+      signIn: z.boolean(),
     })
     .meta({
       description:
-        "The owner's name, logo, picture and colour (D-199), for `/explore`. Addresses are relative to the app's URL.",
+        "The owner's name, logo, picture, colour and links (D-199, D-200), for `/explore`. Addresses of pictures are relative to the app's URL.",
     }),
+  about: z.string().nullable().meta({
+    description:
+      "What the owner says about the catalogue, in Markdown (D-200). Only on the first page without `q`, `type` or `keyword`; null otherwise.",
+  }),
+  featured: z.array(CatalogueItemSchema).meta({
+    description: `Up to ${MAX_FEATURED} public maps and layers that the owner chose, in order (D-200); empty where \`about\` is null for a search. They are in \`items\` too.`,
+  }),
   ...CatalogueResultSchema.shape,
 });
 

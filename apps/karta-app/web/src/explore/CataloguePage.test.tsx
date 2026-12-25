@@ -46,6 +46,8 @@ function answer(overrides: Partial<CataloguePage> = {}): CataloguePage {
     ],
     counts: { maps: 1, layers: 1 },
     look: DEFAULT_LOOK,
+    about: null,
+    featured: [],
     ...overrides,
   };
 }
@@ -54,6 +56,85 @@ const query = (request: StubRequest) => new URL(request.url, "http://localhost")
 const catalogueCalls = (calls: StubRequest[]) =>
   calls.filter((call) => call.path === "/pub/catalogue");
 const lastQuery = (calls: StubRequest[]) => query(catalogueCalls(calls).at(-1) as StubRequest);
+
+describe("featured, About and links (D-200)", () => {
+  const text = "Ask [us](https://city.example/ask).\n<b>Free</b>";
+  const show = (path = "/explore", look: Partial<CatalogueLook> = {}) => {
+    stubFetch({
+      "GET /pub/catalogue": ({ url }: StubRequest) =>
+        url.includes("q=")
+          ? { body: answer({ items: [LAYER] }) }
+          : { body: answer({ about: text, featured: [LAYER, MAP] }) },
+    });
+    return renderAt(
+      path,
+      <LookProvider value={{ ...DEFAULT_LOOK, ...look }}>
+        <ExploreRoutes />
+      </LookProvider>,
+    );
+  };
+
+  it("frames the list with them, and leaves them out of a search", async () => {
+    show();
+    const featured = await screen.findByRole("region", { name: "Featured" });
+    expect(
+      within(featured)
+        .getAllByRole("heading", { level: 3 })
+        .map((title) => title.textContent),
+    ).toEqual(["Rivers", "City parks"]);
+    const about = screen.getByRole("region", { name: "About" });
+    expect(await within(about).findByRole("link", { name: "us" })).toHaveAttribute(
+      "href",
+      "https://city.example/ask",
+    );
+    // HTML is text, and the line break stays.
+    expect(about).toHaveTextContent("<b>Free</b>");
+    expect(about.querySelector("br")).not.toBeNull();
+
+    await userEvent.type(screen.getByRole("searchbox"), "river");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Featured" })).toBeNull());
+    expect(screen.queryByRole("region", { name: "About" })).toBeNull();
+  });
+
+  it("has the owner's links at the top, in a menu for phones, and at the bottom", async () => {
+    show("/explore", {
+      headerLinks: [{ label: "City", url: "https://city.example/" }],
+      footerLinks: [{ label: "Contact", url: "mailto:gis@city.example" }],
+      signIn: false,
+    });
+    const site = screen.getByRole("navigation", { name: "Site" });
+    expect(within(site).getByRole("link", { name: "City" })).toHaveAttribute(
+      "href",
+      "https://city.example/",
+    );
+    expect(within(site).queryByRole("link", { name: "Sign in" })).toBeNull();
+    const bottom = screen.getByRole("navigation", { name: "Links" });
+    expect(within(bottom).getByRole("link", { name: "Contact" })).toHaveAttribute(
+      "href",
+      "mailto:gis@city.example",
+    );
+    await userEvent.click(within(site).getByRole("button", { name: "More links" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Explore", "City"]);
+  });
+
+  it("has no menu and no extra footer without links", async () => {
+    show();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(screen.queryByRole("button", { name: "More links" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Links" })).toBeNull();
+  });
+
+  it("shows a description's first line on a card, without marks (D-201)", async () => {
+    stubFetch({
+      "GET /pub/catalogue": {
+        body: answer({ items: [{ ...MAP, description: "## All **parks**\n\n- one" }] }),
+      },
+    });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(await screen.findByText("All parks")).toBeInTheDocument();
+  });
+});
 
 describe("the owner's look (D-199)", () => {
   const show = (look: Partial<CatalogueLook>) => {

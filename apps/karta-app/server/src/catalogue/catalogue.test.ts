@@ -10,6 +10,7 @@ import {
   summary,
   viewerPages,
 } from "./pages.js";
+import { plainText } from "./plain.js";
 import { escapeLike } from "./service.js";
 import {
   CATALOGUE_DEFAULT,
@@ -247,6 +248,66 @@ describe("viewer pages (D-124)", () => {
   });
 });
 
+describe("a Markdown description in a page's head (D-201)", () => {
+  it.each([
+    [
+      "# Parks\n\nAll **parks** of the *city*,\nwith `code`.",
+      "Parks All parks of the city, with code.",
+    ],
+    ["- one\n- two\n\n1. three", "one two three"],
+    ["See [the map](https://example.org/a) and ![a tree](x.jpg)", "See the map and a tree"],
+    ["> quoted\n\n---\n\n| a |\n|---|", "quoted | a |"],
+    [
+      "snake_case_name, 2 * 3 * 4, #12 and \\*this\\*",
+      "snake_case_name, 2 * 3 * 4, #12 and *this*",
+    ],
+    ["<b>x</b> <https://example.org/>", "<b>x</b> https://example.org/"],
+    ["**`x`**", "x"],
+    ["---", ""],
+  ])("%j", (markdown, plain) => {
+    expect(plainText(markdown)).toBe(plain);
+  });
+
+  it("is quick for any text", () => {
+    const started = performance.now();
+    for (const part of [
+      "*",
+      "* a",
+      "[",
+      "[a](",
+      "`",
+      "\n",
+      " ",
+      "_a",
+      "\\",
+      "> ",
+      "~~a*",
+      "<http://",
+    ]) {
+      plainText(part.repeat(100_000));
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("falls back to our words when only marks are left", async () => {
+    const page = viewerPages({
+      publicAppUrl: "https://maps.example.test",
+      settings: { catalogue: async () => CATALOGUE_DEFAULT },
+      catalogue: {
+        mapPage: async (slug) => ({
+          title: slug,
+          description: slug === "marks" ? "---" : "**All** <parks>",
+          thumbnailId: null,
+        }),
+        layerPage: async () => undefined,
+        sitemap: async () => [],
+      },
+    });
+    expect((await page("/m/marks")).head).toContain("A map published with kartaCMS.");
+    expect((await page("/m/parks")).head).toContain('content="All &lt;parks&gt;"');
+  });
+});
+
 describe("the owner's look (D-199)", () => {
   const LOGO = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d90.png";
   const HERO = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d91.webp";
@@ -260,6 +321,9 @@ describe("the owner's look (D-199)", () => {
       heroUrl: null,
       heroShade: 60,
       accent: null,
+      headerLinks: [],
+      footerLinks: [],
+      signIn: true,
     });
     const setting = { ...CATALOGUE_DEFAULT, logo: LOGO, hero: "picture" as const };
     expect(catalogueLook(setting)).toMatchObject({
@@ -286,6 +350,9 @@ describe("the owner's look (D-199)", () => {
         hero: "video",
         heroShade: 5,
         accent: "red;}",
+        featured: "all",
+        headerLinks: [{ label: "x", url: "javascript:alert(1)" }],
+        signIn: 0,
       }),
     ).toEqual({ ...CATALOGUE_DEFAULT, enabled: true, name: "City" });
   });

@@ -1,7 +1,7 @@
 /**
  * Instance settings an admin changes in the panel (D-122), one row per key in
  * `karta.instance_settings`. Here, only `catalogue`: whether it is on, its title and
- * intro, and its owner's look (D-199).
+ * intro, its owner's look (D-199), and what they say and feature (D-200).
  *
  * The setting is read on every catalogue request, viewer page and root file,
  * so it is kept in memory. A change through this replica clears it at once;
@@ -24,6 +24,29 @@ export type Hero = (typeof HEROES)[number];
 export const HERO_SHADE = { min: 55, max: 90, default: 60 } as const;
 export const ACCENT = /^#[0-9a-f]{6}$/;
 
+export const MAX_ABOUT = 20_000;
+export const MAX_FEATURED = 4;
+export const MAX_LINKS = { header: 3, footer: 8 } as const;
+export const MAX_LINK_LABEL = 40;
+export const MAX_LINK_URL = 1000;
+
+/** By id: a map's slug can change. */
+export interface FeaturedRef {
+  type: "map" | "layer";
+  id: string;
+}
+
+export interface CatalogueLink {
+  label: string;
+  url: string;
+}
+
+/** A web or mail address in full: anyone can click it, so nothing else (`javascript:`) will do. */
+export function isLinkAddress(url: string): boolean {
+  if (!/^(?:https?:\/\/|mailto:)[^\s]+$/i.test(url)) return false;
+  return URL.canParse(url);
+}
+
 export interface CatalogueSetting {
   enabled: boolean;
   title: string | null;
@@ -38,6 +61,14 @@ export interface CatalogueSetting {
   heroShade: number;
   /** `#rrggbb`; the page works out its shades. */
   accent: string | null;
+  /** Markdown, under the list. */
+  about: string | null;
+  /** In order. Only those that are public are shown. */
+  featured: FeaturedRef[];
+  headerLinks: CatalogueLink[];
+  footerLinks: CatalogueLink[];
+  /** Whether the header has "Sign in"; `/login` works either way. */
+  signIn: boolean;
 }
 
 /** A missing row: the catalogue is off (D-122). */
@@ -52,6 +83,11 @@ export const CATALOGUE_DEFAULT: CatalogueSetting = {
   heroImage: null,
   heroShade: HERO_SHADE.default,
   accent: null,
+  about: null,
+  featured: [],
+  headerLinks: [],
+  footerLinks: [],
+  signIn: true,
 };
 
 export type CatalogueChanges = { [K in keyof CatalogueSetting]?: CatalogueSetting[K] | undefined };
@@ -65,10 +101,14 @@ export interface CatalogueLook {
   heroUrl: string | null;
   heroShade: number;
   accent: string | null;
+  headerLinks: CatalogueLink[];
+  footerLinks: CatalogueLink[];
+  signIn: boolean;
 }
 
 export function catalogueLook(setting: CatalogueSetting): CatalogueLook {
   const { name, logo, logoDark, heroImage, heroShade, accent } = setting;
+  const { headerLinks, footerLinks, signIn } = setting;
   // A picture that was never sent, or was taken away: the painting.
   const hero = setting.hero === "picture" && !heroImage ? "painting" : setting.hero;
   return {
@@ -79,6 +119,9 @@ export function catalogueLook(setting: CatalogueSetting): CatalogueLook {
     heroUrl: hero === "picture" ? catalogueImageUrl(heroImage) : null,
     heroShade,
     accent,
+    headerLinks,
+    footerLinks,
+    signIn,
   };
 }
 
@@ -87,6 +130,17 @@ export function showsImage(setting: CatalogueSetting, name: string): boolean {
   const { logoUrl, logoDarkUrl, heroUrl } = catalogueLook(setting);
   return [logoUrl, logoDarkUrl, heroUrl].includes(catalogueImageUrl(name));
 }
+
+export const LinkSchema = z.strictObject({
+  label: z.string().trim().min(1).max(MAX_LINK_LABEL),
+  url: z
+    .string()
+    .trim()
+    .max(MAX_LINK_URL)
+    .refine(isLinkAddress, "Use a full address that starts with https://, http:// or mailto:."),
+});
+
+export const FeaturedSchema = z.strictObject({ type: z.enum(["map", "layer"]), id: z.uuid() });
 
 /** The stored value, read leniently: a field that does not fit takes its default. */
 const Stored = z.object({
@@ -100,17 +154,23 @@ const Stored = z.object({
   heroImage: z.string().regex(IMAGE_NAME).nullable().catch(null),
   heroShade: z.number().min(HERO_SHADE.min).max(HERO_SHADE.max).catch(HERO_SHADE.default),
   accent: z.string().regex(ACCENT).nullable().catch(null),
+  about: z.string().max(MAX_ABOUT).nullable().catch(null),
+  featured: z.array(FeaturedSchema).max(MAX_FEATURED).catch([]),
+  headerLinks: z.array(LinkSchema).max(MAX_LINKS.header).catch([]),
+  footerLinks: z.array(LinkSchema).max(MAX_LINKS.footer).catch([]),
+  signIn: z.boolean().catch(true),
 });
 
 export function parseCatalogueSetting(value: unknown): CatalogueSetting {
   const parsed = Stored.safeParse(value ?? {});
   if (!parsed.success) return { ...CATALOGUE_DEFAULT };
-  const { title, intro, name, ...rest } = parsed.data;
+  const { title, intro, name, about, ...rest } = parsed.data;
   return {
     ...rest,
     title: title?.trim() || null,
     intro: intro?.trim() || null,
     name: name?.trim() || null,
+    about: about?.trim() || null,
   };
 }
 

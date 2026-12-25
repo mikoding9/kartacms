@@ -215,6 +215,27 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect((await catalogue.search({ offset: 10 })).items).toEqual([]);
   });
 
+  it("answers featured items in their order, only those that are listed (D-200)", async () => {
+    const { items } = await catalogue.search({});
+    const byTitle = new Map(items.map((item) => [item.slug, item]));
+    const town = byTitle.get("town-map");
+    const zones = byTitle.get("zones");
+    if (!town || !zones) throw new Error("missing");
+    const hidden = await testDb.query(
+      "superuser",
+      "select 'map' as type, id from karta.maps where visibility <> 'public' union all select 'layer', id from karta.layers where visibility <> 'public'",
+    );
+    expect(hidden.rows.length).toBeGreaterThan(1);
+    const refs = [zones, ...(hidden.rows as { type: "map" | "layer"; id: string }[]), town];
+    expect(await catalogue.featured(refs.map(({ type, id }) => ({ type, id })))).toEqual([
+      zones,
+      town,
+    ]);
+    // An id of the other kind is nothing.
+    expect(await catalogue.featured([{ type: "layer", id: town.id }])).toEqual([]);
+    expect(await catalogue.featured([])).toEqual([]);
+  });
+
   it("answers a listed layer's page, never a private one", async () => {
     const layer = await catalogue.layer("city-parks");
     expect(layer).toMatchObject({

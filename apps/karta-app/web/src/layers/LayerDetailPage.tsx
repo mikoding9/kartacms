@@ -40,6 +40,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
 import { fieldViews } from "../fields/layerFields.ts";
+import { MarkdownField } from "../fields/MarkdownInput.tsx";
 import { captureErrorMessage, previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
@@ -81,7 +82,6 @@ import {
   RadioGroup,
   Saving,
   Spinner,
-  TextArea,
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
@@ -937,10 +937,11 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
           error={titleError}
           disabled={!canManage}
         />
-        <TextArea
+        <MarkdownField
           label="Description"
+          description="You can use Markdown, e.g. **bold**, lists and links. Lists of layers show the first line."
           value={form.description}
-          onChange={set("description")}
+          onChange={(description) => setForm((current) => ({ ...current, description }))}
           disabled={!canManage}
         />
         <TextField

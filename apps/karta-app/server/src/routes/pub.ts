@@ -83,7 +83,7 @@ export interface PubDeps {
    * The public catalogue and thumbnails (D-122, D-123), read from the database;
    * without them, the catalogue is off and no thumbnail is served.
    */
-  catalogue?: Pick<CatalogueService, "search" | "layer" | "thumbnailType"> | undefined;
+  catalogue?: Pick<CatalogueService, "search" | "featured" | "layer" | "thumbnailType"> | undefined;
   /** Photos and PDFs on features (D-186); without it, no layer has any. */
   attachments?: PublicAttachments | undefined;
   /** The catalogue setting (D-122). */

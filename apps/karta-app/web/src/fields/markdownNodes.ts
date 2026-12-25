@@ -103,12 +103,14 @@ interface Context {
   /** Checked addresses: many links can share one long definition. */
   addresses: Map<string, string | undefined>;
   depth: number;
+  /** A line break in the text is one on the page. */
+  breaks: boolean;
   /** Links don't nest. */
   inLink: boolean;
 }
 
 /** The text as nodes; null when it is better shown as it is. */
-export function renderMarkdown(text: string): DocumentFragment | null {
+export function renderMarkdown(text: string, breaks = false): DocumentFragment | null {
   // The parser drops a byte order mark, and would count without it.
   const source = text.replace(/^\uFEFF/, "");
   // With stand-ins of its own, they could not be told apart.
@@ -132,6 +134,7 @@ export function renderMarkdown(text: string): DocumentFragment | null {
     used: new Set(references.flatMap((name) => definitions.get(name) ?? [])),
     addresses: new Map(),
     depth: 0,
+    breaks,
     inLink: false,
   });
   // Only marks, such as "#": better those than nothing.
@@ -148,7 +151,7 @@ function addChildren(parent: Node, node: Parents, context: Context) {
 function draw(node: Nodes, context: Context): Node {
   switch (node.type) {
     case "text":
-      return document.createTextNode(restored(node.value));
+      return withBreaks(restored(node.value), context);
     case "paragraph":
       return withChildren("p", node, context);
     case "heading":
@@ -212,6 +215,14 @@ function draw(node: Nodes, context: Context): Node {
       // HTML too: its source is its value.
       return sourceOf(node, context);
   }
+}
+
+function withBreaks(text: string, { breaks }: Context): Node {
+  const [first = "", ...lines] = breaks ? text.split("\n") : [text];
+  if (lines.length === 0) return document.createTextNode(first);
+  const nodes = document.createDocumentFragment();
+  nodes.append(first, ...lines.flatMap((line) => [document.createElement("br"), line]));
+  return nodes;
 }
 
 function withText<K extends keyof HTMLElementTagNameMap>(tag: K, text: string) {

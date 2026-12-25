@@ -15,22 +15,27 @@ import {
 import type { CatalogueService } from "../catalogue/service.js";
 import {
   ACCENT,
+  FeaturedSchema,
   HERO_SHADE,
   HEROES,
+  LinkSchema,
+  MAX_ABOUT,
   MAX_CATALOGUE_INTRO,
   MAX_CATALOGUE_NAME,
   MAX_CATALOGUE_TITLE,
+  MAX_FEATURED,
+  MAX_LINKS,
   type SettingsService,
 } from "../catalogue/settings.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { Storage } from "../storage/types.js";
-import { CatalogueResultSchema } from "./catalogue.js";
+import { CatalogueItemSchema, CatalogueResultSchema } from "./catalogue.js";
 import { imageAnswer, imageResponse } from "./thumbnails.js";
 
 export interface SettingsRouteDeps {
   settings?: SettingsService | undefined;
-  catalogue?: Pick<CatalogueService, "publicCounts" | "search"> | undefined;
+  catalogue?: Pick<CatalogueService, "publicCounts" | "search" | "featured"> | undefined;
   /** For the catalogue's pictures (D-199); without it, none can be sent. */
   storage?: Pick<Storage, "get" | "head" | "put"> | undefined;
 }
@@ -79,6 +84,32 @@ const CatalogueBody = z.strictObject({
     .nullable()
     .optional()
     .meta({ description: "The colour of buttons and links, `#rrggbb`; null: Karta's green." }),
+  about: clearableText(MAX_ABOUT).meta({
+    description: `Markdown under the list (D-200), at most ${MAX_ABOUT} characters. HTML in it is shown as text.`,
+  }),
+  featured: z
+    .array(FeaturedSchema)
+    .max(MAX_FEATURED)
+    .refine((refs) => new Set(refs.map((ref) => ref.id)).size === refs.length, "Name each once.")
+    .optional()
+    .meta({
+      description:
+        "Maps and layers above the list, in this order. One that isn't public isn't shown, and this never makes it public.",
+    }),
+  headerLinks: z.array(LinkSchema).max(MAX_LINKS.header).optional(),
+  footerLinks: z.array(LinkSchema).max(MAX_LINKS.footer).optional(),
+  signIn: z.boolean().optional().meta({
+    description: 'Whether the header has "Sign in". `/login` works either way.',
+  }),
+});
+
+const ItemsQuery = z.strictObject({
+  q: z
+    .string()
+    .max(200)
+    .refine((text) => !text.includes("\0"), "This text holds a NUL character.")
+    .optional()
+    .meta({ description: "Words to find in the title, description or keywords." }),
 });
 
 /** Two rows of cards. */
@@ -100,7 +131,11 @@ export function settingsRoutes(deps: SettingsRouteDeps): Hono<AuthEnv> {
 
   async function answer(catalogue: Awaited<ReturnType<SettingsService["catalogue"]>>) {
     if (!deps.catalogue) throw unavailable();
-    return { catalogue, publicCounts: await deps.catalogue.publicCounts() };
+    const [publicCounts, featured] = await Promise.all([
+      deps.catalogue.publicCounts(),
+      deps.catalogue.featured(catalogue.featured),
+    ]);
+    return { catalogue, publicCounts, featured };
   }
 
   routes.get("/settings/catalogue", async (c) => {
@@ -120,10 +155,15 @@ export function settingsRoutes(deps: SettingsRouteDeps): Hono<AuthEnv> {
     return c.json(await answer(await deps.settings.updateCatalogue(body.data)));
   });
 
-  // What the catalogue lists, on or off: for the preview beside the form.
+  // What the catalogue lists, on or off: for the preview beside the form, and to choose
+  // what to feature.
   routes.get("/settings/catalogue/items", async (c) => {
     if (!deps.catalogue) throw unavailable();
-    return c.json(await deps.catalogue.search({ limit: PREVIEW_ITEMS }));
+    const query = ItemsQuery.safeParse(c.req.query());
+    if (!query.success) {
+      return c.json(errorJson("invalid_query", z.prettifyError(query.error)), 400);
+    }
+    return c.json(await deps.catalogue.search({ ...query.data, limit: PREVIEW_ITEMS }));
   });
 
   // The pictures (D-199). One that is sent shows nowhere until the setting names it.
@@ -157,6 +197,8 @@ export function settingsRoutes(deps: SettingsRouteDeps): Hono<AuthEnv> {
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
+const ItemWithId = z.strictObject({ id: z.uuid(), ...CatalogueItemSchema.shape });
+
 const CatalogueSettingsSchema = z.strictObject({
   catalogue: z.strictObject({
     enabled: z.boolean().meta({
@@ -171,10 +213,23 @@ const CatalogueSettingsSchema = z.strictObject({
     heroImage: z.string().nullable(),
     heroShade: z.number().int(),
     accent: z.string().nullable(),
+    about: z.string().nullable(),
+    featured: z.array(FeaturedSchema),
+    headerLinks: z.array(LinkSchema),
+    footerLinks: z.array(LinkSchema),
+    signIn: z.boolean(),
   }),
   publicCounts: z
     .strictObject({ maps: z.number().int(), layers: z.number().int() })
     .meta({ description: "How many public maps and layers the catalogue lists while on." }),
+  featured: z.array(ItemWithId).meta({
+    description: "Those of `catalogue.featured` that are public, as the catalogue shows them.",
+  }),
+});
+
+const ItemsAnswer = z.strictObject({
+  ...CatalogueResultSchema.shape,
+  items: z.array(ItemWithId),
 });
 
 export const settingsDocs: RouteDoc[] = [
@@ -213,10 +268,12 @@ export const settingsDocs: RouteDoc[] = [
     operationId: "previewCatalogueItems",
     tag: "Settings",
     summary: "What the catalogue would list first",
-    description: "The latest public maps and layers, also while the catalogue is off.",
+    description:
+      "The latest public maps and layers, or those that match `q`, also while the catalogue is off.",
+    query: ItemsQuery,
     auth: "admin",
     internal: true,
-    responses: { 200: { description: "The items.", schema: CatalogueResultSchema } },
+    responses: { 200: { description: "The items.", schema: ItemsAnswer } },
   },
   ...IMAGE_USES.map(
     (use): RouteDoc => ({
