@@ -13,9 +13,17 @@ import { cx } from "../../layers/shared.tsx";
 import { isTyping } from "../../layout/sidebarState.ts";
 import { IconButton } from "../../ui/index.tsx";
 
-/** What floats over the map: see-through and blurred, unless the person asked for less of it. */
-export const GLASS =
-  "border border-neutral-200 bg-surface/85 shadow-lg backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-surface";
+/**
+ * Frosted glass, for what floats over the map; solid for who asked for less transparency.
+ * In the dark theme the map behind is dimmed, so that light text stays readable on it.
+ */
+const FROST =
+  "border border-white/50 shadow-lg inset-shadow-[0_1px_0_rgb(255_255_255/0.35)] backdrop-blur-lg backdrop-saturate-150 " +
+  "dark:border-white/15 dark:inset-shadow-[0_1px_0_rgb(255_255_255/0.08)] dark:backdrop-brightness-50 " +
+  "[@media(prefers-reduced-transparency:reduce)]:bg-surface!";
+export const GLASS = `${FROST} bg-surface/70`;
+/** With more of its own colour, for long text and forms. */
+export const GLASS_PANEL = `${FROST} bg-surface/80`;
 
 export interface DrawerDef<Id extends string> {
   id: Id;
@@ -116,7 +124,7 @@ export function EditorDrawer({
       id={`map-drawer-${id}`}
       aria-label={label}
       className={cx(
-        GLASS,
+        GLASS_PANEL,
         "@container absolute z-20 flex flex-col overflow-hidden rounded-lg text-neutral-900",
         "max-md:inset-x-2 max-md:bottom-14 max-md:max-h-[60%]",
         "md:top-16 md:right-16 md:max-h-[calc(100%-6.5rem)] md:max-w-[calc(100%-5rem)]",

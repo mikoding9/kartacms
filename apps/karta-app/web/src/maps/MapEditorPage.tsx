@@ -851,6 +851,7 @@ function MapEditor({
             )}
             <span className="mx-1 h-5 w-px bg-neutral-300" aria-hidden />
             <Button
+              className={ON_GLASS}
               disabled={!dirty || saving}
               title="Go back to the saved map. Undo brings your changes back."
               onClick={() => {
@@ -861,13 +862,18 @@ function MapEditor({
               Discard
             </Button>
             <Button
+              className={ON_GLASS}
               busy={previewing}
               title="Open the visitor's page in a new tab. It follows your changes."
               onClick={() => void openPreview()}
             >
               Preview
             </Button>
-            {(canAdminister || ownMap) && <Button onClick={() => setSharing(true)}>Share</Button>}
+            {(canAdminister || ownMap) && (
+              <Button className={ON_GLASS} onClick={() => setSharing(true)}>
+                Share
+              </Button>
+            )}
             <Button
               variant="primary"
               busy={saving}
@@ -1106,6 +1112,9 @@ function MapEditor({
     </div>
   );
 }
+
+/** A button on frosted glass lets some of it through. */
+const ON_GLASS = "border-neutral-300/70! bg-surface/45! hover:bg-surface/80!";
 
 /** "Layers", or "Layers and Details": the drawers with something to fix. */
 const problemsIn = (drawers: readonly DrawerDef<string>[]) =>

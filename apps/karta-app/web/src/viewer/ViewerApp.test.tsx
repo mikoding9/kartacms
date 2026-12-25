@@ -607,6 +607,27 @@ describe("ViewerApp", () => {
     expect(map.canvas.style.cursor).toBe("pointer");
     map.fire("mouseout");
     expect((fake.popups[1] as FakePopupT).removed).toBe(true);
+    expect(map.canvas.style.cursor).toBe("");
+
+    // Layers that only answer a click get the hand too; one that doesn't, none.
+    map.queryRenderedFeatures.mockReturnValue([{ layer: { id: "karta:roads:a" }, properties: {} }]);
+    map.fire("mousemove", here);
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(map.canvas.style.cursor).toBe("");
+  });
+
+  it("shows a hand over what can be clicked, without any hover effect", async () => {
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: STYLE } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    map.queryRenderedFeatures.mockReturnValue([
+      { layer: { id: "karta:parks:fill" }, properties: {} },
+    ]);
+    const here = { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } };
+    map.fire("mousemove", here);
+    await waitFor(() => expect(map.canvas.style.cursor).toBe("pointer"));
+    map.fire("movestart");
+    expect(map.canvas.style.cursor).toBe("");
   });
 
   it("goes to saved views, keeps to the limits and opens with a flight (D-206)", async () => {
