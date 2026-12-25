@@ -6,9 +6,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+Photos, people and a catalogue of your own. Features carry photos and PDFs, registered tables can be corrected, people can sign in with GitHub, and the public catalogue wears your name and colours. It also fixes a security problem in single sign-on.
+
 ### Upgrading from 0.5.0
 
-- **Back up first** (`scripts/backup.sh`). The first start runs migrations that add columns, tables and indexes, and remove duplicate sign-in accounts and the tokens that single sign-on had stored.
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations 0039 to 0051, which add columns, tables and indexes, and remove duplicate sign-in accounts and the tokens that single sign-on had stored.
 - **If you use single sign-on, rename its settings** from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. `karta-app` refuses to start until then and names each one. The redirect address stays the same. The issuer must now be HTTPS, except on localhost. Don't change the issuer in the same step: accounts made before are taken to be from the one set now.
 - **If you run replicas with `KARTA_SERVER_ROLE=api`, add one with `background`.** They no longer run schedules, send webhooks or clean up. Without a `background` replica that work stands still, and admins see a warning. In Compose, add `deploy/compose.background.yaml` to `COMPOSE_FILE`, or set the role to `api,background`. With the default, `all`, there is nothing to do.
 
@@ -275,7 +279,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/mikoding9/kartacms/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mikoding9/kartacms/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mikoding9/kartacms/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mikoding9/kartacms/compare/v0.2.0...v0.3.0
