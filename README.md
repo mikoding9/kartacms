@@ -13,7 +13,7 @@
 
 ![The style editor: cities coloured by kind on the left, and a live map of Europe with those colours on the right.](apps/site/src/assets/screens/screen-landing.webp)
 
-**Status:** version 0.7.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
+**Status:** version 0.7.1. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 
 ## Try it
 

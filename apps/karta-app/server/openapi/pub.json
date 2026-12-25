@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Karta public delivery",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
     "license": {
       "name": "AGPL-3.0-only",

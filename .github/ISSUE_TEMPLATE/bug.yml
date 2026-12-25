@@ -30,7 +30,7 @@ body:
     attributes:
       label: Karta version
       description: The version, or the commit if you built it yourself. `/api/health` on your instance shows it.
-      placeholder: 0.7.0
+      placeholder: 0.7.1
     validations:
       required: true
   - type: dropdown
