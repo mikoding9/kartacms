@@ -11,7 +11,19 @@ What you need before you install Karta. On one machine, Docker is enough: the Co
 - **A 64-bit Intel or AMD processor, or an ARM one.** The images are built for `linux/amd64` and `linux/arm64`.
 - **Free disk space** for your data and the files made from it. Processing a raster needs temporary space of about three times the size of the upload.
 
-There are no measured figures yet for memory or processor use. They depend on your data and your traffic.
+## Memory
+
+| On the server | Recommended | Smallest that passed our test |
+|---|---|---|
+| Everything | 4 GB | 2 GB, with swap |
+| Karta's two containers and Hatchet Lite | 2 GB | 1 GB, with swap |
+| Karta's two containers only | 2 GB | 1 GB, with swap |
+
+In the last two rows, PostgreSQL and storage run somewhere else.
+
+**Turn swap on.** Swap is disk space that the server uses when its memory is full. Publishing a large layer or processing a large raster needs a lot of memory for a short time. Without swap, those jobs can fail on a small server.
+
+We measured this with Karta 0.7.0, two processor cores, a layer of 200,000 polygons and a 100-megapixel image. It was a test on a Mac with memory limits, not on a rented server. Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
 
 ## Three services
 
