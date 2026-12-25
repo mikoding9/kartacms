@@ -80,7 +80,9 @@ import {
   mapPictureHiddenSql,
   mapPublishableSql,
   mapRowRuleAdminOnly,
+  mapTakenDown,
   notOpenedSql,
+  notPublic,
 } from "../permissions/managed.js";
 import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
@@ -203,6 +205,10 @@ export interface MapSummaryJson {
    * only; its keys and shares are not counted: see `canMakeMapPublic`.
    */
   publishable: boolean;
+  /** Whether a public map is in the catalogue and open to search engines (D-208). */
+  listed: boolean;
+  /** An admin took it down: its owner can't make it public again (D-208). */
+  takenDown: boolean;
   /** The same of a public map without the layers it doesn't open (D-170). */
   publishableWithoutClosed: boolean;
   createdAt: Date;
@@ -291,12 +297,14 @@ export interface MapState {
   activeKeyCount: number;
   adminShared: boolean;
   publishable: boolean;
+  /** Only ever true of a private map (D-208). */
+  takenDown: boolean;
 }
 
 /**
  * Whether the actor may make the map public (D-170): an
- * admin, or its owner when its layers allow it and no map key (D-113) or
- * admin's share (D-133) leaves the map to admins.
+ * admin, or its owner when its layers allow it, no map key (D-113) or admin's
+ * share (D-133) leaves the map to admins, and no admin took it down (D-208).
  */
 export function canMakeMapPublic(
   map: Omit<MapState, "visibility">,
@@ -304,7 +312,11 @@ export function canMakeMapPublic(
 ): boolean {
   return (
     actor.isAdmin ||
-    (map.ownerId === actor.id && map.activeKeyCount === 0 && !map.adminShared && map.publishable)
+    (map.ownerId === actor.id &&
+      map.activeKeyCount === 0 &&
+      !map.adminShared &&
+      !map.takenDown &&
+      map.publishable)
   );
 }
 
@@ -344,6 +356,7 @@ export function mayWorkOn(map: MapJson, actor: Pick<MapActor, "id" | "isAdmin">)
     activeKeyCount: map.activeKeyCount,
     adminShared: map.teams.some((t) => t.grants),
     publishable: map.publishable,
+    takenDown: map.takenDown,
     publishableWithoutClosed: map.publishableWithoutClosed,
   };
   return canEditMap(state, actor) || canEditMapWithoutClosed(state, actor);
@@ -399,6 +412,8 @@ export interface MapService {
    * revision bump. Without an actor, the server itself.
    */
   setVisibility(id: string, visibility: MapVisibility, actor?: MapActor): Promise<MapJson>;
+  /** Puts a public map in the catalogue, or takes it out (D-208): for admins. */
+  setListed(id: string, listed: boolean, actor?: MapActor): Promise<MapJson>;
   /** `within` runs in the transaction, with the map locked, and may refuse. */
   remove(
     id: string,
@@ -584,6 +599,8 @@ export function createMapService(
         basemapId: schema.maps.basemapId,
         noBasemap: schema.maps.noBasemap,
         visibility: schema.maps.visibility,
+        listed: schema.maps.listed,
+        takenDown: schema.maps.takenDown,
         activeKeyCount: activeKeys(schema.maps.id),
         view: schema.maps.view,
         groups: schema.maps.groups,
@@ -1600,13 +1617,41 @@ export function createMapService(
         const opens = visibility === "public";
         const { row, by } = await lockFor(tx, id, actor, { layers: opens });
         await checkWithdrawable(tx, row, by);
-        if (opens && by && !by.isAdmin) await checkPublishable(tx, id, by);
+        const isAdmin = !by || by.isAdmin;
+        if (opens && !isAdmin) {
+          if (row.takenDown) throw mapTakenDown();
+          await checkPublishable(tx, id, by);
+        }
+        const changed = visibility !== row.visibility;
         await tx
           .update(schema.maps)
-          .set({ visibility, updatedAt: new Date(), ...(opens ? {} : { openedLayerIds: [] }) })
+          .set({
+            visibility,
+            updatedAt: new Date(),
+            ...(opens ? {} : { openedLayerIds: [] }),
+            // What an admin opens is listed at once; for the rest, one decides (D-208).
+            ...(changed ? { listed: opens && isAdmin } : {}),
+            // Someone else's map that an admin closes stays closed until an admin opens it.
+            ...(opens
+              ? { takenDown: false }
+              : changed && isAdmin && row.ownerId !== null && row.ownerId !== by?.id
+                ? { takenDown: true }
+                : {}),
+          })
           .where(eq(schema.maps.id, id));
         if (opens) await openLayers(tx, id, by);
         await notifyCatalog(tx, { entity: "map", id, action: "update" });
+        return getIn(tx, id, by);
+      });
+    },
+
+    async setListed(id, listed, actor) {
+      refuseKey(actor);
+      return transact(db, async (tx) => {
+        const { row, by } = await lockFor(tx, id, actor);
+        if (by && !by.isAdmin) throw adminRequired();
+        if (row.visibility !== "public") throw notPublic("map");
+        await tx.update(schema.maps).set({ listed }).where(eq(schema.maps.id, id));
         return getIn(tx, id, by);
       });
     },

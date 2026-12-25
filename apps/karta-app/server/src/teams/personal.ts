@@ -27,7 +27,12 @@ export function numbered(name: string, n: number): string {
 const IN_ORDER = 20;
 
 /** Makes the person's team, named after them, with them as its only member. */
-export async function makePersonalTeam(tx: Tx, userId: string): Promise<string> {
+export async function makePersonalTeam(
+  tx: Tx,
+  userId: string,
+  /** Whether it may make its layers and maps public (D-208). */
+  canMakePublic = false,
+): Promise<string> {
   const [person] = await tx
     .select({ name: schema.users.name })
     .from(schema.users)
@@ -40,7 +45,12 @@ export async function makePersonalTeam(tx: Tx, userId: string): Promise<string> 
     // Waits for another transaction that is taking the same name.
     const [team] = await tx
       .insert(schema.teams)
-      .values({ name: numbered(name, number), personal: true, personalUserId: userId })
+      .values({
+        name: numbered(name, number),
+        personal: true,
+        personalUserId: userId,
+        canMakePublic,
+      })
       .onConflictDoNothing()
       .returning({ id: schema.teams.id });
     if (team) {

@@ -56,6 +56,10 @@ Trust addresses only from a provider where people cannot enter any address they 
 | `KARTA_SSO_CREATE_USERS=true` | Someone new gets an account at the first sign-in |
 | `KARTA_SSO_DEFAULT_ROLE` | Their role: `viewer`, `editor` or `publisher`. Never admin |
 | `KARTA_SSO_NEW_USER_TEAM=personal` | Each of them also gets a team of their own, so a publisher can upload at once |
+| `KARTA_SSO_NEW_USER_TEAM_PUBLIC=true` | That team may make its layers and maps public |
+| `KARTA_PERSONAL_MAP_NOTE` | A line under the public maps of these people, for example "Made by a visitor". Their own CSS can't hide it |
+
+People can then show their maps to anyone with the link. The [public catalogue](/docs/guides/public-catalogue/) lists them only when an admin does.
 
 With GitHub, this lets in **everyone who has a GitHub account**.
 

@@ -288,6 +288,7 @@ async function main(): Promise<void> {
         attachments: true,
         featureSearch: true,
         placeSearch: config.geocoderUrl !== undefined,
+        personalMapNote: config.personalMapNote,
       }),
       apiKeys: createApiKeyService(db, undefined, keyUsage.used),
       users: createUserService(db, {
@@ -379,6 +380,7 @@ async function main(): Promise<void> {
       ogcBaseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       glyphs,
+      personalMapNote: config.personalMapNote,
       storage,
       signedUrlTtlSeconds: config.signedUrlTtlSeconds,
       remoteProxy: createRemoteProxy({

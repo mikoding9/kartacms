@@ -22,6 +22,7 @@ import {
   SecretOnce,
   toMessage,
 } from "../access/keys.tsx";
+import { ListingField } from "../access/ListingField.tsx";
 import { useLayerPermissions } from "../api/access.ts";
 import { type ApiError, api } from "../api/client.ts";
 import type {
@@ -131,6 +132,11 @@ export function ShareDialog({
                 onMapChange={onMapChange}
               />
             )}
+            {map.takenDown && !canAdminister && (
+              <Alert tone="info">
+                An admin made this map private. Only an admin can make it public again.
+              </Alert>
+            )}
             {(map.canMakePublic || withdrawOnly !== null) && (
               <VisibilitySection
                 map={map}
@@ -140,10 +146,10 @@ export function ShareDialog({
             )}
             <LinkSection map={map} origin={origin} canAdminister={canAdminister} />
             {canAdminister && (
-              <>
-                <KeysSection map={map} origin={origin} created={created} onCreated={setCreated} />
-                <EmbedSection map={map} origin={origin} created={created} />
-              </>
+              <KeysSection map={map} origin={origin} created={created} onCreated={setCreated} />
+            )}
+            {(canAdminister || map.visibility === "public") && (
+              <EmbedSection map={map} origin={origin} created={created} />
             )}
           </div>
         </Dialog.Popup>
@@ -397,6 +403,21 @@ function VisibilitySection({
         </p>
       )}
       {error && <Alert>{error}</Alert>}
+      {map.visibility === "public" && (
+        <ListingField
+          what="map"
+          listed={map.listed === true}
+          canAdminister={canAdminister}
+          onChange={async (listed) => {
+            const result = await api<{ map: KartaMap }>(
+              `/api/maps/${encodeURIComponent(map.id)}/listing`,
+              { method: "PUT", body: { listed } },
+            );
+            onMapChange(result.map);
+            void mutate("/api/maps");
+          }}
+        />
+      )}
       <ConfirmDialog
         open={confirmPublic}
         onOpenChange={(next) => !next && !busy && setConfirmPublic(false)}

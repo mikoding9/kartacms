@@ -50,6 +50,8 @@ export interface ViewerMeta {
   /** The map's slug, for its search; null in a style without one. */
   mapSlug: string | null;
   description: string | null;
+  /** What the operator says beside the map (D-208). */
+  note: string | null;
   layers: ViewerLayer[];
   groups: ViewerGroup[];
   /** What the search box offers (D-134, D-135); both false from older servers. */
@@ -135,6 +137,7 @@ export function readViewerMeta(style: Pick<StyleSpecification, "name" | "metadat
     title: typeof style.name === "string" && style.name !== "" ? style.name : "Map",
     mapSlug: typeof mapSlug === "string" && mapSlug !== "" ? mapSlug : null,
     description: typeof description === "string" && description.trim() !== "" ? description : null,
+    note: typeof metadata["karta:note"] === "string" ? metadata["karta:note"] : null,
     layers: layers.map(readLayer).filter((layer): layer is ViewerLayer => layer !== null),
     groups: groups
       .filter(isGroup)

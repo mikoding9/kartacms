@@ -61,6 +61,9 @@ const EXPECTED: Record<string, string> = {
   // Layers: managing.
   updateLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   deleteLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // The catalogue's listing (D-208).
+  setLayerListing: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  setMapListing: "admin_required admin_required admin_required admin_required admin_required 2xx",
   addLayerField: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   renameLayerField: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   removeLayerField: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
@@ -723,6 +726,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         if (!route.path.includes(":id")) return {};
         const id = await newLayer(person);
         if (route.path.includes("/schedule")) await newSchedule(id);
+        if (route.path.endsWith("/listing")) {
+          await sql("update karta.layers set visibility = 'public' where id = $1", [id]);
+        }
         if (route.path.endsWith("/editing")) {
           await sql(
             "update karta.layers set source_type = 'postgis_table', source_schema = 'elsewhere' where id = $1",
@@ -757,10 +763,14 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         const ids = { styleId, teamId: readers.id, fid: "1", editId, iid, ...attachment };
         return { id, name: "name", ...ids };
       }
-      case "maps":
-        return route.path.includes(":id")
-          ? { id: await newMap(person), teamId: readers.id, name: MAP_PICTURE }
-          : {};
+      case "maps": {
+        if (!route.path.includes(":id")) return {};
+        const id = await newMap(person);
+        if (route.path.endsWith("/listing")) {
+          await sql("update karta.maps set visibility = 'public' where id = $1", [id]);
+        }
+        return { id, teamId: readers.id, name: MAP_PICTURE };
+      }
       case "map-drafts":
         return {
           id: await idOf(
@@ -858,6 +868,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       createPersonalApiKey: { name: "Mine" },
       createMapApiKey: { name: "Site" },
       updateLayer: { title: "New title" },
+      setLayerListing: { listed: true },
+      setMapListing: { listed: true },
       addLayerField: { name: "height", type: "decimal" },
       renameLayerField: { name: "label" },
       createEmptyLayer: {
@@ -1014,6 +1026,11 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       return "2xx";
     }
     const text = await res.text();
+    if (route.path.endsWith("/listing")) {
+      // `params` made it public: hidden again from what is asked next.
+      const table = route.path.startsWith("/maps") ? "maps" : "layers";
+      await sql(`update karta.${table} set visibility = 'private' where id = $1`, [p.id]);
+    }
     if (person === "outsider") {
       // An error may repeat what the path or the body named.
       const asked = `${path} ${sent && "json" in sent ? JSON.stringify(sent.json) : ""}`;
@@ -1263,6 +1280,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       };
       expect(found(await search())).toEqual([]);
       await sql("update karta.layers set visibility = 'public' where id = $1", [things.layer]);
+      // Public isn't listed yet (D-208).
+      expect(found(await search())).toEqual([]);
+      await sql("update karta.layers set listed = true where id = $1", [things.layer]);
       const text = await search();
       expect(text).toContain(things.title);
       expect(text).not.toContain(things.map);

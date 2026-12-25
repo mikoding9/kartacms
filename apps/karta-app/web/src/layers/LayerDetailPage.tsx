@@ -20,6 +20,7 @@ import {
 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
+import { ListingField } from "../access/ListingField.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type {
   CurrentUser,
@@ -1008,6 +1009,8 @@ function StillShownText({ maps, others }: StillShown) {
 
 /** Visibility, for whoever may change it (D-170); others read what it means now. */
 function VisibilitySection({ layer }: { layer: Layer }) {
+  const user = useCurrentUser();
+  const storeLayer = useStoreLayer();
   const patch = usePatchLayer(layer);
   const [busy, setBusy] = useState(false);
   // A public layer is read whole by everyone, so its row rules go (D-083, D-086): ask first.
@@ -1115,6 +1118,22 @@ function VisibilitySection({ layer }: { layer: Layer }) {
           />
         ))}
       </RadioGroup>
+      {layer.visibility === "public" && (
+        <div className="mt-3">
+          <ListingField
+            what="layer"
+            listed={layer.listed === true}
+            canAdminister={can(user, "administer")}
+            onChange={async (listed) => {
+              const result = await api<{ layer: Layer }>(
+                `/api/layers/${encodeURIComponent(layer.id)}/listing`,
+                { method: "PUT", body: { listed } },
+              );
+              await storeLayer(result.layer);
+            }}
+          />
+        </div>
+      )}
       <ConfirmDialog
         open={stillShown !== null}
         onOpenChange={(next) => !next && !busy && setStillShown(null)}

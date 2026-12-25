@@ -407,6 +407,13 @@
       "when": 1798195903902,
       "tag": "0057_map_layer_style_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798216037383,
+      "tag": "0058_public_listing",
+      "breakpoints": true
     }
   ]
 }

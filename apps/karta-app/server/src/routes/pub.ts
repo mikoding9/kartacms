@@ -89,6 +89,8 @@ export interface PubDeps {
   catalogue?: Pick<CatalogueService, "search" | "featured" | "layer" | "thumbnailType"> | undefined;
   /** Photos and PDFs on features (D-186); without it, no layer has any. */
   attachments?: PublicAttachments | undefined;
+  /** Said on public maps whose owner has a personal team (D-208). */
+  personalMapNote?: string | undefined;
   /** The catalogue setting (D-122). */
   settings?: Pick<SettingsService, "catalogue"> | undefined;
   /**
@@ -172,6 +174,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     attachments: deps.attachments !== undefined,
     featureSearch: deps.search?.data !== undefined,
     placeSearch: deps.search?.geocoder !== undefined,
+    personalMapNote: deps.personalMapNote,
   });
 
   /** The caller, or a 401 response for a bad token or key. */
@@ -851,6 +854,10 @@ const MapStyleSchema = z.looseObject({
     "karta:mapSlug": z.string(),
     "karta:description": z.string().nullable(),
     "karta:visibility": z.enum(["public", "private"]),
+    "karta:note": z.string().optional().meta({
+      description:
+        "What the operator says on public maps by people who signed up by themselves (D-208); absent on others.",
+    }),
     "karta:search": z.strictObject({ features: z.boolean(), places: z.boolean() }).meta({
       description:
         "Whether `/pub/maps/{slug}/search` finds anything here (D-134), and whether `/pub/geocode` is set up (D-135).",

@@ -2,7 +2,18 @@ import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { MapFilterExpression } from "@karta/job-types/map-filter";
 import type { Below } from "@karta/job-types/map-scene";
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
-import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  getTableColumns,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import pg from "pg";
 import { can, type UserRole } from "../auth/roles.js";
 import type { Db } from "../db/client.js";
@@ -17,7 +28,7 @@ import { CATALOG_CHANNEL } from "./notify.js";
  * Columns the tile path never reads: catalogue metadata and thumbnails
  * (D-122, D-123). The catalogue reads them from the database.
  */
-const CATALOGUE_ONLY = ["keywords", "contact", "thumbnailId", "thumbnailType"] as const;
+const CATALOGUE_ONLY = ["keywords", "contact", "listed", "thumbnailId", "thumbnailType"] as const;
 
 /**
  * What the tile path needs to know about a layer. The revision is left out on
@@ -139,6 +150,8 @@ export interface CachedMap {
   view: schema.MapView | null;
   /** The user who made it; null once that user is deleted (D-085). */
   ownerId: string | null;
+  /** The owner has a personal team (D-195), so the operator's note goes on the map (D-208). */
+  personal?: boolean | undefined;
   layers: readonly CachedMapLayer[];
   /** The groups its layers stand in (D-174); absent: none. */
   groups?: readonly schema.MapGroup[] | undefined;
@@ -294,6 +307,7 @@ export async function loadCatalog(
     revision: _,
     keywords: _k,
     contact: _c,
+    listed: _l,
     thumbnailId: _t,
     thumbnailType: _tt,
     ...columns
@@ -455,8 +469,11 @@ export async function loadCatalog(
       groups: schema.maps.groups,
       design: schema.maps.design,
       ownerId: schema.maps.ownerId,
+      personal: sql<boolean>`${schema.teams.id} is not null`,
     })
-    .from(schema.maps);
+    .from(schema.maps)
+    // At most one each, by its unique index.
+    .leftJoin(schema.teams, eq(schema.teams.personalUserId, schema.maps.ownerId));
   const mapLayerRows = await db
     .select({
       mapId: schema.mapLayers.mapId,

@@ -91,6 +91,8 @@ export interface Layer {
   currentBuildId: string | null;
   revision: number;
   visibility: "public" | "private";
+  /** Public, it is in the catalogue and open to search engines (D-208). */
+  listed?: boolean;
   title: string;
   description: string | null;
   attribution: string | null;
@@ -970,6 +972,10 @@ export interface KartaMap {
   noBasemap: boolean;
   /** Changed only by POST /api/maps/:id/visibility, never by the draft's Save (M5). */
   visibility: MapVisibility;
+  /** Public, it is in the catalogue and open to search engines (D-208). */
+  listed?: boolean;
+  /** An admin made it private: only an admin can make it public again (D-208). */
+  takenDown?: boolean;
   /** Map keys of this map that are active now (M5). */
   activeKeyCount: number;
   view: MapView | null;

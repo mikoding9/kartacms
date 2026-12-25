@@ -325,15 +325,36 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
     return true;
   };
   return (
-    <ViewerMap
-      style={phase.style}
-      meta={phase.meta}
-      embed={where.embed}
-      onBasemap={showBasemap}
-      fetchImpl={fetchImpl}
-      getToken={() => tokenRef.current?.current()}
-      refreshToken={tokenRef.current ? () => tokenRef.current?.refresh() : undefined}
-    />
+    <WithNote note={phase.meta.note}>
+      <ViewerMap
+        style={phase.style}
+        meta={phase.meta}
+        embed={where.embed}
+        onBasemap={showBasemap}
+        fetchImpl={fetchImpl}
+        getToken={() => tokenRef.current?.current()}
+        refreshToken={tokenRef.current ? () => tokenRef.current?.refresh() : undefined}
+      />
+    </WithNote>
+  );
+}
+
+/**
+ * The operator's words about whose map this is (D-208), beside the page: its author's
+ * CSS doesn't reach them, and `contain` keeps the page from being drawn over them.
+ */
+function WithNote({ note, children }: { note: string | null; children: ReactNode }) {
+  if (note === null) return children;
+  return (
+    <div className="flex h-full flex-col">
+      <div className="min-h-0 flex-1 [contain:strict]">{children}</div>
+      <aside
+        aria-label="About this map"
+        className="shrink-0 border-t border-neutral-200 bg-surface px-3 py-1 text-center text-xs text-neutral-700"
+      >
+        {note}
+      </aside>
+    </div>
   );
 }
 

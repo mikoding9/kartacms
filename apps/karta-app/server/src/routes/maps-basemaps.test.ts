@@ -46,6 +46,7 @@ function make(over: { get?: object } = {}) {
       id: "m",
       teams: [],
     }) as unknown as MapService["setVisibility"],
+    setListed: record("setListed", { id: "m", teams: [] }) as unknown as MapService["setListed"],
     checkEditable: record("checkEditable", undefined),
     setThumbnail: record("setThumbnail", null),
     thumbnailOf: record("thumbnailOf", null),

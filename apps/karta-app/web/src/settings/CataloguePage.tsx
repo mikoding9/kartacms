@@ -294,8 +294,8 @@ function CatalogueForm({
               {switching && <Spinner className="size-4 text-neutral-500" />}
             </div>
             <p id={`${switchId}-help`} className="text-sm text-neutral-600">
-              {countsText(publicCounts, catalogue.enabled)} Private maps and layers are never
-              listed.
+              {countsText(publicCounts, catalogue.enabled)} Private ones never are. What a publisher
+              makes public is listed once an admin says so, where it is shared.
               {!catalogue.enabled &&
                 " While it is off, /explore is not found and search engines are asked to stay away."}
             </p>

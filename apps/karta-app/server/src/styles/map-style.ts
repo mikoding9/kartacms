@@ -36,6 +36,8 @@ export interface MapStyleDeps {
   /** Whether the viewer's search finds features (D-134) and places (D-135). */
   featureSearch: boolean;
   placeSearch: boolean;
+  /** Said on public maps whose owner has a personal team (D-208). */
+  personalMapNote?: string | undefined;
 }
 
 export interface MapStyleInput {
@@ -254,6 +256,10 @@ export function createMapStyles(deps: MapStyleDeps) {
         "karta:mapSlug": saved.slug,
         "karta:description": map.description,
         "karta:visibility": map.visibility,
+        // Beside the page, where its author's CSS doesn't reach.
+        ...(deps.personalMapNote && saved.personal && saved.visibility === "public"
+          ? { "karta:note": deps.personalMapNote }
+          : {}),
         // What the viewer's search box offers (D-134, D-135).
         "karta:search": {
           features: layers.some((l) => l.searchable),

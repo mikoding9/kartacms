@@ -117,6 +117,8 @@ const nullableText = (max: number) =>
     .nullable()
     .optional();
 
+const ListingBody = z.strictObject({ listed: z.boolean() });
+
 const UpdateBody = z.strictObject({
   title: z.string().max(200).optional(),
   description: nullableText(5000),
@@ -498,6 +500,16 @@ export function layerRoutes(
     return c.json({ layer: view });
   });
 
+  // In the catalogue or not (D-208): admins only, by the table of requirements.
+  routes.put("/layers/:id/listing", async (c) => {
+    const body = ListingBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) {
+      return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
+    }
+    const layer = await registry.setListed(c.req.param("id"), body.data.listed);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user) });
+  });
+
   routes.patch("/layers/:id", async (c) => {
     const raw = await c.req.json().catch(() => undefined);
     const body = UpdateBody.safeParse(raw);
@@ -839,6 +851,10 @@ const layerRowShape = {
   }),
   cacheMaxAgeSeconds: z.number().int().nullable(),
   visibility: z.enum(["public", "private"]),
+  listed: z.boolean().meta({
+    description:
+      "A public layer is in the catalogue and open to search engines (D-208). Without it, the layer is public for those who know its address.",
+  }),
   title: z.string(),
   description: z.string().nullable(),
   attribution: z.string().nullable(),
@@ -1256,6 +1272,20 @@ export const layerDocs: RouteDoc[] = [
       rowRulesPresent,
       rowRuleAdminOnly,
     ],
+  },
+  {
+    method: "put",
+    path: "/layers/:id/listing",
+    operationId: "setLayerListing",
+    tag: "Layers",
+    summary: "List a public layer in the catalogue, or don't",
+    description:
+      "A layer that isn't listed stays public, and out of the catalogue, the sitemap and search engines (D-208). What an admin makes public is listed at once; a publisher's layer waits for an admin. Making the layer private takes it out.",
+    auth: "admin",
+    params: LAYER_ID,
+    body: ListingBody,
+    responses: { 200: { description: "The layer.", schema: LayerBody } },
+    errors: [layerNotFound, { status: 409, code: "not_public", when: "The layer is private." }],
   },
   {
     method: "delete",

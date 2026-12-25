@@ -7,6 +7,9 @@
  * a remote layer, or an uploaded raster whose current build has its display
  * tiles (as `loadCatalog` decides). A layer is listed whether or not a map
  * uses it.
+ *
+ * Both only when an admin lists them (`listed`, D-208): what a publisher makes
+ * public opens by its link alone.
  */
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -82,7 +85,7 @@ export interface CatalogueLayerRow {
   hasFeatures: boolean;
   /** An uploaded raster's tiles: imagery, or values encoded as raster-dem (D-103). */
   tileEncoding: "image" | "dem" | null;
-  /** Public maps that use it, by title. */
+  /** Listed maps that use it, by title. */
   maps: { slug: string; title: string }[];
 }
 
@@ -106,7 +109,7 @@ export interface CatalogueService {
   /** A public layer the catalogue lists, or undefined for a private or unknown one. */
   layer(slug: string): Promise<CatalogueLayerRow | undefined>;
   /** A public map's head-tag fields, whatever the catalogue setting. */
-  mapPage(slug: string): Promise<CataloguePage | undefined>;
+  mapPage(slug: string): Promise<(CataloguePage & { listed: boolean }) | undefined>;
   /** A listed layer's head-tag fields. */
   layerPage(slug: string): Promise<CataloguePage | undefined>;
   /**
@@ -136,10 +139,13 @@ export const itemUrl = (type: CatalogueItemType, slug: string): string =>
 export const escapeLike = (text: string): string => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** A public layer that the tile path serves; `l` is the layer, `b` its current build. */
-const LISTED_LAYER = sql`l.visibility = 'public' and (
+const LISTED_LAYER = sql`l.visibility = 'public' and l.listed and (
   l.kind = 'vector' or l.source_type = 'remote'
   or (b.format = 'cog' and b.tiles_key is not null)
 )`;
+
+/** A public map that an admin lists; `m` is the map. */
+const LISTED_MAP = sql`m.visibility = 'public' and m.listed`;
 
 /** Every public map and layer that the catalogue lists. */
 const listedItems = () => sql`
@@ -147,7 +153,7 @@ const listedItems = () => sql`
          m.updated_at, ${MAP_THUMBNAIL} as thumbnail_id,
          null::text as kind, null::text as geometry_type, null::text as source_type
   from ${schema.maps} m
-  where m.visibility = 'public'
+  where ${LISTED_MAP}
   union all
   select 'layer'::text, l.id, l.slug, l.title, l.description, l.keywords,
          l.updated_at, l.thumbnail_id,
@@ -301,7 +307,7 @@ export function createCatalogueService(db: Db): CatalogueService {
                                  order by lower(m.title), m.slug)
                  from ${schema.mapLayers} ml
                  join ${schema.maps} m on m.id = ml.map_id
-                 where ml.layer_id = l.id and m.visibility = 'public'
+                 where ml.layer_id = l.id and ${LISTED_MAP}
                ), '[]'::json) as maps
         from ${schema.layers} l
         left join ${schema.builds} b on b.id = l.current_build_id
@@ -348,8 +354,10 @@ export function createCatalogueService(db: Db): CatalogueService {
     },
 
     async mapPage(slug) {
-      const result = await db.execute<CataloguePage & Record<string, unknown>>(sql`
-        select m.title, m.description, ${MAP_THUMBNAIL} as "thumbnailId"
+      const result = await db.execute<
+        CataloguePage & { listed: boolean } & Record<string, unknown>
+      >(sql`
+        select m.title, m.description, m.listed, ${MAP_THUMBNAIL} as "thumbnailId"
         from ${schema.maps} m
         where m.slug = ${slug} and m.visibility = 'public'
       `);
@@ -388,7 +396,7 @@ export function createCatalogueService(db: Db): CatalogueService {
       }>(
         sql`
           select 'map'::text as type, m.slug, m.updated_at
-          from ${schema.maps} m where m.visibility = 'public'
+          from ${schema.maps} m where ${LISTED_MAP}
           union all
           select 'layer'::text, l.slug, l.updated_at
           from ${schema.layers} l
@@ -404,7 +412,7 @@ export function createCatalogueService(db: Db): CatalogueService {
     async publicCounts() {
       const result = await db.execute<{ maps: number; layers: number }>(sql`
         select
-          (select count(*)::int from ${schema.maps} m where m.visibility = 'public') as maps,
+          (select count(*)::int from ${schema.maps} m where ${LISTED_MAP}) as maps,
           (select count(*)::int from ${schema.layers} l
              left join ${schema.builds} b on b.id = l.current_build_id
              where ${LISTED_LAYER}) as layers

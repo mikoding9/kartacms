@@ -145,6 +145,72 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
     await maps.remove(map.id, actor(pat));
   });
 
+  describe("what is listed, and taken down (D-208)", () => {
+    const listedSlugs = async () =>
+      (await createCatalogueService(db).search({ type: "map", limit: 48 })).items.map(
+        (i) => i.slug,
+      );
+    const setVisibility = (map: MapJson, to: "public" | "private", user: CurrentUser) =>
+      maps.setVisibility(map.id, to, actor(user));
+
+    it("lists what an admin makes public at once, and a publisher's map when an admin says so", async () => {
+      const catalogue = createCatalogueService(db);
+      const map = await publish(await mapOf(pat, await managed()));
+      expect(map.listed).toBe(false);
+      expect(await listedSlugs()).not.toContain(map.slug);
+      // Its page is there for whoever has the link.
+      expect(await catalogue.mapPage(map.slug)).toMatchObject({ title: "Map", listed: false });
+      expect((await catalogue.sitemap()).map((e) => e.slug)).not.toContain(map.slug);
+
+      expect(await failure(maps.setListed(map.id, true, actor(pat)))).toBe("403 admin_required");
+      expect((await maps.setListed(map.id, true, actor(boss))).listed).toBe(true);
+      expect(await listedSlugs()).toContain(map.slug);
+      expect((await catalogue.sitemap()).map((e) => e.slug)).toContain(map.slug);
+      // Saving keeps it; closing takes it out, for good.
+      expect((await save(map, [])).listed).toBe(true);
+      expect((await setVisibility(map, "private", pat)).listed).toBe(false);
+      expect(await failure(maps.setListed(map.id, true, actor(boss)))).toBe("409 not_public");
+      expect((await setVisibility(map, "public", pat)).listed).toBe(false);
+
+      const own = await publish(await mapOf(boss, await layer()), boss);
+      expect(own.listed).toBe(true);
+      expect((await maps.setListed(own.id, false, actor(boss))).listed).toBe(false);
+      // Public already: asking again changes nothing.
+      expect((await setVisibility(own, "public", boss)).listed).toBe(false);
+    });
+
+    it("keeps a map private that an admin closed, until an admin opens it", async () => {
+      const map = await publish(await mapOf(pat, await managed()));
+      const closed = await setVisibility(map, "private", boss);
+      expect(closed).toMatchObject({ visibility: "private", takenDown: true });
+      expect(await failure(setVisibility(map, "public", pat))).toBe("403 taken_down");
+      // They still work on it, and closing it again themselves lifts nothing.
+      await maps.update(map.id, { title: "Mine" }, actor(pat));
+      expect((await setVisibility(map, "private", pat)).takenDown).toBe(true);
+      expect((await setVisibility(map, "public", boss)).takenDown).toBe(false);
+      await setVisibility(map, "private", pat);
+      expect(await failure(setVisibility(map, "public", pat))).toBe("no error");
+    });
+
+    it("holds nothing when an admin closes their own map, or one that was private", async () => {
+      const own = await publish(await mapOf(boss, await layer()), boss);
+      expect((await setVisibility(own, "private", boss)).takenDown).toBe(false);
+      const map = await mapOf(pat, await managed());
+      expect((await setVisibility(map, "private", boss)).takenDown).toBe(false);
+    });
+
+    it("knows in the catalog whose maps are by people with a team of their own", async () => {
+      const [mine, others] = [await mapOf(other), await mapOf(pat)];
+      await sql(
+        "insert into karta.teams (name, personal, personal_user_id) values ('Olga', true, $1)",
+        [other.id],
+      );
+      const { mapsBySlug } = await loadCatalog(db);
+      expect(mapsBySlug.get(mine.slug)?.personal).toBe(true);
+      expect(mapsBySlug.get(others.slug)?.personal).toBe(false);
+    });
+  });
+
   it("refuses a layer they don't manage, or manage through a team without the switch", async () => {
     const [foreign, readOnly, silent] = [await layer(), await layer(), await managed(quiet)];
     await allow(town, readOnly, ["read"]);
@@ -285,6 +351,7 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
         [map.id, picture],
       );
       const catalogue = createCatalogueService(db);
+      await maps.setListed(map.id, true, actor(boss));
       expect(await through(map.id, theirs)).toEqual({ read: true, style: true });
       expect(await catalogue.thumbnailType(picture)).toBe("image/png");
 

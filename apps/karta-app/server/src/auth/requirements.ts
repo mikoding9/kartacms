@@ -67,6 +67,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // Visibility also needs "Can make public" (D-170), checked by the service.
   ["PATCH", "/layers/:id", manage, "write"],
   ["DELETE", "/layers/:id", manage, "write"],
+  ["PUT", "/layers/:id/listing", admin],
   // Where a remote layer's tiles come from, and its secret (rule 13).
   ["PATCH", "/layers/:id/remote", admin],
   // Fields (D-178). A key adds, but never renames or removes.
@@ -180,6 +181,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PUT", "/maps/:id/thumbnail", user],
   // Making it public takes more; an owner may always make theirs private (D-170).
   ["POST", "/maps/:id/visibility", user],
+  ["PUT", "/maps/:id/listing", admin],
 
   // Uploads and jobs: the services show and change only their teams' uploads,
   // their own jobs and those of layers they manage (D-169).

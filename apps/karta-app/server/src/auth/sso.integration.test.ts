@@ -38,6 +38,7 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
     trustEmail: false,
     createUsers: false,
     personalTeams: false,
+    personalTeamsPublic: false,
     defaultRole: undefined,
     roleMapping: undefined,
     teamMapping: undefined,
@@ -930,6 +931,13 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
       person("kim2", "KIM lee");
       expect((await ssoSignIn(authWith(personal))).location).toBe("/");
       expect(await teamsOf("kim2")).toEqual([{ ...own, name: "KIM lee 2" }]);
+    });
+
+    it("lets the team make things public where the operator says so (D-208)", async () => {
+      person("open", "Open");
+      const auth = authWith({ ...personal, personalTeamsPublic: true });
+      expect((await ssoSignIn(auth)).location).toBe("/");
+      expect(await teamsOf("open")).toMatchObject([{ name: "Open", own: true, public: true }]);
     });
 
     it("makes one account and one team when a person signs in twice at once", async () => {
