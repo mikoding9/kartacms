@@ -77,7 +77,7 @@ export function EditorRail<Id extends string>({
             aria-description={problem ? "Has something to fix" : undefined}
             onClick={() => onOpen(pressed ? null : id)}
             className={cx(
-              "relative size-10 rounded-full! p-0",
+              "relative size-10 rounded-lg! p-0",
               pressed
                 ? "bg-primary-600 text-on-primary shadow-lg hover:bg-primary-700 hover:text-on-primary"
                 : cx(GLASS, "text-neutral-700 hover:bg-surface"),
@@ -86,7 +86,7 @@ export function EditorRail<Id extends string>({
             <Icon className="size-[1.125rem]" aria-hidden />
             {problem && (
               <span
-                className="absolute top-0 right-0 size-2.5 rounded-full bg-danger ring-2 ring-surface"
+                className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-danger ring-2 ring-surface"
                 aria-hidden
               />
             )}
