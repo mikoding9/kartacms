@@ -699,6 +699,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
     own: OwnRun & { token: string },
     ctx: TaskContext,
     signal: AbortSignal,
+    claimed: () => void,
   ): Promise<string> {
     const [schedule] = await db
       .update(s)
@@ -722,6 +723,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       await sendLeftJob(own);
       return "gone";
     }
+    claimed();
     const [found] = await db
       .select({
         layer: {
@@ -815,7 +817,10 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       const cancel = () => halt("cancelled");
       if (ctx.signal.aborted) cancel();
       ctx.signal.addEventListener("abort", cancel, { once: true });
+      // Until then the row isn't this execution's, and a beat would take it for gone.
+      let claimed = false;
       const beats = setInterval(() => {
+        if (!claimed) return;
         // Only an answer counts: a database that is away says nothing of the run.
         beat(own).then(
           (kept) => {
@@ -825,7 +830,9 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         );
       }, options.beatMs ?? BEAT_MS);
       beats.unref();
-      const done = execute(own, ctx, abort.signal);
+      const done = execute(own, ctx, abort.signal, () => {
+        claimed = true;
+      });
       active.set(own.token, { halt, done });
       try {
         return { outcome: await done };

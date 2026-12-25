@@ -330,7 +330,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
 - An export can be downloaded while its owner may still export the whole layer, or by every row rule it was made with; losing or changing one of them blocks it, even if the new rule happens to allow the same rows. [D-113, D-166]
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
-- A key's access level can't be changed; make a new key. Keys don't record when they were last used. [D-172]
+- A key's access level can't be changed; make a new key. [D-172]
 - Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]
 - Published files are served through the tile route; styles don't read the PMTiles file directly. [D-079]
 - Client SDKs are not part of version 1. [D-110]
@@ -385,11 +385,11 @@ Each item says what is missing and where to look. None is a known security hole;
 - The CLA check is our own script (`scripts/cla/cla.mjs`, run by `.github/workflows/cla.yml`). No outside contributor has signed through it yet. It sets the commit status `CLA signed`, which is not one of `main`'s required checks yet. It does not look at `Co-authored-by` lines.
 - The API is not stable before 1.0.0. [`README.md:5`; D-110]
 - Changes are listed in [`CHANGELOG.md`](../CHANGELOG.md).
-- The public website is in [`apps/site`](../apps/site/README.md) and is live at <https://kartacms.com>, on a Cloudflare Worker with static assets. It is deployed by hand, so a merge does not update it. Most of its documentation pages say "Not written yet". The demo at demo.kartacms.com is not open to visitors yet. [D-184]
+- The public website is in [`apps/site`](../apps/site/README.md) and is live at <https://kartacms.com>, on a Cloudflare Worker with static assets. It is deployed by hand, so a merge does not update it. Its documentation is written, but may still show screens as they were before 0.6.0. The demo at demo.kartacms.com is not open to visitors yet. [D-184]
 - `main` is protected: the nine CI checks must pass and force pushes are refused. The maintainer can still push directly, and pull-request reviews aren't required while there is one maintainer. GitHub secret scanning with push protection is on, and gitleaks also scans every push and pull request, and the full history weekly. [`.github/workflows/secrets.yml`]
 
 ## Out of scope for version 1
 
-- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": writing to registered user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is in (D-137); more providers and a settings UI for them are not.
+- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": adding or deleting rows in registered user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. Sign-in with one provider is in: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194); more providers and a settings UI for them are not.
 - The [roadmap](roadmap.md)'s "After version 1", "Version 2 and beyond" and "Far future, not planned" sections.
 - Deferred in the decision log: client SDKs ([D-110](decisions/decision-log.md#d-110)).

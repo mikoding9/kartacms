@@ -27,6 +27,8 @@ describe("the owner's colour (D-199)", () => {
         expect(of("link", under), label).toBeGreaterThanOrEqual(4.5);
         expect(of("link-strong", under), label).toBeGreaterThanOrEqual(4.5);
       }
+      expect(of("primary-200", surface), label).toBeGreaterThanOrEqual(1.45);
+      expect(of("primary-300", surface), label).toBeGreaterThanOrEqual(1.95);
       expect(of("primary-800", "primary-50"), label).toBeGreaterThanOrEqual(7);
       expect(contrast(heroColour(accent), "#ffffff"), label).toBeGreaterThanOrEqual(7);
     }

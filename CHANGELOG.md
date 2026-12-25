@@ -43,7 +43,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **A shorter Overview for layers.** Fields and the feature settings have a tab of their own, Fields. Photos and files, Editing and Edit history are in Data, under the rows, and the zoom range is in Publishing.
 - **Download and Delete in each row of Files › Uploads,** and Abort while a file is being sent. A file that is in use says so. An upload can be downloaded also when no layer uses it any more, at `GET /api/uploads/{id}/download`.
 - **Fonts show a sample** of any text you type, and say which characters they lack. Several fonts can be uploaded at once.
-- **The shared map viewer** has a calmer look, and on phones it opens with its panel folded. Long layer titles in a group no longer push the legend and the group's fold button out of the panel.
+- **The shared map viewer** has a calmer look, and on phones it opens with its panel folded, and folds it when a search result is picked. A measurement has a Finish button. Long layer titles in a group no longer push the legend and the group's fold button out of the panel.
 - **Basemaps have pictures,** on their page and where you choose one. Adding or editing a basemap shows it on a map first.
 - **API keys show when they were last used,** counted from this version on: "Never" says nothing yet about a key from before the upgrade. New personal keys end in 90 days unless you choose otherwise.
 - **The audit log can be filtered by person and by days,** and shows details in words. In the API, `GET /api/audit` takes `from` and `to`.
@@ -61,6 +61,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
+- A scheduled download that waited more than 30 seconds for the database at its start could be given up without a word.
 - An admin could disable, demote or delete themselves, also as the last admin, through the API with their id in upper case.
 - A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
 - **The panel could stop loading** after about six page loads, or with six tabs open, on a server without HTTPS: pages that were left and hidden tabs kept their live connection open.
