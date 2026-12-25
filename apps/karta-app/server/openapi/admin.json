@@ -25929,6 +25929,9 @@
                           "type": "boolean",
                           "description": "Public maps and layers are listed at /explore (D-122). Off by default."
                         },
+                        "listAll": {
+                          "type": "boolean"
+                        },
                         "title": {
                           "type": [
                             "string",
@@ -26061,6 +26064,7 @@
                       },
                       "required": [
                         "enabled",
+                        "listAll",
                         "title",
                         "intro",
                         "name",
@@ -26246,6 +26250,10 @@
                 "type": "object",
                 "properties": {
                   "enabled": {
+                    "type": "boolean"
+                  },
+                  "listAll": {
+                    "description": "List everything public, also what publishers made public and no admin listed (D-208). Off by default: then only what is `listed`.",
                     "type": "boolean"
                   },
                   "title": {
@@ -26465,6 +26473,9 @@
                           "type": "boolean",
                           "description": "Public maps and layers are listed at /explore (D-122). Off by default."
                         },
+                        "listAll": {
+                          "type": "boolean"
+                        },
                         "title": {
                           "type": [
                             "string",
@@ -26597,6 +26608,7 @@
                       },
                       "required": [
                         "enabled",
+                        "listAll",
                         "title",
                         "intro",
                         "name",
@@ -37271,6 +37283,10 @@
             },
             "description": "What the role lets the user do. administer: everything; edit_features: edit features where a team has `write`; manage_layers: upload and manage layers where a team may."
           },
+          "listsAll": {
+            "type": "boolean",
+            "description": "The catalogue lists everything public, whatever `listed` says of a map or layer (D-208)."
+          },
           "teams": {
             "type": "array",
             "items": {
@@ -37341,6 +37357,7 @@
           "name",
           "role",
           "abilities",
+          "listsAll",
           "teams",
           "key"
         ],

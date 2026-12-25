@@ -7,6 +7,8 @@ import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.t
 import { chooseOption } from "../ui/testing.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
+vi.mock("../auth/RequireSession.tsx", () => ({ useCurrentUser: () => ({ listsAll: false }) }));
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

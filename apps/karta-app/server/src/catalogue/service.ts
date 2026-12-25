@@ -9,13 +9,13 @@
  * uses it.
  *
  * Both only when an admin lists them (`listed`, D-208): what a publisher makes
- * public opens by its link alone.
+ * public opens by its link alone, unless the setting `listAll` lists it too.
  */
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { type DescribedAttribute, describedAttributes } from "../registry/fields.js";
-import type { FeaturedRef } from "./settings.js";
+import { CATALOGUE_KEY, type FeaturedRef } from "./settings.js";
 
 export type CatalogueItemType = "map" | "layer";
 export type CatalogueSort = "updated" | "title";
@@ -138,14 +138,18 @@ export const itemUrl = (type: CatalogueItemType, slug: string): string =>
 /** `%`, `_` and `\` match themselves in ILIKE. */
 export const escapeLike = (text: string): string => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
+/** The setting that lists everything public (D-208), asked once per statement. */
+const LISTS_ALL = sql`exists (select 1 from ${schema.instanceSettings} s
+  where s.key = ${CATALOGUE_KEY} and s.value -> 'listAll' = 'true'::jsonb)`;
+
 /** A public layer that the tile path serves; `l` is the layer, `b` its current build. */
-const LISTED_LAYER = sql`l.visibility = 'public' and l.listed and (
+const LISTED_LAYER = sql`l.visibility = 'public' and (l.listed or ${LISTS_ALL}) and (
   l.kind = 'vector' or l.source_type = 'remote'
   or (b.format = 'cog' and b.tiles_key is not null)
 )`;
 
 /** A public map that an admin lists; `m` is the map. */
-const LISTED_MAP = sql`m.visibility = 'public' and m.listed`;
+const LISTED_MAP = sql`m.visibility = 'public' and (m.listed or ${LISTS_ALL})`;
 
 /** Every public map and layer that the catalogue lists. */
 const listedItems = () => sql`
@@ -357,7 +361,7 @@ export function createCatalogueService(db: Db): CatalogueService {
       const result = await db.execute<
         CataloguePage & { listed: boolean } & Record<string, unknown>
       >(sql`
-        select m.title, m.description, m.listed, ${MAP_THUMBNAIL} as "thumbnailId"
+        select m.title, m.description, (m.listed or ${LISTS_ALL}) as listed, ${MAP_THUMBNAIL} as "thumbnailId"
         from ${schema.maps} m
         where m.slug = ${slug} and m.visibility = 'public'
       `);

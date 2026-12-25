@@ -17,7 +17,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Ready-made pages, and a design copied from another map**, to start from.
 - **A live preview of a map** (D-207): Preview in the map editor opens the visitor's page in a new tab, also on another screen or a phone, and it follows every change within a second. It is for signed-in people who may edit the map.
 - **People who sign up can publish maps** (D-208): with `KARTA_SSO_NEW_USER_TEAM_PUBLIC=true`, the team that someone gets at their first sign-in may make its layers and maps public. `KARTA_PERSONAL_MAP_NOTE` puts a line of your own under such maps, for example "Made by a visitor". Owners also get the embed code of their public maps.
-- **Choose what the catalogue lists** (D-208): a map or layer that a publisher makes public opens by its link, and stays out of the catalogue and search engines until an admin lists it. What an admin makes public is listed at once, and what was public before stays listed. New: `listed` on maps and layers, `PUT /api/maps/{id}/listing` and `PUT /api/layers/{id}/listing`.
+- **Choose what the catalogue lists** (D-208): a map or layer that a publisher makes public opens by its link, and stays out of the catalogue and search engines until an admin lists it. What an admin makes public is listed at once, and what was public before stays listed. To list everything public, as until now, turn on "Also list what publishers make public" in Settings › Catalogue. New: `listed` on maps and layers, `PUT /api/maps/{id}/listing` and `PUT /api/layers/{id}/listing`.
 - **Unsaved map changes are kept** (D-207): close the tab, and the editor offers to go on where you were. Visitors still see nothing until you save.
 
 ### Changed

@@ -162,6 +162,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
       role: "admin",
       abilities: ["administer", "manage_layers", "edit_features"],
       teams: [],
+      listsAll: false,
     });
   });
 

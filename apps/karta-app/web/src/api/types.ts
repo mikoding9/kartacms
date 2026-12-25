@@ -28,6 +28,8 @@ export interface CurrentUser {
   name: string;
   role: UserRole;
   abilities: Ability[];
+  /** The catalogue lists everything public, whatever `listed` says (D-208). */
+  listsAll?: boolean;
   /** By name; empty for someone in no team. */
   teams: TeamRef[];
 }
@@ -1414,6 +1416,8 @@ export interface ThumbnailResponse {
 /** The public catalogue's setting (D-122). A missing row reads as off, with no title or intro. */
 export interface CatalogueSetting {
   enabled: boolean;
+  /** Everything public is listed, also what no admin listed (D-208). */
+  listAll: boolean;
   title: string | null;
   intro: string | null;
   /** The owner's look (D-199). Pictures by name, as `POST …/images/{use}` answered it. */

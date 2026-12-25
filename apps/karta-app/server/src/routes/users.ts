@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MIN_PASSWORD_LENGTH } from "../auth/auth.js";
 import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
 import { type Ability, abilitiesOf, MAX_TEAMS_PER_USER, USER_ROLES } from "../auth/roles.js";
+import type { SettingsService } from "../catalogue/settings.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
@@ -136,10 +137,11 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
 }
 
 /** The signed-in user as `/api/me` shows them (D-165): the panel asks for abilities. */
-function meJson({ isAdmin: _, key, ...user }: CurrentUser) {
+function meJson({ isAdmin: _, key, ...user }: CurrentUser, listsAll: boolean) {
   return {
     ...user,
     abilities: abilitiesOf(user.role),
+    listsAll,
     key: key
       ? { name: key.name, prefix: key.prefix, access: key.access, expiresAt: key.expiresAt }
       : null,
@@ -147,18 +149,24 @@ function meJson({ isAdmin: _, key, ...user }: CurrentUser) {
 }
 
 /** The signed-in user's own account (D-082). The password changes through better-auth. */
-export function meRoutes(users: UserService): Hono<AuthEnv> {
+export function meRoutes(
+  users: UserService,
+  settings?: Pick<SettingsService, "catalogue"> | undefined,
+): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
 
-  routes.get("/me", (c) => c.json({ user: meJson(c.var.user) }));
+  /** Kept in memory by the settings service. */
+  const listsAll = async () => (await settings?.catalogue())?.listAll === true;
+
+  routes.get("/me", async (c) => c.json({ user: meJson(c.var.user, await listsAll()) }));
 
   routes.get("/me/storage", async (c) => c.json(await users.storage(c.var.user)));
 
   routes.patch("/me", async (c) => {
     const body = await parse(MeBody, c);
     await users.rename(c.var.user.id, body.name);
-    return c.json({ user: meJson({ ...c.var.user, name: body.name }) });
+    return c.json({ user: meJson({ ...c.var.user, name: body.name }, await listsAll()) });
   });
 
   return routes;
@@ -303,6 +311,10 @@ export const MeSchema = named(
     abilities: z.array(z.enum(ABILITIES)).meta({
       description:
         "What the role lets the user do. administer: everything; edit_features: edit features where a team has `write`; manage_layers: upload and manage layers where a team may.",
+    }),
+    listsAll: z.boolean().meta({
+      description:
+        "The catalogue lists everything public, whatever `listed` says of a map or layer (D-208).",
     }),
     teams: TeamsField,
     key: z

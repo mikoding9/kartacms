@@ -56,7 +56,7 @@ const LOOK = {
 };
 
 const OFF: CatalogueSettings = {
-  catalogue: { ...LOOK, enabled: false, title: null, intro: null },
+  catalogue: { ...LOOK, enabled: false, listAll: false, title: null, intro: null },
   publicCounts: { maps: 3, layers: 1 },
   featured: [],
 };
@@ -123,10 +123,32 @@ describe("CataloguePage", () => {
     expect(screen.getByText(/3 public maps and 1 public layer are listed\./)).toBeInTheDocument();
   });
 
+  it("lists what publishers make public, at once (D-208)", async () => {
+    const state = { current: OFF };
+    const { calls } = stubFetch({
+      "GET /api/settings/catalogue": () => ({ body: state.current }),
+      "PATCH /api/settings/catalogue": patchRoute(state),
+    });
+    renderAt("/settings/catalogue", <CataloguePage />);
+    const all = await screen.findByRole("switch", {
+      name: "Also list what publishers make public",
+    });
+    expect(all).not.toBeChecked();
+    await userEvent.click(all);
+    await waitFor(() => expect(all).toBeChecked());
+    expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { listAll: true },
+    ]);
+    expect(screen.getByText(/Everything public is listed at once/)).toBeInTheDocument();
+  });
+
   it("saves the title and intro, with empty meaning none", async () => {
     const { calls } = renderPage(
       {},
-      { ...OFF, catalogue: { ...LOOK, enabled: true, title: "Open data", intro: null } },
+      {
+        ...OFF,
+        catalogue: { ...LOOK, enabled: true, listAll: false, title: "Open data", intro: null },
+      },
     );
     const title = await screen.findByLabelText("Title");
     expect(title).toHaveValue("Open data");
@@ -302,7 +324,9 @@ describe("CataloguePage", () => {
       await screen.findByRole("switch", { name: "List public maps and layers at /explore" }),
     );
     expect(await findToast("Try again later.")).toBeInTheDocument();
-    expect(screen.getByRole("switch")).not.toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "List public maps and layers at /explore" }),
+    ).not.toBeChecked();
   });
 
   it("is for admins only", () => {

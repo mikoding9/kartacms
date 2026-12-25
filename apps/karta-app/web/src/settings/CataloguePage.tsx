@@ -16,7 +16,7 @@ import {
   useState,
 } from "react";
 import { LuExternalLink, LuImage, LuUpload } from "react-icons/lu";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type {
   CatalogueListedItem,
@@ -26,6 +26,7 @@ import type {
 } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { SESSION_KEY } from "../auth/session.ts";
 import { MarkdownField } from "../fields/MarkdownInput.tsx";
 import { Card } from "../layers/shared.tsx";
 import {
@@ -212,6 +213,7 @@ function CatalogueForm({
   const [known, setKnown] = useState<ReadonlyMap<string, CatalogueListedItem>>(
     () => new Map(settings.featured.map((item) => [item.id, item])),
   );
+  const { mutate } = useSWRConfig();
   const [switching, setSwitching] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -238,10 +240,12 @@ function CatalogueForm({
 
   const set = (change: Partial<Form>) => setForm((current) => ({ ...current, ...change }));
 
-  async function toggle(enabled: boolean) {
+  async function toggle(update: Pick<CatalogueSettingsUpdate, "enabled" | "listAll">) {
     setSwitching(true);
     try {
-      onSaved(await patch({ enabled }));
+      onSaved(await patch(update));
+      // Badges and Share dialogs go by it.
+      if (update.listAll !== undefined) void mutate(SESSION_KEY);
     } catch (caught) {
       toast.error(toMessage(caught), "The catalogue could not be switched");
     } finally {
@@ -289,15 +293,26 @@ function CatalogueForm({
                 checked={catalogue.enabled}
                 disabled={switching}
                 aria-describedby={`${switchId}-help`}
-                onCheckedChange={(next) => void toggle(next)}
+                onCheckedChange={(next) => void toggle({ enabled: next })}
               />
               {switching && <Spinner className="size-4 text-neutral-500" />}
             </div>
             <p id={`${switchId}-help`} className="text-sm text-neutral-600">
-              {countsText(publicCounts, catalogue.enabled)} Private ones never are. What a publisher
-              makes public is listed once an admin says so, where it is shared.
+              {countsText(publicCounts, catalogue.enabled)} Private ones never are.
               {!catalogue.enabled &&
                 " While it is off, /explore is not found and search engines are asked to stay away."}
+            </p>
+            <Switch
+              label="Also list what publishers make public"
+              checked={catalogue.listAll}
+              disabled={switching}
+              aria-describedby={`${switchId}-all`}
+              onCheckedChange={(next) => void toggle({ listAll: next })}
+            />
+            <p id={`${switchId}-all`} className="text-sm text-neutral-600">
+              {catalogue.listAll
+                ? "Everything public is listed at once. Leave this on only where you trust everyone who can publish."
+                : "What a publisher makes public opens by its link, until an admin ticks “List it in the public catalogue” for that map or layer."}
             </p>
             {catalogue.enabled && (
               <a

@@ -3,6 +3,7 @@
  * others what it means now. What isn't listed opens by its link alone.
  */
 import { useState } from "react";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Alert, Checkbox, Saving } from "../ui/index.tsx";
 import { toMessage } from "./keys.tsx";
 
@@ -18,9 +19,18 @@ export function ListingField({
   /** Saves it; what it throws is shown. */
   onChange: (listed: boolean) => Promise<unknown>;
 }) {
+  const { listsAll } = useCurrentUser();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  if (listsAll) {
+    return (
+      <p className="text-xs text-neutral-600">
+        The public catalogue lists everything public, this {what} too.
+        {canAdminister && " Change that in Settings › Catalogue."}
+      </p>
+    );
+  }
   if (!canAdminister) {
     return (
       <p className="text-xs text-neutral-600">

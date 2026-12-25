@@ -79,9 +79,13 @@ export function basemapLabel(map: MapSummary): string {
  */
 export function sharingLabel(
   map: Pick<MapSummary, "visibility" | "listed" | "activeKeyCount" | "teams">,
+  /** The catalogue lists everything public. */
+  listsAll = false,
 ) {
   // What an admin hasn't listed opens by its link alone (D-208).
-  if (map.visibility === "public") return map.listed === false ? "Public · not listed" : "Public";
+  if (map.visibility === "public") {
+    return map.listed === false && !listsAll ? "Public · not listed" : "Public";
+  }
   const parts: string[] = [];
   const teams = map.teams ?? [];
   if (teams.length > 0) {
@@ -308,7 +312,8 @@ export function MapsHomePage() {
 }
 
 function SharingBadge({ map }: { map: MapSummary }) {
-  const label = sharingLabel(map);
+  const { listsAll } = useCurrentUser();
+  const label = sharingLabel(map, listsAll);
   if (!label) return null;
   return (
     <span className="shrink-0">
@@ -401,6 +406,7 @@ function MapsToolbar({
   count: number;
 }) {
   const { view, update } = table;
+  const { listsAll } = useCurrentUser();
   return (
     <div className="flex flex-wrap items-center gap-2">
       <SearchBox
@@ -414,7 +420,10 @@ function MapsToolbar({
         className="!w-auto min-w-36"
         value={view.filters.show ?? ""}
         onValueChange={(show) => update({ filters: { show } })}
-        options={[{ value: "", label: "All maps" }, ...SHOW_OPTIONS]}
+        options={[
+          { value: "", label: "All maps" },
+          ...SHOW_OPTIONS.filter((option) => option.value !== "unlisted" || !listsAll),
+        ]}
       />
       {layout === "grid" && (
         <Select
