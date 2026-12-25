@@ -88,6 +88,7 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("webhooks", "events"): "kinds of events",
     ("webhook_deliveries", "payload"): "a layer or map, by id and title",
     ("styles", "name"): "text for people",
+    ("map_layers", "below"): "a part of the basemap",
     ("builds", "storage_key"): "a storage key",
     ("builds", "tiles_key"): "a storage key",
     ("builds", "source_table"): "a table",
