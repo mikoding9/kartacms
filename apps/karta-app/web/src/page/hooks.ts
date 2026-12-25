@@ -21,6 +21,26 @@ export function usePhone(root: RefObject<HTMLElement | null>): boolean {
 }
 
 /**
+ * How to get the file of an uploaded font (D-204). `images` is where the page's pictures
+ * are: under `/api/` it is a draft's page, whose reader is signed in.
+ */
+export async function fetchFont(
+  images: string,
+  id: string,
+  token: string | undefined,
+  fetchImpl: typeof fetch,
+): Promise<ArrayBuffer> {
+  const own = images.startsWith("/api/");
+  const url = own ? `/api/fonts/${id}/file` : images.replace(/images\/$/, `fonts/${id}`);
+  const answer = await fetchImpl(url, {
+    credentials: own ? "same-origin" : "omit",
+    headers: token && !own ? { authorization: `Bearer ${token}` } : {},
+  });
+  if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+  return answer.arrayBuffer();
+}
+
+/**
  * Where the page's pictures are. Those of a private map need the map's token,
  * which an `<img>` can't send: they are fetched, once each.
  */

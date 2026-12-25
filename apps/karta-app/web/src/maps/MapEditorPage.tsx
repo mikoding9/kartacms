@@ -8,7 +8,7 @@
  * for the catalogue (D-123); that never holds up or fails the save.
  */
 
-import type { MapDesign } from "@karta/job-types/map-page";
+import { hasPage, type MapDesign } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -18,6 +18,8 @@ import {
   LuLocateFixed,
   LuMap,
   LuMonitor,
+  LuMousePointerClick,
+  LuPalette,
   LuPanelsTopLeft,
   LuRedo2,
   LuSave,
@@ -53,6 +55,7 @@ import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   basemapParam,
   draftFromMap,
+  type Extent,
   type MapDraft,
   mapStyleUrl,
   sameDraft,
@@ -64,24 +67,30 @@ import {
 import { BasemapDrawer, DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
 import {
   addPanel,
+  changeDesign,
+  type DesignChange,
   findBlock,
   MAX_BLOCKS,
   MAX_PANELS,
   placeBlock,
   removeBlock,
   updatePanel,
+  usualDesign,
 } from "./editor/design.ts";
 import { type DrawerDef, EditorDrawer, EditorRail, GLASS } from "./editor/EditorDrawer.tsx";
 import { EditorPage } from "./editor/EditorPage.tsx";
+import { InteractionDrawer } from "./editor/InteractionDrawer.tsx";
 import { LayerStyles } from "./editor/LayerStyles.tsx";
 import { LayoutDrawer } from "./editor/LayoutDrawer.tsx";
+import { LookDrawer } from "./editor/LookDrawer.tsx";
 import { MapReadout } from "./editor/MapReadout.tsx";
 import { PageEditing } from "./editor/PageEditing.tsx";
 import { useDraftHistory } from "./editor/useDraftHistory.ts";
 import { useDraftPage } from "./editor/useDraftPage.tsx";
 import { useServerDraft } from "./editor/useServerDraft.ts";
 import { useSharedCamera } from "./editor/useSharedCamera.ts";
-import { layersOf } from "./items.ts";
+import { ViewSettings } from "./editor/ViewSettings.tsx";
+import { layersOf, updateLayer } from "./items.ts";
 import { drawnFilter } from "./layerFilter.ts";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
 import type { MapCanvasController } from "./MapCanvas.tsx";
@@ -132,7 +141,7 @@ function refusedFilter(error: unknown, layers: readonly MapLayerInput[]): Refuse
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
 
-type DrawerId = "layers" | "basemap" | "layout" | "view" | "details";
+type DrawerId = "layers" | "basemap" | "layout" | "look" | "interaction" | "view" | "details";
 
 const FULL = { dateStyle: "medium", timeStyle: "short" } as const;
 
@@ -528,6 +537,8 @@ function MapEditor({
     },
     { id: "basemap", label: "Basemap", icon: LuMap },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
+    { id: "look", label: "Look", icon: LuPalette },
+    { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
     { id: "view", label: "View", icon: LuTelescope },
     {
       id: "details",
@@ -541,12 +552,16 @@ function MapEditor({
   const [phone, setPhone] = useState(false);
   const [part, setPart] = useState<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
-  const { design } = draft;
+  const paged = hasPage(draft.design) ? draft.design : null;
+  /** A look without a layout shows on the usual page. */
+  const [usual] = useState(usualDesign);
+  const design =
+    paged ?? (drawer === "look" ? { ...usual, ...draft.design, panels: usual.panels } : null);
   const arranging = drawer === "layout" && !readOnly;
-  const framed = design !== null && (pageOpen || drawer === "layout");
+  const framed = design !== null && (pageOpen || drawer === "layout" || drawer === "look");
   const page = useDraftPage({
     draft,
-    shown: framed,
+    design: framed ? design : null,
     phone,
     infoById,
     stylesById,
@@ -558,6 +573,11 @@ function MapEditor({
   });
   const setDesign = (next: MapDesign | null, what?: string) =>
     history.change((current) => ({ ...current, design: next }), what && `design:${what}`);
+  const changePart = (change: DesignChange, what?: string) =>
+    history.change(
+      (current) => ({ ...current, design: changeDesign(current.design, change) }),
+      what && `design:${what}`,
+    );
   const drawerLabel = drawers.find((item) => item.id === drawer)?.label;
   const drawable = useMemo(
     () => draftLayers.flatMap(({ layerId }) => (infoById.has(layerId) ? [layerId] : [])),
@@ -754,7 +774,7 @@ function MapEditor({
             >
               Discard
             </Button>
-            {design && (
+            {paged && (
               <>
                 <IconButton
                   label="Show the visitor's page"
@@ -762,7 +782,7 @@ function MapEditor({
                   aria-pressed={framed}
                   className={framed ? "bg-primary-50 text-primary-700" : undefined}
                   onClick={() => {
-                    if (framed && drawer === "layout") setDrawer(null);
+                    if (framed && (drawer === "layout" || drawer === "look")) setDrawer(null);
                     setPageOpen(!framed);
                   }}
                 >
@@ -861,7 +881,7 @@ function MapEditor({
             {drawer === "layout" && (
               <LayoutDrawer
                 mapId={initial.id}
-                design={design}
+                design={draft.design}
                 selected={part}
                 onSelect={setPart}
                 onChange={setDesign}
@@ -873,6 +893,22 @@ function MapEditor({
                 errors={errors.blocks}
               />
             )}
+            {drawer === "look" && <LookDrawer design={draft.design} onChange={changePart} />}
+            {drawer === "interaction" && (
+              <InteractionDrawer
+                layers={[...draftLayers].reverse()}
+                infoById={infoById}
+                onChange={(layerId, interaction) =>
+                  history.change(
+                    (current) => ({
+                      ...current,
+                      items: updateLayer(current.items, layerId, { interaction }),
+                    }),
+                    `interaction:${layerId}`,
+                  )
+                }
+              />
+            )}
             {drawer === "view" && (
               <ViewDrawer
                 draft={draft}
@@ -882,7 +918,24 @@ function MapEditor({
                   if (view) update({ view });
                 }}
                 onFit={fitToLayers}
-              />
+              >
+                <ViewSettings
+                  design={draft.design}
+                  onChange={changePart}
+                  getView={() => controllerRef.current?.getView() ?? null}
+                  getArea={() => {
+                    const bounds = canvasMap?.getBounds();
+                    if (!bounds) return null;
+                    const [west, south, east, north] = bounds.toArray().flat() as Extent;
+                    // Past the edge of the world there is nothing to keep out.
+                    return unionExtent([{ extent: [west, south, east, north] }]);
+                  }}
+                  onGo={({ center, zoom, bearing = 0, pitch = 0 }) =>
+                    canvasMap?.flyTo({ center, zoom, bearing, pitch })
+                  }
+                  visible={draftLayers.flatMap((item) => (item.visible ? [item.layerId] : []))}
+                />
+              </ViewDrawer>
             )}
             {drawer === "details" && (
               <DetailsDrawer

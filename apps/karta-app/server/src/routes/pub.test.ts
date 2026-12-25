@@ -200,7 +200,14 @@ describe("/pub/layers/:slug/style.json: styles, sprites and glyphs (M3)", () => 
     spriteSets: [
       { id: "set-1", slug: "default", revision: 4, storagePrefix: "sprites/set-1/builds/b4/" },
     ],
-    fonts: [{ name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x" }],
+    fonts: [
+      {
+        id: "f",
+        name: "Open Sans Semibold",
+        sourceKey: "fonts/f/source.ttf",
+        storagePrefix: "fonts/f1/builds/x",
+      },
+    ],
   };
 
   it("picks a style with ?style=, and 422s for one the layer does not have", async () => {
@@ -419,7 +426,16 @@ describe("/pub/sprites (D-063, D-065)", () => {
 });
 
 describe("/pub/fonts (D-064, D-065)", () => {
-  const snapshot = { fonts: [{ name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x/" }] };
+  const snapshot = {
+    fonts: [
+      {
+        id: "f1",
+        name: "Open Sans Semibold",
+        sourceKey: "fonts/f1/source.ttf",
+        storagePrefix: "fonts/f1/builds/x/",
+      },
+    ],
+  };
   const storage = new Map([["fonts/f1/builds/x/0-255.pbf", "uploaded/0-255"]]);
   const get = async (path: string) => {
     const { routes } = app({ snapshot, storage });

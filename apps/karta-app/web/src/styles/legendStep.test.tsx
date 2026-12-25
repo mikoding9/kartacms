@@ -55,7 +55,17 @@ it("in the map editor", async () => {
     "/",
     <MapLayersPanel
       items={itemsFrom(
-        [{ layerId: "l", styleId: null, visible: true, opacity: 1, groupId: null, filter: null }],
+        [
+          {
+            layerId: "l",
+            styleId: null,
+            visible: true,
+            opacity: 1,
+            groupId: null,
+            filter: null,
+            interaction: null,
+          },
+        ],
         [],
       )}
       infoById={new Map([["l", info]])}

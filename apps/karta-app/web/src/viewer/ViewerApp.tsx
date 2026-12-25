@@ -12,6 +12,7 @@
  *
  * It imports nothing of the admin panel except the standalone transformRequest.
  */
+import { hasPage, type SavedView } from "@karta/job-types/map-page";
 import { flushSync } from "react-dom";
 import { MarkdownText } from "../fields/MarkdownText.tsx";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -22,6 +23,7 @@ import {
   Map as MapLibreMap,
   type MapMouseEvent,
   NavigationControl,
+  type PaddingOptions,
   Popup,
   type StyleSpecification,
   setWorkerUrl,
@@ -42,16 +44,19 @@ import {
 import { LuMaximize, LuX } from "react-icons/lu";
 import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
-import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
+import { fillText } from "../fields/fillText.ts";
+import { popupContent, popupHeading, popupText, startPopup } from "../fields/popup.ts";
 import type { GetImage } from "../legend/icon.ts";
 import type { Legend } from "../legend/types.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import { PageContext, type PageData } from "../page/context.ts";
-import { usePhone, usePictures } from "../page/hooks.ts";
+import { fetchFont, usePhone, usePictures } from "../page/hooks.ts";
 import { LayerSwitcher, SectionButton } from "../page/LayerSwitcher.tsx";
+import { usePageLook } from "../page/usePageLook.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
+import { clickable, followPointer, HOVER_LAYERS, HOVER_SOURCE, hitAt } from "./interaction.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
 import { featureAttachments, featureProperties, hitTarget, type SearchHit } from "./search.ts";
@@ -61,7 +66,6 @@ import {
   KARTA_PREFIX,
   layerLegend,
   layerList,
-  layerOfStyleLayer,
   readViewerMeta,
   type ViewerLayer,
   type ViewerMeta,
@@ -110,6 +114,14 @@ const MEASURE_LAYERS = [
   },
 ] as const;
 
+/** This page's own, which every style of the map gets. */
+const OWN_SOURCES = [HOVER_SOURCE, MEASURE_SOURCE];
+const OWN_LAYERS = [...HOVER_LAYERS, ...MEASURE_LAYERS];
+
+/** How far out a map starts that opens with a flight (D-206). */
+const FLIGHT_ZOOMS = 4;
+const lessMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
 interface Measuring {
   mode: MeasureMode | null;
   points: LngLat[];
@@ -124,9 +136,19 @@ function featurePopup(
   attachments: PopupAttachments | null,
 ): HTMLElement {
   const fields = layer?.fields ?? [];
+  const text = layer?.interaction?.text;
+  if (text?.trim()) {
+    return popupText(fillText(text, properties, fields, true), attachments?.element);
+  }
   const heading = popupHeading(title, layer?.popupTitle ?? null, properties, fields);
   return popupContent({ ...heading, properties, fields, extra: attachments?.element });
 }
+
+/** Where it opens: at the feature, or at the side of the map. */
+const popupOptions = (layer: ViewerLayer | undefined, padding: () => PaddingOptions) =>
+  layer?.interaction?.click === "side"
+    ? { maxWidth: "none", className: "karta-viewer-popup-frame karta-popup-side" }
+    : { maxWidth: "320px", className: "karta-viewer-popup-frame", padding: padding() };
 
 /** On a phone the panel starts folded, so that the map is seen first. Tailwind's `sm`. */
 const isNarrow = () => window.matchMedia?.("(max-width: 39.99rem)").matches ?? false;
@@ -423,7 +445,7 @@ export function ViewerMap({
     );
   };
 
-  const { design } = meta;
+  const design = hasPage(meta.design) ? meta.design : null;
   const roomRef = useRef(() => popupPadding(null));
   roomRef.current = () =>
     design && areaRef.current ? pagePadding(areaRef.current) : popupPadding(panelRef.current);
@@ -473,11 +495,13 @@ export function ViewerMap({
       if (disposed) return;
       // A style taken over later brings them along.
       if (!map.getSource(MEASURE_SOURCE)) {
-        map.addSource(MEASURE_SOURCE, {
-          type: "geojson",
-          data: { type: "FeatureCollection", features: [] },
-        });
-        for (const layer of MEASURE_LAYERS) {
+        for (const id of OWN_SOURCES) {
+          map.addSource(id, {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          });
+        }
+        for (const layer of OWN_LAYERS) {
           map.addLayer(layer as unknown as Parameters<MapLibreMap["addLayer"]>[0]);
         }
       }
@@ -496,11 +520,9 @@ export function ViewerMap({
       picked.current += 1;
       popupRef.current?.remove();
       popupRef.current = null;
-      const feature = map
-        .queryRenderedFeatures(event.point)
-        .find((item) => item.layer?.id?.startsWith(KARTA_PREFIX));
-      if (!feature) return;
-      const layer = layerOfStyleLayer(latest.current.meta.layers, feature.layer.id);
+      const hit = hitAt(map, event.point, latest.current.meta.layers, clickable);
+      if (!hit) return;
+      const { feature, layer } = hit;
       const attachments = attachmentsRef.current(layer, featureId(layer?.attachments, feature));
       const content = featurePopup(
         layer,
@@ -508,11 +530,7 @@ export function ViewerMap({
         feature.properties,
         attachments,
       );
-      popupRef.current = new Popup({
-        maxWidth: "320px",
-        className: "karta-viewer-popup-frame",
-        padding: roomRef.current(),
-      })
+      popupRef.current = new Popup(popupOptions(layer, roomRef.current))
         .setLngLat(event.lngLat)
         .setDOMContent(content)
         .addTo(map);
@@ -538,6 +556,12 @@ export function ViewerMap({
         drawMeasure(map, [event.lngLat.lng, event.lngLat.lat]);
       }
     });
+
+    const stopPointer = followPointer(
+      map,
+      () => latest.current.meta.layers,
+      () => measuring.current.mode !== null,
+    );
 
     // An expired token (a laptop woke up, say): fetch a new one and reload our tiles.
     map.on("error", (event: MapErrorEvent) => {
@@ -566,6 +590,7 @@ export function ViewerMap({
 
     return () => {
       disposed = true;
+      stopPointer();
       mapRef.current = null;
       setDrawnMap(null);
       onMap?.(null);
@@ -583,14 +608,19 @@ export function ViewerMap({
     map.setStyle(style, {
       diff: true,
       transformStyle: (previous, next) => {
-        const measure = previous?.sources[MEASURE_SOURCE];
-        if (!previous || !measure) return next;
+        if (!previous?.sources[MEASURE_SOURCE]) return next;
+        const own = OWN_SOURCES.flatMap((id) => {
+          const source = previous.sources[id];
+          return source ? [[id, source] as const] : [];
+        });
         return {
           ...next,
-          sources: { ...next.sources, [MEASURE_SOURCE]: measure },
+          sources: { ...next.sources, ...Object.fromEntries(own) },
           layers: [
             ...next.layers,
-            ...previous.layers.filter((item) => "source" in item && item.source === MEASURE_SOURCE),
+            ...previous.layers.filter(
+              (item) => "source" in item && OWN_SOURCES.includes(item.source as string),
+            ),
           ],
         };
       },
@@ -634,6 +664,7 @@ export function ViewerMap({
     popupRef.current?.remove();
     popupRef.current = null;
     let content: HTMLElement;
+    let layer: ViewerLayer | undefined;
     let attachments: PopupAttachments | null = null;
     if (hit.kind === "place") {
       content = document.createElement("p");
@@ -644,7 +675,7 @@ export function ViewerMap({
       const properties = slug
         ? await featureProperties(hit, slug, latest.current.getToken(), fetchImpl)
         : null;
-      const layer = latest.current.meta.layers.find((item) => item.layerId === hit.layerId);
+      layer = latest.current.meta.layers.find((item) => item.layerId === hit.layerId);
       attachments = attachmentsFor(layer, hitId(hit.featureId));
       content = featurePopup(
         layer,
@@ -654,11 +685,7 @@ export function ViewerMap({
       );
     }
     if (mapRef.current !== map || mine !== picked.current) return;
-    popupRef.current = new Popup({
-      maxWidth: "320px",
-      className: "karta-viewer-popup-frame",
-      padding: roomRef.current(),
-    })
+    popupRef.current = new Popup(popupOptions(layer, roomRef.current))
       .setLngLat(target.point)
       .setDOMContent(content)
       .addTo(map);
@@ -717,6 +744,54 @@ export function ViewerMap({
     }
   };
 
+  /** Whether this page shows a draft: then the author says where the map is. */
+  const isPreview = onMap !== undefined;
+  const { flight, limits } = meta.design ?? {};
+  const minZoom = limits?.minZoom ?? null;
+  const maxZoom = limits?.maxZoom ?? null;
+  /** As text: each style brings an array of its own. */
+  const area = limits?.area ? JSON.stringify(limits.area) : null;
+  // Where visitors may go (D-206).
+  useEffect(() => {
+    if (!drawnMap) return;
+    drawnMap.setMinZoom(minZoom);
+    drawnMap.setMaxZoom(maxZoom);
+    drawnMap.setMaxBounds(area && JSON.parse(area));
+  }, [drawnMap, minZoom, maxZoom, area]);
+  // Once, when the map is there.
+  const flown = useRef(false);
+  useEffect(() => {
+    if (!drawnMap || !styleReady || flown.current) return;
+    flown.current = true;
+    if (!flight || isPreview || fit?.kind !== "camera" || lessMotion()) return;
+    const { center, zoom, bearing, pitch } = fit;
+    drawnMap.jumpTo({ center, zoom: Math.max(zoom - FLIGHT_ZOOMS, 0), bearing: 0, pitch: 0 });
+    drawnMap.flyTo({ center, zoom, bearing, pitch, duration: 3500 });
+  }, [drawnMap, styleReady, flight, isPreview, fit]);
+
+  /** The saved view the visitor went to, until they move the map themselves. */
+  const [atView, setAtView] = useState<string | null>(null);
+  useEffect(() => {
+    if (!drawnMap || atView === null) return;
+    const left = (event: { originalEvent?: unknown }) => event.originalEvent && setAtView(null);
+    drawnMap.on("movestart", left);
+    return () => {
+      drawnMap.off("movestart", left);
+    };
+  }, [drawnMap, atView]);
+  const goToView = ({ id, center, zoom, bearing = 0, pitch = 0, layers }: SavedView) => {
+    if (!drawnMap) return;
+    popupRef.current?.remove();
+    popupRef.current = null;
+    if (layers) {
+      setVisible(
+        Object.fromEntries(meta.layers.map((l) => [l.layerId, layers.includes(l.layerId)])),
+      );
+    }
+    drawnMap.flyTo({ center, zoom, bearing, pitch });
+    setAtView(id);
+  };
+
   const toggle = (layers: readonly ViewerLayer[], next: boolean) =>
     setVisible((current) => ({
       ...current,
@@ -761,6 +836,11 @@ export function ViewerMap({
     picture,
     map: drawnMap,
     onFit: fit && fitMap,
+    onView: (id) => {
+      const view = design.views?.find((item) => item.id === id);
+      if (view) goToView(view);
+    },
+    view: atView,
     measure: measureMode,
     onMeasure: setMeasureMode,
     onDownload: (withLegend) => void savePng(withLegend),
@@ -778,6 +858,9 @@ export function ViewerMap({
       if (mapRef.current === drawnMap) drawnMap.removeControl(control);
     };
   }, [drawnMap, usual]);
+  const look = usePageLook(meta.design, (id) =>
+    fetchFont(meta.images ?? "", id, getToken(), fetchImpl),
+  );
   const slot = (content: ReactNode) => page && <Suspense>{content}</Suspense>;
 
   return (
@@ -788,6 +871,7 @@ export function ViewerMap({
         className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
         data-screen={phone ? "phone" : "desktop"}
         data-embed={embed || undefined}
+        style={look}
       >
         {slot(<PageDock side="dock-top" />)}
         <div className="flex min-h-0 flex-1">
@@ -926,7 +1010,7 @@ function ViewerHeader({
     <header
       ref={panelRef}
       className={
-        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface text-neutral-900 shadow-md " +
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden karta-box text-neutral-900 " +
         (embed ? "px-3 py-2" : "px-4 py-3")
       }
     >

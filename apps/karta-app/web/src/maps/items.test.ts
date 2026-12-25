@@ -20,6 +20,7 @@ const layer = (layerId: string, groupId: string | null = null): MapLayerInput =>
   opacity: 1,
   groupId,
   filter: null,
+  interaction: null,
 });
 
 /** "a G(b c) d", top first; "G-" is folded, "G()" empty. */

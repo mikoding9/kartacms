@@ -1,5 +1,12 @@
 /** What the author can set of each block of the map's page (D-203). */
-import type { BlockOf, MapTool, PageBlock, PagePanel } from "@karta/job-types/map-page";
+import type {
+  BlockOf,
+  MapTool,
+  PageBlock,
+  PageLook,
+  PagePanel,
+  SavedView,
+} from "@karta/job-types/map-page";
 import { useId, useRef, useState } from "react";
 import { LuUpload } from "react-icons/lu";
 import { api } from "../../api/client.ts";
@@ -15,7 +22,8 @@ import {
   TextField,
 } from "../../ui/index.tsx";
 import { panelName } from "./design.ts";
-import { Labelled, ShowOn } from "./PanelSettings.tsx";
+import { LookFields } from "./LookFields.tsx";
+import { Labelled, OwnLook, ShowOn } from "./PanelSettings.tsx";
 
 type Change = (change: Record<string, unknown>) => void;
 
@@ -23,6 +31,9 @@ export interface BlockSettingsProps {
   mapId: string;
   block: PageBlock;
   panels: readonly PagePanel[];
+  /** Of the panel it is in, with the page's. */
+  look: PageLook;
+  views: readonly SavedView[];
   layers: readonly { id: string; title: string }[];
   basemaps: readonly Basemap[];
   error: string | undefined;
@@ -45,12 +56,20 @@ export function BlockSettings(props: BlockSettingsProps) {
         />
       )}
       <ShowOn show={block.show} onChange={(show) => onChange({ show })} />
+      <OwnLook>
+        <LookFields
+          kind="block"
+          look={block.look}
+          outer={props.look}
+          onChange={(look) => onChange({ look })}
+        />
+      </OwnLook>
     </div>
   );
 }
 
 function Own(props: BlockSettingsProps) {
-  const { block, layers, basemaps, error, onChange } = props;
+  const { block, layers, basemaps, views, error, onChange } = props;
   switch (block.type) {
     case "title":
       return (
@@ -118,9 +137,17 @@ function Own(props: BlockSettingsProps) {
             options={[
               { value: "link", label: "Open an address" },
               { value: "fit", label: "Back to the opening view" },
+              { value: "view", label: "Go to a saved view" },
             ]}
             onValueChange={(type) =>
-              onChange({ action: type === "link" ? { type, href: "" } : { type } })
+              onChange({
+                action:
+                  type === "link"
+                    ? { type, href: "" }
+                    : type === "view"
+                      ? { type, view: views[0]?.id ?? "" }
+                      : { type },
+              })
             }
           />
           {block.action.type === "link" && (
@@ -144,6 +171,19 @@ function Own(props: BlockSettingsProps) {
               />
             </>
           )}
+          {block.action.type === "view" &&
+            (views.length === 0 ? (
+              <p className="text-xs text-neutral-500">
+                There is no saved view yet: save one in the View drawer.
+              </p>
+            ) : (
+              <SelectField
+                label="Saved view"
+                value={block.action.view}
+                options={views.map(({ id, name }) => ({ value: id, label: name }))}
+                onValueChange={(view) => onChange({ action: { type: "view", view } })}
+              />
+            ))}
           <SelectField
             label="Style"
             value={block.variant ?? "filled"}
@@ -211,6 +251,37 @@ function Own(props: BlockSettingsProps) {
             value={block.basemaps}
             options={basemaps.map(({ id, name }) => ({ value: id, label: name }))}
             onValueChange={(next) => onChange({ basemaps: next.slice(0, 20) })}
+          />
+        </>
+      );
+    case "views":
+      return (
+        <>
+          <TextField
+            label="Heading"
+            maxLength={200}
+            value={block.heading ?? ""}
+            onChange={(event) => onChange({ heading: event.target.value || undefined })}
+          />
+          {views.length === 0 && (
+            <p className="text-xs text-neutral-500">
+              There is no saved view yet: save one in the View drawer.
+            </p>
+          )}
+          <Only
+            block={block}
+            what="views"
+            layers={views.map(({ id, name }) => ({ id, title: name }))}
+            onChange={onChange}
+          />
+          <SelectField
+            label="Direction"
+            value={block.direction ?? "column"}
+            options={[
+              { value: "column", label: "One below the other" },
+              { value: "row", label: "Side by side" },
+            ]}
+            onValueChange={(direction) => onChange({ direction })}
           />
         </>
       );
@@ -327,17 +398,19 @@ function Heading({
 
 function Only({
   block,
+  what = "layers",
   layers,
   onChange,
 }: {
-  block: BlockOf<"layers" | "legend">;
+  block: BlockOf<"layers" | "legend" | "views">;
+  what?: "layers" | "views";
   layers: readonly { id: string; title: string }[];
   onChange: Change;
 }) {
   return (
     <>
       <Checkbox
-        label="All layers"
+        label={`All ${what}`}
         checked={block.only === undefined}
         onCheckedChange={(all) =>
           onChange({ only: all ? undefined : layers.map((layer) => layer.id) })
@@ -345,7 +418,7 @@ function Only({
       />
       {block.only && (
         <MultiSelectField
-          label="Layers"
+          label={what === "views" ? "Views" : "Layers"}
           value={block.only}
           options={layers.map(({ id, title }) => ({ value: id, label: title }))}
           onValueChange={(only) => onChange({ only })}

@@ -1,0 +1,1 @@
+ALTER TABLE "karta"."map_layers" ADD COLUMN "interaction" jsonb;

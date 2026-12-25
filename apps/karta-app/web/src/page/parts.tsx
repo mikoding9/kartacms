@@ -19,9 +19,12 @@ import { LuChevronDown, LuChevronUp } from "react-icons/lu";
 import { BlockView } from "./blocks.tsx";
 import { usePage } from "./context.ts";
 import { SectionButton } from "./LayerSwitcher.tsx";
+import { insideLook, lookStyle } from "./look.ts";
 
 export const DEFAULT_WIDTH = 320;
 export const DEFAULT_OFFSET: readonly [number, number] = [10, 10];
+
+const size = (width: number | "auto") => (width === "auto" ? "max-content" : `${width}px`);
 
 type Dock = Extract<PanelPlace, `dock-${string}`>;
 
@@ -124,25 +127,28 @@ export function PageSheet({ startOpen = false }: { startOpen?: boolean }) {
   );
 }
 
-/** The width and the distances of a panel that isn't in the sheet. */
-function panelStyle(panel: PagePanel): CSSProperties {
+/**
+ * The width and the distances of a panel that isn't in the sheet, as custom properties:
+ * own CSS can change them.
+ */
+function placeStyle(panel: PagePanel): Record<string, string | undefined> {
   const width = panel.width ?? DEFAULT_WIDTH;
   if (isDocked(panel.place)) {
     const column = panel.place === "dock-left" || panel.place === "dock-right";
-    return column ? { width: width === "auto" ? "max-content" : width, maxWidth: "100%" } : {};
+    return column ? { "--karta-width": size(width), "--karta-max-width": "100%" } : {};
   }
   const [x, y] = panel.offset ?? DEFAULT_OFFSET;
   // Its own share of the edges, and the space to its neighbours at the same place.
   return {
-    margin: `${y}px ${x}px`,
-    width: width === "auto" ? "max-content" : width,
-    maxWidth: `calc(100cqw - ${2 * x}px)`,
-    maxHeight: `calc(${panel.maxHeight ?? 100}cqh - ${2 * y + 28}px)`,
+    "--karta-margin": `${y}px ${x}px`,
+    "--karta-width": size(width),
+    "--karta-max-width": `calc(100cqw - ${2 * x}px)`,
+    "--karta-max-height": `calc(${panel.maxHeight ?? 100}cqh - ${2 * y + 28}px)`,
   };
 }
 
 function Panel({ panel, inSheet: sheet = false }: { panel: PagePanel; inSheet?: boolean }) {
-  const { screen } = usePage();
+  const { screen, design } = usePage();
   const id = useId();
   const [open, setOpen] = useState(!panel.folded);
   const [folded, setFolded] = useState(panel.folded);
@@ -155,16 +161,13 @@ function Panel({ panel, inSheet: sheet = false }: { panel: PagePanel; inSheet?: 
   const docked = isDocked(panel.place) && !sheet;
   const shown = open || !panel.heading;
   const surface =
-    panel.plain || sheet
-      ? ""
-      : docked
-        ? "border-neutral-200 bg-surface"
-        : "rounded-lg border border-neutral-200 bg-surface shadow-md";
+    panel.plain || sheet ? "" : docked ? "karta-box karta-box-docked" : "karta-box overflow-hidden";
+  const look = lookStyle(panel.look, design.look);
   return (
     <section
       aria-label={panel.heading || panel.name || undefined}
-      className={`karta-panel pointer-events-auto flex min-h-0 flex-col text-neutral-900 ${docked ? "min-w-0 overflow-hidden" : ""} ${surface} ${panel.plain && !sheet ? "karta-panel-plain" : ""}`}
-      style={sheet ? undefined : panelStyle(panel)}
+      className={`karta-panel pointer-events-auto flex min-h-0 flex-col text-neutral-900 ${docked ? "min-w-0 overflow-hidden" : ""} ${sheet && panel.look?.background ? "bg-surface" : ""} ${surface} ${panel.plain && !sheet ? "karta-panel-plain" : ""}`}
+      style={(sheet ? look : { ...look, ...placeStyle(panel) }) as CSSProperties}
       data-id={panel.id}
       data-panel={panel.id}
     >
@@ -183,14 +186,15 @@ function Panel({ panel, inSheet: sheet = false }: { panel: PagePanel; inSheet?: 
         hidden={!shown}
         className={`karta-blocks min-h-0 ${shown ? "flex" : ""} ${
           docked && !panel.place.endsWith("left") && !panel.place.endsWith("right")
-            ? "flex-row flex-wrap items-center gap-x-4 gap-y-2"
-            : "flex-col gap-2"
-        } ${sheet ? "px-4 py-1.5" : `overflow-y-auto ${panel.plain ? "" : "px-4 py-3"}`}`}
+            ? "flex-row flex-wrap items-center"
+            : "flex-col"
+        } ${sheet ? "px-4 py-1.5" : `overflow-y-auto ${panel.plain ? "" : "karta-blocks-padded"}`}`}
       >
         {blocks.map((block) => (
           <div
             key={block.id}
-            className={`karta-block karta-${block.type} min-w-0 shrink-0`}
+            className={`karta-block karta-${block.type} min-w-0 shrink-0 ${block.look ? "karta-block-box" : ""}`}
+            style={lookStyle(block.look, insideLook(design.look ?? {}, panel.look ?? {}), "block")}
             data-id={block.id}
             data-block={block.id}
           >

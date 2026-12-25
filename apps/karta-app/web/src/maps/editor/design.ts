@@ -3,6 +3,7 @@ import type {
   BlockType,
   MapDesign,
   PageBlock,
+  PageDesign,
   PagePanel,
   PanelPlace,
 } from "@karta/job-types/map-page";
@@ -10,7 +11,7 @@ import type {
 export const MAX_PANELS = 20;
 export const MAX_BLOCKS = 40;
 
-const newId = (kind: "p" | "b") =>
+export const newId = (kind: "p" | "b" | "v") =>
   `${kind}-${Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => n.toString(36).padStart(2, "0")).join("")}`;
 
 /** What a new block starts with. */
@@ -28,6 +29,7 @@ const NEW_BLOCKS: Record<BlockType, () => PageBlock> = {
   legend: () => ({ id: newId("b"), type: "legend" }),
   search: () => ({ id: newId("b"), type: "search" }),
   basemaps: () => ({ id: newId("b"), type: "basemaps", heading: "Basemap", basemaps: [] }),
+  views: () => ({ id: newId("b"), type: "views", heading: "Places" }),
   tools: () => ({ id: newId("b"), type: "tools", tools: ["zoom", "fit"] }),
   scale: () => ({ id: newId("b"), type: "scale" }),
   divider: () => ({ id: newId("b"), type: "divider" }),
@@ -43,6 +45,7 @@ export const BLOCK_NAMES: Record<BlockType, string> = {
   legend: "Legend",
   search: "Search",
   basemaps: "Basemap switch",
+  views: "Saved views",
   tools: "Map tools",
   scale: "Scale",
   divider: "Divider",
@@ -64,8 +67,16 @@ export const PLACE_NAMES: Record<PanelPlace, string> = {
   "dock-bottom": "Bar at the bottom",
 };
 
+export type DesignChange = { [K in keyof MapDesign]?: MapDesign[K] | undefined };
+
+/** A design with some of its parts set or taken off; null when nothing is left. */
+export function changeDesign(design: MapDesign | null, change: DesignChange): MapDesign | null {
+  const next = merge(design ?? { version: 1 as const }, change);
+  return Object.keys(next).length > 1 ? next : null;
+}
+
 /** The page as it is without a design, to begin with. */
-export function usualDesign(): MapDesign {
+export function usualDesign(): PageDesign {
   return {
     version: 1,
     panels: [
@@ -120,17 +131,18 @@ export function blockHint(block: PageBlock): string | null {
     case "layers":
     case "legend":
     case "basemaps":
+    case "views":
       return block.heading || null;
     default:
       return null;
   }
 }
 
-export const findPanel = (design: MapDesign, id: string | null) =>
+export const findPanel = (design: PageDesign, id: string | null) =>
   design.panels.find((panel) => panel.id === id);
 
 /** A block with the panel it is in. */
-export function findBlock(design: MapDesign, id: string | null) {
+export function findBlock(design: PageDesign, id: string | null) {
   for (const panel of design.panels) {
     const block = panel.blocks.find((item) => item.id === id);
     if (block) return { panel, block };
@@ -139,10 +151,10 @@ export function findBlock(design: MapDesign, id: string | null) {
 }
 
 export function addPanel(
-  design: MapDesign,
+  design: PageDesign,
   place: PanelPlace,
   blocks: PageBlock[] = [],
-): { design: MapDesign; id: string } {
+): { design: PageDesign; id: string } {
   const id = newId("p");
   return { design: { ...design, panels: [...design.panels, { id, place, blocks }] }, id };
 }
@@ -156,16 +168,16 @@ function merge<T extends object>(item: T, change: Partial<Record<string, unknown
 
 export type PanelChange = { [K in keyof PagePanel]?: PagePanel[K] | undefined };
 
-export const updatePanel = (design: MapDesign, id: string, change: PanelChange): MapDesign => ({
+export const updatePanel = (design: PageDesign, id: string, change: PanelChange): PageDesign => ({
   ...design,
   panels: design.panels.map((panel) => (panel.id === id ? merge(panel, change) : panel)),
 });
 
 export const updateBlock = (
-  design: MapDesign,
+  design: PageDesign,
   id: string,
   change: Record<string, unknown>,
-): MapDesign => ({
+): PageDesign => ({
   ...design,
   panels: design.panels.map((panel) =>
     panel.blocks.some((block) => block.id === id)
@@ -177,12 +189,12 @@ export const updateBlock = (
   ),
 });
 
-export const removePanel = (design: MapDesign, id: string): MapDesign => ({
+export const removePanel = (design: PageDesign, id: string): PageDesign => ({
   ...design,
   panels: design.panels.filter((panel) => panel.id !== id),
 });
 
-export const removeBlock = (design: MapDesign, id: string): MapDesign => ({
+export const removeBlock = (design: PageDesign, id: string): PageDesign => ({
   ...design,
   panels: design.panels.map((panel) => ({
     ...panel,
@@ -192,11 +204,11 @@ export const removeBlock = (design: MapDesign, id: string): MapDesign => ({
 
 /** Puts the block into a panel, before the block that is at `index` without it. */
 export function placeBlock(
-  design: MapDesign,
+  design: PageDesign,
   block: PageBlock,
   panelId: string,
   index: number,
-): MapDesign {
+): PageDesign {
   return {
     ...design,
     panels: removeBlock(design, block.id).panels.map((panel) =>
@@ -205,7 +217,7 @@ export function placeBlock(
   };
 }
 
-export function copyPanel(design: MapDesign, id: string): { design: MapDesign; id: string } {
+export function copyPanel(design: PageDesign, id: string): { design: PageDesign; id: string } {
   const panel = findPanel(design, id);
   if (!panel) return { design, id };
   const copy: PagePanel = {
@@ -223,7 +235,7 @@ export function copyPanel(design: MapDesign, id: string): { design: MapDesign; i
 }
 
 /** One step up or down in the list: a panel among panels. */
-export function stepPanel(design: MapDesign, id: string, by: -1 | 1): MapDesign | null {
+export function stepPanel(design: PageDesign, id: string, by: -1 | 1): PageDesign | null {
   const from = design.panels.findIndex((panel) => panel.id === id);
   const panel = design.panels[from];
   if (!panel || !design.panels[from + by]) return null;
@@ -234,7 +246,7 @@ export function stepPanel(design: MapDesign, id: string, by: -1 | 1): MapDesign 
 }
 
 /** A block among its panel's, and past the last into the next panel. */
-export function stepBlock(design: MapDesign, id: string, by: -1 | 1): MapDesign | null {
+export function stepBlock(design: PageDesign, id: string, by: -1 | 1): PageDesign | null {
   const found = findBlock(design, id);
   if (!found) return null;
   const { panel, block } = found;

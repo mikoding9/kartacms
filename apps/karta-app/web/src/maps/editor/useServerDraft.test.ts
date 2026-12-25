@@ -20,7 +20,15 @@ const SAVED: MapDraft = {
       kind: "group",
       group: { id: "g", title: "Group", folded: false },
       layers: [
-        { layerId: "a", styleId: null, visible: true, opacity: 1, groupId: "g", filter: null },
+        {
+          layerId: "a",
+          styleId: null,
+          visible: true,
+          opacity: 1,
+          groupId: "g",
+          filter: null,
+          interaction: null,
+        },
       ],
     },
   ],

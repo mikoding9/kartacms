@@ -44,6 +44,8 @@ export function BlockView({ block, panel }: { block: PageBlock; panel: PagePanel
       return <Search block={block} />;
     case "basemaps":
       return <Basemaps block={block} />;
+    case "views":
+      return <Views block={block} />;
     case "tools":
       return <Tools block={block} panel={panel} />;
     case "scale":
@@ -169,7 +171,7 @@ const VARIANTS = {
 } as const;
 
 function ActionButton({ block }: { block: BlockOf<"button"> }) {
-  const { onFit } = usePage();
+  const { onFit, onView } = usePage();
   const { action, variant = "filled", wide = false } = block;
   const className = `karta-button inline-flex items-center justify-center rounded-md text-center text-sm font-medium ${VARIANTS[variant]} ${wide ? "w-full" : ""} ${FOCUS}`;
   const link = linkOf(action);
@@ -181,7 +183,14 @@ function ActionButton({ block }: { block: BlockOf<"button"> }) {
     );
   }
   return (
-    <button type="button" className={className} onClick={() => action.type === "fit" && onFit?.()}>
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        if (action.type === "fit") onFit?.();
+        else if (action.type === "view") onView(action.view);
+      }}
+    >
       {block.label}
     </button>
   );
@@ -286,6 +295,34 @@ function Basemaps({ block }: { block: BlockOf<"basemaps"> }) {
           <span className="min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
         </label>
       ))}
+    </fieldset>
+  );
+}
+
+/** Saved views to go to (D-206). */
+function Views({ block }: { block: BlockOf<"views"> }) {
+  const { design, view, onView } = usePage();
+  const views = (design.views ?? []).filter(({ id }) => block.only?.includes(id) ?? true);
+  if (views.length === 0) return null;
+  return (
+    <fieldset className="min-w-0">
+      <legend className={block.heading ? "mb-1 text-xs font-medium text-neutral-600" : "sr-only"}>
+        {block.heading || "Views"}
+      </legend>
+      <div className={`flex gap-1 ${block.direction === "row" ? "flex-wrap" : "flex-col"}`}>
+        {views.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={item.id === view}
+            data-id={item.id}
+            onClick={() => onView(item.id)}
+            className={`karta-view rounded-md border border-neutral-200 px-2.5 py-1 text-left text-sm [overflow-wrap:anywhere] hover:bg-neutral-100 aria-pressed:border-primary-600 aria-pressed:bg-primary-100 aria-pressed:text-primary-800 ${FOCUS}`}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
     </fieldset>
   );
 }

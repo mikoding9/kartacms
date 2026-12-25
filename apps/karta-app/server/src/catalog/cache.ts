@@ -1,4 +1,4 @@
-import type { MapDesign } from "@karta/job-types/map-design";
+import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { MapFilterExpression } from "@karta/job-types/map-filter";
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
@@ -93,7 +93,10 @@ export interface CachedSpriteSet {
 
 /** An uploaded font that is ready (D-064): `<storagePrefix>/<range>.pbf`. */
 export interface CachedFont {
+  id: string;
   name: string;
+  /** The uploaded file, for texts on maps' pages (D-204). */
+  sourceKey: string;
   storagePrefix: string;
 }
 
@@ -112,6 +115,8 @@ export interface CachedMapLayer {
    * layer: the map then shows none.
    */
   filter?: { rule: RowRule; expression: MapFilterExpression } | "invalid" | null | undefined;
+  /** What a click and the pointer do on its features (D-206). */
+  interaction?: LayerInteraction | null | undefined;
 }
 
 /** A map and its layers, bottom first (D-026, D-068). */
@@ -412,7 +417,12 @@ export async function loadCatalog(
   ).flatMap((s) => (s.storagePrefix ? [{ ...s, storagePrefix: s.storagePrefix }] : []));
   const fonts = (
     await db
-      .select({ name: schema.fonts.name, storagePrefix: schema.fonts.storagePrefix })
+      .select({
+        id: schema.fonts.id,
+        name: schema.fonts.name,
+        sourceKey: schema.fonts.sourceKey,
+        storagePrefix: schema.fonts.storagePrefix,
+      })
       .from(schema.fonts)
       .where(
         and(
@@ -423,7 +433,9 @@ export async function loadCatalog(
       )
       .orderBy(asc(schema.fonts.name))
   ).flatMap((f) =>
-    f.name && f.storagePrefix ? [{ name: f.name, storagePrefix: f.storagePrefix }] : [],
+    f.name && f.storagePrefix
+      ? [{ id: f.id, name: f.name, sourceKey: f.sourceKey, storagePrefix: f.storagePrefix }]
+      : [],
   );
   const mapRows = await db
     .select({
@@ -450,6 +462,7 @@ export async function loadCatalog(
       opacity: schema.mapLayers.opacity,
       groupId: schema.mapLayers.groupId,
       filter: schema.mapLayers.filter,
+      interaction: schema.mapLayers.interaction,
     })
     .from(schema.mapLayers)
     .orderBy(asc(schema.mapLayers.mapId), asc(schema.mapLayers.position));

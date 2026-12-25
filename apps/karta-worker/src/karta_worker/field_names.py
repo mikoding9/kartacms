@@ -21,6 +21,7 @@ __all__ = [
     "FIELD_COLUMNS",
     "OTHER_COLUMNS",
     "map_style",
+    "rename_in_interaction",
     "rename_in_rule",
     "rename_in_style",
     "rule_attributes",
@@ -38,6 +39,7 @@ FIELD_COLUMNS: dict[tuple[str, str], str] = {
     ("layers", "feature_id_column"): "feature id",
     ("styles", "spec"): "styles",
     ("map_layers", "filter"): "map filters",
+    ("map_layers", "interaction"): "texts of popups and labels on maps",
     ("permissions", "row_filter"): "row rules",
     ("feature_edits", "before"): "edit history",
     ("feature_edits", "after"): "edit history",
@@ -118,7 +120,7 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("maps", "groups"): "groups of layers",
     ("maps", "keywords"): "text for people",
     ("map_drafts", "doc"): "unsaved: the editor shows which of its filters no longer work",
-    ("maps", "design"): "how its page looks",
+    ("maps", "design"): "how its page looks; the texts of its popups are in map_layers",
     ("map_teams", "granted_layer_ids"): "ids",
     ("instance_settings", "value"): "settings of the instance",
     ("remote_sources", "url"): "remote layers have no fields here",
@@ -159,6 +161,19 @@ def rule_attributes(rule: Any) -> set[str]:
 def rename_in_rule(rule: Any, old: str, new: str) -> Any:
     """The rule with the attribute's new name; its values are never touched."""
     return _map_rule(rule, lambda n: new if n == old else n)
+
+
+# --- Popups and labels on maps (D-206) -----------------------------------------------
+
+
+def rename_in_interaction(settings: Any, old: str, new: str) -> Any:
+    """What a click and the pointer do, with the field's new name in ``{field}``."""
+    if not isinstance(settings, dict):
+        return settings
+    return {
+        key: _tokens(value, lambda n: new if n == old else n) if key in ("text", "label") else value
+        for key, value in settings.items()
+    }
 
 
 # --- Styles ---------------------------------------------------------------------------

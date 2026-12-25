@@ -1,10 +1,13 @@
 import { checkDesign } from "@karta/job-types/map-design";
-import type { BlockType, MapDesign } from "@karta/job-types/map-page";
+import type { BlockType, PageDesign } from "@karta/job-types/map-page";
 import { describe, expect, it } from "vitest";
+import { BUNDLED_FONTS } from "../../page/fonts.ts";
+import { contrast, lookColors } from "../../page/look.ts";
 import {
   addPanel,
   BLOCK_NAMES,
   blockHint,
+  changeDesign,
   copyPanel,
   findBlock,
   newBlock,
@@ -19,9 +22,11 @@ import {
   usualDesign,
 } from "./design.ts";
 import { dropRow } from "./LayoutDrawer.tsx";
+import { LAYOUTS } from "./layouts.ts";
+import { LOOKS } from "./looks.ts";
 
 const divider = (id: string) => ({ id, type: "divider" as const });
-const DESIGN: MapDesign = {
+const DESIGN: PageDesign = {
   version: 1,
   panels: [
     { id: "p1", place: "top-left", blocks: [divider("a"), divider("b")] },
@@ -29,7 +34,7 @@ const DESIGN: MapDesign = {
   ],
 };
 /** "p1:a,b p2:c" */
-const spell = (design: MapDesign | null) =>
+const spell = (design: PageDesign | null) =>
   design?.panels.map((p) => `${p.id}:${p.blocks.map((b) => b.id)}`).join(" ");
 
 describe("a map's design", () => {
@@ -39,6 +44,28 @@ describe("a map's design", () => {
     const { design } = addPanel({ version: 1, panels: [] }, "left", blocks);
     expect(checkDesign(design)).toMatchObject({ ok: true });
     expect(new Set(blocks.map((block) => block.id)).size).toBe(blocks.length);
+  });
+
+  it("keeps the other parts of a design, and is none when nothing is left", () => {
+    const looked = changeDesign(null, { look: { radius: 4 } });
+    expect(looked).toEqual({ version: 1, look: { radius: 4 } });
+    const both = changeDesign(looked, { panels: [] });
+    expect(changeDesign(both, { panels: undefined })).toEqual(looked);
+    expect(changeDesign(looked, { look: undefined })).toBeNull();
+  });
+
+  it("has ready-made pages that are valid", () => {
+    for (const { make } of LAYOUTS) {
+      expect(checkDesign({ version: 1, ...make() })).toMatchObject({ ok: true });
+    }
+    for (const { look } of LOOKS) {
+      expect(checkDesign({ version: 1, look })).toMatchObject({ ok: true });
+      const { text, background } = lookColors(look);
+      expect(contrast(text, background)).toBeGreaterThan(4.5);
+      for (const name of [look.font, look.headingFont]) {
+        if (name) expect(BUNDLED_FONTS).toHaveProperty(name);
+      }
+    }
   });
 
   it("changes a panel or block, and takes settings off", () => {

@@ -1,9 +1,16 @@
+import { randomUUID } from "node:crypto";
 import type { MapDesign } from "@karta/job-types/map-design";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
-import { TEST_APP_URL, type TestApiOptions, testApi } from "../testing/api.js";
-import { addPerson, addTeam } from "../testing/people.js";
+import {
+  addUploadLayer,
+  givePermission,
+  TEST_APP_URL,
+  type TestApiOptions,
+  testApi,
+} from "../testing/api.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { mapImageKey } from "./images.js";
 
@@ -30,6 +37,7 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
   const options: TestApiOptions = {};
   let ed: string;
   let vic: string;
+  let team: TestTeam;
 
   async function ask(method: string, path: string, person: string | null, body?: unknown) {
     const bytes = body instanceof Uint8Array;
@@ -59,7 +67,7 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
       migrationDatabaseUrl: testDb.urlFor("karta_owner"),
       dataSchema: "karta_data",
     });
-    const team = await addTeam(testDb, "Readers");
+    team = await addTeam(testDb, "Readers");
     ed = (await addPerson(testDb, "Ed", "editor", [team])).id;
     vic = (await addPerson(testDb, "Vic", "editor", [team])).id;
     db = createDb(testDb.urlFor("karta_app"), "5s");
@@ -87,7 +95,7 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
 
   it("refuses unknown keys, repeated ids, too much, and addresses that run code", async () => {
     const map = await newMap();
-    const [panel] = withPicture(null).panels;
+    const [panel] = withPicture(null).panels ?? [];
     const refused = [
       { version: 2, panels: [] },
       { ...withPicture(null), extra: 1 },
@@ -137,6 +145,54 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
     const { body: style } = await ask("GET", `/pub/maps/${map.slug}/style.json`, null);
     expect(style.metadata["karta:design"]).toEqual(withPicture(image));
     expect(style.metadata["karta:images"]).toMatch(new RegExp(`/pub/maps/${map.slug}/images/$`));
+  });
+
+  it("gives the uploaded fonts its texts use to whoever reads the map (D-204)", async () => {
+    const {
+      rows: [font],
+    } = await testDb.query(
+      "superuser",
+      `insert into karta.fonts (filename, source_key, storage_prefix, name, status)
+       values ('a.otf', 'fonts/a/source.otf', 'fonts/a/b', 'Own', 'ready') returning id`,
+    );
+    await api.storage.put("fonts/a/source.otf", PNG);
+    expect((await ask("GET", `/api/fonts/${font.id}/file`, vic)).status).toBe(200);
+    const map = await newMap();
+    const pub = `/pub/maps/${map.slug}/fonts/${font.id}`;
+    const uses = { look: { font: `upload:${font.id}` } };
+    const saved = await save(map, { design: { version: 1, ...uses }, noBasemap: true });
+    expect(saved.status).toBe(200);
+    expect((await api.app.request(pub)).status).toBe(404);
+    await testDb.query("superuser", "update karta.maps set visibility = 'public' where id = $1", [
+      map.id,
+    ]);
+    // One that the design doesn't use stays out of reach.
+    expect((await api.app.request(pub.replace(font.id, randomUUID()))).status).toBe(404);
+    const answer = await api.app.request(pub);
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("content-type")).toBe("font/otf");
+  });
+
+  it("says what a click and the pointer do on a layer (D-206)", async () => {
+    const { id: layerId } = await addUploadLayer(testDb);
+    await givePermission(testDb, team.id, layerId, ["read"]);
+    const map = await newMap();
+    const interaction = { click: "side", text: "**{name}**", hover: "label" };
+    const layer = {
+      layerId,
+      styleId: null,
+      visible: true,
+      opacity: 1,
+      groupId: null,
+      filter: null,
+      interaction,
+    };
+    const saved = await save(map, { layers: [layer], noBasemap: true });
+    expect(saved.body.map.layers[0].interaction).toEqual(interaction);
+    const copy = await ask("POST", `/api/maps/${map.id}/duplicate`, ed);
+    expect(copy.body.map.layers[0].interaction).toEqual(interaction);
+    const wrong = { ...layer, interaction: { click: "explode" } };
+    expect((await save(saved.body.map, { layers: [wrong] })).status).toBe(400);
   });
 
   it("refuses other files, too many, and one without room", async () => {

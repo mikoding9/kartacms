@@ -109,6 +109,7 @@ const mapLayer = (layer: typeof parks) => ({
   groupId: null as string | null,
   filter: null as MapLayer["filter"],
   filterProblem: null as string | null,
+  interaction: null,
   layer: {
     id: layer.id,
     slug: layer.slug,
@@ -427,7 +428,7 @@ describe("MapEditorPage", () => {
     await userEvent.type(screen.getByLabelText("Address"), "https://example.org");
     await userEvent.click(saveButton());
     await screen.findByText("Saved.");
-    expect(body?.design?.panels.at(-1)).toMatchObject({
+    expect(body?.design?.panels?.at(-1)).toMatchObject({
       place: "bottom-left",
       blocks: [
         {
@@ -484,6 +485,7 @@ describe("MapEditorPage", () => {
           opacity: 1,
           groupId: null,
           filter: null,
+          interaction: null,
         },
         {
           layerId: "l-parks",
@@ -492,6 +494,7 @@ describe("MapEditorPage", () => {
           opacity: 1,
           groupId: null,
           filter: null,
+          interaction: null,
         },
       ],
       groups: [],

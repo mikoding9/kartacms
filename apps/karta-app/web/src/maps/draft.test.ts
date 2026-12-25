@@ -19,6 +19,7 @@ const layer = (layerId: string): MapLayerInput => ({
   opacity: 1,
   groupId: null,
   filter: null,
+  interaction: null,
 });
 const group = (title: string, layers: MapLayerInput[] = []): MapItem => ({
   kind: "group",

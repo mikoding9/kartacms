@@ -1,4 +1,5 @@
 /** What the visitor's page needs, taken from the draft (D-203): see PageData. */
+import type { PageDesign } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useMemo } from "react";
 import type { Basemap, Style, StyleLayer } from "../../api/types.ts";
@@ -21,7 +22,7 @@ function searchesPlaces(map: MapLibreMap | null): boolean {
 
 export function useDraftPage({
   draft,
-  shown,
+  design,
   phone,
   infoById,
   stylesById,
@@ -32,7 +33,8 @@ export function useDraftPage({
   getImage,
 }: {
   draft: MapDraft;
-  shown: boolean;
+  /** The page to show; null for none. */
+  design: PageDesign | null;
   phone: boolean;
   infoById: ReadonlyMap<string, LayerInfo>;
   stylesById: Record<string, Style[]>;
@@ -59,6 +61,7 @@ export function useDraftPage({
           legend: null,
           group: layer.groupId ?? null,
           attachments: null,
+          interaction: null,
         };
         const legend = draftLegend(
           layer,
@@ -87,7 +90,7 @@ export function useDraftPage({
     (name: string) => `/api/maps/${encodeURIComponent(mapId)}/images/${name}`,
     [mapId],
   );
-  if (!shown || !draft.design) return null;
+  if (!design) return null;
 
   // Whether places can be searched is the server's: the saved map's style says it.
   const places = searchesPlaces(map);
@@ -96,14 +99,14 @@ export function useDraftPage({
     : (basemaps?.find((item) => item.id === draft.basemapId) ??
       basemaps?.find((item) => item.isDefault));
   const offered = new Set(
-    draft.design.panels.flatMap((panel) =>
+    design.panels.flatMap((panel) =>
       panel.blocks.flatMap((block) => (block.type === "basemaps" ? block.basemaps : [])),
     ),
   );
   return {
     ...parts,
     groups,
-    design: draft.design,
+    design,
     screen: { phone, embed: false },
     title: draft.title.trim() || "Untitled map",
     description: draft.description.trim() || null,
@@ -129,6 +132,8 @@ export function useDraftPage({
     picture,
     map,
     onFit: nothing,
+    onView: nothing,
+    view: null,
     measure: null,
     onMeasure: nothing,
     onDownload: nothing,

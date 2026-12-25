@@ -94,6 +94,15 @@ export function popupContent({
   return root;
 }
 
+/** An author's own text for the popup (D-206), in Markdown; `startPopup` draws it. */
+export function popupText(text: string, extra?: HTMLElement | undefined): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "karta-popup";
+  root.append(element("div", "karta-popup-text", text));
+  if (extra) root.append(extra);
+  return root;
+}
+
 function detail(value: unknown, field: FieldView | undefined, label: string): HTMLElement {
   const { text, full, href, image, markdown } = formatField(value, field);
   const isLong = !href && (markdown || text.length > MAYBE_LONG);
@@ -148,6 +157,9 @@ export function startPopup(content: HTMLElement, popup?: OpenPopup): () => void 
     cut = measure() || cut;
   }
   if (cut) place();
+  for (const text of content.querySelectorAll<HTMLElement>(".karta-popup-text")) {
+    stops.push(showMarkdown(text, text.textContent ?? "", place));
+  }
   const stop = () => {
     for (const end of stops) end();
   };

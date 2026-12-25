@@ -3,6 +3,7 @@
  * for visitors, and /api for the preview of a draft (D-207). There is one, so
  * that a draft looks as the map will once it is saved.
  */
+import type { LayerInteraction } from "@karta/job-types/map-design";
 import { HIDE_ALL } from "@karta/job-types/map-filter";
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import type { z } from "zod";
@@ -77,6 +78,7 @@ export function layerEntry(
   searchable: boolean,
   group: string | null = null,
   attachments?: ReturnType<typeof attachmentHint>,
+  interaction?: LayerInteraction | null,
 ): z.infer<typeof LayerEntrySchema> {
   return {
     layerId: layer.id,
@@ -93,6 +95,7 @@ export function layerEntry(
     group,
     ...(filter ? { filtered: true as const } : {}),
     ...(attachments ? { attachments } : {}),
+    ...(interaction ? { interaction } : {}),
   };
 }
 
@@ -197,6 +200,7 @@ export function createMapStyles(deps: MapStyleDeps) {
       groupId: string | null;
       searchable: boolean;
       attachments: ReturnType<typeof attachmentHint>;
+      interaction: LayerInteraction | null | undefined;
     })[] = [];
     for (const ml of map.layers) {
       const layer = snapshot.layersById.get(ml.layerId);
@@ -215,6 +219,7 @@ export function createMapStyles(deps: MapStyleDeps) {
         // One that no longer fits the layer shows none of it (D-175).
         filter: ml.filter === "invalid" ? HIDE_ALL : ml.filter?.expression,
         groupId: ml.groupId ?? null,
+        interaction: ml.interaction,
         searchable: deps.featureSearch && known && isSearchable(layer) && ml.filter !== "invalid",
         attachments:
           !known || ml.filter === "invalid"
@@ -240,7 +245,9 @@ export function createMapStyles(deps: MapStyleDeps) {
           places: deps.placeSearch,
         },
         // For a viewer's layer switcher: which style layers make up each map layer.
-        "karta:layers": layers.map((l) => layerEntry(l, l.searchable, l.groupId, l.attachments)),
+        "karta:layers": layers.map((l) =>
+          layerEntry(l, l.searchable, l.groupId, l.attachments, l.interaction),
+        ),
         // Only those with a layer this caller gets (D-174).
         "karta:groups": groupsInUse(
           map.groups ?? [],

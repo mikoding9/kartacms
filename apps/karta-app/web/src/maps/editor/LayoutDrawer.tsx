@@ -3,7 +3,14 @@
  * page as a list, and one level deeper the settings of the chosen one. All that
  * dragging on the page can do is here too, for the keyboard.
  */
-import type { BlockType, MapDesign, PageBlock, PanelPlace } from "@karta/job-types/map-page";
+import {
+  type BlockType,
+  hasPage,
+  type MapDesign,
+  type PageBlock,
+  type PageDesign,
+  type PanelPlace,
+} from "@karta/job-types/map-page";
 import { useState } from "react";
 import {
   LuArrowDown,
@@ -17,14 +24,17 @@ import {
 } from "react-icons/lu";
 import type { Basemap } from "../../api/types.ts";
 import { cx } from "../../layers/shared.tsx";
+import { insideLook } from "../../page/look.ts";
 import { ActionsMenu, Alert, Button, ConfirmDialog, IconButton } from "../../ui/index.tsx";
 import { useReorderRows } from "../../ui/useReorder.ts";
 import { BlockSettings } from "./BlockSettings.tsx";
+import { CopyDesignDialog } from "./CopyDesignDialog.tsx";
 import { DesignJsonDialog } from "./DesignJsonDialog.tsx";
 import {
   addPanel,
   BLOCK_NAMES,
   blockHint,
+  changeDesign,
   copyPanel,
   findBlock,
   findPanel,
@@ -42,6 +52,7 @@ import {
   updatePanel,
   usualDesign,
 } from "./design.ts";
+import { LAYOUTS, type ReadyLayout } from "./layouts.ts";
 import { PanelSettings } from "./PanelSettings.tsx";
 
 export interface LayoutDrawerProps {
@@ -60,12 +71,14 @@ export interface LayoutDrawerProps {
 }
 
 export function LayoutDrawer(props: LayoutDrawerProps) {
-  const { design, selected, onSelect, onChange, errors } = props;
+  const { design: whole, selected, onSelect, onChange, errors } = props;
+  const design = hasPage(whole) ? whole : null;
   const [json, setJson] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [removing, setRemoving] = useState(false);
   const jsonDialog = json && (
     <DesignJsonDialog
-      design={design ?? usualDesign()}
+      design={whole ?? usualDesign()}
       onClose={() => setJson(false)}
       onApply={(next) => {
         onSelect(null);
@@ -74,6 +87,24 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
       }}
     />
   );
+  const copyDialog = copying && (
+    <CopyDesignDialog
+      mapId={props.mapId}
+      layerIds={props.layers.map((layer) => layer.id)}
+      onClose={() => setCopying(false)}
+      onApply={(next) => {
+        onSelect(null);
+        const { views, limits, flight } = whole ?? {};
+        onChange(changeDesign(next, { views, limits, flight }));
+        setCopying(false);
+      }}
+    />
+  );
+  /** Its look comes with a layout; without one, the page keeps what it has. */
+  const start = ({ panels, look }: ReadyLayout) => {
+    onSelect(null);
+    onChange(changeDesign(whole, look ? { panels, look } : { panels }));
+  };
   if (!design) {
     return (
       <div className="space-y-3">
@@ -82,16 +113,22 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           whatever you like. They see it once you save.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => onChange(usualDesign())}>
+          <Button variant="primary" onClick={() => start({ panels: usualDesign().panels })}>
             Start from the usual page
           </Button>
-          <Button onClick={() => onChange({ version: 1, panels: [] })}>Start empty</Button>
+          <Button onClick={() => start({ panels: [] })}>Start empty</Button>
+          <Button onClick={() => setCopying(true)}>
+            <LuCopy className="size-4" aria-hidden />
+            Copy from another map
+          </Button>
           <Button onClick={() => setJson(true)}>
             <LuBraces className="size-4" aria-hidden />
             Paste JSON
           </Button>
         </div>
+        <ReadyLayouts onChoose={start} />
         {jsonDialog}
+        {copyDialog}
       </div>
     );
   }
@@ -114,6 +151,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           mapId={props.mapId}
           block={block}
           panels={design.panels}
+          look={insideLook(design.look ?? {}, panel.look ?? {})}
+          views={design.views ?? []}
           layers={props.layers}
           basemaps={props.basemaps}
           error={errors?.[block.id]}
@@ -162,6 +201,7 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
         <PanelSettings
           key={panel.id}
           panel={panel}
+          pageLook={design.look}
           onChange={(change) =>
             onChange(updatePanel(design, panel.id, change), `${panel.id}:${Object.keys(change)}`)
           }
@@ -194,32 +234,67 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           <LuBraces className="size-4" aria-hidden />
           Edit as JSON
         </Button>
+        <Button onClick={() => setCopying(true)}>
+          <LuCopy className="size-4" aria-hidden />
+          Copy from another map
+        </Button>
         <Button onClick={() => setRemoving(true)}>
           <LuTrash2 className="size-4" aria-hidden />
-          Remove design
+          Remove layout
         </Button>
       </div>
+      <ReadyLayouts onChoose={start} />
       {jsonDialog}
+      {copyDialog}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title="Remove the design?"
+        title="Remove the layout?"
         confirmLabel="Remove"
         tone="danger"
         onConfirm={() => {
           setRemoving(false);
           onSelect(null);
-          onChange(null);
+          onChange(changeDesign(design, { panels: undefined }));
         }}
       >
-        <p>The map goes back to Karta's usual page. Undo brings your design back.</p>
+        <p>
+          The map goes back to Karta's usual page, in the look you gave it. Undo brings your panels
+          back.
+        </p>
       </ConfirmDialog>
     </div>
   );
 }
 
+/** Undo brings back what a layout replaces, so it asks nothing. */
+function ReadyLayouts({ onChoose }: { onChoose: (layout: ReadyLayout) => void }) {
+  return (
+    <section aria-labelledby="ready-layouts" className="space-y-1.5">
+      <h3 id="ready-layouts" className="text-sm font-semibold text-neutral-900">
+        Ready-made pages
+      </h3>
+      <ul className="grid grid-cols-2 gap-2">
+        {LAYOUTS.map(({ name, hint, make }) => (
+          <li key={name}>
+            <button
+              type="button"
+              onClick={() => onChoose(make())}
+              className="h-full w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+            >
+              <span className="block text-sm font-medium text-neutral-900">{name}</span>
+              <span className="block text-xs text-neutral-500">{hint}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-neutral-500">One takes the place of what is here. Undo works.</p>
+    </section>
+  );
+}
+
 /** A place where nothing stands yet. */
-const freePlace = (design: MapDesign): PanelPlace =>
+const freePlace = (design: PageDesign): PanelPlace =>
   (["bottom-left", "bottom-right", "top", "bottom", "left", "right"] as const).find(
     (place) => !design.panels.some((panel) => panel.place === place),
   ) ?? "center";
@@ -297,7 +372,7 @@ function BlockList({
   onSelect,
   onChange,
 }: Pick<LayoutDrawerProps, "selected" | "errors" | "onSelect" | "onChange"> & {
-  design: MapDesign;
+  design: PageDesign;
   panelIds: readonly string[];
   /** With the panels' own rows. */
   heads?: boolean;
@@ -393,7 +468,7 @@ function BlockList({
 }
 
 /** A row dropped on another: before it, or after it when it came from above. */
-export function dropRow(design: MapDesign, id: string, targetId: string): MapDesign | null {
+export function dropRow(design: PageDesign, id: string, targetId: string): PageDesign | null {
   const dragged = findPanel(design, id);
   if (dragged) {
     const onto = findPanel(design, targetId) ?? findBlock(design, targetId)?.panel;

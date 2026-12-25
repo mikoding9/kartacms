@@ -9,7 +9,7 @@
  */
 
 import type { FieldRules } from "@karta/job-types/form-rules";
-import type { MapDesign } from "@karta/job-types/map-design";
+import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { sql } from "drizzle-orm";
 import {
@@ -635,6 +635,8 @@ export const mapLayers = karta.table(
     groupId: uuid("group_id"),
     // The rows the map shows, a row rule (D-175): for display, not for access.
     filter: jsonb("filter").$type<RowRule>(),
+    // What a click and the pointer do on its features (D-206); its texts name fields.
+    interaction: jsonb("interaction").$type<LayerInteraction>(),
   },
   (t) => [
     primaryKey({ columns: [t.mapId, t.layerId] }),

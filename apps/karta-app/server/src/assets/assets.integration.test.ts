@@ -420,7 +420,12 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
       (s) => s.fonts.length === 1,
     );
     expect(snapshot.fonts).toEqual([
-      { name: "Open Sans Semibold", storagePrefix: `fonts/${font.id}/builds/g1` },
+      {
+        id: font.id,
+        name: "Open Sans Semibold",
+        sourceKey: `fonts/${font.id}/source.ttf`,
+        storagePrefix: `fonts/${font.id}/builds/g1`,
+      },
     ]);
 
     await fonts.remove(font.id ?? "");

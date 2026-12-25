@@ -141,6 +141,17 @@ export const imageAnswer: RouteDoc["responses"] = {
   },
 };
 
+export const fontAnswer: RouteDoc["responses"] = {
+  200: {
+    description: "The font.",
+    contentType: "font/ttf",
+    headers: {
+      "Content-Type": "`font/ttf` or `font/otf`.",
+      "Cache-Control": "`private, max-age=86400`.",
+    },
+  },
+};
+
 const noBasemap: ErrorDoc = {
   status: 404,
   code: "basemap_not_found",

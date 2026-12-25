@@ -1,4 +1,8 @@
-import { type MapDesign, MapDesignSchema } from "@karta/job-types/map-design";
+import {
+  LayerInteractionSchema,
+  type MapDesign,
+  MapDesignSchema,
+} from "@karta/job-types/map-design";
 import { safeAddress } from "@karta/job-types/map-page";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
@@ -71,6 +75,10 @@ const MapLayer = z.object({
     description:
       "The rows the map shows of the layer (D-175), a row rule; null or absent for all. For display only: who reads the map can still read the others.",
   }),
+  interaction: LayerInteractionSchema.nullable().optional().meta({
+    description:
+      "What a click on its features and the pointer over them do (D-206); null or absent: a popup with the fields.",
+  }),
 });
 
 export const CreateBody = z.strictObject({
@@ -81,7 +89,7 @@ export const CreateBody = z.strictObject({
 
 /** The first address in a design that nothing may lead to, such as `javascript:`; null for none. */
 function badAddress(design: MapDesign): string | null {
-  for (const block of design.panels.flatMap((panel) => panel.blocks)) {
+  for (const block of (design.panels ?? []).flatMap((panel) => panel.blocks)) {
     const address =
       block.type === "picture"
         ? block.href
@@ -427,6 +435,10 @@ export const MapLayerSchema = named(
     filter: RowRuleJson.nullable().meta({
       description:
         "The rows the map shows of it (D-175), for display only; null for all, and for a layer hidden from the map's owner.",
+    }),
+    interaction: LayerInteractionSchema.nullable().meta({
+      description:
+        "What a click on its features and the pointer over them do (D-206); null: a popup with the fields.",
     }),
     filterProblem: z.string().nullable().meta({
       description:

@@ -10,6 +10,7 @@ import { APP_NAME } from "../brand.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { fontAnswer, imageResponse } from "./thumbnails.js";
 
 const NameBody = z.strictObject({ name: z.string().trim().min(1).max(100) });
 const Sdf = z.boolean().meta({
@@ -173,6 +174,9 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
       return c.json(await fonts.upload(file, c.var.user.id), 201);
     },
   );
+
+  // For the texts of a map's page in the editor and the preview (D-204).
+  routes.get("/fonts/:id/file", async (c) => imageResponse(await fonts.file(c.req.param("id"))));
 
   routes.delete("/fonts/:id", async (c) => {
     await fonts.remove(c.req.param("id"));
@@ -435,6 +439,21 @@ export const assetDocs: RouteDoc[] = [
         schema: z.strictObject({ fonts: z.array(FontSchema) }),
       },
     },
+  },
+  {
+    method: "get",
+    path: "/fonts/:id/file",
+    operationId: "getFontFile",
+    tag: "Sprites and fonts",
+    summary: "An uploaded font's file",
+    description:
+      "The TrueType or OpenType file, for the map editor. Visitors get the fonts a map's page uses from `/pub/maps/{slug}/fonts/{id}`.",
+    auth: "user",
+    params: { id: "The font's id." },
+    responses: fontAnswer,
+    errors: [
+      { status: 404, code: "font_not_found", when: "No such uploaded font, or it isn't ready." },
+    ],
   },
   {
     method: "post",
