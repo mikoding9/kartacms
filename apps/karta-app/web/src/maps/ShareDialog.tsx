@@ -138,7 +138,7 @@ export function ShareDialog({
                 onMapChange={onMapChange}
               />
             )}
-            <LinkSection map={map} origin={origin} />
+            <LinkSection map={map} origin={origin} canAdminister={canAdminister} />
             {canAdminister && (
               <>
                 <KeysSection map={map} origin={origin} created={created} onCreated={setCreated} />
@@ -355,7 +355,7 @@ function VisibilitySection({
     {
       value: "private",
       label: "Private",
-      help: "Only people with a key for this map can open it.",
+      help: "Only signed-in people who may see it, or people with a key, can open it.",
     },
     {
       value: "public",
@@ -457,17 +457,26 @@ function LayerRowRules({ layerId }: { layerId: string }) {
   );
 }
 
-function LinkSection({ map, origin }: { map: KartaMap; origin: string }) {
+function LinkSection({
+  map,
+  origin,
+  canAdminister,
+}: {
+  map: KartaMap;
+  origin: string;
+  canAdminister: boolean;
+}) {
   const url = viewerUrl(origin, map.slug);
   return (
     <Section title="Link">
       <CopyField
         label="Viewer link"
-        value={url}
+        // Shows where a key goes; the viewer takes an empty one for none.
+        value={keyLink(origin, map.slug, "")}
         description={
           map.visibility === "public"
-            ? "Anyone with this link can open the map."
-            : "While the map is private, this link works only with a key, or for signed-in members of the teams above."
+            ? "Anyone with this link can open the map. It needs no key."
+            : `Signed-in people who may see this map can open the link as it is. For anyone else, add a key for this map at the end: ${canAdminister ? "make one below" : "an admin can make one"}. Never use a personal API key, which gives others your access.`
         }
       />
       {map.visibility === "public" && (
