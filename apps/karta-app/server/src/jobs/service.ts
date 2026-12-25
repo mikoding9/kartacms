@@ -21,6 +21,7 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   ne,
@@ -42,8 +43,14 @@ import { ApiError } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
-import { assertMayCancel, assertMayRetry, type JobUser, visibleJobs } from "./access.js";
-import { OWN_NEWS_JOB_TYPE, QUIET_JOB_TYPE } from "./events.js";
+import {
+  assertMayCancel,
+  assertMayRetry,
+  type JobUser,
+  subjectSql,
+  visibleJobs,
+} from "./access.js";
+import { OWN_NEWS_JOB_TYPE, QUIET_JOB_TYPES } from "./events.js";
 import type { JobQueue, RunState } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
@@ -125,7 +132,7 @@ export interface JobFilter {
   routine?: boolean | undefined;
   /** Only jobs this user started (D-145). */
   createdBy?: string | undefined;
-  /** Text in the type or the error message, ignoring case. */
+  /** Text in the type, the error message or the subject, ignoring case. */
   q?: string | undefined;
   /** Newest first by default; ties go by id. */
   sort?: Sort<JobSort> | undefined;
@@ -134,9 +141,12 @@ export interface JobFilter {
   offset?: number | undefined;
 }
 
+/** A job with what it is about; see `subjectSql`. */
+export type ListedJob = JobRow & { subject: string | null };
+
 /** A page of jobs and how many match before paging. */
 export interface JobPage {
-  jobs: JobRow[];
+  jobs: ListedJob[];
   total: number;
 }
 
@@ -408,7 +418,7 @@ export function createJobService(
           ne(schema.jobs.status, "succeeded"),
           and(
             isNotNull(schema.jobs.createdBy),
-            ne(schema.jobs.type, QUIET_JOB_TYPE),
+            notInArray(schema.jobs.type, [...QUIET_JOB_TYPES]),
             or(ne(schema.jobs.type, OWN_NEWS_JOB_TYPE), own),
           ),
         );
@@ -420,6 +430,7 @@ export function createJobService(
         const match = or(
           sql`${schema.jobs.type}::text ilike ${pattern}`,
           sql`${schema.jobs.error} ilike ${pattern}`,
+          sql`${subjectSql(user)} ilike ${pattern}`,
         );
         if (match) where.push(match);
       }
@@ -436,7 +447,7 @@ export function createJobService(
       const direction = sort.descending ? sql`desc nulls last` : sql`asc nulls last`;
       const [rows, [counted]] = await Promise.all([
         db
-          .select()
+          .select({ ...getTableColumns(schema.jobs), subject: subjectSql(user) })
           .from(schema.jobs)
           .where(condition)
           .orderBy(

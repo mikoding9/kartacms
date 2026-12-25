@@ -168,35 +168,51 @@ export function DashboardPage() {
   );
 }
 
+/** A job by what it is about, then its type; the type alone when that is not known. */
 function JobLink({ job }: { job: Job }) {
+  const type = jobTypeLabel(job.type);
   return (
-    <Link href={`/jobs/${job.id}`} className={`${LINK} block truncate`}>
-      {jobTypeLabel(job.type)}
-    </Link>
+    <span className="flex min-w-0 items-baseline gap-2">
+      <Link
+        href={`/jobs/${job.id}`}
+        className={`${LINK} truncate`}
+        title={job.subject ?? undefined}
+        aria-label={job.subject ? `${job.subject}, ${type}` : undefined}
+      >
+        {job.subject ?? type}
+      </Link>
+      {job.subject && <span className="shrink-0 text-xs text-neutral-500">{type}</span>}
+    </span>
   );
 }
 
-/** Failed jobs, newest first; for publishers and admins. */
+/** A failure older than this is no news. */
+const RECENT_FAILURE_MS = 7 * 86_400_000;
+
+/** The jobs that failed in the last 7 days, newest first; for publishers and admins. */
 function NeedsAttention() {
   const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(FAILED_JOBS_KEY, () => 0, {
     matchEvent: (event) => event.status === "failed",
   });
+  const failed = data?.jobs.filter(
+    (job) => Date.parse(job.finishedAt ?? job.createdAt) > Date.now() - RECENT_FAILURE_MS,
+  );
   return (
     <Card title="Needs attention" href="/jobs?status=failed" linkLabel="All failed jobs">
       {error ? (
         <CardError />
-      ) : !data ? (
+      ) : !failed ? (
         <CardRowsSkeleton />
-      ) : data.jobs.length === 0 ? (
+      ) : failed.length === 0 ? (
         <CardEmpty>
           <span className="inline-flex items-center gap-2">
             <LuCircleCheck aria-hidden className="size-4 text-green-700" />
-            No failed jobs.
+            Nothing failed in the last 7 days.
           </span>
         </CardEmpty>
       ) : (
         <ul className="divide-y divide-neutral-100">
-          {data.jobs.map((job) => (
+          {failed.map((job) => (
             <CardRow key={job.id} aside={<Time iso={job.finishedAt ?? job.createdAt} />}>
               <JobLink job={job} />
               {job.error && (
@@ -212,23 +228,20 @@ function NeedsAttention() {
   );
 }
 
-/** Queued and running jobs, with live progress; for publishers and admins. */
+/** Queued and running jobs, with live progress, while there are any; for publishers and admins. */
 function RunningJobs() {
   const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(
     RUNNING_JOBS_KEY,
     jobsRefreshInterval,
   );
+  if (!error && !data?.jobs.length) return null;
   return (
     <Card title="Running jobs" href="/jobs?status=running">
       {error ? (
         <CardError />
-      ) : !data ? (
-        <CardRowsSkeleton />
-      ) : data.jobs.length === 0 ? (
-        <CardEmpty>Nothing is running.</CardEmpty>
       ) : (
         <ul className="divide-y divide-neutral-100">
-          {data.jobs.map((job) => (
+          {data?.jobs.map((job) => (
             <CardRow
               key={job.id}
               aside={

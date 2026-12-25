@@ -304,6 +304,13 @@ describe("MapsHomePage, finding maps (D-152)", () => {
           maps: [
             summary({ panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t1" }),
             summary({ id: "m2", title: "Rivers", panelThumbnailUrl: null }),
+            summary({
+              id: "m3",
+              title: "Roads",
+              panelThumbnailUrl: null,
+              layerCount: 6,
+              layerTitles: ["A", "B", "C", "D", "E"],
+            }),
           ],
         },
       },
@@ -314,6 +321,10 @@ describe("MapsHomePage, finding maps (D-152)", () => {
       "/api/maps/m1/thumbnail?v=t1",
     );
     expect(within(card("Rivers")).getByTestId("map-placeholder")).toBeInTheDocument();
+    // Without a picture, its layers tell a map from others (D-198).
+    const names = within(card("Roads")).getByRole("list", { name: "Layers on this map" });
+    expect(within(names).getAllByRole("listitem")).toHaveLength(5);
+    expect(names).toHaveTextContent("ABCDand 2 more");
   });
 
   it("searches, filters to my maps and sorts by title, in the URL", async () => {

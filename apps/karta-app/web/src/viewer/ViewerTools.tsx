@@ -48,6 +48,7 @@ export function SearchBox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const request = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
   /** What a pick wrote: shown as people read it, which a search might not find. */
   const picked = useRef<string | null>(null);
   const latest = useRef({ getToken, fetchImpl, meta });
@@ -132,9 +133,10 @@ export function SearchBox({
 
   return (
     <div className="mt-2 flex min-h-[calc(2rem+2px)] flex-col">
-      <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 focus-within:outline-2 focus-within:outline-primary-600">
+      <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-1 has-[input:focus]:outline-primary-600">
         <LuSearch className="size-4 shrink-0 text-neutral-500" aria-hidden />
         <input
+          ref={input}
           type="search"
           role="combobox"
           aria-label={placeholder}
@@ -152,8 +154,25 @@ export function SearchBox({
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-neutral-900 outline-none placeholder:text-neutral-500"
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-neutral-900 outline-none placeholder:text-neutral-500 [&::-webkit-search-cancel-button]:hidden"
         />
+        {q !== "" && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            title="Clear search"
+            // The focus stays in the box, or goes there.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              picked.current = null;
+              setQ("");
+              input.current?.focus();
+            }}
+            className="-mr-1 shrink-0 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+          >
+            <LuX className="size-3.5" aria-hidden />
+          </button>
+        )}
       </div>
       {showList && (
         <div className="mt-1 max-h-60 min-h-0 overflow-y-auto rounded-md border border-neutral-200 bg-surface">
@@ -215,7 +234,7 @@ export function SearchBox({
 }
 
 const toolButton =
-  "flex size-[29px] items-center justify-center text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600 aria-pressed:bg-primary-100 aria-pressed:text-primary-800 aria-disabled:opacity-50";
+  "flex size-[29px] items-center justify-center text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 aria-pressed:bg-primary-100 aria-pressed:text-primary-800 aria-disabled:opacity-50";
 
 export function MapTools({
   mode,
@@ -261,6 +280,11 @@ export function MapTools({
     };
   }, [open]);
 
+  const toggle = (next: MeasureMode) => {
+    setAsking(false);
+    onMode(mode === next ? null : next);
+  };
+
   const close = () => {
     setAsking(false);
     button.current?.focus();
@@ -271,14 +295,14 @@ export function MapTools({
       <div
         role="toolbar"
         aria-label="Map tools"
-        className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded bg-surface shadow-[0_0_0_2px_rgba(0,0,0,0.1)]"
+        className="flex flex-col divide-y divide-neutral-200 overflow-hidden karta-viewer-control"
       >
         <button
           type="button"
           aria-label="Measure distance"
           title="Measure distance"
           aria-pressed={mode === "distance"}
-          onClick={() => onMode(mode === "distance" ? null : "distance")}
+          onClick={() => toggle("distance")}
           className={toolButton}
         >
           <LuRuler className="size-4" aria-hidden />
@@ -288,7 +312,7 @@ export function MapTools({
           aria-label="Measure area"
           title="Measure area"
           aria-pressed={mode === "area"}
-          onClick={() => onMode(mode === "area" ? null : "area")}
+          onClick={() => toggle("area")}
           className={toolButton}
         >
           <LuSquareDashed className="size-4" aria-hidden />
@@ -327,7 +351,7 @@ export function MapTools({
             const next = event.relatedTarget;
             if (next && !wrapper.current?.contains(next)) setAsking(false);
           }}
-          className="absolute right-[37px] bottom-0 w-48 rounded-lg bg-surface p-3 text-sm text-neutral-900 shadow-md"
+          className="absolute right-[37px] bottom-0 w-48 rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-900 shadow-md"
         >
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -352,6 +376,9 @@ export function MapTools({
   );
 }
 
+/** A touch screen has no Enter or Esc to tell of. */
+const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 export function MeasureReadout({
   mode,
   text,
@@ -363,25 +390,28 @@ export function MeasureReadout({
   finished: boolean;
   onClose: () => void;
 }) {
+  const touch = isTouch();
   return (
     <section
       aria-label={mode === "distance" ? "Distance" : "Area"}
-      className="absolute bottom-8 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-surface/95 px-3 py-2 text-sm text-neutral-900 shadow-md"
+      className="pointer-events-auto flex max-w-full items-center gap-3 rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-900 shadow-md"
     >
       <div aria-live="polite">
         {text ? (
           <p className="font-medium">{text}</p>
         ) : (
           <p className="text-neutral-600">
-            {mode === "distance"
-              ? "Click the map to start a line."
-              : "Click the map to start an area."}
+            {`${touch ? "Tap" : "Click"} the map to start ${mode === "distance" ? "a line" : "an area"}.`}
           </p>
         )}
         <p className="text-xs text-neutral-500">
-          {finished
-            ? "Click to start again. Esc clears."
-            : "Double-click or Enter to finish. Esc clears."}
+          {touch
+            ? finished
+              ? "Tap to start again."
+              : "Each tap adds a point."
+            : finished
+              ? "Click to start again. Esc clears."
+              : "Double-click or Enter to finish. Esc clears."}
         </p>
       </div>
       <button
@@ -389,7 +419,7 @@ export function MeasureReadout({
         aria-label="Stop measuring"
         title="Stop measuring"
         onClick={onClose}
-        className="rounded p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+        className="rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         <LuX className="size-4" aria-hidden />
       </button>

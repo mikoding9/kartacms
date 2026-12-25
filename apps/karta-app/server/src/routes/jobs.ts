@@ -30,9 +30,9 @@ const ListQuery = z.strictObject({
     .optional()
     .meta({
       description:
-        "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
+        "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), `drop_uploaded_table` (D-198), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
     }),
-  q: Search("the type or the error message").optional(),
+  q: Search("the type, the error message or `subject`").optional(),
   sort: sortParam(JOB_SORTS, "-created").optional(),
   limit: Limit.optional(),
   offset: Offset.optional(),
@@ -49,7 +49,10 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
     const { mine, ...filter } = parsed.data;
     const user = c.var.user;
     const page = await jobs.list(mine ? { ...filter, createdBy: user.id } : filter, user);
-    return c.json({ jobs: page.jobs.map((j) => jobToJson(j, user)), total: page.total });
+    return c.json({
+      jobs: page.jobs.map((j) => ({ ...jobToJson(j, user), subject: j.subject })),
+      total: page.total,
+    });
   });
 
   routes.get("/jobs/:id", async (c) =>
@@ -97,6 +100,13 @@ export const JobSchema = named(
   }),
 );
 
+const ListedJobSchema = JobSchema.extend({
+  subject: z.string().nullable().meta({
+    description:
+      "What the job is about: the title of its layer, the name of its file, or of the font or icon set it builds. Null when it has none any more, or the caller may not see them.",
+  }),
+});
+
 const JobBody = z.strictObject({ job: JobSchema });
 const jobNotFound = { status: 404, code: "job_not_found", when: "No such job." } as const;
 
@@ -114,7 +124,7 @@ export const jobDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The page of jobs, and how many match.",
-        schema: z.strictObject({ jobs: z.array(JobSchema), total: Total }),
+        schema: z.strictObject({ jobs: z.array(ListedJobSchema), total: Total }),
       },
     },
   },

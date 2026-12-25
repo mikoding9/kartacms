@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Photos and files (D-186), for whoever manages an uploaded
+ * Layer detail › Data › Photos and files (D-186), for whoever manages an uploaded
  * layer: whether its features can have them, and whether only signed-in people who
  * read the layer see them. A schedule that loads a file rules them out, and says so.
  * Many are added from a zip (D-190): the way there, and what the last imports did.
@@ -76,8 +76,8 @@ export function AttachmentsSection({ layer }: { layer: Layer }) {
             {blocked
               ? "This layer reloads its data from an address, and each reload would remove them. To turn this on, remove the schedule under Keep up to date first."
               : enabled
-                ? "Whoever may edit a feature can add them, under Data. Turning this off hides them and deletes nothing."
-                : "Whoever may edit a feature can then add them, under Data."}
+                ? "Whoever may edit a feature can add them, in its form. Turning this off hides them and deletes nothing."
+                : "Whoever may edit a feature can then add them, in its form."}
           </p>
         </div>
         <div>

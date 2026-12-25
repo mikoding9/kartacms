@@ -75,6 +75,8 @@ export function Input({ className, ...props }: ComponentProps<typeof BaseInput>)
 export interface SelectOption<V extends string = string> {
   value: V;
   label: string;
+  /** A small picture before the label, for choices that are about looks; decorative. */
+  picture?: ReactNode | undefined;
   disabled?: boolean | undefined;
 }
 
@@ -166,7 +168,10 @@ function PlainSelect<V extends string>({
                   <BaseSelect.ItemIndicator className="col-start-1 text-link">
                     <LuCheck className="size-4" aria-hidden />
                   </BaseSelect.ItemIndicator>
-                  <BaseSelect.ItemText className="col-start-2">{option.label}</BaseSelect.ItemText>
+                  <span className="col-start-2 flex items-center gap-2">
+                    {option.picture}
+                    <BaseSelect.ItemText>{option.label}</BaseSelect.ItemText>
+                  </span>
                 </BaseSelect.Item>
               ))}
             </BaseSelect.List>
@@ -232,7 +237,10 @@ function SearchSelect<V extends string>({
                   <Combobox.ItemIndicator className="col-start-1 text-link">
                     <LuCheck className="size-4" aria-hidden />
                   </Combobox.ItemIndicator>
-                  <span className="col-start-2">{option.label}</span>
+                  <span className="col-start-2 flex items-center gap-2">
+                    {option.picture}
+                    {option.label}
+                  </span>
                 </Combobox.Item>
               )}
             </Combobox.List>
@@ -341,12 +349,12 @@ export function MultiSelectField<V extends string>({
               <Combobox.Chip
                 key={option.value}
                 aria-label={option.label}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-100 py-0.5 pr-1 pl-2.5 text-xs text-neutral-800 outline-none data-highlighted:bg-primary-100 focus-within:bg-primary-100"
+                className="inline-flex max-w-full items-center gap-1 rounded bg-neutral-100 py-0.5 pr-1 pl-2 text-xs text-neutral-800 outline-none data-highlighted:bg-primary-100 focus-within:bg-primary-100"
               >
                 <span className="truncate">{option.label}</span>
                 <Combobox.ChipRemove
                   aria-label={`Remove ${option.label}`}
-                  className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
+                  className="rounded p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
                 >
                   <LuX className="size-3" aria-hidden />
                 </Combobox.ChipRemove>

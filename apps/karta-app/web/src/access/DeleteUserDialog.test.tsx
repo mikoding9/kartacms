@@ -119,7 +119,8 @@ async function open(looks: Answer[], deletions: Answer[] = [], user = VI) {
       <UsersPage />
     </CurrentUserProvider>,
   );
-  await userEvent.click(await screen.findByRole("button", { name: "Delete Vi" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Actions for Vi" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Delete Vi?" }));
   return { dialog, deleted };
 }

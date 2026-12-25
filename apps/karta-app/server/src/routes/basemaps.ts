@@ -111,6 +111,10 @@ export const BasemapSchema = named(
     }),
     createdAt: Timestamp,
     updatedAt: Timestamp,
+    thumbnailUrl: z.string().nullable().meta({
+      description:
+        "`/api/basemaps/<id>/thumbnail?v=<thumbnail id>`, its picture for the admin panel; null for none. A new type or URL removes it.",
+    }),
     usedBy: z.number().int().meta({ description: "Maps that chose this basemap." }),
   }),
 );

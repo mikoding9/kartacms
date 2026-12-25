@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import type { DbOrTx } from "../jobs/service.js";
@@ -50,6 +50,9 @@ export interface AuditFilter {
   action?: readonly string[] | undefined;
   entityType?: readonly string[] | undefined;
   actor?: readonly string[] | undefined;
+  /** At or after, and before. */
+  from?: Date | undefined;
+  to?: Date | undefined;
   sort?: Sort<(typeof AUDIT_SORTS)[number]> | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
@@ -196,6 +199,8 @@ export function createAuditService(db: Db): AuditService {
       if (filter.action?.length) where.push(inArray(t.action, [...filter.action]));
       if (filter.entityType?.length) where.push(inArray(t.entityType, [...filter.entityType]));
       if (filter.actor?.length) where.push(inArray(t.actorId, [...filter.actor]));
+      if (filter.from) where.push(gte(t.at, filter.from));
+      if (filter.to) where.push(lt(t.at, filter.to));
       if (filter.q) {
         const pattern = containsPattern(filter.q);
         const match = or(

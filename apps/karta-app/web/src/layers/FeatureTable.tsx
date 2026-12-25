@@ -33,8 +33,6 @@ import {
   LuFingerprint,
   LuHash,
   LuKeyRound,
-  LuPentagon,
-  LuSpline,
   LuToggleLeft,
   LuType,
 } from "react-icons/lu";
@@ -44,7 +42,7 @@ import { Tooltip } from "../ui/index.tsx";
 import type { Density } from "./dataPrefs.ts";
 import { showValue } from "./fieldText.ts";
 import { type Sort, sortProblem } from "./items.ts";
-import { cx } from "./shared.tsx";
+import { cx, geometryIcon } from "./shared.tsx";
 
 const features = tableFeatures({
   columnVisibilityFeature,
@@ -84,13 +82,7 @@ function typeIcon(attribute: LayerAttribute): IconType {
 export const isNumeric = (attribute: LayerAttribute) => attributeKind(attribute.type) === "number";
 
 export function GeometryIcon({ type, className }: { type: string | null; className?: string }) {
-  const Icon = !type
-    ? null
-    : type.includes("Polygon")
-      ? LuPentagon
-      : type.includes("LineString")
-        ? LuSpline
-        : LuCircleDot;
+  const Icon = type ? (geometryIcon(type) ?? LuCircleDot) : null;
   return Icon ? (
     <Icon className={cx("size-3.5 text-neutral-500", className)} aria-hidden />
   ) : (

@@ -315,6 +315,7 @@ export function MyExportsPage() {
                   table.update({ filters: { all: checked ? "true" : "" } })
                 }
                 label="Everyone"
+                className="self-center"
               />
             ) : undefined
           }

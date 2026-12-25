@@ -111,6 +111,22 @@ describe("Settings › Webhooks", () => {
     ).toHaveTextContent("“Old”");
   });
 
+  it("says what to set when the server can't store secrets, and offers no form (D-198)", async () => {
+    renderList(
+      [],
+      { "GET /api/webhooks": { body: { webhooks: [], canAdd: false } } },
+      "/settings/webhooks?add=1",
+    );
+    expect(await screen.findByText("One setting is missing on the server")).toBeVisible();
+    expect(screen.getByLabelText("Make a key")).toHaveValue("openssl rand -base64 32");
+    expect(screen.getByRole("link", { name: /Settings in the documentation/ })).toHaveAttribute(
+      "href",
+      "https://kartacms.com/docs/operate/settings/",
+    );
+    expect(screen.getByRole("button", { name: "New webhook" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("adds a webhook for chosen layers and shows its secret once", async () => {
     const layer = makeLayer({ id: "l1", title: "Roads", slug: "roads" });
     const { calls, current } = renderList(

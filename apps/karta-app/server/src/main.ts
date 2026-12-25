@@ -35,6 +35,7 @@ import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
+import { createKeyUsage } from "./keys/usage.js";
 import { createMailer } from "./mail/mailer.js";
 import { advisoryLock, CLEANUP_LOCK_KEY, startMaintenance } from "./maintenance.js";
 import { createMapService } from "./maps/service.js";
@@ -139,9 +140,11 @@ async function main(): Promise<void> {
   await jobEvents.start();
 
   // API keys on the tile path resolve from the catalog cache, never the database (D-044).
+  const keyUsage = createKeyUsage(db, { log });
   const tokens = createTileTokenService({
     ...config.tileTokens,
     apiKeys: async (hash) => (await catalog.current()).apiKeysByHash.get(hash),
+    onKeyUsed: keyUsage.used,
   });
 
   // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
@@ -257,7 +260,7 @@ async function main(): Promise<void> {
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
-      apiKeys: createApiKeyService(db),
+      apiKeys: createApiKeyService(db, undefined, keyUsage.used),
       users: createUserService(db, {
         publicAppUrl: config.publicAppUrl,
         // better-auth's hasher, as for the first admin (D-082).
@@ -268,7 +271,13 @@ async function main(): Promise<void> {
       // Deleting a person with their data (D-197), through the services above.
       personData: createPersonDataService(db, { registry, maps, uploads, teams, jobs, audit, log }),
       email: mailer !== null,
-      sso: config.sso ? { type: config.sso.type, name: config.sso.name } : undefined,
+      sso: config.sso
+        ? {
+            type: config.sso.type,
+            name: config.sso.name,
+            createsAccounts: config.sso.createUsers,
+          }
+        : undefined,
       // In memory, per replica (D-121); the client address follows KARTA_TRUST_PROXY.
       rateLimits: createRateLimits(),
       clientAddress: clientAddress(config.trustProxy),
@@ -322,10 +331,14 @@ async function main(): Promise<void> {
       // Replicas without /pub and /ogc keep no catalog (see above).
       onChange: role.tiles ? () => catalog.invalidate() : undefined,
       // The check fetches a style or tile 0/0/0 before a basemap is saved (D-070).
-      basemaps: createBasemapService(db, {
-        style: outbound("application/json", 5 * 1024 * 1024),
-        tile: outbound("image/*", 5 * 1024 * 1024),
-      }),
+      basemaps: createBasemapService(
+        db,
+        {
+          style: outbound("application/json", 5 * 1024 * 1024),
+          tile: outbound("image/*", 5 * 1024 * 1024),
+        },
+        { dropThumbnail: thumbnailDropper(storage) },
+      ),
     },
     pub: {
       catalog,
@@ -459,6 +472,7 @@ async function main(): Promise<void> {
         "clean-up": () => cleanup?.stop(),
         "background work": () => background?.stop(),
         webhooks: () => webhookSender.stop(),
+        "API keys": () => keyUsage.stop(),
       },
       end: () => db.$client.end(),
       exit: () => process.exit(0),

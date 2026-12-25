@@ -179,6 +179,22 @@ export const UploadSchema = named(
   }),
 );
 
+/** An upload where uploads are shown (`ShownUpload`). */
+const ShownUploadSchema = named(
+  "ShownUpload",
+  "An upload, with what the caller can do with its file (D-198).",
+  UploadSchema.extend({
+    canDownload: z.boolean().meta({
+      description:
+        "The caller may download the file (`GET /uploads/{id}/download`): an admin, or a publisher in its team who manages every layer made from it. False while it is being sent and once it was aborted.",
+    }),
+    inUse: z.enum(["layer", "job"]).nullable().meta({
+      description:
+        "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running.",
+    }),
+  }),
+);
+
 /** How to send the file: the answer that starts an upload, of data or of a zip of photos. */
 export const StartedUploadSchema = z.union([
   z.strictObject({
@@ -260,7 +276,7 @@ export const uploadDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The page of uploads, and how many match.",
-        schema: z.strictObject({ uploads: z.array(UploadSchema), total: Total }),
+        schema: z.strictObject({ uploads: z.array(ShownUploadSchema), total: Total }),
       },
     },
   },
@@ -321,7 +337,7 @@ export const uploadDocs: RouteDoc[] = [
       200: {
         description: "The upload.",
         schema: z.strictObject({
-          upload: UploadSchema,
+          upload: ShownUploadSchema,
           jobs: z.array(JobSchema),
           layers: z.array(LayerRefSchema),
         }),

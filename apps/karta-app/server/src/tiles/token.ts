@@ -21,6 +21,8 @@ export interface TileTokenServiceOptions {
   ttlSeconds: number;
   /** Resolves API keys presented on the tile path (D-072); without it every key is refused. */
   apiKeys?: ApiKeyLookup | undefined;
+  /** Told of each accepted key: in memory only, as this is the tile path. */
+  onKeyUsed?: ((id: string) => void) | undefined;
   now?: () => Date;
 }
 
@@ -99,6 +101,7 @@ export function createTileTokenService(options: TileTokenServiceOptions): TileTo
     const key = await options.apiKeys(parsed.hash);
     if (!key || key.revokedAt) return INVALID_KEY;
     if (key.expiresAt && key.expiresAt.getTime() <= now().getTime()) return INVALID_KEY;
+    options.onKeyUsed?.(key.id);
     return { ok: true, caller: { kind: "key", key } };
   }
 

@@ -98,6 +98,9 @@ export function App() {
                     </ManagersOnly>
                   )}
                 </Route>
+                <Route path="/layers/:id/fields">
+                  {(params) => <LayerDetailPage id={params.id} tab="fields" />}
+                </Route>
                 <Route path="/layers/:id/publishing">
                   {(params) => <LayerDetailPage id={params.id} tab="publishing" />}
                 </Route>
@@ -113,10 +116,12 @@ export function App() {
                     <LayerDetailPage id={params.id} tab="styles" styleId={params.styleId} />
                   )}
                 </Route>
-                <Route path="/assets/icons">
-                  <AdminOnly>
-                    <IconsPage />
-                  </AdminOnly>
+                <Route path="/assets/icons/:slug?">
+                  {(params) => (
+                    <AdminOnly>
+                      <IconsPage slug={params.slug} />
+                    </AdminOnly>
+                  )}
                 </Route>
                 <Route path="/assets/fonts">
                   <AdminOnly>

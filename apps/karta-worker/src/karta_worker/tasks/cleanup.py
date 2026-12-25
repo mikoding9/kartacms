@@ -31,8 +31,8 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    deleted, in one short transaction per table. Rows naming another schema
    are left alone.
 6. **Orphaned thumbnails** (D-123): objects named ``thumbnails/<id>`` that
-   no ``karta.layers.thumbnail_id`` or ``karta.maps.thumbnail_id`` points
-   at, once their last-modified time is older than the grace period. A new
+   no ``thumbnail_id`` of ``karta.layers``, ``karta.maps`` or
+   ``karta.basemaps`` points at, once their last-modified time is older than the grace period. A new
    thumbnail always gets a new key, so the one it replaced becomes such an
    orphan. A storage error on one object is logged and counted
    (``thumbnail_errors``), and the run goes on.
@@ -188,11 +188,13 @@ ORDER BY e.expires_at
 """  # noqa: S608 (fixed text, no input)
 DELETE_EXPORT_SQL = f"DELETE FROM karta.exports e WHERE e.id = %s AND {_EXPORT_GONE}"  # noqa: S608
 KNOWN_EXPORTS_SQL = "SELECT id FROM karta.exports WHERE id = ANY(%s::uuid[])"
-# Thumbnails a layer or a map points at (D-123).
+# Thumbnails a layer, a map or a basemap points at (D-123, D-198).
 KNOWN_THUMBNAILS_SQL = """
 SELECT thumbnail_id AS id FROM karta.layers WHERE thumbnail_id = ANY(%(ids)s::uuid[])
 UNION
 SELECT thumbnail_id AS id FROM karta.maps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
+UNION
+SELECT thumbnail_id AS id FROM karta.basemaps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
 """
 # Icon, sprite and font files that may go (D-157). Each query answers with the targets
 # that are free, so anything it does not name is kept. A file's date is when it was

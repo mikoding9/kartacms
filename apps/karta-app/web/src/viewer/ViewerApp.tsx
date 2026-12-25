@@ -25,8 +25,17 @@ import {
   setWorkerUrl,
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { LuChevronDown, LuChevronUp, LuMaximize, LuX } from "react-icons/lu";
 import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
 import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
@@ -107,6 +116,18 @@ function featurePopup(
   const fields = layer?.fields ?? [];
   const heading = popupHeading(title, layer?.popupTitle ?? null, properties, fields);
   return popupContent({ ...heading, properties, fields, extra: attachments?.element });
+}
+
+/** On a phone the panel starts folded, so that the map is seen first. Tailwind's `sm`. */
+const isNarrow = () => window.matchMedia?.("(max-width: 39.99rem)").matches ?? false;
+
+/** The room the panel and the buttons take: a popup opens away from them. */
+function popupPadding(panel: HTMLElement | null) {
+  const room = { top: 0, bottom: 0, left: 0, right: 50 };
+  if (!panel) return room;
+  if (isNarrow()) room.top = panel.offsetTop + panel.offsetHeight;
+  else room.left = panel.offsetLeft + panel.offsetWidth;
+  return room;
 }
 
 /** Longer legends are cut, with a button for the rest. */
@@ -214,13 +235,14 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
   useEffect(() => {
     if (phase.kind === "ready") document.title = phase.meta.title;
     else if (phase.kind === "unavailable") document.title = "Map not available";
+    else if (phase.kind === "failed") document.title = "Map not loaded";
   }, [phase]);
 
   if (phase.kind === "unavailable") return <NotAvailable />;
   if (phase.kind === "failed") {
     return (
       <main className="flex h-full items-center justify-center p-6 text-neutral-900">
-        <div className="max-w-md text-center">
+        <div role="alert" className="max-w-md text-center">
           <h1 className="text-lg font-semibold">The map could not be loaded</h1>
           <p className="mt-2 text-sm text-neutral-600">{phase.message}</p>
           <button
@@ -286,6 +308,7 @@ function ViewerMap({
   refreshToken: (() => Promise<string> | undefined) | undefined;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [styleReady, setStyleReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -401,7 +424,11 @@ function ViewerMap({
         feature.properties,
         attachments,
       );
-      popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
+      popupRef.current = new Popup({
+        maxWidth: "320px",
+        className: "karta-viewer-popup-frame",
+        padding: popupPadding(panelRef.current),
+      })
         .setLngLat(event.lngLat)
         .setDOMContent(content)
         .addTo(map);
@@ -518,7 +545,11 @@ function ViewerMap({
       );
     }
     if (mapRef.current !== map || mine !== picked.current) return;
-    popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
+    popupRef.current = new Popup({
+      maxWidth: "320px",
+      className: "karta-viewer-popup-frame",
+      padding: popupPadding(panelRef.current),
+    })
       .setLngLat(target.point)
       .setDOMContent(content)
       .addTo(map);
@@ -583,6 +614,7 @@ function ViewerMap({
         <div ref={containerRef} className="h-full w-full" />
       </section>
       <ViewerHeader
+        panelRef={panelRef}
         meta={meta}
         embed={embed}
         visible={visible}
@@ -605,6 +637,17 @@ function ViewerMap({
           ) : null
         }
       />
+      {fit && (
+        <button
+          type="button"
+          onClick={fitMap}
+          aria-label="Fit the map"
+          title="Fit the map"
+          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center karta-viewer-control text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
+        >
+          <LuMaximize className="size-4" aria-hidden />
+        </button>
+      )}
       {!webglFailed && (
         <MapTools
           mode={measureMode}
@@ -615,37 +658,38 @@ function ViewerMap({
           top={fit ? 146 : 107}
         />
       )}
-      {measureMode && (
-        <MeasureReadout
-          mode={measureMode}
-          text={readout.text}
-          finished={readout.finished}
-          onClose={() => setMeasureMode(null)}
-        />
-      )}
-      {notice && (
-        <p
-          role="alert"
-          className="absolute inset-x-4 bottom-20 z-10 mx-auto max-w-sm rounded-md bg-surface p-3 text-center text-sm shadow"
-        >
-          {notice}
-        </p>
-      )}
-      {fit && (
-        <button
-          type="button"
-          onClick={fitMap}
-          aria-label="Fit the map"
-          title="Fit the map"
-          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center rounded bg-surface text-neutral-800 shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
-        >
-          <LuMaximize className="size-4" aria-hidden />
-        </button>
-      )}
+      {/* Above the attribution, one over the other when both show. */}
+      <div className="pointer-events-none absolute inset-x-2.5 bottom-12 z-10 flex flex-col items-center gap-2">
+        {notice && (
+          <div
+            role="alert"
+            className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-900 shadow-md"
+          >
+            <p>{notice}</p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              title="Dismiss"
+              onClick={() => setNotice(null)}
+              className="-mr-1 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+            >
+              <LuX className="size-4" aria-hidden />
+            </button>
+          </div>
+        )}
+        {measureMode && (
+          <MeasureReadout
+            mode={measureMode}
+            text={readout.text}
+            finished={readout.finished}
+            onClose={() => setMeasureMode(null)}
+          />
+        )}
+      </div>
       {webglFailed && (
         <p
           role="alert"
-          className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-md bg-surface p-3 text-center text-sm shadow"
+          className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-lg border border-neutral-200 bg-surface p-3 text-center text-sm shadow-md"
         >
           This browser cannot show maps (WebGL unavailable).
         </p>
@@ -654,7 +698,11 @@ function ViewerMap({
   );
 }
 
+const checkbox =
+  "mt-0.5 size-4 shrink-0 accent-primary-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary-600";
+
 function ViewerHeader({
+  panelRef,
   meta,
   embed,
   visible,
@@ -663,6 +711,7 @@ function ViewerHeader({
   onToggle,
   search,
 }: {
+  panelRef: RefObject<HTMLElement | null>;
   meta: ViewerMeta;
   embed: boolean;
   visible: Record<string, boolean>;
@@ -673,8 +722,8 @@ function ViewerHeader({
   search: ReactNode;
 }) {
   const id = useId();
-  const [descriptionOpen, setDescriptionOpen] = useState(true);
-  const [layersOpen, setLayersOpen] = useState(!embed);
+  const [descriptionOpen, setDescriptionOpen] = useState(() => !isNarrow());
+  const [layersOpen, setLayersOpen] = useState(() => !embed && !isNarrow());
   const showDescription = !embed && meta.description !== null;
   const list = useMemo(() => layerList(meta), [meta]);
 
@@ -684,15 +733,19 @@ function ViewerHeader({
     const inline = legend && inlineSymbols(legend);
     return (
       <div key={layer.layerId}>
-        <label className="flex cursor-pointer items-center gap-2 py-0.5 text-sm">
+        <label className="flex cursor-pointer items-start gap-2 py-1 text-sm">
           <input
             type="checkbox"
-            className="size-4 shrink-0 accent-primary-600"
+            className={checkbox}
             checked={shown}
             onChange={(event) => onToggle([layer], event.target.checked)}
           />
-          {inline && <Swatch symbols={inline} getImage={getImage} />}
-          <span className="min-w-0 truncate">{layer.title}</span>
+          {inline && (
+            <span className="mt-0.5 flex shrink-0">
+              <Swatch symbols={inline} getImage={getImage} />
+            </span>
+          )}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{layer.title}</span>
         </label>
         {legend && !inline && shown && (
           <div className="mt-0.5 mb-2 pl-6">
@@ -705,13 +758,15 @@ function ViewerHeader({
 
   return (
     <header
+      ref={panelRef}
       className={
-        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-surface/95 text-neutral-900 shadow-md " +
-        (embed ? "px-3 py-2" : "p-4")
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface text-neutral-900 shadow-md " +
+        (embed ? "px-3 py-2" : "px-4 py-3")
       }
     >
       <h1
-        className={`shrink-0 ${embed ? "truncate text-sm font-semibold" : "text-base font-semibold"}`}
+        title={embed ? meta.title : undefined}
+        className={`shrink-0 ${embed ? "truncate text-sm font-semibold" : "text-base font-semibold [overflow-wrap:anywhere]"}`}
       >
         {meta.title}
       </h1>
@@ -720,48 +775,31 @@ function ViewerHeader({
           It gives way first: open search results keep their room. */}
       <div className="-mx-1 min-h-0 shrink-[9999] overflow-y-auto px-1 pb-0.5">
         {showDescription && (
-          <div className="mt-1">
-            <button
-              type="button"
-              aria-expanded={descriptionOpen}
-              aria-controls={`${id}-description`}
-              onClick={() => setDescriptionOpen((open) => !open)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-            >
-              {descriptionOpen ? "Hide description" : "Show description"}
-              {descriptionOpen ? (
-                <LuChevronUp className="size-3.5" aria-hidden />
-              ) : (
-                <LuChevronDown className="size-3.5" aria-hidden />
-              )}
-            </button>
+          <div className="mt-1.5">
+            <SectionButton
+              label="Description"
+              open={descriptionOpen}
+              controls={`${id}-description`}
+              onToggle={() => setDescriptionOpen((open) => !open)}
+            />
             <p
               id={`${id}-description`}
               hidden={!descriptionOpen}
-              className="mt-1 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-neutral-700"
+              className="mt-0.5 mb-2 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-neutral-700"
             >
               {meta.description}
             </p>
           </div>
         )}
         {meta.layers.length > 0 && (
-          <div className={embed ? "mt-1" : "mt-3"}>
-            <button
-              type="button"
-              aria-expanded={layersOpen}
-              aria-controls={`${id}-layers`}
-              onClick={() => setLayersOpen((open) => !open)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-            >
-              <LuLayers className="size-3.5" aria-hidden />
-              Layers
-              {layersOpen ? (
-                <LuChevronUp className="size-3.5" aria-hidden />
-              ) : (
-                <LuChevronDown className="size-3.5" aria-hidden />
-              )}
-            </button>
-            <fieldset id={`${id}-layers`} hidden={!layersOpen} className="mt-1">
+          <div className={showDescription ? "border-t border-neutral-200 pt-1" : "mt-1"}>
+            <SectionButton
+              label="Layers"
+              open={layersOpen}
+              controls={`${id}-layers`}
+              onToggle={() => setLayersOpen((open) => !open)}
+            />
+            <fieldset id={`${id}-layers`} hidden={!layersOpen} className="min-w-0">
               <legend className="sr-only">Layers</legend>
               {list.map((entry) =>
                 "layers" in entry ? (
@@ -782,6 +820,33 @@ function ViewerHeader({
         )}
       </div>
     </header>
+  );
+}
+
+/** Opens and closes a part of the panel. The name stays; `aria-expanded` says the state. */
+function SectionButton({
+  label,
+  open,
+  controls,
+  onToggle,
+}: {
+  label: string;
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+}) {
+  const Chevron = open ? LuChevronUp : LuChevronDown;
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+      className="flex w-full items-center justify-between rounded-md py-1 pr-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600"
+    >
+      {label}
+      <Chevron className="size-3.5" aria-hidden />
+    </button>
   );
 }
 
@@ -806,13 +871,15 @@ function LayerGroup({
   const count = layers.filter((layer) => visible[layer.layerId] !== false).length;
   const mixed = count > 0 && count < layers.length;
   return (
-    <fieldset>
+    // A fieldset grows with its content unless told not to, which pushed the
+    // legends and the fold button out of the panel.
+    <fieldset className="min-w-0">
       <legend className="sr-only">{group.title}</legend>
-      <div className="flex items-center gap-1">
-        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-sm font-medium">
+      <div className="flex items-start gap-1">
+        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1 text-sm font-medium">
           <input
             type="checkbox"
-            className="size-4 shrink-0 accent-primary-600"
+            className={checkbox}
             ref={(input) => {
               // Only a property: HTML has no attribute for the mixed state.
               if (input) input.indeterminate = mixed;
@@ -821,7 +888,7 @@ function LayerGroup({
             // From mixed, a click shows them all.
             onChange={(event) => onToggle(layers, event.target.checked)}
           />
-          <span className="min-w-0 truncate">{group.title}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{group.title}</span>
         </label>
         <button
           type="button"
@@ -829,7 +896,7 @@ function LayerGroup({
           aria-expanded={open}
           aria-controls={`${id}-group`}
           onClick={() => setOpen((value) => !value)}
-          className="shrink-0 rounded p-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+          className="shrink-0 rounded-md p-1 py-[7px] text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600"
         >
           {open ? (
             <LuChevronUp className="size-3.5" aria-hidden />

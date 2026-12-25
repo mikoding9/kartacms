@@ -61,7 +61,13 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
               version: z.string(),
               email: z.boolean(),
               sso: z
-                .object({ type: z.enum(["oidc", "github", "oauth2"]), name: z.string() })
+                .object({
+                  type: z.enum(["oidc", "github", "oauth2"]),
+                  name: z.string(),
+                  createsAccounts: z.boolean().meta({
+                    description: "Signing in makes an account for someone who has none.",
+                  }),
+                })
                 .nullable()
                 .meta({
                   description:

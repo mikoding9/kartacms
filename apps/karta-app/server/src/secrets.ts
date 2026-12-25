@@ -16,6 +16,10 @@ const TAG_BYTES = 16;
 const KEY_BYTES = 32;
 const HEADER_BYTES = 1 + IV_BYTES + TAG_BYTES;
 
+/** What people read when a secret can't be stored. They may not run the server themselves. */
+export const SECRETS_KEY_MISSING =
+  "This server can't store secrets yet. Whoever runs it has to set KARTA_SECRETS_KEY first: see the settings reference at https://kartacms.com/docs/operate/settings/.";
+
 /** No key is configured: a secret cannot be stored (the API answers 409 secrets_key_missing). */
 export class SecretsUnavailable extends Error {
   constructor() {

@@ -3,9 +3,12 @@
  */
 import type { ReactNode } from "react";
 import { useId } from "react";
+import type { IconType } from "react-icons";
+import { LuCircleDot, LuImage, LuPentagon, LuShapes, LuSpline } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { TEAMS_KEY } from "../api/access.ts";
-import type { Layer } from "../api/types.ts";
+import { api } from "../api/client.ts";
+import type { Layer, LayerUpdate } from "../api/types.ts";
 import { Badge, SelectField as KitSelectField, NumberField } from "../ui/index.tsx";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -73,7 +76,7 @@ export function SelectField({
   label: string;
   description?: ReactNode;
   error?: string | undefined;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; picture?: ReactNode }[];
   placeholder?: string;
   className?: string;
   value: string;
@@ -198,6 +201,24 @@ export function formatDate(iso: string): string {
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+/** Points, lines or areas; null for anything else, such as mixed geometry. */
+export const geometryIcon = (type: string | null): IconType | null =>
+  !type
+    ? null
+    : type.includes("Polygon")
+      ? LuPentagon
+      : type.includes("LineString")
+        ? LuSpline
+        : type.includes("Point")
+          ? LuCircleDot
+          : null;
+
+/** What a layer is made of, before its title in a list (D-198). The Geometry column has it in words. */
+export function LayerIcon({ layer }: { layer: Pick<Layer, "kind" | "geometryType"> }) {
+  const Icon = layer.kind === "raster" ? LuImage : (geometryIcon(layer.geometryType) ?? LuShapes);
+  return <Icon className="size-4 shrink-0 text-neutral-500" aria-hidden />;
+}
+
 export function formatGeometry(type: string | null, srid: number | null): string {
   if (!type) return "—";
   return srid ? `${type} · EPSG:${srid}` : type;
@@ -226,6 +247,19 @@ export function useStoreLayer(): (layer: Layer) => Promise<void> {
         { revalidate: false },
       ),
     ]);
+  };
+}
+
+/** Returns a function that changes the layer, and shows it as the server answers it. */
+export function usePatchLayer(layer: Layer) {
+  const storeLayer = useStoreLayer();
+  return async (update: LayerUpdate): Promise<Layer> => {
+    const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
+      method: "PATCH",
+      body: update,
+    });
+    await storeLayer(result.layer);
+    return result.layer;
   };
 }
 

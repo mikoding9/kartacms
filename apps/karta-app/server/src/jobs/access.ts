@@ -2,12 +2,12 @@
  * Who sees and steers a job (D-145, D-169): an admin every one; a publisher
  * their own and those of layers they manage; anyone else only their own.
  */
-import { eq, or, type SQL } from "drizzle-orm";
+import { eq, or, type SQL, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { assertManages, isAdminNow } from "../permissions/manage.js";
-import { managesLayerSql } from "../permissions/managed.js";
+import { managesLayerSql, outer } from "../permissions/managed.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import type { DbOrTx, JobRow } from "./service.js";
 
@@ -18,6 +18,26 @@ export type JobUser = Pick<CurrentUser, "id" | "isAdmin" | "key"> | "system";
 export function visibleJobs(user: JobUser): SQL | undefined {
   if (user === "system" || user.isAdmin) return undefined;
   return or(eq(schema.jobs.createdBy, user.id), managesLayerSql(schema.jobs.layerId, user.id));
+}
+
+/**
+ * What a job is about, to tell it from others of its type: its layer's title, its
+ * file's name, or the font or icon set it builds, which everyone sees. Someone who sees a job because they started it may have
+ * lost its layer since, so a title needs the right to manage the layer, and a
+ * file's name their own upload.
+ */
+export function subjectSql(user: JobUser): SQL<string | null> {
+  const all = user === "system" || user.isAdmin;
+  const layer = all ? sql`true` : managesLayerSql(schema.jobs.layerId, user.id);
+  const file = all ? sql`true` : sql`su.uploaded_by = ${user.id}::uuid`;
+  return sql<string | null>`coalesce(
+    (select sl.title from ${schema.layers} sl where sl.id = ${outer(schema.jobs.layerId)} and ${layer}),
+    (select su.filename from ${schema.uploads} su where su.id = ${outer(schema.jobs.uploadId)} and ${file}),
+    (select coalesce(sf.name, sf.filename) from ${schema.fonts} sf
+      where ${outer(schema.jobs.type)} = 'glyph_build' and sf.id::text = ${outer(schema.jobs.payload)}->>'font_id'),
+    (select ss.name from ${schema.spriteSets} ss
+      where ${outer(schema.jobs.type)} = 'sprite_build' and ss.id::text = ${outer(schema.jobs.payload)}->>'sprite_set_id')
+  )`;
 }
 
 /** The layer a job reads, builds or empties; null for one that makes new layers, or has none. */

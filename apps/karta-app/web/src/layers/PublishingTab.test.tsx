@@ -193,6 +193,7 @@ describe("Publishing tab", () => {
     expect(links.map((link) => link.textContent)).toEqual([
       "Overview",
       "Data",
+      "Fields",
       "Styles",
       "Publishing",
       "Permissions",

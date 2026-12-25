@@ -80,7 +80,7 @@ describe("Jobs bulk actions", () => {
       "/api/jobs/b2/cancel",
     ]);
 
-    await tick("Vector ingest c3");
+    await tick("Load data c3");
     await userEvent.click(within(bar()).getByRole("button", { name: "Retry 1" }));
     await findToast("Retried 1 job.");
   });

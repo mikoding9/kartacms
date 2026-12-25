@@ -13,7 +13,7 @@ import { ApiError } from "../errors.js";
  * The column inside its own SQL: Drizzle drops the table's name from a column
  * directly in a selected expression, and a subquery would then read its own.
  */
-const outer = (column: SQL | PgColumn): SQL => sql`${column}`;
+export const outer = (column: SQL | PgColumn): SQL => sql`${column}`;
 
 /** Whether the person is an active user whose role manages layers, read now. */
 const isPublisher = (userId: string): SQL => sql`exists (

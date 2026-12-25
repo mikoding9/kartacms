@@ -27,6 +27,8 @@ describe("parseJobEvent (D-145)", () => {
     expect(routine({ status: "succeeded", type: "attachment_process" })).toBe(true);
     expect(routine({ status: "running", type: "attachment_process" })).toBe(false);
     expect(routine({ status: "failed", type: "attachment_process" })).toBe(false);
+    expect(routine({ status: "succeeded", type: "drop_uploaded_table" })).toBe(true);
+    expect(routine({ status: "failed", type: "drop_uploaded_table" })).toBe(false);
     expect(isRoutine({ ...EVENT, status: "succeeded" })).toBe(false);
     // A zip that was read waits for the person who sent it, and nobody else (D-190).
     const read = { ...EVENT, status: "succeeded", type: "attachment_import_read" };

@@ -68,6 +68,22 @@ export function Button({
   );
 }
 
+const buttonLinkClass = (variant: ButtonVariant) =>
+  cx(
+    "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
+    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
+    BUTTON[variant],
+  );
+
+/** The same for what the server answers, such as a download: the app's router leaves it alone. */
+export function ButtonAnchor({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className={buttonLinkClass("secondary")}>
+      {children}
+    </a>
+  );
+}
+
 /** A link that looks like a Button, for a page action that opens another page (D-145). */
 export function ButtonLink({
   href,
@@ -81,15 +97,7 @@ export function ButtonLink({
   children: ReactNode;
 }) {
   return (
-    <Link
-      href={href}
-      className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
-        BUTTON[variant],
-        className,
-      )}
-    >
+    <Link href={href} className={cx(buttonLinkClass(variant), className)}>
       {children}
     </Link>
   );
@@ -293,6 +301,8 @@ export interface Crumb {
 
 /** An action in a page header's "More actions" menu. Danger items come last, after a separator. */
 export interface PageMenuItem {
+  /** Where labels may repeat. */
+  key?: string | undefined;
   label: string;
   onSelect: () => void;
   danger?: boolean | undefined;
@@ -406,7 +416,7 @@ export function ActionsMenu({
   const danger = items.filter((item) => item.danger);
   const render = (item: PageMenuItem) => (
     <Menu.Item
-      key={item.label}
+      key={item.key ?? item.label}
       disabled={item.disabled}
       onClick={item.onSelect}
       className={cx(PAGE_MENU_ITEM, item.danger ? "text-danger" : "text-neutral-900")}
@@ -438,7 +448,7 @@ export function ActionsMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">
-          <Menu.Popup className="min-w-44 rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
+          <Menu.Popup className="max-h-(--available-height) min-w-44 overflow-y-auto rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
             {plain.map(render)}
             {plain.length > 0 && danger.length > 0 && (
               <Menu.Separator className="my-1 h-px bg-neutral-200" />
@@ -540,6 +550,7 @@ export function FormDialog({
   submitLabel,
   busy = false,
   submitDisabled = false,
+  wide = false,
   onSubmit,
 }: {
   open: boolean;
@@ -548,6 +559,8 @@ export function FormDialog({
   description?: ReactNode;
   children: ReactNode;
   submitLabel: string;
+  /** Room for two columns. */
+  wide?: boolean;
   busy?: boolean;
   submitDisabled?: boolean;
   onSubmit: () => void;
@@ -556,7 +569,12 @@ export function FormDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
+        <Dialog.Popup
+          className={cx(
+            "fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl",
+            wide ? "w-[min(60rem,calc(100vw-2rem))]" : "w-[min(28rem,calc(100vw-2rem))]",
+          )}
+        >
           <Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
           {description && (
             <Dialog.Description render={<div />} className="mt-1 text-sm text-neutral-600">

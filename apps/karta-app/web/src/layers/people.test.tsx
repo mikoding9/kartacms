@@ -113,23 +113,26 @@ const region = (name: string) => screen.queryByRole("region", { name });
 describe("A layer, for each kind of person", () => {
   it("gives an admin everything, Permissions too", async () => {
     openLayer(ADMIN, { ...uploaded, managedBy: [FIELD, PLANNING] });
-    expect(await tabs()).toEqual(["Overview", "Data", "Styles", "Publishing", "Permissions"]);
+    expect(await tabs()).toEqual([
+      "Overview",
+      "Data",
+      "Fields",
+      "Styles",
+      "Publishing",
+      "Permissions",
+    ]);
     expect(screen.getByText(/Managed by Field, Planning/)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Public/ })).toBeInTheDocument();
-    expect(region("Edit history")).toBeInTheDocument();
   });
 
   it("gives a publisher who manages it all but Permissions and going public", async () => {
     openLayer(PUBLISHER, managed);
-    expect(await tabs()).toEqual(["Overview", "Data", "Styles", "Publishing"]);
+    expect(await tabs()).toEqual(["Overview", "Data", "Fields", "Styles", "Publishing"]);
     expect(screen.getByText(/Managed by Field/)).toBeInTheDocument();
     expect(screen.queryByText(/change this layer|can change it/)).toBeNull();
-    for (const name of ["Data source", "Edit history", "Fields"]) {
-      expect(region(name)).toBeInTheDocument();
-    }
+    expect(region("Data source")).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toBeEnabled();
-    // The layer's, and the edit history's.
-    expect(screen.getAllByRole("button", { name: "Refresh" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Use this view as the thumbnail" }),
     ).toBeInTheDocument();

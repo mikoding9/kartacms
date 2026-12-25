@@ -6,7 +6,13 @@ import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { ADMIN, findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { NO_TEAM_WARNING, ROLES } from "./roles.tsx";
-import { deliveryFailedMessage, EMAIL_OFF_NOTE, EMAIL_ON_NOTE, UsersPage } from "./UsersPage.tsx";
+import {
+  deliveryFailedMessage,
+  EMAIL_OFF_NOTE,
+  EMAIL_ON_NOTE,
+  signInProviders,
+  UsersPage,
+} from "./UsersPage.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -52,6 +58,7 @@ const VERA = makeUser({
   teams: [{ id: "t-field", name: "Field" }],
   personalTeam: null,
   hasPassword: false,
+  signsInWith: [],
   invitePending: true,
 });
 
@@ -68,6 +75,12 @@ function renderUsers(routes: StubRoutes = {}) {
     </CurrentUserProvider>,
   );
   return { ...stub, ...rendered };
+}
+
+/** Chooses an action from a person's "⋯" menu. */
+async function act(person: string, action: string) {
+  await userEvent.click(await screen.findByRole("button", { name: `Actions for ${person}` }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 describe("UsersPage", () => {
@@ -117,6 +130,17 @@ describe("UsersPage", () => {
     });
     const vera = await screen.findByRole("row", { name: "Vera Viewer" });
     expect(within(vera).getByText("No password yet")).toBeInTheDocument();
+  });
+
+  it("names the provider someone signs in with, and misses no password then", async () => {
+    const github = { ...VERA, hasPassword: false, invitePending: false, signsInWith: ["github"] };
+    renderUsers({ "GET /api/users": { body: { users: [github] } } });
+    const vera = await screen.findByRole("row", { name: "Vera Viewer" });
+    expect(within(vera).getByText("GitHub")).toBeInTheDocument();
+    expect(within(vera).queryByText("No password yet")).toBeNull();
+    const oidc = { type: "oidc", name: "Acme ID", createsAccounts: false } as const;
+    const ways = { signsInWith: ["oauth2", "oidc", "password"] };
+    expect(signInProviders(ways, oidc)).toEqual(["Single sign-on", "Acme ID"]);
   });
 
   it("adds a user and shows the invite link to copy", async () => {
@@ -188,7 +212,7 @@ describe("UsersPage", () => {
     renderUsers({
       "PATCH /api/users/u3": { status: 409, body: { error: "last_admin", message: "Last admin." } },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Disable Vera Viewer" }));
+    await act("Vera Viewer", "Disable");
     const dialog = await screen.findByRole("alertdialog", { name: "Disable Vera Viewer?" });
     expect(dialog).toHaveTextContent(/signed out at once/);
     await userEvent.click(within(dialog).getByRole("button", { name: "Disable" }));
@@ -204,9 +228,7 @@ describe("UsersPage", () => {
         body: { error: "cannot_change_self", message: "Not yourself." },
       },
     });
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Change role and teams of Ada Admin" }),
-    );
+    await act("Ada Admin", "Role and teams");
     const dialog = await screen.findByRole("dialog", { name: "Role and teams of Ada Admin" });
     await userEvent.click(within(dialog).getByRole("radio", { name: "Viewer" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -218,9 +240,7 @@ describe("UsersPage", () => {
 
   it("changes only the teams, and explains each role in a line", async () => {
     const { calls } = renderUsers({ "PATCH /api/users/u3": { body: { user: VERA } } });
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Change role and teams of Vera Viewer" }),
-    );
+    await act("Vera Viewer", "Role and teams");
     const dialog = await screen.findByRole("dialog", { name: "Role and teams of Vera Viewer" });
     expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
     expect(within(dialog).getByRole("radio", { name: "Editor" })).toHaveAccessibleDescription(
@@ -250,7 +270,7 @@ describe("UsersPage", () => {
     const { calls } = renderUsers({
       "PATCH /api/users/u3": { body: { user: { ...VERA, status: "disabled" } } },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Delete Vera Viewer" }));
+    await act("Vera Viewer", "Delete");
     const dialog = await screen.findByRole("dialog", { name: "Delete Vera Viewer?" });
     expect(dialog).toHaveTextContent(/Their maps stay, without an owner/);
     await userEvent.click(within(dialog).getByRole("button", { name: "Disable instead" }));
@@ -271,9 +291,7 @@ describe("UsersPage", () => {
         },
       },
     });
-    await userEvent.click(
-      await screen.findByRole("button", { name: "New reset link for Ada Admin" }),
-    );
+    await act("Ada Admin", "New reset link");
     const dialog = await screen.findByRole("dialog", { name: "Password reset link for Ada Admin" });
     expect(within(dialog).getByLabelText("Reset link")).toHaveValue(
       "http://localhost:5173/reset-password/xyz",
@@ -338,9 +356,7 @@ describe("UsersPage", () => {
           },
         },
       });
-      await userEvent.click(
-        await screen.findByRole("button", { name: "New reset link for Ada Admin" }),
-      );
+      await act("Ada Admin", "New reset link");
       const dialog = await screen.findByRole("dialog", {
         name: "Password reset link for Ada Admin",
       });
@@ -355,9 +371,7 @@ describe("UsersPage", () => {
         "GET /api/health": health(false),
         "POST /api/users/u1/link": { body: { link: RESET, delivery: null } },
       });
-      await userEvent.click(
-        await screen.findByRole("button", { name: "New reset link for Ada Admin" }),
-      );
+      await act("Ada Admin", "New reset link");
       const dialog = await screen.findByRole("dialog", {
         name: "Password reset link for Ada Admin",
       });

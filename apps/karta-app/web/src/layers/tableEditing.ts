@@ -45,9 +45,9 @@ export interface TableEditing {
 export const tableEditingKey = (layerId: string) =>
   `/api/layers/${encodeURIComponent(layerId)}/editing`;
 
-/** Where the admin decides: the section on the layer's Overview. */
+/** Where the admin decides: the section in the layer's Data tab. */
 export const EDITING_ANCHOR = "editing";
-export const editingSectionHref = (layerId: string) => `/layers/${layerId}#${EDITING_ANCHOR}`;
+export const editingSectionHref = (layerId: string) => `/layers/${layerId}/data#${EDITING_ANCHOR}`;
 
 export const isRegisteredTable = (layer: Pick<Layer, "kind" | "sourceType">) =>
   layer.kind === "vector" && layer.sourceType === "postgis_table";

@@ -137,7 +137,7 @@ export interface ApiDeps {
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
   email?: boolean | undefined;
   /** Single sign-on (D-137): health names the provider for the sign-in button. */
-  sso?: { type: "oidc" | "github" | "oauth2"; name: string } | undefined;
+  sso?: { type: "oidc" | "github" | "oauth2"; name: string; createsAccounts: boolean } | undefined;
   /**
    * Rate limits on sign-in, the auth endpoints and forgot password (D-121).
    * main.ts always passes them; tests that sign in often leave them out.

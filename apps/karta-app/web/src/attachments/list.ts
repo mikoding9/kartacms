@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import useSWR, { type ScopedMutator } from "swr";
 import { type ApiError, api } from "../api/client.ts";
+import { attachmentSummaryKey } from "../layers/attachmentSummary.ts";
 import { featureAttachmentsPath, type Target } from "./sendQueue.ts";
 import type { Attachment } from "./types.ts";
 
@@ -75,6 +76,8 @@ export function changeLists(
       { revalidate },
     );
   }
+  // The count in the layer's Photos and files, where it shows.
+  if (revalidate) void mutate(attachmentSummaryKey(layerId));
 }
 
 /** The attachment in place of the one with its id, or at the end. */

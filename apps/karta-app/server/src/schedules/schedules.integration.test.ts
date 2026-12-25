@@ -1846,29 +1846,32 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(news.some((j) => j.status === "succeeded" && j.createdBy === null)).toBe(false);
     });
 
-    it("leaves photos that were processed out of the news, not those that failed (D-186)", async () => {
-      const id = await newLayer();
-      for (const status of ["succeeded", "succeeded", "failed"]) {
-        await sql(
-          `insert into karta.jobs (type, status, layer_id, payload, created_by)
-           values ('attachment_process', $1::karta.job_status, $2, '{}', $3)`,
-          [status, id, manager.id],
-        );
-      }
-      const statuses = async (query: string) =>
-        (
-          await ask<{ jobs: { layerId: string; status: string }[] }>(
-            manager,
-            "GET",
-            `/jobs?limit=200&maintenance=true${query}`,
-          )
-        ).json.jobs
-          .filter((j) => j.layerId === id)
-          .map((j) => j.status)
-          .sort();
-      // The Jobs page still lists them.
-      expect(await statuses("")).toEqual(["failed", "succeeded", "succeeded"]);
-      expect(await statuses("&routine=false")).toEqual(["failed"]);
-    });
+    it.each(["attachment_process", "drop_uploaded_table"])(
+      "leaves %s out of the news, unless it failed (D-186, D-198)",
+      async (type) => {
+        const id = await newLayer();
+        for (const status of ["succeeded", "succeeded", "failed"]) {
+          await sql(
+            `insert into karta.jobs (type, status, layer_id, payload, created_by)
+           values ($4, $1::karta.job_status, $2, '{}', $3)`,
+            [status, id, manager.id, type],
+          );
+        }
+        const statuses = async (query: string) =>
+          (
+            await ask<{ jobs: { layerId: string; status: string }[] }>(
+              manager,
+              "GET",
+              `/jobs?limit=200&maintenance=true${query}`,
+            )
+          ).json.jobs
+            .filter((j) => j.layerId === id)
+            .map((j) => j.status)
+            .sort();
+        // The Jobs page still lists them.
+        expect(await statuses("")).toEqual(["failed", "succeeded", "succeeded"]);
+        expect(await statuses("&routine=false")).toEqual(["failed"]);
+      },
+    );
   });
 });

@@ -92,6 +92,18 @@ describe.skipIf(!adminUrl)("audit log (integration)", () => {
     expect(events[0]?.actor).toEqual({ id: admin.id, label: "ada@example.test" });
   });
 
+  it("lists the events of a span of time: from its start, before its end", async () => {
+    const { events } = await audit.list({ entityType: ["team"] });
+    const first = new Date(events.at(-1)?.at ?? "");
+    const last = new Date(events[0]?.at ?? "");
+    const times = async (from?: Date, to?: Date) =>
+      (await audit.list({ entityType: ["team"], from, to })).total;
+    expect(await times(first)).toBe(events.length);
+    expect(await times(new Date(last.getTime() + 1000))).toBe(0);
+    expect(await times(undefined, new Date(first.getTime() - 1000))).toBe(0);
+    expect(await times(first, new Date(last.getTime() + 1000))).toBe(events.length);
+  });
+
   it("records who joined and left a team, with their name", async () => {
     const team = await addTeam(testDb, "Forestry");
     const other = await addTeam(testDb, "Roads");

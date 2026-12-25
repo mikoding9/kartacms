@@ -339,7 +339,7 @@ export function FeatureForm({
           {geometryChanged && <span className="text-xs text-neutral-500">Geometry changed</span>}
         </div>
 
-        <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] items-start gap-x-6 gap-y-3">
           {attributes.map((attribute) =>
             attribute.name === featureId ? (
               <ReadOnlyField
@@ -363,6 +363,7 @@ export function FeatureForm({
             ) : (
               <AttributeField
                 key={attribute.name}
+                wide={markdown.has(attribute.name)}
                 layer={layer}
                 attribute={attribute}
                 input={fieldInput(attribute)}
@@ -387,48 +388,50 @@ export function FeatureForm({
           </p>
         )}
 
-        {error?.kind === "message" && (
-          <Alert tone={error.tone ?? "error"} {...(error.title ? { title: error.title } : {})}>
-            {error.message}
-          </Alert>
-        )}
-        {error?.kind === "conflict" && (
-          <Alert tone="warning" title={CONFLICT}>
-            {error.current ? (
-              <div className="space-y-2">
-                <p>Load their version, then make your change again.</p>
-                <Button onClick={() => error.current && onLoadVersion(error.current)}>
-                  Load their version
-                </Button>
-              </div>
-            ) : (
-              <p>It was deleted, or it is no longer in the rows you can edit.</p>
-            )}
-          </Alert>
-        )}
-        {notice && (
-          <p role="status" className="text-sm text-neutral-600">
-            {notice}
-          </p>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" busy={busy}>
-            Save
-          </Button>
-          <Button onClick={onCancel} disabled={busy}>
-            Cancel
-          </Button>
-          {!isNew && layer.editing?.delete && (
-            <Button
-              variant="ghost"
-              className="ml-auto text-red-700"
-              disabled={busy}
-              onClick={() => setConfirmDelete(true)}
-            >
-              Delete feature
-            </Button>
+        {/* In sight while the map above is drawn on, with what went wrong (D-198). */}
+        <div className="sticky bottom-0 -mx-4 space-y-3 border-t border-neutral-200 bg-surface px-4 py-3">
+          {error?.kind === "message" && (
+            <Alert tone={error.tone ?? "error"} {...(error.title ? { title: error.title } : {})}>
+              {error.message}
+            </Alert>
           )}
+          {error?.kind === "conflict" && (
+            <Alert tone="warning" title={CONFLICT}>
+              {error.current ? (
+                <div className="space-y-2">
+                  <p>Load their version, then make your change again.</p>
+                  <Button onClick={() => error.current && onLoadVersion(error.current)}>
+                    Load their version
+                  </Button>
+                </div>
+              ) : (
+                <p>It was deleted, or it is no longer in the rows you can edit.</p>
+              )}
+            </Alert>
+          )}
+          {notice && (
+            <p role="status" className="text-sm text-neutral-600">
+              {notice}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary" busy={busy}>
+              Save
+            </Button>
+            <Button onClick={onCancel} disabled={busy}>
+              Cancel
+            </Button>
+            {!isNew && layer.editing?.delete && (
+              <Button
+                variant="ghost"
+                className="ml-auto text-red-700"
+                disabled={busy}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete feature
+              </Button>
+            )}
+          </div>
         </div>
 
         <ConfirmDialog
@@ -508,6 +511,7 @@ function AttributeField({
   input,
   rules,
   markdown,
+  wide,
   refusals,
   was = "",
   field,
@@ -520,6 +524,8 @@ function AttributeField({
   rules: FieldRules | undefined;
   /** Shown as Markdown (D-189): written in a text box, with a preview. */
   markdown: boolean;
+  /** Takes the form's whole width. */
+  wide: boolean;
   /** Counts the refused saves: each shows the text box again when it has a problem. */
   refusals: number;
   /** The value when the form opened: it stays in a list it isn't part of. */
@@ -623,7 +629,7 @@ function AttributeField({
   }
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className={cx("flex flex-col gap-1", wide && "col-span-full")}>
       <div className="flex items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-sm font-medium text-neutral-800">
           <FieldName name={attribute.name} label={fieldLabel(layer, attribute.name)} />{" "}

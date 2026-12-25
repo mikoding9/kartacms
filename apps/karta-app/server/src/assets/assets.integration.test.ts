@@ -362,6 +362,9 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
       filename: "OpenSans-Semibold.ttf",
     });
     expect(font.job?.id).toBe(job.id);
+    // The Jobs page says which font it is, also to those who only see their own jobs.
+    const listed = await createJobService(db, queue).list({}, "system");
+    expect(listed.jobs.find((j) => j.id === job.id)?.subject).toBe("OpenSans-Semibold.ttf");
     expect(queue.enqueued).toEqual([
       { task: "glyph_build", input: { job_id: job.id, font_id: font.id }, runId: "run-1" },
     ]);

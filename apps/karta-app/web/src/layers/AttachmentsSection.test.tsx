@@ -45,7 +45,7 @@ const PRIVATE = "Keep photos and files private";
 const confirm = async (name: string) =>
   userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name }));
 
-describe("Photos and files on the overview (D-186)", () => {
+describe("Photos and files in the Data tab (D-186)", () => {
   it("is for uploaded vector layers with a feature id", () => {
     expect(canHaveAttachments(upload(false))).toBe(true);
     expect(canHaveAttachments(upload(false, false, { effectiveFeatureId: null }))).toBe(false);

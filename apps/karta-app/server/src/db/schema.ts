@@ -414,6 +414,9 @@ export const basemaps = karta.table(
     url: text("url").notNull(),
     attribution: text("attribution"),
     isDefault: boolean("is_default").notNull().default(false),
+    // Its picture, as a map's (D-123, D-198); null when there is none.
+    thumbnailId: uuid("thumbnail_id"),
+    thumbnailType: text("thumbnail_type"),
     ...timestamps,
   },
   (t) => [
@@ -1191,6 +1194,8 @@ export const apiKeys = karta.table(
     access: apiKeyAccess("access").notNull().default("read"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // Written now and then, never per request (keys/usage.ts): up to 10 minutes behind.
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [

@@ -23,7 +23,12 @@ import type { DbOrTx, JobJson, JobRow, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import { assertManages, manageRequired } from "../permissions/manage.js";
-import { managesLayerSql, readsLayerSql } from "../permissions/managed.js";
+import {
+  managesLayerSql,
+  managesWholeUploadSql,
+  outer,
+  readsLayerSql,
+} from "../permissions/managed.js";
 import { refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { createSemaphore } from "../semaphore.js";
@@ -146,6 +151,14 @@ export interface UploadJson {
   uploadedBy: string | null;
   /** The team that gets the layers made from it (D-169); null: for admins only. */
   team: { id: string; name: string } | null;
+}
+
+/** An upload where uploads are shown (D-198): what the caller can do with its file. */
+export interface ShownUpload extends UploadJson {
+  /** They may download it, and it is there to download. */
+  canDownload: boolean;
+  /** What keeps it from being deleted; null: nothing. */
+  inUse: "layer" | "job" | null;
 }
 
 export function uploadToJson(u: UploadRow, team: UploadJson["team"]): UploadJson {
@@ -570,12 +583,12 @@ export interface UploadService {
    */
   deleteLeftScheduled(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /** An admin sees every upload; anyone else those of their teams. */
-  list(filter: UploadFilter, user: UploadUser): Promise<{ uploads: UploadJson[]; total: number }>;
+  list(filter: UploadFilter, user: UploadUser): Promise<{ uploads: ShownUpload[]; total: number }>;
   /** With the jobs and layers of it that the person may see. */
   get(
     id: string,
     user: UploadUser,
-  ): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: LayerRef[] }>;
+  ): Promise<{ upload: ShownUpload; jobs: JobJson[]; layers: LayerRef[] }>;
 }
 
 /** What `GET /api/uploads` sorts by (D-143). */
@@ -782,6 +795,19 @@ export function createUploadService(
       log(`Could not give up upload ${id}; it is tried again later: ${String(e)}`);
     }
   }
+
+  /** For a query over uploads: what `ShownUpload` adds. */
+  const shown = (user: UploadUser) => ({
+    canDownload: sql<boolean>`(${schema.uploads.status} not in ('pending', 'aborted')
+      and ${user.isAdmin ? sql`true` : managesWholeUploadSql(schema.uploads.id, user.id)})`,
+    // As `refuseInUse` decides.
+    inUse: sql<ShownUpload["inUse"]>`case
+      when exists (select 1 from ${schema.layers} il where il.upload_id = ${outer(schema.uploads.id)})
+        then 'layer'
+      when exists (select 1 from ${schema.jobs} ij where ij.upload_id = ${outer(schema.uploads.id)}
+        and ij.type <> 'drop_uploaded_table' and ij.status in ('queued', 'running'))
+        then 'job' end`,
+  });
 
   /** 409 upload_in_use when a layer (other than `exceptLayer`) or an unfinished job needs the file. */
   async function refuseInUse(
@@ -1562,6 +1588,7 @@ export function createUploadService(
           .select({
             upload: schema.uploads,
             team: { id: schema.teams.id, name: schema.teams.name },
+            ...shown(user),
           })
           .from(schema.uploads)
           .leftJoin(schema.teams, eq(schema.teams.id, schema.uploads.teamId))
@@ -1575,7 +1602,10 @@ export function createUploadService(
         db.select({ total: count() }).from(schema.uploads).where(condition),
       ]);
       return {
-        uploads: rows.map((r) => uploadToJson(r.upload, r.team)),
+        uploads: rows.map(({ upload, team, ...can }) => ({
+          ...uploadToJson(upload, team),
+          ...can,
+        })),
         total: counted?.total ?? 0,
       };
     },
@@ -1584,7 +1614,8 @@ export function createUploadService(
       await transact(db, (tx) => check(tx, id, user, "read"));
       const upload = await load(id);
       const { isAdmin, id: userId } = user;
-      const [jobRows, layers] = await Promise.all([
+      const [[can], jobRows, layers] = await Promise.all([
+        db.select(shown(user)).from(schema.uploads).where(eq(schema.uploads.id, id)),
         db
           .select()
           .from(schema.jobs)
@@ -1602,7 +1633,10 @@ export function createUploadService(
           .orderBy(schema.layers.createdAt),
       ]);
       return {
-        upload: await toJson(db, upload),
+        upload: {
+          ...(await toJson(db, upload)),
+          ...(can ?? { canDownload: false, inUse: null }),
+        },
         jobs: jobRows.map((j) => jobToJson(j, user)),
         layers,
       };

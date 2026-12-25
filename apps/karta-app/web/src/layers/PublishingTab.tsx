@@ -2,7 +2,7 @@
  * Layer detail › Publishing (/layers/:id/publishing): the layer's mode, the maximum
  * age of cached tiles, the tile cache with its size and "Empty the cache" (D-074 to
  * D-076), and publishing: builds of a PMTiles file, the current one and its history
- * (D-077 to D-081).
+ * (D-077 to D-081). Below them the zoom range (ZoomSection).
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { LuHammer, LuTrash2, LuX } from "react-icons/lu";
@@ -46,6 +46,7 @@ import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { layerMessage } from "./messages.ts";
 import { Card, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
+import { ZoomSection } from "./ZoomSection.tsx";
 
 export const MIN_MAX_AGE = 60;
 export const MAX_MAX_AGE = 30 * 86400;
@@ -220,6 +221,7 @@ export function PublishingTab({ layer, canManage }: { layer: Layer; canManage: b
           loading={stats.isLoading}
         />
       )}
+      {canManage && <ZoomSection key={`zoom-${layer.id}`} layer={layer} />}
       {showHistory && builds.data && <HistorySection data={builds.data} />}
     </div>
   );

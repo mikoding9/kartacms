@@ -156,7 +156,10 @@ export async function fetchMapStyle(
     return { kind: "unavailable" };
   }
   if (!response.ok) {
-    return { kind: "failed", message: `The map could not be loaded (${response.status}).` };
+    return {
+      kind: "failed",
+      message: `The server answered with an error (${response.status}). Try again in a moment.`,
+    };
   }
   const style = (await response.json().catch(() => null)) as StyleSpecification | null;
   if (!isObject(style) || !Array.isArray(style.layers) || !isObject(style.sources)) {

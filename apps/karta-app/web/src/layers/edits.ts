@@ -3,6 +3,7 @@
  * whoever may edit it (D-181); both newest first, paged by an opaque cursor. And
  * restoring a feature from it: what a restore would do, then the restore.
  */
+import { unstable_serialize } from "swr/infinite";
 import type { Item, LayerMode } from "../api/types.ts";
 
 /** A GeoJSON geometry, as the edit log stores it (WGS84). Kept loose: the card only compares it. */
@@ -98,6 +99,9 @@ export function editsUrl(layerId: string, cursor: string | null = null): string 
   return `/api/layers/${encodeURIComponent(layerId)}/edits?${params}`;
 }
 
+/** What SWR keeps the layer's history under, all its pages: to load it again after an edit. */
+export const editHistoryKey = (layerId: string) => unstable_serialize(() => editsUrl(layerId));
+
 /** A panel is small: one feature's history comes in shorter pages. */
 export const FEATURE_EDITS_PAGE_SIZE = 10;
 
@@ -110,6 +114,10 @@ export function featureEditsUrl(
   if (cursor) params.set("cursor", cursor);
   return `/api/layers/${encodeURIComponent(layerId)}/items/${encodeURIComponent(String(featureId))}/edits?${params}`;
 }
+
+/** The same for one feature's history. */
+export const featureHistoryKey = (layerId: string, featureId: string | number) =>
+  unstable_serialize(() => featureEditsUrl(layerId, featureId));
 
 export const restoreUrl = (layerId: string, editId: string) =>
   `/api/layers/${encodeURIComponent(layerId)}/edits/${encodeURIComponent(editId)}/restore`;

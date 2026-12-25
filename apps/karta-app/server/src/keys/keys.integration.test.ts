@@ -22,6 +22,7 @@ import { createLiveTileEngine } from "../tiles/live.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { hashKey, KEY_PATTERN } from "./key.js";
 import { type ApiKeyJson, type ApiKeyService, createApiKeyService } from "./service.js";
+import { createKeyUsage, type KeyUsage } from "./usage.js";
 
 const USER_TABLES = `
   create schema city;
@@ -44,6 +45,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
   let cache: CatalogCache;
   let maps: MapService;
   let keys: ApiKeyService;
+  let usage: KeyUsage;
   let parks: Layer;
   let zones: Layer;
   let admin: CurrentUser;
@@ -63,7 +65,8 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       jobs: createJobService(db, fakeQueue()),
     });
     maps = createMapService(db);
-    keys = createApiKeyService(db);
+    usage = createKeyUsage(db, { log: () => {} });
+    keys = createApiKeyService(db, undefined, usage.used);
     // A long TTL: only NOTIFY can make the cache follow a change.
     cache = new CatalogCache({
       load: () => loadCatalog(db),
@@ -77,6 +80,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       secret: "t".repeat(40),
       ttlSeconds: 300,
       apiKeys: async (hash) => (await cache.current()).apiKeysByHash.get(hash),
+      onKeyUsed: usage.used,
     });
     app = createApp({
       serverRole: parseServerRoles("all"),
@@ -118,6 +122,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
     });
   });
   afterAll(async () => {
+    await usage?.stop();
     await cache?.stop();
     await db?.$client.end();
     await testDb?.drop();
@@ -279,13 +284,19 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
 
   it("lets a map key read through /ogc directly and exchange for a map token", async () => {
     const map = await newMap("QGIS map");
-    const { secret } = await keys.createMapKey(map.id, { name: "QGIS" }, admin.id);
+    const { key, secret } = await keys.createMapKey(map.id, { name: "QGIS" }, admin.id);
+    expect(key.lastUsedAt).toBeNull();
     await eventually((s) => s.apiKeysByHash.has(hashKey(secret)));
 
     expect((await tile(parks, `?api_key=${secret}`)).status).toBe(200);
     const list = await app.request("/ogc/collections", { headers: bearer(secret) });
     const { collections } = (await list.json()) as { collections: { id: string }[] };
     expect(collections.map((c) => c.id)).toEqual([parks.slug]);
+    // Tiles note the use in memory; it is written later, for all keys together (D-198).
+    const lastUsed = async () => (await keys.list({ mapId: map.id }))[0]?.lastUsedAt;
+    expect(await lastUsed()).toBeNull();
+    await usage.flush();
+    expect(await lastUsed()).toBeInstanceOf(Date);
 
     const exchanged = await app.request("/api/tile-tokens", {
       method: "POST",
@@ -334,6 +345,14 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
     expect(rows.rowCount).toBe(0);
     await eventually((s) => !s.apiKeysByHash.has(hashKey(secret)));
     expect((await tile(parks, "", bearer(secret))).status).toBe(401);
+  });
+
+  it("notes the use of a personal key on /api (D-198)", async () => {
+    const { key, secret } = await keys.createPersonalKey({ name: "script" }, admin.id);
+    expect(await keys.resolve(secret)).toMatchObject({ id: key.id });
+    await usage.flush();
+    const listed = await keys.list({ kind: "personal" });
+    expect(listed.find((k) => k.id === key.id)?.lastUsedAt).toBeInstanceOf(Date);
   });
 
   it("stops a personal key when its user is disabled", async () => {

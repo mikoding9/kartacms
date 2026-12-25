@@ -343,6 +343,8 @@ export interface Basemap {
   isDefault: boolean;
   /** How many maps chose this basemap explicitly (M4). */
   usedBy?: number;
+  /** Its picture (D-198); null for none. */
+  thumbnailUrl?: string | null;
 }
 
 export interface BasemapInput {
@@ -607,6 +609,14 @@ export interface Upload {
   team: TeamRef | null;
 }
 
+/** An upload in the list and on its page (D-198). */
+export interface ShownUpload extends Upload {
+  /** The caller may download the file, at `GET /api/uploads/:id/download`. */
+  canDownload: boolean;
+  /** What keeps it from being deleted; null: nothing. */
+  inUse: "layer" | "job" | null;
+}
+
 export type JobType =
   | "noop"
   | "vector_ingest"
@@ -634,6 +644,8 @@ export interface Job {
   progress: number;
   layerId: string | null;
   uploadId: string | null;
+  /** In lists: its layer's title, or else its file's name. */
+  subject?: string | null;
   /**
    * For a finished vector ingest: `{ layer_ids, tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
@@ -793,7 +805,7 @@ export interface LayerRef {
 }
 
 export interface UploadDetail {
-  upload: Upload;
+  upload: ShownUpload;
   jobs: Job[];
   /** The layers made from the upload, as references (D-111). */
   layers: LayerRef[];
@@ -1005,6 +1017,8 @@ export interface MapTeamChoice {
 
 export type MapSummary = Omit<KartaMap, "layers" | "groups"> & {
   layerCount: number;
+  /** Up to 5, the top one first; without those hidden from the user. */
+  layerTitles?: string[];
   basemapName: string | null;
 };
 
@@ -1069,6 +1083,8 @@ export interface ApiKey {
   createdAt: string;
   expiresAt: string | null;
   revokedAt: string | null;
+  /** Up to 10 minutes behind; null when it never was. */
+  lastUsedAt: string | null;
 }
 
 /** POST /api/maps/:id/keys and POST /api/api-keys: `secret` is the whole key, shown once. */
@@ -1202,6 +1218,8 @@ export interface CreatedLink {
 export interface SsoProvider {
   type: "oidc" | "github" | "oauth2";
   name: string;
+  /** Signing in makes an account for someone who has none. */
+  createsAccounts: boolean;
 }
 
 /** GET /api/health: open, no session needed. `email` is true when the server sends email (D-120). */
@@ -1368,7 +1386,7 @@ export interface ExportJson {
   requestedBy?: { id: string; name: string } | null;
 }
 
-/** PUT /api/maps/:id/thumbnail and PUT /api/layers/:id/thumbnail (D-123). */
+/** PUT /api/{maps|layers|basemaps}/:id/thumbnail (D-123, D-198). */
 export interface ThumbnailResponse {
   thumbnailUrl: string | null;
 }

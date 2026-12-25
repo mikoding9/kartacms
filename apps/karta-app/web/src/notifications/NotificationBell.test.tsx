@@ -88,7 +88,7 @@ describe("NotificationBell (D-145)", () => {
       "GET /api/jobs": {
         body: {
           jobs: [
-            job({ id: "j1" }),
+            job({ id: "j1", subject: "City parks" }),
             job({ id: "j2", status: "failed", error: "Bad file\nmore", type: "export" }),
             job({ id: "j3", finishedAt: "2026-12-19T10:00:00Z" }),
           ],
@@ -111,6 +111,7 @@ describe("NotificationBell (D-145)", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(within(items[0] as HTMLElement).getByRole("link")).toHaveAttribute("href", "/jobs/j1");
+    expect(items[0]).toHaveTextContent("Data loadedCity parks");
     expect(items[1]).toHaveTextContent("Export failed");
     expect(items[1]).toHaveTextContent("Bad file");
     expect(within(list).getAllByText("Unread")).toHaveLength(2);
@@ -175,10 +176,10 @@ describe("NotificationBell (D-145)", () => {
       source.emit("job", jobEvent({ id: "mine", status: "succeeded", createdBy: ADMIN.id }));
       source.emit("job", jobEvent({ id: "mine", status: "succeeded", createdBy: ADMIN.id }));
     });
-    const toast = await findToast("Vector ingest finished");
+    const toast = await findToast("Data loaded");
     expect(toast).toBeInTheDocument();
-    expect(screen.getAllByText("Vector ingest finished")).toHaveLength(1);
-    expect(screen.queryByText("Vector ingest failed")).toBeNull();
+    expect(screen.getAllByText("Data loaded")).toHaveLength(1);
+    expect(screen.queryByText("Loading data failed")).toBeNull();
     expect(screen.getByRole("link", { name: "View job" })).toHaveAttribute("href", "/jobs/mine");
   });
 
@@ -204,10 +205,10 @@ describe("NotificationBell (D-145)", () => {
     const reload = { type: "vector_ingest", createdBy: null, status: "succeeded", routine: true };
     act(() => source.emit("job", jobEvent({ ...reload, id: "r1" })));
     await vi.waitFor(() => expect(asked()).toBe(before + 1));
-    expect(screen.queryByText("Vector ingest finished")).toBeNull();
+    expect(screen.queryByText("Data loaded")).toBeNull();
     act(() => source.emit("job", jobEvent({ ...photo, id: "p4", status: "failed" })));
-    expect(await findToast("Photo or PDF failed")).toBeInTheDocument();
-    expect(screen.queryByText("Photo or PDF finished")).toBeNull();
+    expect(await findToast("Processing a photo or PDF failed")).toBeInTheDocument();
+    expect(screen.queryByText("Photo or PDF processed")).toBeNull();
   });
 
   describe("many photos from a zip (D-190)", () => {
@@ -397,6 +398,6 @@ describe("NotificationBell (D-145)", () => {
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByText("Vector ingest failed")).toBeNull();
+    expect(screen.queryByText("Loading data failed")).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import type { Layer, LayerRef } from "../api/types.ts";
 import { findToast, makeLayer, renderAt, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { resetFieldChangesForTests } from "./fieldChanges.ts";
-import { LayerDetailPage } from "./LayerDetailPage.tsx";
+import { LayerDetailPage, type LayerTab } from "./LayerDetailPage.tsx";
 
 const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
@@ -66,7 +66,7 @@ const EDITING = {
   fingerprint: "f",
 };
 
-function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
+function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}, tab: LayerTab = "overview") {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
@@ -84,7 +84,11 @@ function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
     },
     ...routes,
   });
-  const rendered = renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
+  const path = tab === "overview" ? "" : `/${tab}`;
+  const rendered = renderAt(
+    `/layers/${layer.id}${path}`,
+    <LayerDetailPage id={layer.id} tab={tab} />,
+  );
   return { ...stub, ...rendered };
 }
 
@@ -101,13 +105,18 @@ describe("LayerDetailPage", () => {
     // The map is lazy-loaded (its own chunk), so it appears a moment later.
     expect(await screen.findByTestId("layer-map")).toHaveTextContent("map country-borders");
     expect(screen.getByText("rev 3")).toBeInTheDocument();
-    for (const name of ["Details", "Visibility", "Zoom range", "Source", "Links"]) {
+    for (const name of ["Details", "Visibility", "Source", "Links"]) {
       expect(section(name)).toBeInTheDocument();
     }
     const source = within(section("Source"));
     expect(source.getByText("public.country_borders")).toBeInTheDocument();
     expect(source.getByText("MultiPolygon · EPSG:4326")).toBeInTheDocument();
-    expect(source.getByText("name")).toBeInTheDocument();
+    // Those have tabs of their own, for whoever manages the layer (D-198).
+    expect(source.queryByText("name")).toBeNull();
+    expect(source.queryByText("Zoom range")).toBeNull();
+    for (const name of ["Zoom range", "Fields", "Features", "Editing", "Edit history"]) {
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    }
     const links = within(section("Links"));
     expect(links.getByLabelText("OGC collection")).toHaveValue(
       `${window.location.origin}/ogc/collections/country-borders`,
@@ -125,15 +134,18 @@ describe("LayerDetailPage", () => {
     let paused = false;
     const problems = [{ code: "has_rules", message: "The table has rewrite rules." }];
     const editing = { ...EDITING, state: "paused", problems };
-    const { calls } = renderDetail({
-      [`GET ${PATH}`]: () => ({
-        body: { layer: { ...layer, editBlock: paused ? "paused" : null } },
-      }),
-      [`GET ${PATH}/editing`]: () => {
-        paused = true;
-        return { body: { editing } };
+    const { calls } = renderDetail(
+      {
+        [`GET ${PATH}`]: () => ({
+          body: { layer: { ...layer, editBlock: paused ? "paused" : null } },
+        }),
+        [`GET ${PATH}/editing`]: () => {
+          paused = true;
+          return { body: { editing } };
+        },
       },
-    });
+      "data",
+    );
     expect(await screen.findByText("The table has rewrite rules.")).toBeInTheDocument();
     // The layer said it could be edited: it is loaded again, once.
     await waitFor(() => expect(calls.filter((call) => call.path === PATH)).toHaveLength(2));
@@ -141,20 +153,34 @@ describe("LayerDetailPage", () => {
 
     cleanup();
     user.canAdminister = false;
-    const theirs = renderDetail();
-    await screen.findByTestId("layer-map");
+    const theirs = renderDetail({}, "data");
+    await screen.findByRole("region", { name: "OGC API Features" });
     expect(screen.queryByRole("region", { name: "Editing" })).toBeNull();
     expect(theirs.calls.some((call) => call.path.endsWith("/editing"))).toBe(false);
   });
 
-  it("has a Data tab for feature layers and the feature settings for admins", async () => {
-    renderDetail();
+  it("has a Data tab for feature layers, and Fields for whoever manages them (D-198)", async () => {
+    renderDetail({}, "fields");
     const nav = await screen.findByRole("navigation", { name: "Layer sections" });
     expect(within(nav).getByRole("link", { name: "Data" })).toHaveAttribute(
       "href",
       `/layers/${layer.id}/data`,
     );
+    expect(within(nav).getByRole("link", { name: "Fields" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(section("Fields")).toBeInTheDocument();
     expect(await within(section("Features")).findByLabelText("Feature id")).toBeInTheDocument();
+
+    // Others get the overview, which tells them the attributes and the zoom range.
+    cleanup();
+    user.canAdminister = false;
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer(UNMANAGED) } } }, "fields");
+    expect(await screen.findByRole("list", { name: "Attributes" })).toHaveTextContent("name");
+    expect(section("Source")).toHaveTextContent(`Zoom range${layer.minZoom} to ${layer.maxZoom}`);
+    expect(screen.queryByRole("link", { name: "Fields" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Fields" })).toBeNull();
   });
 
   it("has no Data tab for a remote layer, and opens the rows on /data", async () => {
@@ -282,9 +308,12 @@ describe("LayerDetailPage", () => {
   });
 
   it("validates the zoom range before sending", async () => {
-    const { calls } = renderDetail({
-      [`PATCH ${PATH}`]: patched({ revision: 4 }),
-    });
+    const { calls } = renderDetail(
+      {
+        [`PATCH ${PATH}`]: patched({ revision: 4 }),
+      },
+      "publishing",
+    );
     await screen.findByRole("heading", { name: "Country borders" });
     const zoom = within(section("Zoom range"));
     const min = zoom.getByLabelText("Minimum zoom");
@@ -303,12 +332,15 @@ describe("LayerDetailPage", () => {
   });
 
   it("shows the server's zoom error", async () => {
-    renderDetail({
-      [`PATCH ${PATH}`]: {
-        status: 400,
-        body: { error: "invalid_zoom_range", message: "The server refused the zoom range." },
+    renderDetail(
+      {
+        [`PATCH ${PATH}`]: {
+          status: 400,
+          body: { error: "invalid_zoom_range", message: "The server refused the zoom range." },
+        },
       },
-    });
+      "publishing",
+    );
     await screen.findByRole("heading", { name: "Country borders" });
     const zoom = within(section("Zoom range"));
     await userEvent.clear(zoom.getByLabelText("Maximum zoom"));
@@ -643,21 +675,27 @@ describe("LayerDetailPage", () => {
   });
 
   it("shows Edit history to admins on an upload layer only (D-128)", async () => {
-    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
+    renderDetail(
+      { [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } },
+      "data",
+    );
     const history = await screen.findByRole("region", { name: "Edit history" });
     expect(await within(history).findByText("No edits yet.")).toBeInTheDocument();
   });
 
   it("has no Edit history for a registered table or a non-admin", async () => {
-    renderDetail();
+    renderDetail({}, "data");
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
     cleanup();
     user.canAdminister = false;
-    renderDetail({
-      [`GET ${PATH}`]: { body: { layer: makeLayer({ ...UNMANAGED, sourceType: "upload" }) } },
-    });
+    renderDetail(
+      {
+        [`GET ${PATH}`]: { body: { layer: makeLayer({ ...UNMANAGED, sourceType: "upload" }) } },
+      },
+      "data",
+    );
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
   });
@@ -987,7 +1025,7 @@ describe("a field change on another tab (D-178)", () => {
       [`GET /api/jobs/${JOB}`]: () => ({ body: { job } }),
       [`POST ${PATH}/fields`]: () => ({ status: 202, body: { job } }),
     };
-    const { unmount } = renderDetail(routes);
+    const { unmount } = renderDetail(routes, "fields");
     await userEvent.click(await screen.findByRole("button", { name: "Add field" }));
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "x{Enter}");
     await screen.findByText(/Adding/);

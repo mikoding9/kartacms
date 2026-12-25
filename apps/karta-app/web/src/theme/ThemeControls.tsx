@@ -1,14 +1,7 @@
-/** Choosing the colour theme (D-115): the Account page's picker, the only place to set it (D-141). */
-import type { IconType } from "react-icons";
-import { LuMonitor, LuMoon, LuSun } from "react-icons/lu";
+/** Choosing the colour theme (D-115): the Account page's picker. ThemeSpinner sets the same choice. */
 import { Radio, RadioGroup, SEGMENTS } from "../ui/controls.tsx";
-import { THEME_CHOICES, type ThemeChoice, useTheme } from "./theme.ts";
-
-const THEME_ICONS: Record<ThemeChoice, IconType> = {
-  system: LuMonitor,
-  light: LuSun,
-  dark: LuMoon,
-};
+import { THEME_ICONS } from "./ThemeSpinner.tsx";
+import { THEME_CHOICES, useTheme } from "./theme.ts";
 
 /** System, Light or Dark as a segmented radio group. */
 export function ThemePicker() {

@@ -275,6 +275,14 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
       if (id === "bare") return null;
       return { body: new Blob([PNG]).stream(), type: "image/png", length: PNG.byteLength };
     },
+    async forBasemap(id, type, bytes) {
+      checkThumbnail(type, bytes);
+      stored.push({ what: "basemap", id, type, size: bytes.byteLength });
+      return `/api/basemaps/${id}/thumbnail?v=new-${stored.length}`;
+    },
+    async ofBasemap() {
+      return null;
+    },
   };
   function app(isAdmin = true) {
     const a = new Hono<AuthEnv>();

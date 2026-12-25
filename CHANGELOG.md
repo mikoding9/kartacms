@@ -34,6 +34,23 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - A schedule that is due starts within 15 seconds; before, it was half a minute. Reload now still starts at once, or within 15 seconds when background work has a replica of its own.
 - **Only the reloads themselves use Hatchet** (D-191). Looking for schedules that are due, and cleaning up uploads, are timers in `karta-app`, so an idle Karta adds no runs to Hatchet for them.
 - A schedule can be changed or turned off while its run still waits to begin; that drops the run.
+- **A calmer panel** (D-198): smaller corners, one menu for a person's actions, and the sign-in provider in People.
+- **Jobs, notifications and the Dashboard name the layer or file** a job is about, and job types have plain names, such as "Load data" instead of "Vector ingest".
+- **In a layer's Data tab, the selected feature and its form are under the table and the map,** over the whole width, so the map keeps its size while you draw.
+- **A shorter Overview for layers.** Fields and the feature settings have a tab of their own, Fields. Photos and files, Editing and Edit history are in Data, under the rows, and the zoom range is in Publishing.
+- **Download and Delete in each row of Files › Uploads,** and Abort while a file is being sent. A file that is in use says so. An upload can be downloaded also when no layer uses it any more, at `GET /api/uploads/{id}/download`.
+- **Fonts show a sample** of any text you type, and say which characters they lack. Several fonts can be uploaded at once.
+- **The shared map viewer** has a calmer look, and on phones it opens with its panel folded. Long layer titles in a group no longer push the legend and the group's fold button out of the panel.
+- **Basemaps have pictures,** on their page and where you choose one. Adding or editing a basemap shows it on a map first.
+- **API keys show when they were last used,** counted from this version on: "Never" says nothing yet about a key from before the upgrade. New personal keys end in 90 days unless you choose otherwise.
+- **The audit log can be filtered by person and by days,** and shows details in words. In the API, `GET /api/audit` takes `from` and `to`.
+- **The Dashboard** lists failed jobs of the last 7 days only, and running jobs only while there are any.
+- The Jobs page names the font or icon set that a job builds.
+- **Icon sets are tabs,** one open at a time, with a search over all of them. Icons are shown larger, with their whole name.
+- A map without a picture shows the names of its layers.
+- The Layers table shows an icon for points, lines, areas or raster.
+- The theme (System, Light or Dark) can be changed from the top right of every page of the admin panel, except the map editor.
+- The Webhooks page says what to set when the server has no `KARTA_SECRETS_KEY`.
 
 ### Security
 
@@ -43,6 +60,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - An admin could disable, demote or delete themselves, also as the last admin, through the API with their id in upper case.
 - A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
+- **The panel could stop loading** after about six page loads, or with six tabs open, on a server without HTTPS: pages that were left and hidden tabs kept their live connection open.
+- On phones, the Dashboard's cards and a team's members ran off the screen.
 - **`karta-app` stops within 8 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24

@@ -6,7 +6,7 @@ import { WEBHOOK_EVENTS, type WebhookEvent } from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { SafePoster } from "../net/safe-post.js";
 import { OutboundError } from "../net/types.js";
-import type { SecretBox } from "../secrets.js";
+import { SECRETS_KEY_MISSING, type SecretBox } from "../secrets.js";
 import type { WebhookSender } from "./sender.js";
 import { newWebhookSecret } from "./sign.js";
 
@@ -53,6 +53,8 @@ export type WebhookChanges = { [K in keyof WebhookInput]?: WebhookInput[K] | und
 };
 
 export interface WebhookService {
+  /** Whether a webhook can be added: its secret needs `KARTA_SECRETS_KEY`. */
+  readonly canAdd: boolean;
   list(): Promise<WebhookJson[]>;
   create(input: WebhookInput, by: string): Promise<{ webhook: WebhookJson; secret: string }>;
   update(id: string, changes: WebhookChanges): Promise<WebhookJson>;
@@ -190,11 +192,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
 
   function sealed(): { secret: string; secretCiphertext: Buffer } {
     if (!options.secrets.canEncrypt) {
-      throw new ApiError(
-        409,
-        "secrets_key_missing",
-        "Secrets cannot be stored: the server has no KARTA_SECRETS_KEY.",
-      );
+      throw new ApiError(409, "secrets_key_missing", SECRETS_KEY_MISSING);
     }
     const secret = newWebhookSecret();
     return { secret, secretCiphertext: options.secrets.encrypt(secret) };
@@ -204,6 +202,8 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
     ids ? [...new Set(ids.map((id) => id.toLowerCase()))] : null;
 
   return {
+    canAdd: options.secrets.canEncrypt,
+
     async list() {
       const rows = await db
         .select()

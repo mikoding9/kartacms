@@ -171,8 +171,20 @@ describe("safeNextPath", () => {
 });
 
 describe("LoginPage, single sign-on (D-137)", () => {
-  const health = (sso: { type: string; name: string } | null) => ({
+  const health = (sso: { type: string; name: string; createsAccounts?: boolean } | null) => ({
     body: { status: "ok", version: "0.1.0", email: false, sso },
+  });
+
+  it.each([
+    [true, /New here\? Sign in with GitHub to get an account\./],
+    [false, /Accounts are created by an admin\./],
+  ])("says how to get an account (made by signing in: %s)", async (createsAccounts, text) => {
+    stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": health({ type: "github", name: "GitHub", createsAccounts }),
+    });
+    renderAt("/login", app);
+    expect(await screen.findByText(text)).toBeVisible();
   });
 
   it("offers no single sign-on when the server has none", async () => {

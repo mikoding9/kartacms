@@ -254,6 +254,13 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - What another team manages too is never part of it. Maps of other people that lose layers are confirmed separately.
 - A deletion that stops halfway leaves the account disabled, and goes on with the same request.
 
+**Milestone 41: the UI pass** (D-198)
+- A calmer panel: smaller corners, plain words, and the layer, file, font or icon set named wherever jobs are listed. The theme changes from the corner of every page.
+- Layer detail has a shorter Overview and a Fields tab. The form of a selected feature is under the table and the map, over the whole width.
+- Basemaps have pictures and a preview, icon sets are tabs with one search, and fonts show a sample of any text. Files › Uploads has Download, Delete and Abort in its rows.
+- API keys show when they were last used, and the audit log is filtered by person and days.
+- The shared map viewer opens folded on phones.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -341,6 +348,9 @@ Each item says what is missing and where to look. None is a known security hole;
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
 - Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
+- "Last used" of an API key is up to 10 minutes behind, and counts from the upgrade to 0.6.0 on. The last uses before a replica is killed can be lost. [D-198]
+- Maps draw Chinese, Japanese, Korean, and scripts from Devanagari to Khmer in the reader's own font, whatever font the label has. [D-198]
+- The viewer's new look was checked in Chrome only, in windows as narrow as a phone's, and not yet on a phone, in Safari or in Firefox. [D-198]
 - Files › Exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
 
 ### Operations and deployment

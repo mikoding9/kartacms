@@ -347,6 +347,43 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       expect(await failure(exports.originalUploadUrl(pat, foreign))).toBe("403 manage_required");
       expect(await offered(pat, foreign)).toBe(false);
     });
+
+    it("gives the file from the upload too, and says what may be done with it (D-198)", async () => {
+      const id = await finished(olga, town.id);
+      const shown = async (user: CurrentUser) => {
+        const [listed] = (await uploads.list({}, user)).uploads.filter((u) => u.id === id);
+        const { upload } = await uploads.get(id, user);
+        expect(listed).toEqual(upload);
+        return [upload.canDownload, upload.inUse];
+      };
+      await sql("update karta.jobs set status = 'running' where upload_id = $1", [id]);
+      expect(await shown(pat)).toEqual([true, "job"]);
+      await sql("update karta.jobs set status = 'succeeded' where upload_id = $1", [id]);
+      expect(await shown(pat)).toEqual([true, null]);
+      // One that only drops a table never reads the file.
+      await sql(
+        "update karta.jobs set status = 'queued', type = 'drop_uploaded_table' where upload_id = $1",
+        [id],
+      );
+      expect(await shown(pat)).toEqual([true, null]);
+      await expect(exports.uploadUrl(pat, id)).resolves.toContain("");
+
+      const other = await layer(id);
+      expect(await shown(pat)).toEqual([false, "layer"]);
+      expect(await shown(boss)).toEqual([true, "layer"]);
+      expect(await failure(exports.uploadUrl(pat, id))).toBe("403 manage_required");
+      await expect(exports.uploadUrl(boss, id)).resolves.toContain("");
+      await sql("delete from karta.layers where id = $1", [other]);
+
+      const foreign = await finished(olga, parks.id);
+      expect(await failure(exports.uploadUrl(pat, foreign))).toBe("404 upload_not_found");
+      expect(await failure(exports.uploadUrl(pat, "nope"))).toBe("404 upload_not_found");
+      await sql("update karta.uploads set status = 'aborted' where id = $1", [id]);
+      expect(await shown(boss)).toEqual([false, null]);
+      expect(await failure(exports.uploadUrl(boss, id))).toBe("404 original_file_not_found");
+      await sql("update karta.uploads set for_attachments = true where id = $1", [id]);
+      expect(await failure(exports.uploadUrl(boss, id))).toBe("404 upload_not_found");
+    });
   });
 
   describe("jobs", () => {

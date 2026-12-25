@@ -513,6 +513,26 @@
             }
           },
           {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only events at or after this time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only events before this time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -1528,6 +1548,191 @@
         ]
       }
     },
+    "/basemaps/{id}/thumbnail": {
+      "put": {
+        "operationId": "setBasemapThumbnail",
+        "tags": [
+          "Basemaps"
+        ],
+        "summary": "Set a basemap's thumbnail",
+        "description": "The picture the admin panel shows for the basemap, captured from the form's preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The basemap's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type` (`image/png`, `image/jpeg` or `image/webp`).",
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "thumbnailUrl": {
+                      "type": "string",
+                      "description": "`/api/basemaps/<id>/thumbnail?v=<new id>`."
+                    }
+                  },
+                  "required": [
+                    "thumbnailUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_image`: `Content-Type` is not PNG, JPEG or WebP, or the body's first bytes are not an image of that type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`basemap_not_found`: No such basemap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`image_too_large`: The image is over 512 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "getBasemapThumbnail",
+        "tags": [
+          "Basemaps"
+        ],
+        "summary": "A basemap's thumbnail",
+        "description": "The picture shown for the basemap in the admin panel. The basemap's `thumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The basemap's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png`, `image/jpeg` or `image/webp`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, max-age=86400`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`basemap_not_found`: No such basemap.\n\n`thumbnail_not_found`: The basemap has no thumbnail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/basemaps/check": {
       "post": {
         "operationId": "checkBasemap",
@@ -2402,11 +2607,16 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "createsAccounts": {
+                              "type": "boolean",
+                              "description": "Signing in makes an account for someone who has none."
                             }
                           },
                           "required": [
                             "type",
-                            "name"
+                            "name",
+                            "createsAccounts"
                           ]
                         },
                         {
@@ -2645,7 +2855,7 @@
             "name": "routine",
             "in": "query",
             "required": false,
-            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
+            "description": "`false`: leave out succeeded jobs that aren't news: those nobody started, such as those of a layer's schedule (D-176), `attachment_process`, whoever added the photo or PDF (D-186), `drop_uploaded_table` (D-198), and `attachment_import_read` of others (D-190). The caller's own `attachment_import_read` are then listed without `maintenance`: their preview waits for an answer.",
             "schema": {
               "type": "string",
               "enum": [
@@ -2658,7 +2868,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Text to find in the type or the error message, ignoring case.",
+            "description": "Text to find in the type, the error message or `subject`, ignoring case.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -2720,7 +2930,145 @@
                     "jobs": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Job"
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "noop",
+                              "vector_ingest",
+                              "drop_uploaded_table",
+                              "sprite_build",
+                              "glyph_build",
+                              "tile_cache_purge",
+                              "vector_tile_build",
+                              "cleanup",
+                              "export",
+                              "raster_build",
+                              "layer_fields",
+                              "layer_create",
+                              "attachment_process",
+                              "attachment_import_read",
+                              "attachment_import"
+                            ],
+                            "description": "What the job does; the payload schema of the same name is in packages/schemas/jobs."
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "succeeded",
+                              "failed",
+                              "cancelled"
+                            ]
+                          },
+                          "progress": {
+                            "type": "number",
+                            "description": "From 0 to 1."
+                          },
+                          "layerId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "uploadId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "result": {
+                            "description": "What the job produced, by type; null until it ends."
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "startedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "finishedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "createdBy": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The user who started it; null for the system."
+                          },
+                          "subject": {
+                            "description": "What the job is about: the title of its layer, the name of its file, or of the font or icon set it builds. Null when it has none any more, or the caller may not see them.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "status",
+                          "progress",
+                          "layerId",
+                          "uploadId",
+                          "result",
+                          "error",
+                          "attempts",
+                          "createdAt",
+                          "startedAt",
+                          "finishedAt",
+                          "createdBy",
+                          "subject"
+                        ]
                       }
                     },
                     "total": {
@@ -14110,6 +14458,13 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "layerTitles": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The titles of up to 5 of its layers, the top one first, without those the caller may not see."
+                          },
                           "basemapName": {
                             "description": "The basemap the map shows (its own or the default); null for none.",
                             "type": [
@@ -14140,6 +14495,7 @@
                           "canEditWithoutClosed",
                           "canMakePublic",
                           "layerCount",
+                          "layerTitles",
                           "basemapName"
                         ]
                       }
@@ -19038,7 +19394,7 @@
                     "uploads": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Upload"
+                        "$ref": "#/components/schemas/ShownUpload"
                       }
                     },
                     "total": {
@@ -19339,7 +19695,7 @@
                   "type": "object",
                   "properties": {
                     "upload": {
-                      "$ref": "#/components/schemas/Upload"
+                      "$ref": "#/components/schemas/ShownUpload"
                     },
                     "jobs": {
                       "type": "array",
@@ -19755,6 +20111,78 @@
           },
           "422": {
             "description": "`layer_not_found`: No layer with the `replaceLayerId` id, or one the caller can't read.\n\n`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/uploads/{id}/download": {
+      "get": {
+        "operationId": "downloadUpload",
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Download an uploaded file",
+        "description": "The file as it was uploaded, also when no layer uses it any more (D-198). A publisher gets a file of their teams when they manage every layer made from it, as `canDownload` says; 403 `manage_required` otherwise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The upload's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "A redirect to a short-lived signed URL of the uploaded file. Never cached: each request checks the rights again (D-100).",
+            "headers": {
+              "Location": {
+                "description": "The signed storage URL.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`manage_required`: It holds a layer the caller doesn't manage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`upload_not_found`: No such upload.\n\n`original_file_not_found`: The upload is pending or was aborted, or its file is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20829,10 +21257,15 @@
                       "items": {
                         "$ref": "#/components/schemas/Webhook"
                       }
+                    },
+                    "canAdd": {
+                      "type": "boolean",
+                      "description": "False when the server has no `KARTA_SECRETS_KEY`: a webhook can't be added then."
                     }
                   },
                   "required": [
-                    "webhooks"
+                    "webhooks",
+                    "canAdd"
                   ]
                 }
               }
@@ -21744,6 +22177,18 @@
                 "type": "null"
               }
             ]
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last used, up to 10 minutes behind; null if it never was."
           }
         },
         "required": [
@@ -21758,7 +22203,8 @@
           "status",
           "createdAt",
           "expiresAt",
-          "revokedAt"
+          "revokedAt",
+          "lastUsedAt"
         ],
         "description": "An API key. The secret is shown once, when the key is made, and never again."
       },
@@ -22714,6 +23160,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "thumbnailUrl": {
+            "description": "`/api/basemaps/<id>/thumbnail?v=<thumbnail id>`, its picture for the admin panel; null for none. A new type or URL removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "usedBy": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -22730,6 +23183,7 @@
           "isDefault",
           "createdAt",
           "updatedAt",
+          "thumbnailUrl",
           "usedBy"
         ],
         "description": "A background map: a MapLibre style URL or a raster tile URL template."
@@ -25280,6 +25734,123 @@
           "proxy"
         ],
         "description": "What a user who is not an admin, or any API key (D-172), sees of a remote layer's source."
+      },
+      "ShownUpload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string",
+            "description": "The name as given."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Bytes, as declared."
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "uploaded",
+              "processing",
+              "done",
+              "failed",
+              "aborted"
+            ],
+            "description": "pending: being sent; uploaded: in storage, its job queued; processing, done, failed: the job's progress; aborted: given up."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploadedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The team that gets the layers made from it (D-169). Null: they are for admins only."
+          },
+          "canDownload": {
+            "type": "boolean",
+            "description": "The caller may download the file (`GET /uploads/{id}/download`): an admin, or a publisher in its team who manages every layer made from it. False while it is being sent and once it was aborted."
+          },
+          "inUse": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "layer",
+                  "job"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running."
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "size",
+          "contentType",
+          "status",
+          "error",
+          "createdAt",
+          "updatedAt",
+          "uploadedBy",
+          "team",
+          "canDownload",
+          "inUse"
+        ],
+        "description": "An upload, with what the caller can do with its file (D-198)."
       },
       "SpriteIcon": {
         "type": "object",

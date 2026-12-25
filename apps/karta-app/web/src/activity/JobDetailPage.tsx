@@ -185,7 +185,7 @@ function JobDetail({ job }: { job: Job }) {
       >
         <p>
           {job.type === "attachment_import"
-            ? "The job stops. The photos and files it has added so far stay, and the import can be undone on the layer's page."
+            ? "The job stops. The photos and files it has added so far stay, and the import can be undone in the layer's Data tab."
             : job.type === "attachment_import_read"
               ? "The job stops, and the import ends with it. Nothing has been added. To go on later, send the zip again."
               : "The job stops, and anything it created so far is removed. You can retry it later."}

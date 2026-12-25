@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Font, Job, SpriteSet } from "../api/types.ts";
@@ -86,7 +86,7 @@ describe("Icons page", () => {
       "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET, makeSet()] } },
       "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
     });
-    renderAt("/assets/icons", <IconsPage />);
+    renderAt("/assets/icons/pois", <IconsPage slug="pois" />);
     // Not a distance field in the built sheet: its own colours.
     await waitFor(() =>
       expect(screen.getByTestId("sprite-icon-museum")).toHaveAttribute(
@@ -96,10 +96,44 @@ describe("Icons page", () => {
     );
     expect(screen.getByText("karta-pois")).toBeInTheDocument();
     // The default set cannot be deleted; others can.
-    expect(screen.queryByRole("button", { name: "Delete set Default" })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete set Points of interest" }),
-    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "More actions for Points of interest" }),
+    );
+    expect(await screen.findByRole("menuitem", { name: "Delete set" })).toBeInTheDocument();
+    cleanup();
+    renderAt("/assets/icons", <IconsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Default" }));
+    expect(await screen.findByRole("menuitem", { name: "Edit set" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete set" })).toBeNull();
+  });
+
+  it("shows the sets as tabs, one open, with a search over all of them (D-198)", async () => {
+    const transport = makeSet({
+      id: "set2",
+      name: "Transport",
+      slug: "transport",
+      icons: [{ id: "i3", name: "bus", createdAt: "2026-12-21T10:00:00Z" }],
+      job: makeJob({ status: "failed", error: "No room." }),
+    });
+    stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [makeSet(), transport] } },
+      "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
+    });
+    // An unknown set opens the first.
+    renderAt("/assets/icons/gone", <IconsPage slug="gone" />);
+    const tabs = within(await screen.findByRole("navigation", { name: "Sprite sets" }));
+    const [first, second] = tabs.getAllByRole("link") as [HTMLElement, HTMLElement];
+    expect(first).toHaveAttribute("aria-current", "page");
+    expect(first).toHaveTextContent("Points of interest2");
+    expect(second).toHaveAttribute("href", "/assets/icons/transport");
+    expect(second).not.toHaveAttribute("aria-current");
+    expect(within(second).getByRole("img", { name: "The last build failed" })).toBeInTheDocument();
+    expect(screen.queryByText("bus")).toBeNull();
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search icons" }), "BUS{Enter}");
+    expect(await screen.findByText(/No icon here matches/)).toBeInTheDocument();
+    expect(first).toHaveTextContent("Points of interest0");
+    expect(second).toHaveTextContent("Transport1");
   });
 
   it("uploads several SVGs as multipart form data", async () => {
@@ -156,7 +190,8 @@ describe("Icons page", () => {
       "DELETE /api/sprite-sets/set1/icons/i1": { body: { job: makeJob({ status: "queued" }) } },
     });
     renderAt("/assets/icons", <IconsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Delete icon cafe" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for cafe" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete the icon “cafe”?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() =>
@@ -171,7 +206,7 @@ describe("Icons page", () => {
       "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET] } },
       "POST /api/sprite-sets": { status: 201, body: { spriteSet: makeSet() } },
     });
-    renderAt("/assets/icons", <IconsPage />);
+    const { location } = renderAt("/assets/icons", <IconsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "New sprite set" }));
     await userEvent.type(await screen.findByLabelText("Name"), "Points of interest");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -181,6 +216,7 @@ describe("Icons page", () => {
         sdf: true,
       }),
     );
+    await waitFor(() => expect(location.history?.at(-1)).toBe("/assets/icons/pois"));
   });
 
   it("points admins to Temaki with its credit and the upload limit", async () => {
@@ -212,7 +248,10 @@ describe("Icons page", () => {
     expect(
       await screen.findByRole("img", { name: "museum (not in the built sheet yet)" }),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Edit set Points of interest" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "More actions for Points of interest" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit set" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /Recolourable icons/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -232,7 +271,7 @@ describe("Icons page", () => {
     renderAt("/assets/icons", <IconsPage />);
     await screen.findByTestId("sprite-icon-cafe");
     expect(screen.queryByRole("button", { name: /Upload icons/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete icon cafe" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Actions for cafe" })).not.toBeInTheDocument();
   });
 
   it("polls only while a build is queued or running, and checks files", () => {
@@ -280,14 +319,53 @@ describe("Fonts page", () => {
   it("lists bundled and uploaded fonts with their status", async () => {
     stubFetch({ "GET /api/fonts": { body: { fonts: [makeFont(), uploaded, failed] } } });
     renderAt("/assets/fonts", <FontsPage />);
-    const table = await screen.findByRole("table", { name: "Fonts" });
-    const rows = within(table).getAllByRole("row").slice(1);
+    const rows = await screen.findAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    expect(within(rows[0] as HTMLElement).getByText("Bundled")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("OpenSans-Bold.ttf")).toBeInTheDocument();
     expect(within(rows[2] as HTMLElement).getByText(/already exists/)).toBeInTheDocument();
+    expect(
+      within(rows[2] as HTMLElement).getByRole("link", { name: "Build job of Noto.ttf" }),
+    ).toHaveTextContent("Failed");
     expect(screen.getByRole("button", { name: "Delete Open Sans Bold" })).toBeInTheDocument();
+  });
+
+  it("says what a font lacks and what no font changes, for the text typed (D-198)", async () => {
+    // Glyph files with an A alone, and no others.
+    const file = new Uint8Array([10, 6, 26, 4, 8, 65, 56, 12]);
+    const { calls } = stubFetch({
+      "GET /api/fonts": { body: { fonts: [makeFont()] } },
+      "GET /api/basemaps": {
+        body: { basemaps: [{ id: "b", name: "Liberty", type: "vector_style", isDefault: true }] },
+      },
+    });
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) =>
+      String(args[0]).startsWith("/pub/fonts/") ? new Response(file) : stubbed(...args),
+    );
+    renderAt("/assets/fonts", <FontsPage />);
+    expect(
+      await screen.findByText(/Your default basemap, Liberty, is a vector/),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Try your own text"), "Aß東");
+    expect(await screen.findByText("Not in this font, so labels leave it out: ß")).toBeVisible();
+    expect(screen.getByText(/reader's own font, whichever font you choose: 東$/)).toBeVisible();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("uploads several fonts, and says which one it refused", async () => {
+    const { calls } = stubFetch({
+      "GET /api/fonts": { body: { fonts: [makeFont()] } },
+      "POST /api/fonts": { status: 201, body: { font: makeFont(), job: makeJob() } },
+    });
+    renderAt("/assets/fonts", <FontsPage />);
+    const files = ["Inter.otf", "Inter.woff2", "Inter-Bold.ttf"].map((n) => new File(["OTTO"], n));
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(await screen.findByLabelText("Font files"), files);
+    expect(await screen.findByText(/2 fonts were uploaded/)).toBeInTheDocument();
+    expect(screen.getAllByText("Inter.woff2").length).toBeGreaterThan(0);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
   });
 
   it("uploads a font and polls while it builds", async () => {
@@ -308,7 +386,7 @@ describe("Fonts page", () => {
       },
     });
     renderAt("/assets/fonts", <FontsPage />);
-    const input = await screen.findByLabelText("Font file");
+    const input = await screen.findByLabelText("Font files");
     await userEvent.upload(input, new File(["OTTO"], "Inter.otf", { type: "font/otf" }));
     expect(await screen.findByText(/Inter.otf was uploaded/)).toBeInTheDocument();
     expect(

@@ -123,6 +123,13 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
     return c.redirect(url, 302);
   });
 
+  // Beside the uploads' own routes, since it is the same download (D-198).
+  routes.get("/uploads/:id/download", async (c) => {
+    const url = await exports.uploadUrl(c.var.user, c.req.param("id"));
+    c.header("Cache-Control", "private, no-store");
+    return c.redirect(url, 302);
+  });
+
   // A raster layer's COG (D-105): rights checked on each request, never stored.
   routes.get("/layers/:id/cog/download", async (c) => {
     const url = await exports.cogDownloadUrl(c.var.user, c.req.param("id"));
@@ -347,6 +354,27 @@ export const exportDocs: RouteDoc[] = [
         status: 404,
         code: "original_file_not_found",
         when: "Not an uploaded layer, or its file is gone.",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/uploads/:id/download",
+    operationId: "downloadUpload",
+    tag: "Uploads",
+    summary: "Download an uploaded file",
+    description:
+      "The file as it was uploaded, also when no layer uses it any more (D-198). A publisher gets a file of their teams when they manage every layer made from it, as `canDownload` says; 403 `manage_required` otherwise.",
+    auth: "publisher",
+    params: { id: "The upload's id." },
+    responses: redirect("the uploaded file"),
+    errors: [
+      { status: 404, code: "upload_not_found", when: "No such upload." },
+      { status: 403, code: "manage_required", when: "It holds a layer the caller doesn't manage." },
+      {
+        status: 404,
+        code: "original_file_not_found",
+        when: "The upload is pending or was aborted, or its file is gone.",
       },
     ],
   },
