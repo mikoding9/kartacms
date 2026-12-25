@@ -21,6 +21,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - **A new map editor** (D-202): the map fills the screen, and round buttons at the right open floating drawers for layers, basemap, view and details. New are undo and redo, zoom, scale and coordinates, and a click that says which layer and feature is there.
+- **A smaller layer list and legend on the visitor's page**: the panel is as wide as its content, and folds with the arrow beside the title. The pointer becomes a hand over every feature that answers a click.
 - The viewer link in a map's Share dialog ends in `#key=`, to show where a key goes, and says who can open it. Without a key it works as before.
 - `GET /api/layers/{id}/fields/{name}/usage` has `mapStyles`: how many maps have a style of their own that uses the field.
 
