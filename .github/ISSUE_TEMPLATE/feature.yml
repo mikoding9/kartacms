@@ -1,0 +1,31 @@
+name: Feature request
+description: Something Karta could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at the [roadmap](https://github.com/mikoding9/kartacms/blob/main/docs/roadmap.md) first: it lists what is planned and what is not.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The work you want to get done, and what stops you today. This helps more than a finished design.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Your idea, if you have one.
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it now?
+      description: Another tool, a script, or not at all.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      options:
+        - label: I could open a pull request, once we agree on the approach.

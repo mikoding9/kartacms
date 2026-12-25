@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/mikoding9/kartacms/security/advisories/new
+    about: Please report it privately, never in a public issue.
+  - name: Known limitations
+    url: https://github.com/mikoding9/kartacms/blob/main/docs/status.md
+    about: What is missing or limited today. Your problem may already be listed.
+  - name: Documentation
+    url: https://kartacms.com/docs/
+    about: How to install, run and use Karta.

@@ -51,6 +51,8 @@ The `-on-dark` and `-mono-white` files look empty on a white background; view th
 - `tokens/tokens.css` and `tokens/tokens.json`: the colour, type and radius values for use in code.
 - `svg/guides/clear-space.svg`: the clear-space diagram.
 
+`png/social-preview.png` is the picture shown when a link to the repository is shared. `social-preview.html` is its source, and says how to make it again.
+
 ## Using the logo and the name
 
 The Karta logo and the names Karta and kartaCMS are **not** licensed under AGPL-3.0 or MIT, unlike the code, the SDKs and the schemas. You may use the unmodified logo and the names to refer to the project, for example in an article, a talk, or a link to it. Don't use them in a way that suggests your product, service or fork is kartaCMS or is endorsed by the project; a modified version you distribute should carry its own name and logo.

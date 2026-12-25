@@ -1,6 +1,6 @@
 # Contributing to kartaCMS
 
-Thank you for helping. This page says how to get a change in.
+Thank you for helping. This page says how to get a change in. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 

@@ -196,7 +196,7 @@ The third batch: the admin panel and running kartaCMS. A new brand and a warm da
 
 - **The Compose presets pull the published images** (D-147). `karta-app` and `karta-worker` come from GHCR at `KARTA_VERSION` (`latest` when unset); to run your own code, build them with `docker compose -f deploy/compose.build.yaml build` and set `KARTA_APP_IMAGE=kartacms/karta-app:local` and `KARTA_WORKER_IMAGE=kartacms/karta-worker:local`.
 
-- **PostgreSQL + PostGIS is `imresamu/postgis`** (D-147): PostgreSQL 18.7 and PostGIS 3.6.1 on Alpine, for amd64 and arm64. kartaCMS no longer builds or publishes `postgres-postgis`. A database created by the old image (PostGIS 3.7) can't be opened by this one: recreate the `postgres-data` volume, or keep the old image with `KARTA_POSTGRES_IMAGE`. The catalogue's keyword list shows each keyword's most common spelling.
+- **PostgreSQL + PostGIS is `imresamu/postgis`** (D-147): PostgreSQL 18.7 and PostGIS 3.6.1 on Alpine, for amd64 and arm64. kartaCMS no longer builds or publishes `postgres-postgis`. A database created by the old image (PostGIS 3.7) can't be opened by this one: recreate the `postgres-data` volume. (This entry first offered to keep the old image through `KARTA_POSTGRES_IMAGE`. It was removed from GHCR on 25 December 2026, so that works only with a copy you already have.) The catalogue's keyword list shows each keyword's most common spelling.
 
 - **The maps list moved to `/maps`**; `/` is the dashboard, reached through the logo (D-145, D-146). Bookmarks of `/` now open the dashboard.
 
