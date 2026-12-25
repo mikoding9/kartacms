@@ -27,6 +27,10 @@ export function slugFromPath(pathname: string): string | null {
   }
 }
 
+/** The draft's id in `/preview/<id>` (D-207), or null. */
+export const previewFromPath = (pathname: string): string | null =>
+  /^\/preview\/([0-9a-f-]{36})\/?$/i.exec(pathname)?.[1] ?? null;
+
 /** The `key` parameter of a fragment such as `#key=karta_…`; null when there is none. */
 export function keyFromHash(hash: string): string | null {
   const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);

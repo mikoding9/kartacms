@@ -28,6 +28,8 @@ import { createExportService } from "../exports/service.js";
 import { JobEventHub } from "../jobs/events.js";
 import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
+import { DraftEvents } from "../maps/draft-events.js";
+import { createMapDraftService } from "../maps/drafts.js";
 import { createMapService } from "../maps/service.js";
 import { parseAllowPrivate } from "../net/addresses.js";
 import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
@@ -43,6 +45,7 @@ import { pubRoutes } from "../routes/pub.js";
 import { createScheduleService } from "../schedules/service.js";
 import { createSecretBox } from "../secrets.js";
 import { createStatsService } from "../stats/service.js";
+import { createMapStyles } from "../styles/map-style.js";
 import { createStyleService } from "../styles/service.js";
 import { createTeamService } from "../teams/service.js";
 import { createTileTokenService } from "../tiles/token.js";
@@ -72,6 +75,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const queue = fakeQueue();
   const storage = fakeStorage();
   const events = new JobEventHub();
+  const draftEvents = new DraftEvents();
   const jobs = createJobService(db, queue);
   const uploads = createUploadService(db, storage, jobs, {
     maxBytes: 1024 ** 3,
@@ -142,6 +146,18 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => ["Noto Sans Regular"] }),
       maps,
+      mapDrafts: createMapDraftService(db, maps),
+      draftEvents,
+      mapStyles: createMapStyles({
+        // No basemap can be fetched here: it is left out.
+        basemapStyles: { get: async () => null } as never,
+        ogcBaseUrl: `${TEST_APP_URL}/ogc`,
+        pubBaseUrl,
+        bundledFonts: noBundledGlyphs.fonts,
+        attachments: true,
+        featureSearch: true,
+        placeSearch: false,
+      }),
       basemaps: createBasemapService(db, {
         style: { fetchJson: offline },
         // Any tile is there.
@@ -247,7 +263,19 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       },
     }),
   );
-  return { app, queue, storage, events, jobs, uploads, registry, permissions, apiKeys, tokens };
+  return {
+    app,
+    queue,
+    storage,
+    events,
+    draftEvents,
+    jobs,
+    uploads,
+    registry,
+    permissions,
+    apiKeys,
+    tokens,
+  };
 }
 
 /** An upload table with two points and its layer, as `vector_ingest` makes them (D-049, D-127). */

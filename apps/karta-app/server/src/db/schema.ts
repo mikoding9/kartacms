@@ -642,6 +642,37 @@ export const mapLayers = karta.table(
   ],
 );
 
+/**
+ * What someone has changed on a map and not saved (D-207), one per map and
+ * person. Never in the catalog: only /api reads it, for the editor and the
+ * preview. Rows nobody touched for 30 days are deleted.
+ */
+export const mapDrafts = karta.table(
+  "map_drafts",
+  {
+    // In the preview's address, /preview/<id>.
+    id: uuid("id").primaryKey().defaultRandom(),
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => maps.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // The map's revision the changes started from.
+    baseRevision: integer("base_revision").notNull(),
+    // Null: nothing is unsaved, and the preview shows the map as saved.
+    doc: jsonb("doc").$type<Record<string, unknown>>(),
+    // Bumped by every write; a write names the version it follows.
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("map_drafts_map_user_key").on(t.mapId, t.userId),
+    index("map_drafts_user_id_idx").on(t.userId),
+    index("map_drafts_updated_at_idx").on(t.updatedAt),
+  ],
+);
+
 // --- Map assets (D-063, D-064) ------------------------------------------------
 
 /** A set of SVG icons, built into one sprite sheet (1x and 2x) by the worker. */

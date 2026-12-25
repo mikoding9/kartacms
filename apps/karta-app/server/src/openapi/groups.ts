@@ -20,6 +20,7 @@ import { itemDocs } from "../routes/items.js";
 import { jobDocs } from "../routes/jobs.js";
 import { layerFieldDocs } from "../routes/layer-fields.js";
 import { layerDocs } from "../routes/layers.js";
+import { mapDraftDocs } from "../routes/map-drafts.js";
 import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
@@ -209,6 +210,7 @@ export const API_GROUP: DocGroup = {
       ...remoteDocs,
       ...styleDocs,
       ...mapDocs,
+      ...mapDraftDocs,
       ...basemapDocs,
       ...assetDocs,
       ...uploadDocs,

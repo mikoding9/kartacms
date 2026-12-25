@@ -140,27 +140,69 @@ export async function fetchMapStyle(
   token: string | undefined,
   fetchImpl: typeof fetch = fetch,
 ): Promise<StyleResult> {
+  const result = await fetchStyle(
+    mapStyleUrl(slug),
+    { credentials: "omit", headers: token ? { authorization: `Bearer ${token}` } : {} },
+    fetchImpl,
+  );
+  if (result.kind !== "refused") return result;
+  return [401, 403, 404].includes(result.status) ? { kind: "unavailable" } : failed(result.status);
+}
+
+/** What `karta:draft` says of a draft's style (D-207). */
+export interface DraftNote {
+  unsaved: boolean;
+  /** Layers of the public map that visitors don't get, by title. */
+  closed: string[];
+  /** How many layers the reader doesn't get themselves. */
+  hidden: number;
+}
+
+export function readDraftNote(style: Pick<StyleSpecification, "metadata">): DraftNote | null {
+  const note = isObject(style.metadata) ? style.metadata["karta:draft"] : null;
+  if (!isObject(note)) return null;
+  return {
+    unsaved: note.unsaved === true,
+    closed: Array.isArray(note.closed) ? note.closed.filter((t) => typeof t === "string") : [],
+    hidden: typeof note.hidden === "number" ? note.hidden : 0,
+  };
+}
+
+/** GET the style of a draft, with the session. */
+export async function fetchDraftStyle(
+  id: string,
+  fetchImpl: typeof fetch,
+): Promise<Exclude<StyleResult, { kind: "unavailable" }> | { kind: "signed-out" | "gone" }> {
+  const result = await fetchStyle(
+    `/api/map-drafts/${encodeURIComponent(id)}/style.json`,
+    { credentials: "same-origin", cache: "no-store" },
+    fetchImpl,
+  );
+  if (result.kind !== "refused") return result;
+  if (result.status === 401) return { kind: "signed-out" };
+  return result.status === 404 ? { kind: "gone" } : failed(result.status);
+}
+
+const failed = (status: number) => ({
+  kind: "failed" as const,
+  message: `The server answered with an error (${status}). Try again in a moment.`,
+});
+
+async function fetchStyle(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch,
+): Promise<Exclude<StyleResult, { kind: "unavailable" }> | { kind: "refused"; status: number }> {
   let response: Response;
   try {
-    response = await fetchImpl(mapStyleUrl(slug), {
-      credentials: "omit",
-      headers: {
-        accept: "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
+    response = await fetchImpl(url, {
+      ...init,
+      headers: { accept: "application/json", ...init.headers },
     });
   } catch {
     return { kind: "failed", message: `${APP_NAME} cannot be reached. Check your connection.` };
   }
-  if (response.status === 401 || response.status === 403 || response.status === 404) {
-    return { kind: "unavailable" };
-  }
-  if (!response.ok) {
-    return {
-      kind: "failed",
-      message: `The server answered with an error (${response.status}). Try again in a moment.`,
-    };
-  }
+  if (!response.ok) return { kind: "refused", status: response.status };
   const style = (await response.json().catch(() => null)) as StyleSpecification | null;
   if (!isObject(style) || !Array.isArray(style.layers) || !isObject(style.sources)) {
     return { kind: "failed", message: "The map's style was not understood." };

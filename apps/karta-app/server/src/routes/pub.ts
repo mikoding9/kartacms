@@ -1,20 +1,18 @@
 import { createHash } from "node:crypto";
-import { HIDE_ALL } from "@karta/job-types/map-filter";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
-import { attachmentAccess, attachmentHint, attachmentsVary } from "../attachments/access.js";
+import { attachmentsVary } from "../attachments/access.js";
 import type { PublicAttachments } from "../attachments/public.js";
 import { APP_NAME } from "../brand.js";
-import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
+import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
-import { isSearchable, SEARCH_QUERY, searchMap, searchQuery } from "../data/search.js";
+import { SEARCH_QUERY, searchMap, searchQuery } from "../data/search.js";
 import type { DataService } from "../data/service.js";
 import { errorJson } from "../errors.js";
 import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geocoder.js";
-import { groupsInUse } from "../maps/arrange.js";
 import type { CountTile } from "../metrics/requests.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
@@ -22,17 +20,17 @@ import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
 import { named, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
-import { FieldViewSchema, fieldViews, popupTitleOf } from "../registry/fields.js";
-import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
+import { FieldViewSchema } from "../registry/fields.js";
+import { startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
 import type { Storage } from "../storage/types.js";
-import { assembleStyle, ourLayerId } from "../styles/assemble.js";
+import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
-import { LegendSettingsSchema, legendOf } from "../styles/legend.js";
-import { rasterSource, rasterTilesUrl } from "../styles/raster.js";
-import { isRemote, proxyTilesUrl, remoteSource } from "../styles/remote.js";
-import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styles/types.js";
+import { LegendSettingsSchema } from "../styles/legend.js";
+import { basemapOf, createMapStyles, layerEntry } from "../styles/map-style.js";
+import { proxyTilesUrl } from "../styles/remote.js";
+import type { Basemap, BasemapStyleCache, StyledLayer } from "../styles/types.js";
 import {
   canReadLayer,
   canReadMap,
@@ -132,48 +130,6 @@ const layerNotFound = (slug: string) =>
   errorJson("layer_not_found", `No layer with slug ${slug}, or the caller cannot read it.`);
 const tileNotFound = () => errorJson("tile_not_found", "The layer has no such tile here.");
 
-/**
- * A map layer's style: the chosen one, else the layer's default, else the
- * starting style for its geometry type (a style missing from the cache, as
- * the layer preview does).
- */
-function layerSpec(
-  snapshot: CatalogSnapshot,
-  layer: CachedLayer,
-  styleId: string | null,
-): LayerStyleSpec {
-  const chosen =
-    styleId !== null
-      ? snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec
-      : undefined;
-  return chosen ?? snapshot.defaultStyles.get(layer.id) ?? startingStyleFor(layer);
-}
-
-/** A layer's entry in `karta:layers`; `legend` is that of the style drawn (D-161). */
-function layerEntry(
-  { layer, spec, visible = true, opacity = 1, filter }: StyledLayer,
-  searchable: boolean,
-  group: string | null = null,
-  attachments?: ReturnType<typeof attachmentHint>,
-): z.infer<typeof LayerEntrySchema> {
-  return {
-    layerId: layer.id,
-    slug: layer.slug,
-    title: layer.title,
-    styleLayerIds: spec.layers.map((l) => ourLayerId(layer.slug, l.id)),
-    visible,
-    opacity,
-    searchable,
-    // How the viewer's popups show its features (D-158).
-    popupTitle: popupTitleOf(layer),
-    fields: fieldViews(layer),
-    legend: legendOf(spec),
-    group,
-    ...(filter ? { filtered: true as const } : {}),
-    ...(attachments ? { attachments } : {}),
-  };
-}
-
 const basemapNotFound = (id: string) => errorJson("basemap_not_found", `No basemap with id ${id}.`);
 
 /** RFC 9110 §13.1.2: If-None-Match uses the weak comparison. */
@@ -203,47 +159,15 @@ export function pubRoutes(deps: PubDeps): Hono {
     }),
   );
 
-  /** The base document for a basemap; one that cannot be fetched is left out. */
-  async function baseStyle(basemap: Basemap | undefined): Promise<BaseStyle> {
-    if (basemap?.type === "raster_tiles") return { kind: "raster", basemap };
-    if (basemap?.type === "vector_style") {
-      const remote = await deps.basemapStyles.get(basemap.url);
-      return remote
-        ? { kind: "vector", basemap, style: remote.style, styleUrl: remote.styleUrl }
-        : { kind: "none", reason: "unavailable" };
-    }
-    return { kind: "none", reason: "not_requested" };
-  }
-
-  /**
-   * A layer's tile URL. `query` names the map the tiles are read through
-   * (D-071) and repeats credentials that came in the query string, so the map
-   * client keeps sending them; a header credential is the client's to add (D-044).
-   */
-  function tilesUrl(layer: CachedLayer, query: string): string {
-    return `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}${query}`;
-  }
-
-  /**
-   * A layer to draw: kartaCMS's tiles on /ogc, an uploaded raster's tiles
-   * (imagery on /ogc, data on /pub, D-105), or a remote layer's source,
-   * proxied through /pub or the remote address itself (D-095).
-   */
-  function styled(
-    layer: CachedLayer,
-    query: string,
-  ): Pick<StyledLayer, "layer" | "tilesUrl" | "source"> {
-    const raster = rasterTilesUrl(layer, { ogcBaseUrl: deps.ogcBaseUrl, pubBaseUrl }, query);
-    const source = raster ? rasterSource(layer, raster) : undefined;
-    if (raster && source) return { layer, tilesUrl: raster, source };
-    const url = tilesUrl(layer, query);
-    if (!isRemote(layer)) return { layer, tilesUrl: url };
-    return {
-      layer,
-      tilesUrl: url,
-      source: remoteSource(layer, proxyTilesUrl(pubBaseUrl, layer.slug, query)),
-    };
-  }
+  const mapStyles = createMapStyles({
+    basemapStyles: deps.basemapStyles,
+    ogcBaseUrl: deps.ogcBaseUrl,
+    pubBaseUrl,
+    bundledFonts: deps.glyphs.fonts,
+    attachments: deps.attachments !== undefined,
+    featureSearch: deps.search?.data !== undefined,
+    placeSearch: deps.search?.geocoder !== undefined,
+  });
 
   /** The caller, or a 401 response for a bad token or key. */
   async function caller(c: Context): Promise<TileCaller | Response> {
@@ -251,17 +175,6 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (auth.ok) return auth.caller;
     c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
     return c.json(errorJson(auth.error, AUTH_MESSAGES[auth.error]), 401);
-  }
-
-  /** What the style says of a layer's attachments, if this caller would be given them (D-186). */
-  function attachmentsOf(
-    who: TileCaller,
-    layer: CachedLayer,
-    via: CachedMap | undefined,
-    snapshot: CatalogSnapshot,
-  ) {
-    const given = deps.attachments && attachmentAccess(who, layer, via, snapshot).read;
-    return given ? attachmentHint(layer) : undefined;
   }
 
   /** The style document with a strong ETag, or 304 when the client has it. */
@@ -340,7 +253,7 @@ export function pubRoutes(deps: PubDeps): Hono {
 
     const drawn: StyledLayer = {
       // No bounds computed over every row for a caller under a row rule (D-113).
-      ...styled(
+      ...mapStyles.styled(
         metadataView(layer, access.rowFilter),
         credentialQuery(new URL(c.req.url), via?.slug),
       ),
@@ -348,14 +261,14 @@ export function pubRoutes(deps: PubDeps): Hono {
     };
     const style = assembleStyle({
       name: layer.title,
-      base: await baseStyle(basemap),
+      base: await mapStyles.base(basemap),
       layers: [drawn],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
       // As in a map's style; search goes through a map (D-134).
       metadata: {
         "karta:layers": [
           // Asked for by the layer itself, not through the map: so by that right here too.
-          layerEntry(drawn, false, null, attachmentsOf(who, layer, undefined, snapshot)),
+          layerEntry(drawn, false, null, mapStyles.attachmentsOf(who, layer, undefined, snapshot)),
         ],
       },
     });
@@ -394,73 +307,22 @@ export function pubRoutes(deps: PubDeps): Hono {
     }
 
     const requested = c.req.query("basemap");
-    const instanceDefault = snapshot.basemaps.find((b) => b.isDefault);
     let basemap: Basemap | undefined;
     if (requested === "none") basemap = undefined;
     else if (requested) {
       basemap = snapshot.basemaps.find((b) => b.id === requested);
       if (!basemap) return c.json(basemapNotFound(requested), 422);
-    } else if (!map.noBasemap) {
-      // A chosen basemap deleted since the snapshot falls back as the FK will.
-      basemap =
-        (map.basemapId ? snapshot.basemaps.find((b) => b.id === map.basemapId) : undefined) ??
-        instanceDefault;
-    }
+    } else basemap = basemapOf(map, snapshot);
 
-    const query = credentialQuery(new URL(c.req.url), map.slug);
-    const layers: (StyledLayer & {
-      groupId: string | null;
-      searchable: boolean;
-      attachments: ReturnType<typeof attachmentHint>;
-    })[] = [];
-    const featureSearch = deps.search?.data !== undefined;
-    for (const ml of map.layers) {
-      const layer = snapshot.layersById.get(ml.layerId);
-      // Not served (gone) or not readable by this caller: left out. Raster
-      // and remote layers are drawn like the others, in the map's order (D-095).
-      const access = layer ? layerAccess(who, layer, map, snapshot) : undefined;
-      if (!layer || !access?.read) continue;
-      layers.push({
-        // No bounds, nor a fitted view, from every row for a caller under a row rule (D-113).
-        ...styled(metadataView(layer, access.rowFilter), query),
-        spec: layerSpec(snapshot, layer, ml.styleId),
-        visible: ml.visible,
-        opacity: ml.opacity,
-        // One that no longer fits the layer shows none of it (D-175).
-        filter: ml.filter === "invalid" ? HIDE_ALL : ml.filter?.expression,
-        groupId: ml.groupId ?? null,
-        searchable: featureSearch && isSearchable(layer) && ml.filter !== "invalid",
-        attachments: ml.filter === "invalid" ? undefined : attachmentsOf(who, layer, map, snapshot),
-      });
-    }
-
-    const style = assembleStyle({
-      name: map.title,
-      base: await baseStyle(basemap),
-      layers,
-      assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
-      view: map.view,
-      metadata: {
-        "karta:map": map.id,
-        "karta:mapSlug": map.slug,
-        "karta:description": map.description,
-        "karta:visibility": map.visibility,
-        // What the viewer's search box offers (D-134, D-135).
-        "karta:search": {
-          features: layers.some((l) => l.searchable),
-          places: deps.search?.geocoder !== undefined,
-        },
-        // For a viewer's layer switcher: which style layers make up each map layer.
-        "karta:layers": layers.map((l) => layerEntry(l, l.searchable, l.groupId, l.attachments)),
-        // Only those with a layer this caller gets (D-174).
-        "karta:groups": groupsInUse(
-          map.groups ?? [],
-          layers.map((l) => ({ layerId: l.layer.id, groupId: l.groupId })),
-        ),
-      },
+    const { style, layers } = await mapStyles.map({
+      who,
+      map,
+      snapshot,
+      basemap,
+      query: credentialQuery(new URL(c.req.url), map.slug),
     });
     // Then the same for everyone who may read it (D-071, D-170).
-    const varies = layers.some((l) => attachmentsVary(l.layer));
+    const varies = layers.some((l) => attachmentsVary(l));
     if (!varies && isPublicMapRead(map, snapshot.layersById))
       c.header("Cache-Control", "public, no-cache");
     else {
@@ -869,7 +731,7 @@ const styleMetadataFields = {
   }),
 };
 
-const LayerEntrySchema = named(
+export const LayerEntrySchema = named(
   "StyledLayer",
   "One layer of an assembled style, for a layer switcher, popups and the legend.",
   z.strictObject({

@@ -180,6 +180,18 @@ const EXPECTED: Record<string, string> = {
     "admin_required admin_required admin_required map_not_found admin_required 2xx",
   setMapVisibility: "admin_required admin_required admin_required map_not_found admin_required 2xx",
 
+  // Drafts (D-207): for whoever may edit the map. The draft asked for is the admin's.
+  getMapDraft:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  putMapDraft:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  getMapDraftStyle:
+    "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
+  streamMapDraft:
+    "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
+  sendMapDraftCamera:
+    "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
+
   // Uploads of Planners, started by someone else, and a job of a managed layer.
   createEmptyLayer: "ability_required ability_required 2xx not_in_team 2xx 2xx",
   getUploadSettings: "ability_required ability_required 2xx 2xx 2xx 2xx",
@@ -306,11 +318,13 @@ const STATUS: Record<string, number> = {
   export_not_allowed: 403,
   make_public_required: 403,
   manage_required: 403,
+  map_not_editable: 403,
   not_in_team: 403,
   not_your_upload: 403,
   write_required: 403,
   api_key_not_found: 404,
   cog_not_found: 404,
+  draft_not_found: 404,
   export_not_found: 404,
   job_not_found: 404,
   layer_not_found: 404,
@@ -735,6 +749,13 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       }
       case "maps":
         return route.path.includes(":id") ? { id: await newMap(person), teamId: readers.id } : {};
+      case "map-drafts":
+        return {
+          id: await idOf(
+            "insert into karta.map_drafts (map_id, user_id, base_revision) values ($1, $2, 1)",
+            [await newMap(person), people.admin],
+          ),
+        };
       case "uploads": {
         const status = ["signUploadParts", "completeUpload", "abortUpload"].includes(
           route.operationId,
@@ -875,6 +896,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       },
       updateMap: { title: "Patched" },
       duplicateMap: {},
+      putMapDraft: { version: null, baseRevision: 1, doc: null },
+      sendMapDraftCamera: { view: { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 } },
       shareMapWithTeam: {},
       setMapVisibility: { visibility: own ? "public" : "private" },
       createUpload: {
@@ -967,7 +990,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         ? { body: "json" in sent ? JSON.stringify(sent.json) : "form" in sent ? sent.form : PNG }
         : {}),
     });
-    if (route.operationId === "streamEvents" && res.status < 400) {
+    if (["streamEvents", "streamMapDraft"].includes(route.operationId) && res.status < 400) {
       // Never ends by itself; what it sends has its own test below.
       await res.body?.cancel();
       controller.abort();

@@ -1,0 +1,235 @@
+/**
+ * The assembled style of a map, for everyone who draws one on the server: /pub
+ * for visitors, and /api for the preview of a draft (D-207). There is one, so
+ * that a draft looks as the map will once it is saved.
+ */
+import { HIDE_ALL } from "@karta/job-types/map-filter";
+import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
+import type { z } from "zod";
+import { attachmentAccess, attachmentHint } from "../attachments/access.js";
+import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
+import { isSearchable } from "../data/search.js";
+import { groupsInUse } from "../maps/arrange.js";
+import { metadataView } from "../ogc/tileset.js";
+import { fieldViews, popupTitleOf } from "../registry/fields.js";
+import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
+import type { LayerEntrySchema } from "../routes/pub.js";
+import { layerAccess, mapHasLayer } from "../tiles/access.js";
+import type { TileCaller } from "../tiles/types.js";
+import { assembleStyle, ourLayerId } from "./assemble.js";
+import { styleAssets } from "./assets.js";
+import { legendOf } from "./legend.js";
+import { rasterSource, rasterTilesUrl } from "./raster.js";
+import { isRemote, proxyTilesUrl, remoteSource } from "./remote.js";
+import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "./types.js";
+
+export interface MapStyleDeps {
+  basemapStyles: BasemapStyleCache;
+  /** Public URL of /ogc, where the tiles are. */
+  ogcBaseUrl: string;
+  /** Public URL of /pub, without a trailing slash. */
+  pubBaseUrl: string;
+  bundledFonts: readonly string[];
+  /** Features may have photos and PDFs (D-186). */
+  attachments: boolean;
+  /** Whether the viewer's search finds features (D-134) and places (D-135). */
+  featureSearch: boolean;
+  placeSearch: boolean;
+}
+
+export interface MapStyleInput {
+  who: TileCaller;
+  /** The map as it is to be drawn. */
+  map: CachedMap;
+  /**
+   * The saved map, when `map` is a draft of it: what the caller may read is
+   * decided by this one, and searches and photos go through it.
+   */
+  saved?: CachedMap | undefined;
+  snapshot: CatalogSnapshot;
+  basemap: Basemap | undefined;
+  /** What every tile URL carries: the map's slug, and credentials from the query string. */
+  query: string;
+}
+
+/**
+ * A map layer's style: the chosen one, else the layer's default, else the
+ * starting style for its geometry type (a style missing from the cache, as
+ * the layer preview does).
+ */
+function layerSpec(
+  snapshot: CatalogSnapshot,
+  layer: CachedLayer,
+  styleId: string | null,
+): LayerStyleSpec {
+  const chosen =
+    styleId !== null
+      ? snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec
+      : undefined;
+  return chosen ?? snapshot.defaultStyles.get(layer.id) ?? startingStyleFor(layer);
+}
+
+/** A layer's entry in `karta:layers`; `legend` is that of the style drawn (D-161). */
+export function layerEntry(
+  { layer, spec, visible = true, opacity = 1, filter }: StyledLayer,
+  searchable: boolean,
+  group: string | null = null,
+  attachments?: ReturnType<typeof attachmentHint>,
+): z.infer<typeof LayerEntrySchema> {
+  return {
+    layerId: layer.id,
+    slug: layer.slug,
+    title: layer.title,
+    styleLayerIds: spec.layers.map((l) => ourLayerId(layer.slug, l.id)),
+    visible,
+    opacity,
+    searchable,
+    // How the viewer's popups show its features (D-158).
+    popupTitle: popupTitleOf(layer),
+    fields: fieldViews(layer),
+    legend: legendOf(spec),
+    group,
+    ...(filter ? { filtered: true as const } : {}),
+    ...(attachments ? { attachments } : {}),
+  };
+}
+
+/** The map's own basemap; one deleted since falls back as the foreign key will. */
+export function basemapOf(
+  map: Pick<CachedMap, "basemapId" | "noBasemap">,
+  snapshot: Pick<CatalogSnapshot, "basemaps">,
+): Basemap | undefined {
+  if (map.noBasemap) return undefined;
+  return (
+    (map.basemapId ? snapshot.basemaps.find((b) => b.id === map.basemapId) : undefined) ??
+    snapshot.basemaps.find((b) => b.isDefault)
+  );
+}
+
+export type MapStyles = ReturnType<typeof createMapStyles>;
+
+export function createMapStyles(deps: MapStyleDeps) {
+  const { pubBaseUrl } = deps;
+
+  /** The base document for a basemap; one that cannot be fetched is left out. */
+  async function baseStyle(basemap: Basemap | undefined): Promise<BaseStyle> {
+    if (basemap?.type === "raster_tiles") return { kind: "raster", basemap };
+    if (basemap?.type === "vector_style") {
+      const remote = await deps.basemapStyles.get(basemap.url);
+      return remote
+        ? { kind: "vector", basemap, style: remote.style, styleUrl: remote.styleUrl }
+        : { kind: "none", reason: "unavailable" };
+    }
+    return { kind: "none", reason: "not_requested" };
+  }
+
+  /**
+   * A layer's tile URL. `query` names the map the tiles are read through
+   * (D-071) and repeats credentials that came in the query string, so the map
+   * client keeps sending them; a header credential is the client's to add (D-044).
+   */
+  function tilesUrl(layer: CachedLayer, query: string): string {
+    return `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}${query}`;
+  }
+
+  /**
+   * A layer to draw: kartaCMS's tiles on /ogc, an uploaded raster's tiles
+   * (imagery on /ogc, data on /pub, D-105), or a remote layer's source,
+   * proxied through /pub or the remote address itself (D-095).
+   */
+  function styled(
+    layer: CachedLayer,
+    query: string,
+  ): Pick<StyledLayer, "layer" | "tilesUrl" | "source"> {
+    const raster = rasterTilesUrl(layer, { ogcBaseUrl: deps.ogcBaseUrl, pubBaseUrl }, query);
+    const source = raster ? rasterSource(layer, raster) : undefined;
+    if (raster && source) return { layer, tilesUrl: raster, source };
+    const url = tilesUrl(layer, query);
+    if (!isRemote(layer)) return { layer, tilesUrl: url };
+    return {
+      layer,
+      tilesUrl: url,
+      source: remoteSource(layer, proxyTilesUrl(pubBaseUrl, layer.slug, query)),
+    };
+  }
+
+  /** What the style says of a layer's attachments, if this caller would be given them (D-186). */
+  function attachmentsOf(
+    who: TileCaller,
+    layer: CachedLayer,
+    via: CachedMap | undefined,
+    snapshot: CatalogSnapshot,
+  ) {
+    const given = deps.attachments && attachmentAccess(who, layer, via, snapshot).read;
+    return given ? attachmentHint(layer) : undefined;
+  }
+
+  /** The style of a map with the layers this caller reads, and those layers. */
+  async function map({
+    who,
+    map,
+    saved = map,
+    snapshot,
+    basemap,
+    query,
+  }: MapStyleInput): Promise<{ style: StyleSpecification; layers: CachedLayer[] }> {
+    const layers: (StyledLayer & {
+      groupId: string | null;
+      searchable: boolean;
+      attachments: ReturnType<typeof attachmentHint>;
+    })[] = [];
+    for (const ml of map.layers) {
+      const layer = snapshot.layersById.get(ml.layerId);
+      // Not served (gone) or not readable by this caller: left out. Raster
+      // and remote layers are drawn like the others, in the map's order (D-095).
+      const access = layer ? layerAccess(who, layer, saved, snapshot) : undefined;
+      if (!layer || !access?.read) continue;
+      // A layer that only the draft has can't be searched through the map yet.
+      const known = mapHasLayer(saved, layer.id);
+      layers.push({
+        // No bounds, nor a fitted view, from every row for a caller under a row rule (D-113).
+        ...styled(metadataView(layer, access.rowFilter), query),
+        spec: layerSpec(snapshot, layer, ml.styleId),
+        visible: ml.visible,
+        opacity: ml.opacity,
+        // One that no longer fits the layer shows none of it (D-175).
+        filter: ml.filter === "invalid" ? HIDE_ALL : ml.filter?.expression,
+        groupId: ml.groupId ?? null,
+        searchable: deps.featureSearch && known && isSearchable(layer) && ml.filter !== "invalid",
+        attachments:
+          !known || ml.filter === "invalid"
+            ? undefined
+            : attachmentsOf(who, layer, saved, snapshot),
+      });
+    }
+
+    const style = assembleStyle({
+      name: map.title,
+      base: await baseStyle(basemap),
+      layers,
+      assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.bundledFonts }),
+      view: map.view,
+      metadata: {
+        "karta:map": map.id,
+        "karta:mapSlug": saved.slug,
+        "karta:description": map.description,
+        "karta:visibility": map.visibility,
+        // What the viewer's search box offers (D-134, D-135).
+        "karta:search": {
+          features: layers.some((l) => l.searchable),
+          places: deps.placeSearch,
+        },
+        // For a viewer's layer switcher: which style layers make up each map layer.
+        "karta:layers": layers.map((l) => layerEntry(l, l.searchable, l.groupId, l.attachments)),
+        // Only those with a layer this caller gets (D-174).
+        "karta:groups": groupsInUse(
+          map.groups ?? [],
+          layers.map((l) => ({ layerId: l.layer.id, groupId: l.groupId })),
+        ),
+      },
+    });
+    return { style, layers: layers.map((l) => l.layer) };
+  }
+
+  return { base: baseStyle, styled, attachmentsOf, map };
+}

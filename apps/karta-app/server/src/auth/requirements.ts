@@ -164,6 +164,13 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PATCH", "/maps/:id", user, "write"],
   ["DELETE", "/maps/:id", user, "write"],
   ["POST", "/maps/:id/duplicate", user, "write"],
+  // Drafts and their preview (D-207): for whoever may edit the map, which the service
+  // checks. Not for API keys: a draft belongs to someone sitting at the editor.
+  ["GET", "/maps/:id/draft", user],
+  ["PUT", "/maps/:id/draft", user],
+  ["GET", "/map-drafts/:id/style.json", user],
+  ["GET", "/map-drafts/:id/events", user],
+  ["POST", "/map-drafts/:id/camera", user],
   ["GET", "/maps/:id/teams", user],
   ["PUT", "/maps/:id/teams/:teamId", user],
   ["DELETE", "/maps/:id/teams/:teamId", user],

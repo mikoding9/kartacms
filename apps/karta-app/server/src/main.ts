@@ -38,6 +38,8 @@ import { createApiKeyService } from "./keys/service.js";
 import { createKeyUsage } from "./keys/usage.js";
 import { createMailer } from "./mail/mailer.js";
 import { advisoryLock, CLEANUP_LOCK_KEY, startMaintenance } from "./maintenance.js";
+import { DRAFTS_CHANNEL, DraftEvents } from "./maps/draft-events.js";
+import { createMapDraftService } from "./maps/drafts.js";
 import { createMapService } from "./maps/service.js";
 import { createMetrics } from "./metrics/metrics.js";
 import { clientAddress } from "./net/client-address.js";
@@ -57,6 +59,7 @@ import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
+import { createMapStyles } from "./styles/map-style.js";
 import { createStyleService } from "./styles/service.js";
 import { createTeamService } from "./teams/service.js";
 import { createTileService } from "./tiles/cached.js";
@@ -133,8 +136,13 @@ async function main(): Promise<void> {
 
   // Job changes: for the panel's event stream (D-145), and for the background work,
   // which goes on when a schedule's job has ended.
+  // The same connection hears of changes to map drafts, for their previews (D-207).
+  const stopping = new AbortController();
+  const draftEvents = new DraftEvents(stopping.signal);
   const jobEvents = new JobEventHub({
     listenUrl: role.api || role.background ? config.listenDatabaseUrl : undefined,
+    also: { [DRAFTS_CHANNEL]: (payload) => draftEvents.receive(payload) },
+    onReconnect: () => draftEvents.missed(),
     log,
   });
   await jobEvents.start();
@@ -194,7 +202,14 @@ async function main(): Promise<void> {
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
+  const mapDrafts = createMapDraftService(db, maps);
   const teams = createTeamService(db);
+  // Remote basemap styles, fetched through the outbound guard (rule 13).
+  const basemapStyles = createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
+    ttlMs: 10 * 60_000,
+    staleTtlMs: 24 * 60 * 60_000,
+    log,
+  });
   // Email (D-120): off unless both mail settings are set. The URL is logged without its password.
   const mailer = createMailer(config.mail);
   if (role.api) {
@@ -260,6 +275,18 @@ async function main(): Promise<void> {
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
+      mapDrafts,
+      draftEvents,
+      // As /pub builds them for visitors.
+      mapStyles: createMapStyles({
+        basemapStyles,
+        ogcBaseUrl: `${config.publicAppUrl}/ogc`,
+        pubBaseUrl,
+        bundledFonts: glyphs.fonts,
+        attachments: true,
+        featureSearch: true,
+        placeSearch: config.geocoderUrl !== undefined,
+      }),
       apiKeys: createApiKeyService(db, undefined, keyUsage.used),
       users: createUserService(db, {
         publicAppUrl: config.publicAppUrl,
@@ -345,12 +372,7 @@ async function main(): Promise<void> {
       catalog,
       tokens,
       countTile: metrics?.countTile,
-      // Remote basemap styles, fetched through the outbound guard (rule 13).
-      basemapStyles: createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
-        ttlMs: 10 * 60_000,
-        staleTtlMs: 24 * 60 * 60_000,
-        log,
-      }),
+      basemapStyles,
       ogcBaseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       glyphs,
@@ -446,7 +468,7 @@ async function main(): Promise<void> {
   const cleanup = role.background
     ? startMaintenance({
         lock: advisoryLock(config.listenDatabaseUrl, CLEANUP_LOCK_KEY),
-        tasks: uploadCleanup(uploads),
+        tasks: { ...uploadCleanup(uploads), "old map drafts": () => mapDrafts.deleteOld() },
         log,
       })
     : undefined;
@@ -467,7 +489,10 @@ async function main(): Promise<void> {
       server: server as Server,
       stops: {
         // Ends the event streams, which would keep the server open.
-        "job events": () => jobEvents.stop(),
+        "job events": () => {
+          stopping.abort();
+          return jobEvents.stop();
+        },
         catalog: () => catalog.stop(),
         maintenance: () => maintenance?.stop(),
         "clean-up": () => cleanup?.stop(),

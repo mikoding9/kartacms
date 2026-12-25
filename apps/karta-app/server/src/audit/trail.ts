@@ -65,6 +65,9 @@ const NOT_CHANGES = new Set([
   "POST /api/layers/:id/exports/estimate",
   "POST /api/basemaps/check",
   "POST /api/remote/probe",
+  // Visitors see nothing of a draft until it is saved, and that is recorded (D-207).
+  "PUT /api/maps/:id/draft",
+  "POST /api/map-drafts/:id/camera",
   // Changes nothing until the setting names the picture, and that is recorded.
   "POST /api/settings/catalogue/images/logo",
   "POST /api/settings/catalogue/images/hero",

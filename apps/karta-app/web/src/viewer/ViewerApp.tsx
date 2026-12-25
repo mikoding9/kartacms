@@ -293,13 +293,18 @@ export function NotAvailable() {
   );
 }
 
-function ViewerMap({
+/**
+ * The page itself: the map and all that lies over it. Another `style` is taken
+ * over in place, where the visitor is on the map (the preview, D-207).
+ */
+export function ViewerMap({
   style,
   meta,
   embed,
   fetchImpl,
   getToken,
   refreshToken,
+  onMap,
 }: {
   style: StyleSpecification;
   meta: ViewerMeta;
@@ -308,15 +313,32 @@ function ViewerMap({
   getToken: () => string | undefined;
   /** Set for a key-shared link; undefined for a public map. */
   refreshToken: (() => Promise<string> | undefined) | undefined;
+  /** Gets the map, and null when it goes. Must be stable. */
+  onMap?: ((map: MapLibreMap | null) => void) | undefined;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const [styleReady, setStyleReady] = useState(false);
+  /** How many styles have loaded: 0 until the first. */
+  const [styleLoads, setStyleLoads] = useState(0);
+  const styleReady = styleLoads > 0;
   const [webglFailed, setWebglFailed] = useState(false);
   const [visible, setVisible] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(meta.layers.map((layer) => [layer.layerId, layer.visible])),
   );
+  // A layer that is new, or that the draft now shows or hides, starts as the draft says.
+  const [seenLayers, setSeenLayers] = useState(meta.layers);
+  if (seenLayers !== meta.layers) {
+    setSeenLayers(meta.layers);
+    const before = new Map(seenLayers.map((layer) => [layer.layerId, layer.visible]));
+    const changed = meta.layers.filter((l) => before.get(l.layerId) !== l.visible);
+    if (changed.length > 0) {
+      setVisible((now) => ({
+        ...now,
+        ...Object.fromEntries(changed.map((l) => [l.layerId, l.visible])),
+      }));
+    }
+  }
   const fit = useMemo(() => fitTarget(style), [style]);
   const legends = useMemo(
     () => new Map(meta.layers.map((layer) => [layer.layerId, layerLegend(style, layer)])),
@@ -343,6 +365,8 @@ function ViewerMap({
   // Read by the map's handlers, which are bound once.
   const latest = useRef({ meta, getToken, refreshToken });
   latest.current = { meta, getToken, refreshToken };
+  const [firstStyle] = useState(style);
+  const drawnStyle = useRef(style);
 
   // Counts what was picked, a click or a hit: a hit whose answer comes late opens nothing.
   const picked = useRef(0);
@@ -386,7 +410,7 @@ function ViewerMap({
     try {
       map = new MapLibreMap({
         container,
-        style,
+        style: firstStyle,
         transformRequest: createTransformRequest(() => latest.current.getToken()),
         attributionControl: false,
       });
@@ -397,20 +421,25 @@ function ViewerMap({
     let disposed = false;
     let lastTileRefresh = 0;
     mapRef.current = map;
+    drawnStyle.current = firstStyle;
     setDrawnMap(map);
+    onMap?.(map);
     map.addControl(new NavigationControl(), "top-right");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
     map.on("style.load", () => {
       if (disposed) return;
-      map.addSource(MEASURE_SOURCE, {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
-      for (const layer of MEASURE_LAYERS) {
-        map.addLayer(layer as unknown as Parameters<MapLibreMap["addLayer"]>[0]);
+      // A style taken over later brings them along.
+      if (!map.getSource(MEASURE_SOURCE)) {
+        map.addSource(MEASURE_SOURCE, {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        for (const layer of MEASURE_LAYERS) {
+          map.addLayer(layer as unknown as Parameters<MapLibreMap["addLayer"]>[0]);
+        }
       }
-      setStyleReady(true);
+      setStyleLoads((count) => count + 1);
     });
 
     map.on("click", (event: MapMouseEvent) => {
@@ -497,9 +526,34 @@ function ViewerMap({
       disposed = true;
       mapRef.current = null;
       setDrawnMap(null);
+      onMap?.(null);
       map.remove();
     };
-  }, [style, drawMeasure]);
+  }, [firstStyle, drawMeasure, onMap]);
+
+  // Another style: only what differs is changed, and the measurement stays.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || drawnStyle.current === style) return;
+    drawnStyle.current = style;
+    popupRef.current?.remove();
+    popupRef.current = null;
+    map.setStyle(style, {
+      diff: true,
+      transformStyle: (previous, next) => {
+        const measure = previous?.sources[MEASURE_SOURCE];
+        if (!previous || !measure) return next;
+        return {
+          ...next,
+          sources: { ...next.sources, [MEASURE_SOURCE]: measure },
+          layers: [
+            ...next.layers,
+            ...previous.layers.filter((item) => "source" in item && item.source === MEASURE_SOURCE),
+          ],
+        };
+      },
+    });
+  }, [style]);
 
   // Measuring: a crosshair, Enter finishes, Escape clears; leaving the mode clears.
   useEffect(() => {
@@ -598,7 +652,7 @@ function ViewerMap({
   // The switcher's state, applied whenever it changes and once the style is in.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReady) return;
+    if (!map || styleLoads === 0) return;
     // A style layer its style leaves out stays out, as in the legend.
     const off = new Set(
       style.layers.filter((item) => item.layout?.visibility === "none").map((item) => item.id),
@@ -609,7 +663,7 @@ function ViewerMap({
         if (map.getLayer(change.id)) map.setLayoutProperty(change.id, "visibility", change.value);
       }
     }
-  }, [visible, styleReady, meta.layers, style]);
+  }, [visible, styleLoads, meta.layers, style]);
 
   const fitMap = () => {
     const map = mapRef.current;

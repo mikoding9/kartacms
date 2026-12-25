@@ -319,6 +319,19 @@ export function canEditMapWithoutClosed(
   );
 }
 
+/** Whether the actor may work on the map in the editor, with a draft of their own (D-207). */
+export function mayWorkOn(map: MapJson, actor: Pick<MapActor, "id" | "isAdmin">): boolean {
+  const state = {
+    ownerId: map.owner?.id ?? null,
+    visibility: map.visibility,
+    activeKeyCount: map.activeKeyCount,
+    adminShared: map.teams.some((t) => t.grants),
+    publishable: map.publishable,
+    publishableWithoutClosed: map.publishableWithoutClosed,
+  };
+  return canEditMap(state, actor) || canEditMapWithoutClosed(state, actor);
+}
+
 /** Of the given layers, those the team cannot read (D-133). */
 export type TeamUnreadable = (teamId: string, layerIds: readonly string[]) => Promise<string[]>;
 

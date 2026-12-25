@@ -16,6 +16,8 @@ const looksLikeFile = (path: string) => /\.[^/]+$/.test(path);
 
 /** The shared map viewer's routes (D-073): `/m/<slug>`. */
 const VIEWER_PREFIX = "/m/";
+/** The preview of a draft (D-207): the same page, for those who may edit the map. */
+const PREVIEW_PREFIX = "/preview/";
 /** The public catalogue's pages (D-122), part of the viewer page too. */
 const EXPLORE = "/explore";
 
@@ -65,6 +67,8 @@ export function mountSpa(
   // Worked out once, from the files as built: the head tags added later hold no script.
   const adminPage = adminHeaders(indexHtml);
   const viewerPage = viewerHeaders(viewerHtml ?? "");
+  // It reads with a session, so it is not for frames.
+  const previewPage = adminHeaders(viewerHtml ?? "");
   app.use(
     "*",
     serveStatic({
@@ -90,6 +94,14 @@ export function mountSpa(
   app.get(`${EXPLORE}/*`, (c) => {
     if (looksLikeFile(c.req.path)) return c.text("Not found", 404);
     return viewer(c, 200);
+  });
+  app.get(`${PREVIEW_PREFIX}*`, (c) => {
+    if (looksLikeFile(c.req.path)) return c.text("Not found", 404);
+    if (viewerHtml === undefined) return c.text("The map viewer is not built here.", 404);
+    c.header("Cache-Control", REVALIDATE);
+    c.header("X-Robots-Tag", "noindex");
+    setHeaders(c, previewPage);
+    return c.html(viewerHtml);
   });
   app.get("*", (c) => {
     if (looksLikeFile(c.req.path)) return c.text("Not found", 404);

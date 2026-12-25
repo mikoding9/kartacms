@@ -195,9 +195,11 @@ export function Alert({
 
 export function Badge({
   tone = "gray",
+  title,
   children,
 }: {
   tone?: "gray" | "blue" | "green" | "amber" | "red";
+  title?: string | undefined;
   children: ReactNode;
 }) {
   const tones = {
@@ -209,6 +211,7 @@ export function Badge({
   };
   return (
     <span
+      title={title}
       className={cx(
         "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium",
         tones[tone],
