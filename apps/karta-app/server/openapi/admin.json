@@ -513,6 +513,26 @@
             }
           },
           {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only events at or after this time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only events before this time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -3026,7 +3046,7 @@
                             "description": "The user who started it; null for the system."
                           },
                           "subject": {
-                            "description": "What the job is about: the title of its layer, or else the name of its file. Null when it has neither any more, or the caller may not see them.",
+                            "description": "What the job is about: the title of its layer, the name of its file, or of the font or icon set it builds. Null when it has none any more, or the caller may not see them.",
                             "type": [
                               "string",
                               "null"
@@ -22157,6 +22177,18 @@
                 "type": "null"
               }
             ]
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last used, up to 10 minutes behind; null if it never was."
           }
         },
         "required": [
@@ -22171,7 +22203,8 @@
           "status",
           "createdAt",
           "expiresAt",
-          "revokedAt"
+          "revokedAt",
+          "lastUsedAt"
         ],
         "description": "An API key. The secret is shown once, when the key is made, and never again."
       },

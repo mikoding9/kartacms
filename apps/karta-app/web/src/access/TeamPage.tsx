@@ -4,7 +4,7 @@
  * here; permissions are set on each layer, shares on each map.
  */
 import { useState } from "react";
-import { LuPencil, LuTrash2 } from "react-icons/lu";
+import { LuCheck, LuPencil, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import {
@@ -221,56 +221,72 @@ function MembersCard({ team }: { team: TeamDetail }) {
       {team.members.length === 0 ? (
         <p className="text-sm text-neutral-600">No members yet.</p>
       ) : (
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Members</caption>
-          <thead className={HEAD}>
-            <tr>
-              <th scope="col" className="py-2 pr-3 font-medium">
-                Name
-              </th>
-              <th scope="col" className="py-2 pr-3 font-medium">
-                Email
-              </th>
-              <th scope="col" className="py-2 pr-3 font-medium">
-                Role
-              </th>
-              <th scope="col" className="py-2 font-medium">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100">
-            {team.members.map((member) => (
-              <tr key={member.id} aria-label={member.name}>
-                <td className="py-2 pr-3 font-medium text-neutral-900">
-                  {member.name}
-                  {member.status === "disabled" && (
-                    <span className="ml-2">
-                      <Badge tone="red">Disabled</Badge>
-                    </span>
-                  )}
-                </td>
-                <td className="py-2 pr-3 text-neutral-700">{member.email}</td>
-                <td className="py-2 pr-3">
-                  <RoleBadge role={member.role} />
-                </td>
-                <td className="py-2 text-right">
-                  <Button
-                    variant="ghost"
-                    aria-label={`Remove ${member.name}`}
-                    busy={removing === member.id}
-                    disabled={removing !== null}
-                    onClick={() => void remove(member)}
-                  >
-                    Remove
-                  </Button>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Members</caption>
+            <thead className={HEAD}>
+              <tr>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Name
+                </th>
+                <th scope="col" className="hidden py-2 pr-3 font-medium sm:table-cell">
+                  Email
+                </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Role
+                </th>
+                <th scope="col" className="py-2 font-medium">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {team.members.map((member) => (
+                <tr key={member.id} aria-label={member.name}>
+                  <td className="py-2 pr-3 font-medium text-neutral-900">
+                    {member.name}
+                    {member.status === "disabled" && (
+                      <span className="ml-2">
+                        <Badge tone="red">Disabled</Badge>
+                      </span>
+                    )}
+                    <span className="block text-xs font-normal [overflow-wrap:anywhere] text-neutral-600 sm:hidden">
+                      {member.email}
+                    </span>
+                  </td>
+                  <td className="hidden py-2 pr-3 text-neutral-700 sm:table-cell">
+                    {member.email}
+                  </td>
+                  <td className="py-2 pr-3">
+                    <RoleBadge role={member.role} />
+                  </td>
+                  <td className="py-2 text-right">
+                    <Button
+                      variant="ghost"
+                      aria-label={`Remove ${member.name}`}
+                      busy={removing === member.id}
+                      disabled={removing !== null}
+                      onClick={() => void remove(member)}
+                    >
+                      Remove
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Card>
+  );
+}
+
+/** A check mark where it is allowed, and nothing where not, so a column reads at a glance. */
+function Allowed({ yes }: { yes: boolean }) {
+  return yes ? (
+    <LuCheck role="img" aria-label="Yes" className="size-4 text-green-700" />
+  ) : (
+    <span className="sr-only">No</span>
   );
 }
 
@@ -292,47 +308,55 @@ function LayersCard({
       ) : permissions.length === 0 ? (
         <p className="text-sm text-neutral-600">No layers yet.</p>
       ) : (
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Layer permissions</caption>
-          <thead className={HEAD}>
-            <tr>
-              {["Layer", "Reads", "Exports", "Edits", "Manages"].map((name) => (
-                <th key={name} scope="col" className="py-2 pr-3 font-medium">
-                  {name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100">
-            {permissions.map((permission) => (
-              <tr key={permission.id} aria-label={permission.layerTitle}>
-                <td className="py-2 pr-3">
-                  <Link href={`/layers/${permission.layerId}/permissions`} className={TITLE_LINK}>
-                    {permission.layerTitle}
-                  </Link>
-                </td>
-                <td className="py-2 pr-3 text-neutral-700">
-                  {permission.rowFilter ? (
-                    <>
-                      Rows where {permission.rowFilterText}
-                      {permission.ruleFits === false && (
-                        <>
-                          {" "}
-                          <RuleMisfitBadge />
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    "The whole layer"
-                  )}
-                </td>
-                <td className="py-2 pr-3 text-neutral-700">{permission.export ? "Yes" : "No"}</td>
-                <td className="py-2 pr-3 text-neutral-700">{permission.write ? "Yes" : "No"}</td>
-                <td className="py-2 pr-3 text-neutral-700">{permission.manage ? "Yes" : "No"}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Layer permissions</caption>
+            <thead className={HEAD}>
+              <tr>
+                {["Layer", "Reads", "Exports", "Edits", "Manages"].map((name) => (
+                  <th key={name} scope="col" className="py-2 pr-3 font-medium">
+                    {name}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {permissions.map((permission) => (
+                <tr key={permission.id} aria-label={permission.layerTitle}>
+                  <td className="py-2 pr-3">
+                    <Link href={`/layers/${permission.layerId}/permissions`} className={TITLE_LINK}>
+                      {permission.layerTitle}
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-3 text-neutral-700">
+                    {permission.rowFilter ? (
+                      <>
+                        Rows where {permission.rowFilterText}
+                        {permission.ruleFits === false && (
+                          <>
+                            {" "}
+                            <RuleMisfitBadge />
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      "The whole layer"
+                    )}
+                  </td>
+                  <td className="py-2 pr-3">
+                    <Allowed yes={permission.export === true} />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <Allowed yes={permission.write === true} />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <Allowed yes={permission.manage === true} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Card>
   );

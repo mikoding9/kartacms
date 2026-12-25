@@ -34,6 +34,8 @@ const ADMIN_STATS: Stats = {
   jobs: { running: 1, failed24h: 1 },
 };
 
+const YESTERDAY = new Date(Date.now() - 86_400_000).toISOString();
+
 function job(overrides: Partial<Job> = {}): Job {
   return {
     id: "j1",
@@ -45,9 +47,9 @@ function job(overrides: Partial<Job> = {}): Job {
     result: null,
     error: "The file has no layers.",
     attempts: 1,
-    createdAt: "2026-12-22T10:00:00Z",
+    createdAt: YESTERDAY,
     startedAt: null,
-    finishedAt: "2026-12-22T10:01:00Z",
+    finishedAt: YESTERDAY,
     createdBy: null,
     ...overrides,
   } as Job;
@@ -147,6 +149,27 @@ describe("DashboardPage (D-145)", () => {
       "/maps/m1",
     );
     expect(screen.queryByRole("region", { name: "My exports" })).toBeNull();
+  });
+
+  it("leaves out failures of over a week ago, and the running jobs when there are none (D-198)", async () => {
+    current.user = ADMIN;
+    const old = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    stubFetch(
+      adminRoutes({
+        "GET /api/jobs": ({ url }) => ({
+          body: {
+            jobs: url.includes("status=failed")
+              ? [job({ subject: "Old roads", createdAt: old, finishedAt: old })]
+              : [],
+            total: 1,
+          },
+        }),
+      }),
+    );
+    renderAt("/", <DashboardPage />);
+    expect(await screen.findByText("Nothing failed in the last 7 days.")).toBeInTheDocument();
+    expect(screen.queryByText("Old roads")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Running jobs" })).toBeNull();
   });
 
   it("gives other users their figures and exports, without admin cards or the checklist", async () => {

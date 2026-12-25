@@ -10,7 +10,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Dashboard (home screen, D-145)
 
-- **Dashboard** at `/`: stat tiles, what needs attention (failed jobs), running jobs, recent uploads, recently edited layers and maps, and a getting-started checklist. Jobs and uploads are for publishers and admins; others get their exports instead. A publisher's checklist, shown once they are in a team, has four steps, without "Create a layer": their upload makes it. A guided tour (driver.js) runs once per user and can be replayed. The logo is the way back to it; there is no Dashboard item in the sidebar (D-146).
+- **Dashboard** at `/`: stat tiles, what needs attention (jobs that failed in the last 7 days), running jobs while there are any, recent uploads, recently edited layers and maps, and a getting-started checklist. Jobs and uploads are for publishers and admins; others get their exports instead. A publisher's checklist, shown once they are in a team, has four steps, without "Create a layer": their upload makes it. A guided tour (driver.js) runs once per user and can be replayed. The logo is the way back to it; there is no Dashboard item in the sidebar (D-146).
 
 ## Maps
 
@@ -57,8 +57,8 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 - **Users** (admins): add a user with a name, email, role (Viewer, Editor, Publisher or Admin, each with a line on what it may do) and teams, then copy the invite link kartaCMS shows. With email on (D-120) the link is also emailed, and the panel says whether it went out. Change role and teams, disable, issue a new invite or reset link, delete. The last active admin cannot be disabled, demoted or deleted, and admins cannot do these to themselves.
 - **Teams** (admins, D-165): create, edit (name, description and **Can make public**, off by default: its publishers may open the layers it manages, and their maps of them, to everyone; D-170), delete, also with members. A team's page has its members, to add and remove, its layer permissions and the maps shared with it. Permissions themselves are set on each layer's Permissions tab: none, the whole layer, or the rows matching a row rule (D-083, D-084), with **Can export**, **Can edit** and **Can manage** beside them. Someone in several teams gets what any of them allows (D-166).
-- **API keys**. Admins see every key; other users see and make only their own personal keys (D-085). Where a key is revoked, the screen states that it stops working within about 5 minutes at worst, usually within seconds (D-044).
-- **Audit log** (admins, `/access/audit`, D-145): who changed what and when, searchable and filtered by action and item type; each entry links to the item while it exists, and shows its details and the API key it was made with, if any (D-173).
+- **API keys**. Admins see every key; other users see and make only their own personal keys (D-085). Where a key is revoked, the screen states that it stops working within about 5 minutes at worst, usually within seconds (D-044). The list shows when each key was last used, up to 10 minutes behind (D-198).
+- **Audit log** (admins, `/access/audit`, D-145): who changed what and when, searchable and filtered by person, action, item type and days; each entry links to the item while it exists, and shows the API key it was made with, if any (D-173), and its details in words, with the raw data folded below.
 - **Account** (everyone): name and password, and the role and teams they have. The invite and password-reset pages (`/invite/:token`, `/reset-password/:token`) are outside the signed-in shell.
 
 ## What non-admin users see (D-085, D-169)
@@ -175,7 +175,7 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
   - **Embed**: an `<iframe>` snippet for `<origin>/m/<slug>?embed=1`, for public maps. Right after a key is created, the snippet uses the key link instead.
   - Copy uses the Clipboard API. Where it is missing or refused, the text is selected so it can be copied by hand.
 - **Maps home**: a card shows "Public", or for a private map what it is shared with: "Shared with Planning" (up to two teams by name, then "Shared with N teams") and "N keys", or "Shared · N keys" with keys alone. Members of a team see the maps shared with it, read-only.
-- **Access › API keys** (`/access/api-keys`): every key for admins, their own personal keys for others (D-085), newest first, with its kind, map (a link) or owner, prefix, status, creation date and expiry. Filters for kind and status show active keys by default.
+- **Access › API keys** (`/access/api-keys`): every key for admins, their own personal keys for others (D-085), newest first, with its kind, map (a link) or owner, prefix, status, last use, creation date and expiry. A new personal key ends in 90 days unless another end is chosen. Filters for kind and status show active keys by default.
   - New personal key asks for a name, an access level (Read, or Read and write; D-172) and an expiry, which Read and write needs, at most a year ahead. It then shows the key once with a `curl` line and how to use it in QGIS: the `/ogc` address and the header `Authorization: Bearer <key>`, or `?api_key=` where a client cannot set headers.
   - The list shows each key's access level, says when a write key expires within 14 days, and names those that expired in the last 30 days.
   - A personal key whose owner was deleted is marked as reading nothing. Revoke works as in the Share dialog.
@@ -279,7 +279,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **One `DataTable`** (`web/src/ui/DataTable.tsx`, on `@tanstack/react-table`): sortable headers, a search box, filters as Selects, a pager ("1–50 of 1,234", first/previous/next/last, 25/50/100 rows), a Columns menu kept per browser, a sticky header, the loading skeleton, the empty state, and "No matches" with "Clear filters".
 - **TanStack Table v9**: `DataTable.tsx` registers the features it uses once (`tableFeatures`: sorting, paging, column visibility, row selection, the sorted and paged row models, and the sort functions "auto" picks from), and its column meta (`className`, `label`). Pages declare columns as `TableColumn<Row>` and never import TanStack themselves.
 - **The view is in the URL** (`useTableView`): `q`, `sort`, `page`, `size` and each filter, defaults left out, so links and Back keep it.
-- **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Teams and API keys sort and page in the browser.
+- **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Teams and API keys sort and page in the browser. While a table has nothing to list, its search, filters and Columns are hidden.
 - **Columns hidden by default** (`defaultHidden`) until the user shows them, e.g. the audit log's Route.
 - **Selection and bulk actions** (D-145): see below.
 - **Not on it**: icon sprite sets (tabs), the small tables inside cards (builds, edit history, permissions), and the Data tab, which has its own TanStack table for cursor paging (`FeatureTable`, D-153).

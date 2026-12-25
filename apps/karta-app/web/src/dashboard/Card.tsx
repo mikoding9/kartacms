@@ -27,7 +27,7 @@ export function Card({
     <section
       aria-labelledby={headingId}
       data-tour={tour}
-      className={`flex flex-col rounded-lg border border-neutral-200 bg-surface p-4 shadow-sm ${className ?? ""}`}
+      className={`flex min-w-0 flex-col rounded-lg border border-neutral-200 bg-surface p-4 shadow-sm ${className ?? ""}`}
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 id={headingId} className="text-sm font-semibold text-neutral-900">

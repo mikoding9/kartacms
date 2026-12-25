@@ -11,6 +11,7 @@ import { type FormEvent, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
+import { formatDateTime } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type {
   ApiKey,
@@ -21,7 +22,8 @@ import type {
 } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { formatDate, SelectField } from "../layers/shared.tsx";
+import { formatDate } from "../layers/shared.tsx";
+import { relativeTime } from "../notifications/format.ts";
 import {
   Alert,
   Badge,
@@ -33,7 +35,9 @@ import {
   PageHeader,
   Radio,
   RadioGroup,
+  Select,
   type TableColumn,
+  Tooltip,
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
@@ -54,6 +58,9 @@ import {
 
 type KindFilter = ApiKeyKind | "";
 type StatusFilter = ApiKeyStatus | "";
+
+/** A personal key acts as someone, so it ends unless they choose otherwise. */
+const NEW_PERSONAL_KEY: KeyFormState = { ...EMPTY_KEY_FORM, expiry: "90d" };
 
 /** The refusals about the expiry of a key that writes, said on its field. */
 const EXPIRY_REFUSALS = new Set(["expiry_required", "expiry_too_late"]);
@@ -118,7 +125,14 @@ export function ApiKeysPage() {
       enableSorting: true,
       enableHiding: false,
       meta: { className: "font-medium text-neutral-900" },
-      cell: ({ row }) => row.original.name,
+      cell: ({ row: { original: key } }) => (
+        <>
+          {key.name}
+          <span className="block font-mono text-xs font-normal text-neutral-600">
+            {keyHint(key)}
+          </span>
+        </>
+      ),
     },
     ...(canAdminister
       ? ([
@@ -143,6 +157,7 @@ export function ApiKeysPage() {
       header: "Access",
       accessorFn: (key) => key.access,
       enableSorting: true,
+      meta: { className: "whitespace-nowrap" },
       cell: ({ row }) => (
         <Badge tone={row.original.access === "write" ? "blue" : "gray"}>
           {ACCESS_LABEL[row.original.access]}
@@ -150,17 +165,29 @@ export function ApiKeysPage() {
       ),
     },
     {
-      id: "key",
-      header: "Key",
-      meta: { className: "font-mono text-xs text-neutral-700" },
-      cell: ({ row }) => keyHint(row.original),
-    },
-    {
       id: "status",
       header: "Status",
       accessorFn: (key) => key.status,
       enableSorting: true,
       cell: ({ row }) => <KeyStatusBadge status={row.original.status} />,
+    },
+    {
+      id: "used",
+      header: "Last used",
+      accessorFn: (key) => key.lastUsedAt ?? "",
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "whitespace-nowrap text-neutral-700" },
+      cell: ({ row: { original: key } }) =>
+        key.lastUsedAt ? (
+          <Tooltip label={formatDateTime(key.lastUsedAt)}>
+            <time dateTime={key.lastUsedAt} className="cursor-default">
+              {relativeTime(key.lastUsedAt)}
+            </time>
+          </Tooltip>
+        ) : (
+          <span className="text-neutral-500">Never</span>
+        ),
     },
     {
       id: "created",
@@ -220,35 +247,35 @@ export function ApiKeysPage() {
         rows={data?.keys}
         getRowId={(key) => key.id}
         rowLabel={(key) => key.name}
-        searchPlaceholder="Search key names"
-        searchText={(key) => key.name}
+        searchPlaceholder="Search name or key"
+        searchText={(key) => `${key.name} ${keyHint(key)}`}
         skeletonColumns={3}
         toolbar={
           <>
             {canAdminister && (
-              <SelectField
-                label="Kind"
-                className="w-44"
+              <Select
+                aria-label="Kind"
+                className="!w-auto min-w-36"
                 value={kind}
                 options={[
-                  { value: "", label: "All kinds" },
+                  { value: "", label: "Kind: all" },
                   { value: "map", label: "Map keys" },
                   { value: "personal", label: "Personal keys" },
                 ]}
-                onChange={(event) => setKind(event.target.value as KindFilter)}
+                onValueChange={(value) => setKind(value as KindFilter)}
               />
             )}
-            <SelectField
-              label="Status"
-              className="w-44"
+            <Select
+              aria-label="Status"
+              className="!w-auto min-w-36"
               value={status}
               options={[
+                { value: "", label: "Status: all" },
                 { value: "active", label: "Active" },
                 { value: "expired", label: "Expired" },
                 { value: "revoked", label: "Revoked" },
-                { value: "", label: "All statuses" },
               ]}
-              onChange={(event) => setStatus(event.target.value as StatusFilter)}
+              onValueChange={(value) => setStatus(value as StatusFilter)}
             />
           </>
         }
@@ -360,7 +387,7 @@ function NewPersonalKeyDialog({
   onCreated: () => void;
   origin?: string;
 }) {
-  const [form, setForm] = useState<KeyFormState>(EMPTY_KEY_FORM);
+  const [form, setForm] = useState<KeyFormState>(NEW_PERSONAL_KEY);
   const [access, setAccess] = useState<ApiKeyAccess>("read");
   const user = useCurrentUser();
   const writes = access === "write";
@@ -371,7 +398,7 @@ function NewPersonalKeyDialog({
 
   const close = () => {
     if (busy) return;
-    setForm(EMPTY_KEY_FORM);
+    setForm(NEW_PERSONAL_KEY);
     setAccess("read");
     setErrors({});
     setError(null);

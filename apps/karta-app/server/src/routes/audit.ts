@@ -45,6 +45,14 @@ const ListQuery = z.strictObject({
     .pipe(z.array(z.uuid()).min(1))
     .meta({ description: "Only events by this user id, or several separated by commas." })
     .optional(),
+  from: z.iso
+    .datetime({ offset: true })
+    .meta({ description: "Only events at or after this time." })
+    .optional(),
+  to: z.iso
+    .datetime({ offset: true })
+    .meta({ description: "Only events before this time." })
+    .optional(),
   q: Search("the title, the actor's email and the route").optional(),
   sort: sortParam(AUDIT_SORTS, "-at").optional(),
   limit: Limit.optional(),
@@ -61,8 +69,15 @@ export function auditRoutes(audit: AuditService | undefined): Hono<AuthEnv> {
     if (!audit) return c.json({ events: [], total: 0 });
     const parsed = parseListQuery(c, ListQuery);
     if ("response" in parsed) return parsed.response;
-    const { entity_type, ...rest } = parsed.data;
-    return c.json(await audit.list({ ...rest, entityType: entity_type }));
+    const { entity_type, from, to, ...rest } = parsed.data;
+    return c.json(
+      await audit.list({
+        ...rest,
+        entityType: entity_type,
+        from: from ? new Date(from) : undefined,
+        to: to ? new Date(to) : undefined,
+      }),
+    );
   });
 
   return routes;

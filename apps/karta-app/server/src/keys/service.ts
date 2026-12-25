@@ -33,6 +33,7 @@ export interface ApiKeyJson {
   createdAt: Date;
   expiresAt: Date | null;
   revokedAt: Date | null;
+  lastUsedAt: Date | null;
 }
 
 export interface NewApiKey {
@@ -97,7 +98,12 @@ const keyNotFound = (id: string) =>
   new ApiError(404, "api_key_not_found", `No API key with id ${id}.`);
 const mapNotFound = (id: string) => new ApiError(404, "map_not_found", `No map with id ${id}.`);
 
-export function createApiKeyService(db: Db, now: () => Date = () => new Date()): ApiKeyService {
+export function createApiKeyService(
+  db: Db,
+  now: () => Date = () => new Date(),
+  /** Told of each key that `resolve` accepts. */
+  onUsed: (id: string) => void = () => {},
+): ApiKeyService {
   type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
   async function select(tx: Db | Tx, where: SQL | undefined): Promise<ApiKeyJson[]> {
@@ -117,6 +123,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         createdAt: schema.apiKeys.createdAt,
         expiresAt: schema.apiKeys.expiresAt,
         revokedAt: schema.apiKeys.revokedAt,
+        lastUsedAt: schema.apiKeys.lastUsedAt,
       })
       .from(schema.apiKeys)
       .leftJoin(schema.maps, eq(schema.maps.id, schema.apiKeys.mapId))
@@ -143,6 +150,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
       revokedAt: r.revokedAt,
+      lastUsedAt: r.lastUsedAt,
     }));
   }
 
@@ -310,6 +318,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
         .where(eq(schema.apiKeys.keyHash, parsed.hash));
       if (!row || keyStatus(row, now()) !== "active") return undefined;
+      onUsed(row.id);
       return {
         id: row.id,
         name: row.name,

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAt, stubFetch } from "../test/utils.tsx";
@@ -82,7 +82,8 @@ describe("AuditLogPage (D-145)", () => {
     renderAt("/access/audit", <AuditLogPage />);
     const button = await screen.findByRole("button", { name: "Details: Created Editors" });
     await userEvent.setup().click(button);
-    const popup = await screen.findByRole("dialog", { name: "Request details" });
+    const popup = await screen.findByRole("dialog", { name: "Details" });
+    // Nothing to say in words, so the raw data is open.
     expect(popup).toHaveTextContent('"name": "Editors"');
   });
 
@@ -132,18 +133,19 @@ describe("AuditLogPage (D-145)", () => {
       within(popup)
         .getAllByRole("term")
         .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
-    expect(lines(await screen.findByRole("dialog", { name: "Request details" }))).toEqual([
+    expect(lines(await screen.findByRole("dialog", { name: "Details" }))).toEqual([
       "Through: Single sign-on",
       "Role: Viewer → Editor",
       "Added to: Field",
       "Removed from: Planning, Roads",
     ]);
+    expect(screen.queryByText(/single_sign_on/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Raw data" }));
+    expect(await screen.findByText(/single_sign_on/)).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Details: Deleted Dissolved" }));
-    expect(lines(await screen.findByRole("dialog", { name: "Request details" }))).toEqual([
-      "Members: Abe",
-    ]);
+    expect(lines(await screen.findByRole("dialog", { name: "Details" }))).toEqual(["Members: Abe"]);
   });
 
   it("names a renamed field, old and new (D-178)", async () => {
@@ -161,13 +163,17 @@ describe("AuditLogPage (D-145)", () => {
     await userEvent.click(button);
     expect(await screen.findByRole("term")).toHaveTextContent("New name");
     expect(screen.getByRole("definition")).toHaveTextContent("size");
+    expect(screen.getByRole("link", { name: "Open the layer it belongs to" })).toHaveAttribute(
+      "href",
+      "/layers/l1",
+    );
   });
 
   it("asks the server for the chosen filter and sorts newest first", async () => {
     const { calls } = stubFetch({ "GET /api/audit": { body: { events: EVENTS, total: 3 } } });
     const { current } = renderAt("/access/audit", <AuditLogPage />);
     await screen.findByText("Roads");
-    const first = new URL(calls[0]?.url ?? "", "http://x");
+    const first = new URL(calls.find((c) => c.path === "/api/audit")?.url ?? "", "http://x");
     expect(first.searchParams.get("sort")).toBe("-at");
 
     await chooseOption(screen.getByRole("combobox", { name: "Action" }), "Deleted");
@@ -176,6 +182,38 @@ describe("AuditLogPage (D-145)", () => {
       const last = new URL(calls[calls.length - 1]?.url ?? "", "http://x");
       expect(last.searchParams.get("action")).toBe("delete");
     });
+  });
+
+  it("filters by person and by day, in the reader's own time (D-198)", async () => {
+    const { calls } = stubFetch({
+      "GET /api/audit": { body: { events: EVENTS, total: 3 } },
+      "GET /api/users": {
+        body: { users: [{ id: "u1", name: "Ada", email: "ada@example.org" }], limit: null },
+      },
+    });
+    const { current } = renderAt("/access/audit", <AuditLogPage />);
+    const asked = () =>
+      new URL(calls.findLast((c) => c.path === "/api/audit")?.url ?? "", "http://x").searchParams;
+    await screen.findByText("Roads");
+    await chooseOption(screen.getByRole("combobox", { name: "Who" }), "ada@example.org");
+    await waitFor(() => expect(asked().get("actor")).toBe("u1"));
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    await chooseOption(screen.getByRole("combobox", { name: "When" }), "Today");
+    await waitFor(() => expect(asked().get("from")).toBe(today.toISOString()));
+    expect(screen.queryByLabelText("From")).toBeNull();
+
+    await chooseOption(screen.getByRole("combobox", { name: "When" }), "Between dates");
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-03" } });
+    // The last day counts whole.
+    await waitFor(() => expect(asked().get("to")).toBe(new Date(2026, 11, 4).toISOString()));
+    expect(asked().get("from")).toBe(new Date(2026, 11, 1).toISOString());
+    expect(current()).toContain("from=2026-12-01&to=2026-12-03");
+
+    await chooseOption(screen.getByRole("combobox", { name: "When" }), "When: all");
+    await waitFor(() => expect(current()).not.toContain("from="));
   });
 });
 

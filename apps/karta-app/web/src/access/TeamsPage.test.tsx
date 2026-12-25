@@ -197,7 +197,8 @@ describe("TeamPage (D-165)", () => {
     expect(roads).toHaveTextContent("Rows where status is open");
     const cells = within(roads).getAllByRole("cell");
     // Exports, Edits, Manages.
-    expect(cells.slice(2).map((cell) => cell.textContent)).toEqual(["Yes", "No", "No"]);
+    expect(within(cells[2] as HTMLElement).getByRole("img", { name: "Yes" })).toBeInTheDocument();
+    expect(cells.slice(3).map((cell) => cell.textContent)).toEqual(["No", "No"]);
     expect(within(roads).getByRole("link")).toHaveAttribute("href", "/layers/l1/permissions");
     const maps = screen.getByRole("list", { name: "Shared maps" });
     expect(within(maps).getByRole("link", { name: "City parks" })).toHaveAttribute(

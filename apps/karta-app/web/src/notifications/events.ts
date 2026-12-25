@@ -91,13 +91,26 @@ function close() {
   setConnected(false);
 }
 
-// A page that was left may live on in the browser's back/forward cache, its stream with
-// it. Without HTTPS a browser opens six connections to a server, so six such pages would
-// leave none for the next one.
+/** A tab nobody looks at keeps its stream this long. */
+export const HIDDEN_MS = 10_000;
+let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Without HTTPS a browser opens six connections to a server, and each stream holds one.
+// So a tab nobody looks at lets go of its stream, and so does a page that was left, which
+// may live on in the back/forward cache. Pages refetch when the stream opens again.
 if (typeof window !== "undefined") {
+  const resume = () => {
+    clearTimeout(hiddenTimer);
+    if (listeners.size > 0) open();
+  };
   window.addEventListener("pagehide", close);
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && listeners.size > 0) open();
+    if (event.persisted) resume();
+  });
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(hiddenTimer);
+    if (document.visibilityState === "hidden") hiddenTimer = setTimeout(close, HIDDEN_MS);
+    else resume();
   });
 }
 

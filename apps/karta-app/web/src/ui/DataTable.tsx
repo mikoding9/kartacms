@@ -418,45 +418,46 @@ export function DataTable<T extends RowData>({
 
   return (
     <div className="space-y-3">
-      {(searchPlaceholder || filters.length > 0 || toolbar || hideable.length > 0) && (
-        <div className="flex flex-wrap items-end gap-2">
-          {searchPlaceholder && (
-            <SearchBox
-              value={view.q}
-              placeholder={searchPlaceholder}
-              label={`Search ${label.toLowerCase()}`}
-              onChange={(q) => update({ q })}
-            />
-          )}
-          {filters.map((filter) => (
-            <Select
-              key={filter.id}
-              aria-label={filter.label}
-              className="!w-auto min-w-36"
-              value={view.filters[filter.id] ?? ""}
-              onValueChange={(value) => update({ filters: { [filter.id]: value } })}
-              options={[{ value: "", label: `${filter.label}: all` }, ...filter.options]}
-            />
-          ))}
-          {toolbar}
-          {hideable.length > 1 && (
-            <div className="ml-auto">
-              <ColumnMenu
-                columns={hideable.map((column) => ({
-                  id: column.id,
-                  label:
-                    column.columnDef.meta?.label ??
-                    (typeof column.columnDef.header === "string"
-                      ? column.columnDef.header
-                      : column.id),
-                  visible: column.getIsVisible(),
-                }))}
-                onToggle={toggleColumn}
+      {(toolbar || !nothingAtAll) &&
+        (searchPlaceholder || filters.length > 0 || toolbar || hideable.length > 0) && (
+          <div className="flex flex-wrap items-end gap-2">
+            {searchPlaceholder && !nothingAtAll && (
+              <SearchBox
+                value={view.q}
+                placeholder={searchPlaceholder}
+                label={`Search ${label.toLowerCase()}`}
+                onChange={(q) => update({ q })}
               />
-            </div>
-          )}
-        </div>
-      )}
+            )}
+            {(nothingAtAll ? [] : filters).map((filter) => (
+              <Select
+                key={filter.id}
+                aria-label={filter.label}
+                className="!w-auto min-w-36"
+                value={view.filters[filter.id] ?? ""}
+                onValueChange={(value) => update({ filters: { [filter.id]: value } })}
+                options={[{ value: "", label: `${filter.label}: all` }, ...filter.options]}
+              />
+            ))}
+            {toolbar}
+            {hideable.length > 1 && !nothingAtAll && (
+              <div className="ml-auto">
+                <ColumnMenu
+                  columns={hideable.map((column) => ({
+                    id: column.id,
+                    label:
+                      column.columnDef.meta?.label ??
+                      (typeof column.columnDef.header === "string"
+                        ? column.columnDef.header
+                        : column.id),
+                    visible: column.getIsVisible(),
+                  }))}
+                  onToggle={toggleColumn}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
       {selected.length > 0 && (
         <div

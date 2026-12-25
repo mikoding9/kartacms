@@ -4,12 +4,16 @@
  * (D-143). Each row says who did what to which item; the route and the request
  * details are there for when the summary is not enough.
  */
+import { Collapsible } from "@base-ui/react/collapsible";
 import { Popover } from "@base-ui/react/popover";
+import { useState } from "react";
+import { LuChevronRight } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
 import { keyHint } from "../access/keys.tsx";
 import { ROLES } from "../access/roles.tsx";
 import { formatDateTime } from "../activity/shared.tsx";
+import { useUsers } from "../api/access.ts";
 import type { ApiError } from "../api/client.ts";
 import { relativeTime } from "../notifications/format.ts";
 import {
@@ -17,9 +21,12 @@ import {
   Badge,
   DataTable,
   EmptyState,
+  Input,
   PageHeader,
+  Select,
   type TableColumn,
   type TableFilter,
+  type TableViewHandle,
   Tooltip,
   useTableView,
 } from "../ui/index.tsx";
@@ -204,12 +211,6 @@ const COLUMNS: TableColumn<AuditEvent>[] = [
     cell: ({ row }) => `${row.original.method} ${row.original.route}`,
   },
   {
-    id: "status",
-    header: "Status",
-    meta: { className: "tabular-nums text-neutral-600" },
-    cell: ({ row }) => row.original.status,
-  },
-  {
     id: "details",
     header: "Details",
     cell: ({ row }) =>
@@ -250,10 +251,13 @@ const namesIn = (value: unknown): string[] =>
       )
     : [];
 
+const wordsIn = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+
 const roleLabel = (role: unknown) =>
   Object.entries(ROLES).find(([name]) => name === role)?.[1].label ?? String(role);
 
-/** What changed about someone's access, a field's name, or who set a schedule, in words: the raw details carry ids and field names. */
+/** What the details say, in words: the raw ones carry ids and field names. */
 export function accessChanges(details: unknown): { label: string; text: string }[] {
   if (!isRecord(details)) return [];
   const { via, role } = details;
@@ -274,13 +278,30 @@ export function accessChanges(details: unknown): { label: string; text: string }
     { label: "Member", text: namesIn([details.member]).join(", ") },
     { label: "Members", text: namesIn(details.members).join(", ") },
     { label: "Schedule set by", text: namesIn([details.setBy]).join(", ") },
+    { label: "Deleted with", text: namesIn([details.withUser]).join(", ") },
+    { label: "Changed", text: wordsIn(details.changed).join(", ") },
+    {
+      label: "File",
+      text: isRecord(details.upload) ? (wordsIn([details.upload.filename])[0] ?? "") : "",
+    },
+    { label: "Type", text: wordsIn([details.type])[0] ?? "" },
   ];
   return lines.filter((line) => line.text !== "");
+}
+
+/** The layer of a feature or style, say, and its page. */
+function parentOf(details: unknown): { type: string; href: string } | null {
+  if (!isRecord(details) || !isRecord(details.parent)) return null;
+  const { type, id } = details.parent;
+  if (typeof type !== "string" || typeof id !== "string") return null;
+  const href = entityHref({ entityType: type, entityId: id, action: "" });
+  return href === null ? null : { type: entityTypeLabel(type).toLowerCase(), href };
 }
 
 function DetailsButton({ event }: { event: AuditEvent }) {
   const what = event.title ?? entityTypeLabel(event.entityType);
   const changes = accessChanges(event.details);
+  const parent = parentOf(event.details);
   return (
     <Popover.Root>
       <Popover.Trigger
@@ -293,7 +314,7 @@ function DetailsButton({ event }: { event: AuditEvent }) {
         <Popover.Positioner side="left" align="start" sideOffset={8} className="z-50">
           <Popover.Popup className="max-h-96 w-96 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border border-neutral-200 bg-surface p-3 shadow-lg outline-none">
             <Popover.Title className="mb-2 text-sm font-semibold text-neutral-900">
-              Request details
+              Details
             </Popover.Title>
             {changes.length > 0 && (
               <dl className="mb-3 space-y-1 text-sm">
@@ -305,9 +326,25 @@ function DetailsButton({ event }: { event: AuditEvent }) {
                 ))}
               </dl>
             )}
-            <pre className="text-xs break-all whitespace-pre-wrap text-neutral-800">
-              {JSON.stringify(event.details, null, 2)}
-            </pre>
+            {parent && (
+              <p className="mb-3 text-sm">
+                <Link href={parent.href} className="font-medium text-link hover:underline">
+                  Open the {parent.type} it belongs to
+                </Link>
+              </p>
+            )}
+            {/* Folded when the words above say it already. */}
+            <Collapsible.Root defaultOpen={changes.length === 0 && !parent}>
+              <Collapsible.Trigger className="flex items-center gap-1 rounded text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600 [&[data-panel-open]>svg]:rotate-90">
+                <LuChevronRight className="size-3.5" aria-hidden />
+                Raw data
+              </Collapsible.Trigger>
+              <Collapsible.Panel>
+                <pre className="mt-2 text-xs break-all whitespace-pre-wrap text-neutral-800">
+                  {`${event.method} ${event.route} → ${event.status}\n${JSON.stringify(event.details, null, 2)}`}
+                </pre>
+              </Collapsible.Panel>
+            </Collapsible.Root>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -336,10 +373,93 @@ const TABLE_ID = "audit";
 /** The route column is for when the summary is not enough: hidden until asked for. */
 const DEFAULT_HIDDEN = ["route"];
 
+/** `YYYY-MM-DD` of the day `ago` days before today, here. */
+const dayBefore = (ago: number) => {
+  const day = new Date();
+  day.setDate(day.getDate() - ago);
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+};
+
+/** The start of a day here, or of the one `after` days later, as the API wants it. */
+export function dayStart(date: string, after = 0): string | undefined {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date) ?? [];
+  const start = new Date(Number(year), Number(month) - 1, Number(day) + after);
+  return year && !Number.isNaN(start.getTime()) ? start.toISOString() : undefined;
+}
+
+const SPANS = [
+  { value: "0", label: "Today" },
+  { value: "6", label: "Last 7 days" },
+  { value: "29", label: "Last 30 days" },
+];
+
+/** When: a span up to today, or two days to choose. The URL has the days themselves. */
+function WhenFilter({ table }: { table: TableViewHandle }) {
+  const { from = "", to = "" } = table.view.filters;
+  const span = to ? undefined : SPANS.find(({ value }) => dayBefore(Number(value)) === from);
+  const [choosing, setChoosing] = useState(false);
+  const dates = choosing || (!span && (from !== "" || to !== ""));
+  return (
+    <>
+      <Select
+        aria-label="When"
+        className="!w-auto min-w-36"
+        value={dates ? "dates" : (span?.value ?? "")}
+        options={[
+          { value: "", label: "When: all" },
+          ...SPANS,
+          { value: "dates", label: "Between dates" },
+        ]}
+        onValueChange={(value) => {
+          setChoosing(value === "dates");
+          if (value !== "dates") {
+            table.update({ filters: { from: value && dayBefore(Number(value)), to: "" } });
+          }
+        }}
+      />
+      {dates && (
+        <span className="flex items-center gap-2">
+          <Input
+            type="date"
+            aria-label="From"
+            className="!w-auto"
+            value={from}
+            max={to || undefined}
+            onChange={(event) => table.update({ filters: { from: event.target.value } })}
+          />
+          <span className="text-sm text-neutral-600">to</span>
+          <Input
+            type="date"
+            aria-label="To"
+            className="!w-auto"
+            value={to}
+            min={from || undefined}
+            onChange={(event) => table.update({ filters: { to: event.target.value } })}
+          />
+        </span>
+      )}
+    </>
+  );
+}
+
 export function AuditLogPage() {
-  const table = useTableView({ sort: "-at", filters: ["action", "entity_type"] });
+  const table = useTableView({
+    sort: "-at",
+    filters: ["action", "entity_type", "actor", "from", "to"],
+  });
+  const users = useUsers();
+  const people: TableFilter<AuditEvent> = {
+    id: "actor",
+    label: "Who",
+    options: (users.data?.users ?? [])
+      .map((user) => ({ value: user.id, label: user.email }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+  };
+  const { from = "", to = "" } = table.view.filters;
   const { data, error } = useSWR<{ events: AuditEvent[]; total: number }, ApiError>(
-    `/api/audit?${table.query()}`,
+    `/api/audit?${table.query({ from: dayStart(from) ?? "", to: dayStart(to, 1) ?? "" })}`,
     { keepPreviousData: true },
   );
 
@@ -362,7 +482,8 @@ export function AuditLogPage() {
           rows={data?.events}
           total={data?.total}
           getRowId={(event) => event.id}
-          filters={FILTERS}
+          filters={[people, ...FILTERS]}
+          toolbar={<WhenFilter table={table} />}
           searchPlaceholder="Search item, person or route"
           skeletonColumns={5}
           empty={

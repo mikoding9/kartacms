@@ -103,7 +103,7 @@ export const JobSchema = named(
 const ListedJobSchema = JobSchema.extend({
   subject: z.string().nullable().meta({
     description:
-      "What the job is about: the title of its layer, or else the name of its file. Null when it has neither any more, or the caller may not see them.",
+      "What the job is about: the title of its layer, the name of its file, or of the font or icon set it builds. Null when it has none any more, or the caller may not see them.",
   }),
 });
 

@@ -1194,6 +1194,8 @@ export const apiKeys = karta.table(
     access: apiKeyAccess("access").notNull().default("read"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // Written now and then, never per request (keys/usage.ts): up to 10 minutes behind.
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [

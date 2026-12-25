@@ -24,46 +24,50 @@ const toMessage = (error: unknown) =>
 export function AccountPage() {
   const user = useCurrentUser();
   return (
-    <div className="mx-auto max-w-2xl">
+    <div>
       <PageHeader
         title="Account"
         badges={<RoleBadge role={user.role} />}
         description={user.email}
       />
-      <div className="space-y-6">
-        <NameSection user={user} />
-        <PasswordSection />
-        <Card title="Role and teams">
-          <p className="flex items-center gap-2 text-sm text-neutral-700">
-            <RoleBadge role={user.role} />
-            {can(user, "administer")
-              ? "Admins see and change everything."
-              : "Your role says what you may do. Only admins change it, and your teams."}
-          </p>
-          {!can(user, "administer") && (
-            <p className="mt-2 text-sm text-neutral-700">
-              {user.teams.length > 0
-                ? `Your teams: ${user.teams.map((team) => team.name).join(", ")}. They decide which layers and maps you work with.`
-                : "You're not in a team yet, so you see public layers only."}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
+          <NameSection user={user} />
+          <Card title="Appearance">
+            <div className="space-y-2">
+              <ThemePicker />
+              <p className="text-sm text-neutral-600">
+                System follows your device. Saved in this browser only.
+              </p>
+            </div>
+          </Card>
+          <Card title="Role and teams">
+            <p className="flex items-center gap-2 text-sm text-neutral-700">
+              <RoleBadge role={user.role} />
+              {can(user, "administer")
+                ? "Admins see and change everything."
+                : "Your role says what you may do. Only admins change it, and your teams."}
             </p>
-          )}
-        </Card>
-        <Card title="Appearance">
-          <div className="space-y-2">
-            <ThemePicker />
-            <p className="text-sm text-neutral-600">
-              System follows your device. Saved in this browser only.
+            {!can(user, "administer") && (
+              <p className="mt-2 text-sm text-neutral-700">
+                {user.teams.length > 0
+                  ? `Your teams: ${user.teams.map((team) => team.name).join(", ")}. They decide which layers and maps you work with.`
+                  : "You're not in a team yet, so you see public layers only."}
+              </p>
+            )}
+          </Card>
+        </div>
+        <div className="space-y-6">
+          <PasswordSection />
+          <Card title="API keys">
+            <p className="text-sm text-neutral-700">
+              Personal keys let QGIS and scripts work as you, without signing in.{" "}
+              <Link href="/access/api-keys" className="link-inline">
+                Your API keys
+              </Link>
             </p>
-          </div>
-        </Card>
-        <Card title="API keys">
-          <p className="text-sm text-neutral-700">
-            Personal keys let QGIS and scripts read what you can read.{" "}
-            <Link href="/access/api-keys" className="link-inline">
-              Your API keys
-            </Link>
-          </p>
-        </Card>
+          </Card>
+        </div>
       </div>
     </div>
   );

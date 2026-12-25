@@ -42,6 +42,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Fonts show a sample** of any text you type, and say which characters they lack. Several fonts can be uploaded at once.
 - **The shared map viewer** has a calmer look, and on phones it opens with its panel folded. Long layer titles in a group no longer push the legend and the group's fold button out of the panel.
 - **Basemaps have pictures,** on their page and where you choose one. Adding or editing a basemap shows it on a map first.
+- **API keys show when they were last used,** counted from this version on: "Never" says nothing yet about a key from before the upgrade. New personal keys end in 90 days unless you choose otherwise.
+- **The audit log can be filtered by person and by days,** and shows details in words. In the API, `GET /api/audit` takes `from` and `to`.
+- **The Dashboard** lists failed jobs of the last 7 days only, and running jobs only while there are any.
+- The Jobs page names the font or icon set that a job builds.
 - **Icon sets are tabs,** one open at a time, with a search over all of them. Icons are shown larger, with their whole name.
 - A map without a picture shows the names of its layers.
 - The Layers table shows an icon for points, lines, areas or raster.
@@ -56,7 +60,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - An admin could disable, demote or delete themselves, also as the last admin, through the API with their id in upper case.
 - A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
-- **The panel could stop loading** after about six page loads in one tab, on a server without HTTPS: pages that were left kept their live connection open.
+- **The panel could stop loading** after about six page loads, or with six tabs open, on a server without HTTPS: pages that were left and hidden tabs kept their live connection open.
+- On phones, the Dashboard's cards and a team's members ran off the screen.
 - **`karta-app` stops within 8 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24

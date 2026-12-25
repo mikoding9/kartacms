@@ -52,6 +52,9 @@ export const ApiKeySchema = named(
     createdAt: Timestamp,
     expiresAt: Timestamp.nullable(),
     revokedAt: Timestamp.nullable(),
+    lastUsedAt: Timestamp.nullable().meta({
+      description: "When it was last used, up to 10 minutes behind; null if it never was.",
+    }),
   }),
 );
 

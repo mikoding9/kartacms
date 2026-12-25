@@ -1083,6 +1083,8 @@ export interface ApiKey {
   createdAt: string;
   expiresAt: string | null;
   revokedAt: string | null;
+  /** Up to 10 minutes behind; null when it never was. */
+  lastUsedAt: string | null;
 }
 
 /** POST /api/maps/:id/keys and POST /api/api-keys: `secret` is the whole key, shown once. */

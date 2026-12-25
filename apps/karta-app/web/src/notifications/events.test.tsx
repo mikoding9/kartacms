@@ -4,6 +4,7 @@ import { usePolledSWR } from "../activity/shared.tsx";
 import { renderAt, stubFetch } from "../test/utils.tsx";
 import {
   EVENTS_URL,
+  HIDDEN_MS,
   type JobEvent,
   resetJobEventsForTests,
   retryDelay,
@@ -44,6 +45,27 @@ describe("useJobEvents (D-145)", () => {
     act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
     expect(FakeEventSource.instances).toHaveLength(2);
     expect(FakeEventSource.latest().closed).toBe(false);
+  });
+
+  it("lets go of the stream in a tab nobody looks at, and takes it up again", () => {
+    vi.useFakeTimers();
+    const look = (state: DocumentVisibilityState) => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    };
+    renderHook(() => useJobEvents(() => {}));
+    const source = FakeEventSource.latest();
+    look("hidden");
+    vi.advanceTimersByTime(HIDDEN_MS - 1);
+    look("visible");
+    vi.advanceTimersByTime(HIDDEN_MS);
+    expect(source.closed).toBe(false);
+    look("hidden");
+    vi.advanceTimersByTime(HIDDEN_MS);
+    expect(source.closed).toBe(true);
+    look("visible");
+    expect(FakeEventSource.instances).toHaveLength(2);
+    vi.restoreAllMocks();
   });
 
   it("opens nothing when disabled", () => {

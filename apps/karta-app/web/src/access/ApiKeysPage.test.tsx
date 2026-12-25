@@ -45,11 +45,12 @@ function makeKey(overrides: Partial<ApiKey> = {}): ApiKey {
     createdAt: "2026-12-01T10:00:00Z",
     expiresAt: "2027-03-01T10:00:00Z",
     revokedAt: null,
+    lastUsedAt: null,
     ...overrides,
   };
 }
 
-const MAP_KEY = makeKey();
+const MAP_KEY = makeKey({ lastUsedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
 const PERSONAL = makeKey({
   id: "k2",
   name: "QGIS laptop",
@@ -90,7 +91,9 @@ describe("ApiKeysPage", () => {
     const personal = within(row("QGIS laptop"));
     expect(personal.getByText("Personal")).toBeInTheDocument();
     expect(personal.getByText("Ada")).toBeInTheDocument();
-    expect(personal.getByText("Never")).toBeInTheDocument();
+    // Neither an end nor, so far, a use.
+    expect(personal.getAllByText("Never")).toHaveLength(2);
+    expect(mapKey.getByText("2 hours ago")).toBeInTheDocument();
 
     expect(within(row("Old script")).getByText(/it reads nothing/)).toBeInTheDocument();
   });
@@ -102,7 +105,7 @@ describe("ApiKeysPage", () => {
     await waitFor(() =>
       expect(calls.at(-1)?.url).toBe("/api/api-keys?kind=personal&status=active"),
     );
-    await chooseOption(screen.getByRole("combobox", { name: "Status" }), "All statuses");
+    await chooseOption(screen.getByRole("combobox", { name: "Status" }), "Status: all");
     await waitFor(() => expect(calls.at(-1)?.url).toBe("/api/api-keys?kind=personal"));
   });
 
@@ -120,11 +123,10 @@ describe("ApiKeysPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Create key" }));
 
     expect(await within(dialog).findByRole("textbox", { name: "Key" })).toHaveValue(SECRET);
-    expect(calls.find((call) => call.method === "POST")?.body).toEqual({
-      name: "QGIS desktop",
-      expiresAt: null,
-      access: "read",
-    });
+    const sent = calls.find((call) => call.method === "POST")?.body as { expiresAt: string };
+    expect(sent).toMatchObject({ name: "QGIS desktop", access: "read" });
+    // It ends unless asked otherwise (D-198).
+    expect(Math.round((Date.parse(sent.expiresAt) - Date.now()) / 86_400_000)).toBe(90);
     expect(within(dialog).getByRole("textbox", { name: "Try it in a terminal" })).toHaveValue(
       `curl -H "Authorization: Bearer ${SECRET}" ${window.location.origin}/api/layers`,
     );
@@ -171,7 +173,7 @@ describe("ApiKeysPage", () => {
     });
     const dialog = await openDialog();
     expect(dialog.getByRole("radio", { name: "Read" })).toBeChecked();
-    expect(dialog.getByRole("combobox", { name: "Expires" })).toHaveTextContent("Never");
+    expect(dialog.getByRole("combobox", { name: "Expires" })).toHaveTextContent("In 90 days");
     expect(dialog.getByText(/No key can manage people, teams, permissions/)).toBeInTheDocument();
     await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Nightly load");
     await userEvent.click(dialog.getByRole("radio", { name: "Read and write" }));
