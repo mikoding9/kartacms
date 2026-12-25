@@ -9,13 +9,13 @@ export const REPOSITORY = "https://github.com/mikoding9/kartacms";
 export const AT_VERSION = `${REPOSITORY}/blob/v${VERSION}`;
 
 /*
- * Set `ready` to true when a visitor can sign in to the demo with GitHub and
- * gets a publisher account for 3 days. Until then the page says "Opening soon"
- * and nothing links to it.
+ * A visitor signs in to the demo with GitHub and gets a publisher account for
+ * about 3 days. Set `ready` to false when that does not work: the page then says
+ * "Opening soon" and nothing links to the demo.
  */
 export const demo = {
-  ready: false as boolean,
-  url: "https://demo.kartacms.com/",
+  ready: true as boolean,
+  url: "https://demo.kartacms.com/login",
 };
 
 export const links = {

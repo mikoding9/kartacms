@@ -193,7 +193,7 @@ const parts = [
       <div class="actions">
         {
           demo.ready && (
-            <ButtonLink href={demo.url} icon="rocket">
+            <ButtonLink href="#demo" icon="rocket">
               Try the demo
             </ButtonLink>
           )
@@ -255,16 +255,23 @@ const parts = [
       <div>
         <h2>Try it before you install it</h2>
         <p class="intro">
-          Sign in to the demo with your GitHub account and work as a publisher for 3 days. Upload a
-          file, style it, and put it on a map. Do not upload anything private.
+          Sign in to the demo with your GitHub account and work as a publisher for about 3
+          days. Upload a file, style it, and put it on a map. Do not upload anything private.
         </p>
         {
           demo.ready ? (
-            <div class="actions">
-              <ButtonLink href={demo.url} icon="github">
-                Sign in with GitHub
-              </ButtonLink>
-            </div>
+            <>
+              <div class="actions">
+                <ButtonLink href={demo.url} icon="github">
+                  Sign in with GitHub
+                </ButtonLink>
+              </div>
+              <p class="small">
+                The demo stores your name and email address from GitHub. After about 3 days it deletes
+                your account with everything you made. Backups can keep your name and email address
+                for longer.
+              </p>
+            </>
           ) : (
             <p class="soon">Opening soon at demo.kartacms.com</p>
           )
