@@ -301,6 +301,8 @@ export interface Crumb {
 
 /** An action in a page header's "More actions" menu. Danger items come last, after a separator. */
 export interface PageMenuItem {
+  /** Where labels may repeat. */
+  key?: string | undefined;
   label: string;
   onSelect: () => void;
   danger?: boolean | undefined;
@@ -414,7 +416,7 @@ export function ActionsMenu({
   const danger = items.filter((item) => item.danger);
   const render = (item: PageMenuItem) => (
     <Menu.Item
-      key={item.label}
+      key={item.key ?? item.label}
       disabled={item.disabled}
       onClick={item.onSelect}
       className={cx(PAGE_MENU_ITEM, item.danger ? "text-danger" : "text-neutral-900")}
@@ -446,7 +448,7 @@ export function ActionsMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">
-          <Menu.Popup className="min-w-44 rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
+          <Menu.Popup className="max-h-(--available-height) min-w-44 overflow-y-auto rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
             {plain.map(render)}
             {plain.length > 0 && danger.length > 0 && (
               <Menu.Separator className="my-1 h-px bg-neutral-200" />

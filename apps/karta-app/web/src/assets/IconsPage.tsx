@@ -1,11 +1,12 @@
 /**
  * Assets › Icons: sprite sets and their SVG icons (D-063). Each change starts a
  * sprite_build job; the list polls while a set's build is queued or running.
- * Icons are drawn from their uploaded SVGs.
+ * Icons are drawn from their uploaded SVGs. The sets are tabs (SetTabs), one open at a
+ * time at /assets/icons/:slug; the search looks in all of them.
  */
 import { type ChangeEvent, useRef, useState } from "react";
-import { LuPencil, LuPlus, LuTrash2, LuUpload } from "react-icons/lu";
-import { Link } from "wouter";
+import { LuPencil, LuTrash2, LuUpload } from "react-icons/lu";
+import { Link, useLocation } from "wouter";
 import {
   excerpt,
   isJobActive,
@@ -17,8 +18,9 @@ import { ApiError, api } from "../api/client.ts";
 import type { Icon, Job, SpriteSet } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { Card } from "../layers/shared.tsx";
+import { SearchBox } from "../ui/DataTable.tsx";
 import {
+  ActionsMenu,
   Alert,
   Badge,
   Button,
@@ -26,13 +28,12 @@ import {
   ConfirmDialog,
   EmptyState,
   FormDialog,
-  IconButton,
   PageHeader,
   TableSkeleton,
   TextField,
-  Tooltip,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { SetTabs, setHref } from "./SetTabs.tsx";
 import { SpriteIcon, useSpriteIndex } from "./sprite.tsx";
 
 export const MAX_ICON_BYTES = 256 * 1024;
@@ -70,7 +71,14 @@ const dialogKey = (dialog: NameDialog) =>
 
 type DeleteTarget = { kind: "set"; set: SpriteSet } | { kind: "icon"; set: SpriteSet; icon: Icon };
 
-export function IconsPage() {
+const matching = (icons: Icon[], search: string) => {
+  const wanted = search.trim().toLowerCase();
+  return wanted ? icons.filter((icon) => icon.name.toLowerCase().includes(wanted)) : icons;
+};
+
+export function IconsPage({ slug }: { slug?: string | undefined }) {
+  const [, navigate] = useLocation();
+  const [search, setSearch] = useState("");
   const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading, mutate } = usePolledSWR<{ spriteSets: SpriteSet[] }>(
     LIST,
@@ -94,6 +102,7 @@ export function IconsPage() {
         });
       }
       await mutate();
+      if (toDelete.kind === "set") navigate("/assets/icons");
       setToDelete(null);
     } catch (caught) {
       setDeleteError(toMessage(caught));
@@ -101,6 +110,10 @@ export function IconsPage() {
       setDeleting(false);
     }
   }
+
+  // A set that is gone, or none named: the first one.
+  const current = data?.spriteSets.find((set) => set.slug === slug) ?? data?.spriteSets[0];
+  const newSet = canAdminister ? () => setDialog({ kind: "new-set" }) : undefined;
 
   return (
     <div>
@@ -113,16 +126,7 @@ export function IconsPage() {
             rebuilds the set's sprite sheet.
           </>
         }
-        actions={
-          canAdminister ? (
-            <Button variant="primary" onClick={() => setDialog({ kind: "new-set" })}>
-              <LuPlus className="size-4" aria-hidden />
-              New sprite set
-            </Button>
-          ) : undefined
-        }
       />
-      {canAdminister && <IconSources />}
       {!canAdminister && (
         <div className="mb-4">
           <Alert tone="info">Only administrators can change icons. You can view everything.</Alert>
@@ -134,29 +138,41 @@ export function IconsPage() {
         <Alert title="The sprite sets could not be loaded">
           {error?.message ?? "No data received."}
         </Alert>
-      ) : data.spriteSets.length === 0 ? (
-        <EmptyState title="No sprite sets">Create a set to upload icons into it.</EmptyState>
+      ) : !current ? (
+        <EmptyState
+          title="No sprite sets"
+          action={newSet && <Button onClick={newSet}>New sprite set</Button>}
+        >
+          Create a set to upload icons into it.
+        </EmptyState>
       ) : (
-        <div className="space-y-6">
-          {data.spriteSets.map((set) => (
-            <SpriteSetCard
-              key={set.id}
-              set={set}
-              canAdminister={canAdminister}
-              onChanged={() => mutate()}
-              onEdit={() => setDialog({ kind: "edit-set", set })}
-              onDelete={() => {
-                setDeleteError(null);
-                setToDelete({ kind: "set", set });
-              }}
-              onRenameIcon={(icon) => setDialog({ kind: "rename-icon", set, icon })}
-              onDeleteIcon={(icon) => {
-                setDeleteError(null);
-                setToDelete({ kind: "icon", set, icon });
-              }}
-            />
-          ))}
-        </div>
+        <>
+          <SetTabs
+            sets={data.spriteSets}
+            current={current}
+            count={(set) => matching(set.icons, search).length}
+            onNew={newSet}
+          />
+          <SetPanel
+            key={current.id}
+            set={current}
+            search={search}
+            onSearch={setSearch}
+            canAdminister={canAdminister}
+            onChanged={() => mutate()}
+            onEdit={() => setDialog({ kind: "edit-set", set: current })}
+            onDelete={() => {
+              setDeleteError(null);
+              setToDelete({ kind: "set", set: current });
+            }}
+            onRenameIcon={(icon) => setDialog({ kind: "rename-icon", set: current, icon })}
+            onDeleteIcon={(icon) => {
+              setDeleteError(null);
+              setToDelete({ kind: "icon", set: current, icon });
+            }}
+          />
+          {canAdminister && <IconSources />}
+        </>
       )}
 
       {dialog && (
@@ -164,9 +180,10 @@ export function IconsPage() {
           key={dialogKey(dialog)}
           dialog={dialog}
           onClose={() => setDialog(null)}
-          onDone={async () => {
+          onDone={async (created) => {
             await mutate();
             setDialog(null);
+            if (created) navigate(setHref(created));
           }}
         />
       )}
@@ -215,58 +232,49 @@ function ExternalLink({ href, children }: { href: string; children: string }) {
   );
 }
 
-/** Where to find icons, with the credit, and what one upload may hold (D-149). */
+/** Where to find icons, with the credit (D-149). */
 function IconSources() {
   return (
-    <div className="mb-4">
-      <Alert tone="info" title="Need icons?">
-        <p>
-          <ExternalLink href="https://rapideditor.github.io/temaki/docs/">Temaki</ExternalLink> has
-          over 500 free map icons.{" "}
-          <ExternalLink href="https://github.com/rapideditor/temaki/archive/refs/heads/main.zip">
-            Download them
-          </ExternalLink>
-          , unzip, and upload the ones you want from the <span className="font-mono">icons</span>{" "}
-          folder: up to {MAX_ICONS_PER_UPLOAD} SVG files at a time, 256 KB each. A few are drawn
-          larger than the rest; set their size in the style.
-        </p>
-        <p className="mt-1 text-xs">
-          Temaki icons by Bryan Housel, Quincy Morgan and contributors, dedicated to the public
-          domain (
-          <ExternalLink href="https://creativecommons.org/publicdomain/zero/1.0/">
-            CC0 1.0
-          </ExternalLink>
-          ).
-        </p>
-      </Alert>
+    <div className="mt-4 space-y-1 text-xs text-neutral-600">
+      <p>
+        Need icons?{" "}
+        <ExternalLink href="https://rapideditor.github.io/temaki/docs/">Temaki</ExternalLink> has
+        over 500 free map icons.{" "}
+        <ExternalLink href="https://github.com/rapideditor/temaki/archive/refs/heads/main.zip">
+          Download them
+        </ExternalLink>
+        , unzip, and upload the ones you want from the <span className="font-mono">icons</span>{" "}
+        folder. A few are drawn larger than the rest; set their size in the style.
+      </p>
+      <p>
+        Temaki icons by Bryan Housel, Quincy Morgan and contributors, dedicated to the public domain
+        (
+        <ExternalLink href="https://creativecommons.org/publicdomain/zero/1.0/">
+          CC0 1.0
+        </ExternalLink>
+        ).
+      </p>
     </div>
   );
 }
 
-function BuildStatus({ set }: { set: SpriteSet }) {
-  const job = set.job;
-  return (
-    <span className="flex flex-wrap items-center gap-2">
-      {job ? (
-        <>
-          <span className="text-neutral-600">Build</span>
-          <Link href={`/jobs/${job.id}`} className="inline-flex" aria-label="Open the build job">
-            <JobStatusBadge status={job.status} />
-          </Link>
-        </>
-      ) : set.built ? (
-        <Badge tone="green">Built</Badge>
-      ) : (
-        <Badge>Not built</Badge>
-      )}
-      {set.built && <Badge>rev {set.revision}</Badge>}
-      <Badge>{set.sdf ? "Recolourable" : "Own colours"}</Badge>
-    </span>
-  );
+/** The set's build, when there is something to say of it: a finished one is no news. */
+function BuildStatus({ set: { job, built } }: { set: SpriteSet }) {
+  if (job && job.status !== "succeeded") {
+    return (
+      <Link href={`/jobs/${job.id}`} className="inline-flex" aria-label="Open the build job">
+        <JobStatusBadge status={job.status} />
+      </Link>
+    );
+  }
+  return built ? null : <Badge>Not built</Badge>;
 }
 
-function SpriteSetCard({
+/** The open set: joined to its tab, with what can be done to it and its icons. */
+function SetPanel({
   set,
+  search,
+  onSearch,
   canAdminister,
   onChanged,
   onEdit,
@@ -275,6 +283,8 @@ function SpriteSetCard({
   onDeleteIcon,
 }: {
   set: SpriteSet;
+  search: string;
+  onSearch: (search: string) => void;
   canAdminister: boolean;
   onChanged: () => Promise<unknown>;
   onEdit: () => void;
@@ -317,18 +327,40 @@ function SpriteSetCard({
 
   const failed = set.job?.status === "failed" ? set.job.error : null;
 
+  const icons = matching(set.icons, search);
+  const menu = [
+    {
+      label: "Edit set",
+      icon: <LuPencil className="size-4" aria-hidden />,
+      onSelect: onEdit,
+    },
+    // The default set always stays.
+    ...(set.slug === "default"
+      ? []
+      : [
+          {
+            label: "Delete set",
+            danger: true,
+            icon: <LuTrash2 className="size-4" aria-hidden />,
+            onSelect: onDelete,
+          },
+        ]),
+  ];
+
   return (
-    <Card
-      title={set.name}
-      description={
-        <span className="flex flex-wrap items-center gap-3">
-          <span className="font-mono text-xs text-neutral-500">karta-{set.slug}</span>
-          <BuildStatus set={set} />
-        </span>
-      }
-      actions={
-        canAdminister ? (
-          <>
+    <section aria-label={set.name} className="rounded-lg border border-neutral-200 bg-surface p-5">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchBox
+          value={search}
+          placeholder="Search icons"
+          label="Search icons"
+          onChange={onSearch}
+        />
+        <span className="font-mono text-xs text-neutral-500">karta-{set.slug}</span>
+        <Badge>{set.sdf ? "Recolourable" : "Own colours"}</Badge>
+        <BuildStatus set={set} />
+        {canAdminister && (
+          <div className="ml-auto flex items-center gap-2">
             <input
               ref={input}
               type="file"
@@ -338,25 +370,14 @@ function SpriteSetCard({
               aria-label={`SVG files for ${set.name}`}
               onChange={upload}
             />
-            <Button busy={uploading} onClick={() => input.current?.click()}>
+            <Button variant="primary" busy={uploading} onClick={() => input.current?.click()}>
               {!uploading && <LuUpload className="size-4" aria-hidden />}
               Upload icons
             </Button>
-            <Button onClick={onEdit} aria-label={`Edit set ${set.name}`}>
-              <LuPencil className="size-4" aria-hidden />
-              Edit
-            </Button>
-            {set.slug !== "default" && (
-              <Tooltip label="Delete set">
-                <Button variant="ghost" onClick={onDelete} aria-label={`Delete set ${set.name}`}>
-                  <LuTrash2 className="size-4" aria-hidden />
-                </Button>
-              </Tooltip>
-            )}
-          </>
-        ) : undefined
-      }
-    >
+            <ActionsMenu label={`More actions for ${set.name}`} items={menu} />
+          </div>
+        )}
+      </div>
       {failed && (
         <div className="mb-3">
           <Alert title="The last build failed">{excerpt(failed, 200)}</Alert>
@@ -369,43 +390,53 @@ function SpriteSetCard({
             ? ` Upload up to ${MAX_ICONS_PER_UPLOAD} SVG files at a time, 256 KB each.`
             : ""}
         </p>
+      ) : icons.length === 0 ? (
+        <p className="text-sm text-neutral-500">
+          No icon here matches “{search.trim()}”. The tabs show how many match in each set.
+        </p>
       ) : (
         <ul
           aria-label={`Icons in ${set.name}`}
-          className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2"
+          className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"
         >
-          {set.icons.map((icon) => (
+          {icons.map((icon) => (
             <li
               key={icon.id}
-              className="flex items-center gap-2 rounded-md border border-neutral-200 p-2"
+              className="group relative flex flex-col items-center gap-2 rounded-md border border-neutral-200 px-2 pt-5 pb-3"
             >
-              <SpriteIcon set={set} icon={icon} index={index} />
-              <span className="min-w-0 flex-1 truncate font-mono text-xs" title={icon.name}>
+              <SpriteIcon set={set} icon={icon} index={index} box={40} />
+              <span
+                className="line-clamp-2 w-full text-center font-mono text-xs break-words"
+                title={icon.name}
+              >
                 {icon.name}
               </span>
               {canAdminister && (
-                <span className="flex shrink-0">
-                  <IconButton
-                    label={`Rename icon ${icon.name}`}
-                    className="p-1 text-neutral-500"
-                    onClick={() => onRenameIcon(icon)}
-                  >
-                    <LuPencil className="size-3.5" aria-hidden />
-                  </IconButton>
-                  <IconButton
-                    label={`Delete icon ${icon.name}`}
-                    className="p-1 text-neutral-500 hover:bg-red-50 hover:text-red-700"
-                    onClick={() => onDeleteIcon(icon)}
-                  >
-                    <LuTrash2 className="size-3.5" aria-hidden />
-                  </IconButton>
+                <span className="absolute top-1 right-1 focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 [@media(hover:hover)]:opacity-0">
+                  <ActionsMenu
+                    compact
+                    label={`Actions for ${icon.name}`}
+                    items={[
+                      {
+                        label: "Rename",
+                        icon: <LuPencil className="size-4" aria-hidden />,
+                        onSelect: () => onRenameIcon(icon),
+                      },
+                      {
+                        label: "Delete",
+                        danger: true,
+                        icon: <LuTrash2 className="size-4" aria-hidden />,
+                        onSelect: () => onDeleteIcon(icon),
+                      },
+                    ]}
+                  />
                 </span>
               )}
             </li>
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -416,7 +447,8 @@ function NameDialogView({
 }: {
   dialog: NameDialog;
   onClose: () => void;
-  onDone: () => Promise<void>;
+  /** With the set, when a new one was made. */
+  onDone: (created?: SpriteSet) => Promise<void>;
 }) {
   const initial =
     dialog.kind === "new-set"
@@ -446,7 +478,12 @@ function NameDialogView({
     setError(undefined);
     try {
       if (dialog.kind === "new-set") {
-        await api(LIST, { method: "POST", body: { name: trimmed, sdf } });
+        const { spriteSet } = await api<{ spriteSet: SpriteSet }>(LIST, {
+          method: "POST",
+          body: { name: trimmed, sdf },
+        });
+        await onDone(spriteSet);
+        return;
       } else if (dialog.kind === "edit-set") {
         await api(`${LIST}/${dialog.set.id}`, { method: "PATCH", body: { name: trimmed, sdf } });
       } else {

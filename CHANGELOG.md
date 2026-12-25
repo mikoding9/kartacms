@@ -39,6 +39,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **In a layer's Data tab, the selected feature and its form are under the table and the map,** over the whole width, so the map keeps its size while you draw.
 - **A shorter Overview for layers.** Fields and the feature settings have a tab of their own, Fields. Photos and files, Editing and Edit history are in Data, under the rows, and the zoom range is in Publishing.
 - **Download and Delete in each row of Files › Uploads,** and Abort while a file is being sent. A file that is in use says so. An upload can be downloaded also when no layer uses it any more, at `GET /api/uploads/{id}/download`.
+- **Icon sets are tabs,** one open at a time, with a search over all of them. Icons are shown larger, with their whole name.
 - A map without a picture shows the names of its layers.
 - The Layers table shows an icon for points, lines, areas or raster.
 - The theme (System, Light or Dark) can be changed from the top right of every page of the admin panel, except the map editor.

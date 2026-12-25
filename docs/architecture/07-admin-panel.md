@@ -122,7 +122,7 @@ Milestone 3 adds the Styles tab to the layer detail, and the Assets section (Ico
   - Changing only the legend of a style whose visual settings were read from its layers leaves those layers as they are.
 - **JSON mode**: a plain textarea with the whole `{layers, metadata?}`. Parse errors and a wrong outline show under it, and Save stays off. The server's `invalid_style` message is shown when saving fails.
   - JSON written from the model and left unchanged still saves as a visual style. Edited JSON saves without `karta:editor`, so the style becomes JSON-only (D-062). When the stored style was visual, a dialog says so first.
-- **Icons** (`/assets/icons`): the sprite sets and their icons. Each icon is drawn from the set's built 1x sheet, using the positions in `sprite.json`. An icon not yet in the sheet shows a dashed box.
+- **Icons** (`/assets/icons/:slug?`): the sprite sets as the tabs of a web browser, one open at a time, with + for a new one (D-198). A tab shows how many icons its set has, or how many match the search, which looks in every set, and whether its build runs or failed. Each icon is drawn from its uploaded SVG (D-149). One not yet in the built sheet is dimmed and marked.
   - Admins create, rename and delete sets (not `default`), upload several SVGs at once, and rename and delete icons. The SPA checks the extension and the 256 KB limit before sending.
   - The list polls every 2 s while a set's build job is queued or running, and shows a failed build's error.
 - **Fonts** (`/assets/fonts`): the bundled and uploaded fonts with their status and build job. Admins upload a TTF or OTF (at most 20 MB) and delete uploaded fonts. The list polls while a font is building. There is no font sample yet.
@@ -281,7 +281,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Teams, API keys, Basemaps and Fonts sort and page in the browser.
 - **Columns hidden by default** (`defaultHidden`) until the user shows them, e.g. the audit log's Route.
 - **Selection and bulk actions** (D-145): see below.
-- **Not on it**: icon sprite sets (cards), the small tables inside cards (builds, edit history, permissions), and the Data tab, which has its own TanStack table for cursor paging (`FeatureTable`, D-153).
+- **Not on it**: icon sprite sets (tabs), the small tables inside cards (builds, edit history, permissions), and the Data tab, which has its own TanStack table for cursor paging (`FeatureTable`, D-153).
 
 ### Feedback, loading and decoration (D-142)
 

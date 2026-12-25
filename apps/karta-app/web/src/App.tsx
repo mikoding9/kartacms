@@ -116,10 +116,12 @@ export function App() {
                     <LayerDetailPage id={params.id} tab="styles" styleId={params.styleId} />
                   )}
                 </Route>
-                <Route path="/assets/icons">
-                  <AdminOnly>
-                    <IconsPage />
-                  </AdminOnly>
+                <Route path="/assets/icons/:slug?">
+                  {(params) => (
+                    <AdminOnly>
+                      <IconsPage slug={params.slug} />
+                    </AdminOnly>
+                  )}
                 </Route>
                 <Route path="/assets/fonts">
                   <AdminOnly>

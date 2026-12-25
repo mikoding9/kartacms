@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Font, Job, SpriteSet } from "../api/types.ts";
@@ -86,7 +86,7 @@ describe("Icons page", () => {
       "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET, makeSet()] } },
       "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
     });
-    renderAt("/assets/icons", <IconsPage />);
+    renderAt("/assets/icons/pois", <IconsPage slug="pois" />);
     // Not a distance field in the built sheet: its own colours.
     await waitFor(() =>
       expect(screen.getByTestId("sprite-icon-museum")).toHaveAttribute(
@@ -96,10 +96,44 @@ describe("Icons page", () => {
     );
     expect(screen.getByText("karta-pois")).toBeInTheDocument();
     // The default set cannot be deleted; others can.
-    expect(screen.queryByRole("button", { name: "Delete set Default" })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete set Points of interest" }),
-    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "More actions for Points of interest" }),
+    );
+    expect(await screen.findByRole("menuitem", { name: "Delete set" })).toBeInTheDocument();
+    cleanup();
+    renderAt("/assets/icons", <IconsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Default" }));
+    expect(await screen.findByRole("menuitem", { name: "Edit set" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete set" })).toBeNull();
+  });
+
+  it("shows the sets as tabs, one open, with a search over all of them (D-198)", async () => {
+    const transport = makeSet({
+      id: "set2",
+      name: "Transport",
+      slug: "transport",
+      icons: [{ id: "i3", name: "bus", createdAt: "2026-12-21T10:00:00Z" }],
+      job: makeJob({ status: "failed", error: "No room." }),
+    });
+    stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [makeSet(), transport] } },
+      "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
+    });
+    // An unknown set opens the first.
+    renderAt("/assets/icons/gone", <IconsPage slug="gone" />);
+    const tabs = within(await screen.findByRole("navigation", { name: "Sprite sets" }));
+    const [first, second] = tabs.getAllByRole("link") as [HTMLElement, HTMLElement];
+    expect(first).toHaveAttribute("aria-current", "page");
+    expect(first).toHaveTextContent("Points of interest2");
+    expect(second).toHaveAttribute("href", "/assets/icons/transport");
+    expect(second).not.toHaveAttribute("aria-current");
+    expect(within(second).getByRole("img", { name: "The last build failed" })).toBeInTheDocument();
+    expect(screen.queryByText("bus")).toBeNull();
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search icons" }), "BUS{Enter}");
+    expect(await screen.findByText(/No icon here matches/)).toBeInTheDocument();
+    expect(first).toHaveTextContent("Points of interest0");
+    expect(second).toHaveTextContent("Transport1");
   });
 
   it("uploads several SVGs as multipart form data", async () => {
@@ -156,7 +190,8 @@ describe("Icons page", () => {
       "DELETE /api/sprite-sets/set1/icons/i1": { body: { job: makeJob({ status: "queued" }) } },
     });
     renderAt("/assets/icons", <IconsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Delete icon cafe" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for cafe" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete the icon “cafe”?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() =>
@@ -171,7 +206,7 @@ describe("Icons page", () => {
       "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET] } },
       "POST /api/sprite-sets": { status: 201, body: { spriteSet: makeSet() } },
     });
-    renderAt("/assets/icons", <IconsPage />);
+    const { location } = renderAt("/assets/icons", <IconsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "New sprite set" }));
     await userEvent.type(await screen.findByLabelText("Name"), "Points of interest");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -181,6 +216,7 @@ describe("Icons page", () => {
         sdf: true,
       }),
     );
+    await waitFor(() => expect(location.history?.at(-1)).toBe("/assets/icons/pois"));
   });
 
   it("points admins to Temaki with its credit and the upload limit", async () => {
@@ -212,7 +248,10 @@ describe("Icons page", () => {
     expect(
       await screen.findByRole("img", { name: "museum (not in the built sheet yet)" }),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Edit set Points of interest" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "More actions for Points of interest" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit set" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /Recolourable icons/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -232,7 +271,7 @@ describe("Icons page", () => {
     renderAt("/assets/icons", <IconsPage />);
     await screen.findByTestId("sprite-icon-cafe");
     expect(screen.queryByRole("button", { name: /Upload icons/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete icon cafe" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Actions for cafe" })).not.toBeInTheDocument();
   });
 
   it("polls only while a build is queued or running, and checks files", () => {
