@@ -71,7 +71,7 @@ RUN pnpm --filter @karta/server build \
 # Install scripts are skipped: no runtime dependency needs one.
 FROM pnpm-base AS prod-deps
 RUN --mount=type=cache,id=karta-pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --prod --ignore-scripts --filter @karta/server --store-dir /pnpm/store
+    pnpm install --frozen-lockfile --prod --ignore-scripts --filter @karta/server... --store-dir /pnpm/store
 
 FROM ${NODE_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="karta-app" \
@@ -99,6 +99,8 @@ COPY --from=build /app/packages/schemas/styles /app/packages/schemas/styles
 # @karta/job-types is a workspace link to this folder (see above).
 COPY --from=build /app/packages/schemas/typescript/package.json /app/packages/schemas/typescript/package.json
 COPY --from=build /app/packages/schemas/typescript/src /app/packages/schemas/typescript/src
+# Its own dependency, zod, for a map's design (D-202).
+COPY --from=prod-deps /app/packages/schemas/typescript/node_modules /app/packages/schemas/typescript/node_modules
 COPY --from=build /app/apps/karta-app/web/dist /app/apps/karta-app/web/dist
 # The bundled fonts' glyphs (KARTA_GLYPHS_DIR's default) and the fonts' licence.
 COPY --from=glyphs /glyphs /app/apps/karta-app/server/glyphs
