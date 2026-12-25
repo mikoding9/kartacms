@@ -1,7 +1,7 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Job, Upload, UploadDetail } from "../api/types.ts";
+import type { Job, ShownUpload, UploadDetail } from "../api/types.ts";
 import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { JobDetailPage } from "./JobDetailPage.tsx";
@@ -56,7 +56,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
   };
 }
 
-function makeUpload(overrides: Partial<Upload> = {}): Upload {
+function makeUpload(overrides: Partial<ShownUpload> = {}): ShownUpload {
   return {
     id: "up1",
     filename: "roads.gpkg",
@@ -68,6 +68,8 @@ function makeUpload(overrides: Partial<Upload> = {}): Upload {
     updatedAt: "2026-12-21T10:05:00Z",
     uploadedBy: "u1",
     team: null,
+    canDownload: true,
+    inUse: null,
     ...overrides,
   };
 }
@@ -602,6 +604,44 @@ describe("UploadsPage", () => {
     expect(within(table).getByText("Failed")).toBeInTheDocument();
   });
 
+  it("offers Download and Delete in each row, or Abort while it is sent (D-198)", async () => {
+    let uploads = [
+      makeUpload(),
+      makeUpload({ id: "up2", filename: "parks.zip", inUse: "layer", canDownload: false }),
+      makeUpload({ id: "up3", filename: "new.zip", status: "pending", canDownload: false }),
+    ];
+    const { calls } = stubFetch({
+      "GET /api/uploads": () => ({ body: { uploads, total: uploads.length } }),
+      "DELETE /api/uploads/up1": () => {
+        uploads = uploads.slice(1);
+        return { status: 204 };
+      },
+      "POST /api/uploads/up3/abort": { body: {} },
+    });
+    const { location } = renderAt("/files/uploads", <UploadsPage />);
+    expect(await screen.findByRole("link", { name: "Download roads.gpkg" })).toHaveAttribute(
+      "href",
+      "/api/uploads/up1/download",
+    );
+    expect(screen.queryByRole("link", { name: "Download parks.zip" })).toBeNull();
+    const used = screen.getByRole("button", { name: "Delete parks.zip" });
+    expect(used).toHaveAttribute("aria-disabled", "true");
+    expect(used).toHaveAccessibleDescription("A layer uses this file.");
+    expect(screen.queryByRole("button", { name: "Delete new.zip" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete roads.gpkg" }));
+    let dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete upload" }));
+    await waitFor(() => expect(screen.queryByText("roads.gpkg")).toBeNull());
+    expect(location.history).toEqual(["/files/uploads"]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Abort new.zip" }));
+    dialog = await screen.findByRole("alertdialog");
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Abort upload" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
+  });
+
   it("shows an upload with its jobs and layers", async () => {
     stubFetch({
       "GET /api/uploads/up1": {
@@ -678,8 +718,8 @@ describe("Deleting an upload from its page (D-156)", () => {
   });
 
   it.each([
-    ["a layer", { layers: [{ id: "l1", slug: "roads", title: "Roads" }] }, "A layer uses this"],
-    ["a job", { jobs: [makeJob({ status: "running" })] }, "A job is still using this file."],
+    ["a layer", { upload: makeUpload({ inUse: "layer" }) }, "A layer uses this"],
+    ["a job", { upload: makeUpload({ inUse: "job" }) }, "A job is still using this file."],
     ["the browser", { upload: makeUpload({ status: "pending" }) }, "Abort it in the uploads list"],
   ])("disables Delete while %s uses the file", async (_, overrides, hint) => {
     stubFetch({ "GET /api/uploads/up1": { body: detail(overrides) } });
@@ -701,12 +741,5 @@ describe("Deleting an upload from its page (D-156)", () => {
     expect(dialog).not.toHaveTextContent("stopped");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete upload" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
-  });
-
-  it("ignores a job that only drops an old table", async () => {
-    const jobs = [makeJob({ type: "drop_uploaded_table", status: "queued" })];
-    stubFetch({ "GET /api/uploads/up1": { body: detail({ jobs }) } });
-    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
-    expect(await openMenu()).not.toHaveAttribute("aria-disabled", "true");
   });
 });

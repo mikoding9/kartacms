@@ -68,6 +68,22 @@ export function Button({
   );
 }
 
+const buttonLinkClass = (variant: ButtonVariant) =>
+  cx(
+    "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
+    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
+    BUTTON[variant],
+  );
+
+/** The same for what the server answers, such as a download: the app's router leaves it alone. */
+export function ButtonAnchor({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className={buttonLinkClass("secondary")}>
+      {children}
+    </a>
+  );
+}
+
 /** A link that looks like a Button, for a page action that opens another page (D-145). */
 export function ButtonLink({
   href,
@@ -81,15 +97,7 @@ export function ButtonLink({
   children: ReactNode;
 }) {
   return (
-    <Link
-      href={href}
-      className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
-        BUTTON[variant],
-        className,
-      )}
-    >
+    <Link href={href} className={cx(buttonLinkClass(variant), className)}>
       {children}
     </Link>
   );

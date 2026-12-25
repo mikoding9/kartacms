@@ -178,6 +178,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/uploads", publisher, "read"],
   ["POST", "/uploads", publisher, "write"],
   ["GET", "/uploads/:id", publisher, "read"],
+  ["GET", "/uploads/:id/download", publisher, "read"],
   ["DELETE", "/uploads/:id", publisher, "write"],
   ["POST", "/uploads/:id/parts", publisher, "write"],
   ["POST", "/uploads/:id/complete", publisher, "write"],

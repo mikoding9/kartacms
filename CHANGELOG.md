@@ -38,6 +38,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Jobs, notifications and the Dashboard name the layer or file** a job is about, and job types have plain names, such as "Load data" instead of "Vector ingest".
 - **In a layer's Data tab, the selected feature and its form are under the table and the map,** over the whole width, so the map keeps its size while you draw.
 - **A shorter Overview for layers.** Fields and the feature settings have a tab of their own, Fields. Photos and files, Editing and Edit history are in Data, under the rows, and the zoom range is in Publishing.
+- **Download and Delete in each row of Files › Uploads,** and Abort while a file is being sent. A file that is in use says so. An upload can be downloaded also when no layer uses it any more, at `GET /api/uploads/{id}/download`.
 - A map without a picture shows the names of its layers.
 - The Layers table shows an icon for points, lines, areas or raster.
 - The theme (System, Light or Dark) can be changed from the top right of every page of the admin panel, except the map editor.

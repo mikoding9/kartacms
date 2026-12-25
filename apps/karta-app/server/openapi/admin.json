@@ -19189,7 +19189,7 @@
                     "uploads": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Upload"
+                        "$ref": "#/components/schemas/ShownUpload"
                       }
                     },
                     "total": {
@@ -19490,7 +19490,7 @@
                   "type": "object",
                   "properties": {
                     "upload": {
-                      "$ref": "#/components/schemas/Upload"
+                      "$ref": "#/components/schemas/ShownUpload"
                     },
                     "jobs": {
                       "type": "array",
@@ -19906,6 +19906,78 @@
           },
           "422": {
             "description": "`layer_not_found`: No layer with the `replaceLayerId` id, or one the caller can't read.\n\n`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/uploads/{id}/download": {
+      "get": {
+        "operationId": "downloadUpload",
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Download an uploaded file",
+        "description": "The file as it was uploaded, also when no layer uses it any more (D-198). A publisher gets a file of their teams when they manage every layer made from it, as `canDownload` says; 403 `manage_required` otherwise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The upload's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "A redirect to a short-lived signed URL of the uploaded file. Never cached: each request checks the rights again (D-100).",
+            "headers": {
+              "Location": {
+                "description": "The signed storage URL.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`manage_required`: It holds a layer the caller doesn't manage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`upload_not_found`: No such upload.\n\n`original_file_not_found`: The upload is pending or was aborted, or its file is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25436,6 +25508,123 @@
           "proxy"
         ],
         "description": "What a user who is not an admin, or any API key (D-172), sees of a remote layer's source."
+      },
+      "ShownUpload": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string",
+            "description": "The name as given."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Bytes, as declared."
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "uploaded",
+              "processing",
+              "done",
+              "failed",
+              "aborted"
+            ],
+            "description": "pending: being sent; uploaded: in storage, its job queued; processing, done, failed: the job's progress; aborted: given up."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploadedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The team that gets the layers made from it (D-169). Null: they are for admins only."
+          },
+          "canDownload": {
+            "type": "boolean",
+            "description": "The caller may download the file (`GET /uploads/{id}/download`): an admin, or a publisher in its team who manages every layer made from it. False while it is being sent and once it was aborted."
+          },
+          "inUse": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "layer",
+                  "job"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running."
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "size",
+          "contentType",
+          "status",
+          "error",
+          "createdAt",
+          "updatedAt",
+          "uploadedBy",
+          "team",
+          "canDownload",
+          "inUse"
+        ],
+        "description": "An upload, with what the caller can do with its file (D-198)."
       },
       "SpriteIcon": {
         "type": "object",

@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { LuTrash2, LuUpload } from "react-icons/lu";
+import { useId, useMemo, useState } from "react";
+import { LuCircleStop, LuDownload, LuTrash2, LuUpload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
-import { api } from "../api/client.ts";
-import type { Upload, UploadDetail } from "../api/types.ts";
+import { ApiError, api } from "../api/client.ts";
+import type { ShownUpload, Upload, UploadDetail } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
@@ -12,6 +12,8 @@ import { Card } from "../layers/shared.tsx";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
+  Button,
+  ButtonAnchor,
   ButtonLink,
   ConfirmDialog,
   DataTable,
@@ -20,6 +22,7 @@ import {
   Spinner,
   type TableColumn,
   type TableFilter,
+  Tooltip,
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
@@ -37,7 +40,76 @@ import {
   usePolledSWR,
 } from "./shared.tsx";
 
-const COLUMNS: TableColumn<Upload>[] = [
+const downloadHref = (upload: Upload) => `/api/uploads/${encodeURIComponent(upload.id)}/download`;
+
+/** Why the upload can't be deleted now (D-156), or null; the server checks again. */
+function deleteBlock({ status, inUse }: ShownUpload): string | null {
+  if (status === "pending")
+    return "The file is still being uploaded. Abort it in the uploads list first.";
+  if (inUse === "layer") return "A layer uses this file.";
+  if (inUse === "job") return "A job is still using this file.";
+  return null;
+}
+
+type RowAction = { kind: "abort" | "delete"; upload: ShownUpload };
+
+/** The end of a row: Download, and Delete, or Abort while the file is being sent. */
+function UploadActions({
+  upload,
+  onAsk,
+}: {
+  upload: ShownUpload;
+  onAsk: (action: RowAction) => void;
+}) {
+  const reasonId = useId();
+  const block = deleteBlock(upload);
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {upload.canDownload && (
+        <a
+          href={downloadHref(upload)}
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-primary-50"
+          aria-label={`Download ${upload.filename}`}
+        >
+          <LuDownload className="size-4" aria-hidden />
+          Download
+        </a>
+      )}
+      {upload.status === "pending" ? (
+        <Button
+          variant="ghost"
+          className="px-2 py-1"
+          aria-label={`Abort ${upload.filename}`}
+          onClick={() => onAsk({ kind: "abort", upload })}
+        >
+          <LuCircleStop className="size-4" aria-hidden />
+          Abort
+        </Button>
+      ) : (
+        <Tooltip label={block ?? "Delete"}>
+          <Button
+            variant="ghost"
+            aria-label={`Delete ${upload.filename}`}
+            aria-describedby={block ? reasonId : undefined}
+            disabled={block !== null}
+            focusableWhenDisabled
+            className="p-1.5 data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
+            onClick={() => onAsk({ kind: "delete", upload })}
+          >
+            <LuTrash2 className="size-4" aria-hidden />
+          </Button>
+        </Tooltip>
+      )}
+      {block && (
+        <span id={reasonId} className="sr-only">
+          {block}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const COLUMNS: TableColumn<ShownUpload>[] = [
   {
     id: "filename",
     header: "File",
@@ -86,7 +158,7 @@ const COLUMNS: TableColumn<Upload>[] = [
   },
 ];
 
-const FILTERS: TableFilter<Upload>[] = [
+const FILTERS: TableFilter<ShownUpload>[] = [
   { id: "status", label: "Status", options: UPLOAD_STATUS_OPTIONS },
 ];
 
@@ -168,7 +240,20 @@ export function UploadsPage() {
   const admin = can(user, "administer");
   const canUpload = admin || user.teams.length > 0;
   const table = useTableView({ sort: "-created", filters: ["status"] });
-  const { data, error } = usePolledSWR<{ uploads: Upload[]; total?: number }>(
+  const [asked, setAsked] = useState<RowAction | null>(null);
+  const columns = useMemo<TableColumn<ShownUpload>[]>(
+    () => [
+      ...COLUMNS,
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableHiding: false,
+        cell: ({ row }) => <UploadActions upload={row.original} onAsk={setAsked} />,
+      },
+    ],
+    [],
+  );
+  const { data, error } = usePolledSWR<{ uploads: ShownUpload[]; total?: number }>(
     `/api/uploads?${table.query()}`,
     uploadsRefreshInterval,
     { keepPreviousData: true },
@@ -197,7 +282,7 @@ export function UploadsPage() {
           label="Uploads"
           mode="server"
           table={table}
-          columns={COLUMNS}
+          columns={columns}
           rows={data?.uploads}
           total={data?.total}
           getRowId={(upload) => upload.id}
@@ -216,7 +301,55 @@ export function UploadsPage() {
           }
         />
       )}
+      {asked?.kind === "delete" && (
+        <DeleteUploadDialog
+          key={asked.upload.id}
+          upload={asked.upload}
+          onClose={() => setAsked(null)}
+        />
+      )}
+      {asked?.kind === "abort" && (
+        <AbortUploadDialog
+          key={asked.upload.id}
+          upload={asked.upload}
+          onClose={() => setAsked(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function AbortUploadDialog({ upload, onClose }: { upload: Upload; onClose: () => void }) {
+  const { mutate } = useSWRConfig();
+  const [busy, setBusy] = useState(false);
+
+  async function abort() {
+    setBusy(true);
+    try {
+      await api(`/api/uploads/${encodeURIComponent(upload.id)}/abort`, { method: "POST" });
+      toast.success(`The upload of ${upload.filename} was aborted.`);
+    } catch (caught) {
+      toast.error(
+        caught instanceof ApiError ? caught.message : "Something went wrong. Try again.",
+        "The upload could not be aborted",
+      );
+    }
+    onClose();
+    void mutate((key) => typeof key === "string" && key.startsWith("/api/uploads"));
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && !busy && onClose()}
+      title={`Abort “${upload.filename}”?`}
+      confirmLabel="Abort upload"
+      tone="danger"
+      busy={busy}
+      onConfirm={() => void abort()}
+    >
+      <p>What was sent so far is discarded.</p>
+    </ConfirmDialog>
   );
 }
 
@@ -232,41 +365,16 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 const detailRefreshInterval = (data: UploadDetail | undefined) =>
   data && (isUploadActive(data.upload) || data.jobs.some(isJobActive)) ? POLL_MS : 0;
 
-/** Why the upload can't be deleted now (D-156), for its menu item; the server checks again. */
-function deleteBlocked({ upload, jobs, layers }: UploadDetail): {
-  disabled?: boolean;
-  hint?: string;
-} {
-  if (upload.status === "pending") {
-    return {
-      disabled: true,
-      hint: "The file is still being uploaded. Abort it in the uploads list first.",
-    };
-  }
-  if (layers.length > 0) {
-    return {
-      disabled: true,
-      hint: `${layers.length === 1 ? "A layer uses" : `${layers.length} layers use`} this file. See Layers on this page.`,
-    };
-  }
-  if (jobs.some((job) => isJobActive(job) && job.type !== "drop_uploaded_table")) {
-    return { disabled: true, hint: "A job is still using this file." };
-  }
-  return {};
-}
-
+/** Asks, then deletes the stored file and its record; `onDeleted` once that is done. */
 function DeleteUploadDialog({
   upload,
-  hasJobs,
-  open,
-  onOpenChange,
+  onClose,
+  onDeleted,
 }: {
   upload: Upload;
-  hasJobs: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
+  onDeleted?: () => void;
 }) {
-  const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -278,27 +386,24 @@ function DeleteUploadDialog({
     try {
       await api<void>(key, { method: "DELETE" });
       toast.success(`${upload.filename} was deleted.`);
-      navigate("/files/uploads");
-      // Not this page's own key: it would only answer 404.
+      onClose();
+      onDeleted?.();
+      // Not the upload's own key: it would only answer 404.
       void mutate(
         (item) => typeof item === "string" && item.startsWith("/api/uploads") && item !== key,
       );
     } catch (caught) {
       setError(caught);
       setBusy(false);
-      // It may be in use since the page loaded: show the layers and jobs as they are now.
-      void mutate(key);
+      // It may be in use since the page loaded: show what uses it now.
+      void mutate((item) => typeof item === "string" && item.startsWith("/api/uploads"));
     }
   }
 
   return (
     <ConfirmDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (busy) return;
-        setError(null);
-        onOpenChange(next);
-      }}
+      open
+      onOpenChange={(open) => !open && !busy && onClose()}
       title={`Delete “${upload.filename}”?`}
       confirmLabel="Delete upload"
       tone="danger"
@@ -309,7 +414,7 @@ function DeleteUploadDialog({
         The stored file ({formatBytes(upload.size)}) and its record are deleted. This cannot be
         undone.
       </p>
-      {hasJobs && (
+      {upload.status !== "aborted" && (
         <p className="mt-3">Its jobs stay in the jobs list, but can no longer be retried.</p>
       )}
       {error !== null && (
@@ -326,6 +431,7 @@ function DeleteUploadDialog({
 /** Files › Uploads › one upload: the file, its jobs and the layers made from it. */
 export function UploadDetailPage({ id }: { id: string }) {
   const [asking, setAsking] = useState(false);
+  const [, navigate] = useLocation();
   const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading } = usePolledSWR<UploadDetail>(
     `/api/uploads/${encodeURIComponent(id)}`,
@@ -359,6 +465,7 @@ export function UploadDetailPage({ id }: { id: string }) {
     );
   }
   const { upload, jobs, layers } = data;
+  const block = deleteBlock(upload);
   return (
     <div>
       <PageHeader
@@ -369,22 +476,31 @@ export function UploadDetailPage({ id }: { id: string }) {
           { label: upload.filename },
         ]}
         badges={<UploadStatusBadge status={upload.status} />}
+        actions={
+          upload.canDownload ? (
+            <ButtonAnchor href={downloadHref(upload)}>
+              <LuDownload className="size-4" aria-hidden />
+              Download
+            </ButtonAnchor>
+          ) : undefined
+        }
         menu={[
           {
             label: "Delete upload",
             danger: true,
             icon: <LuTrash2 className="size-4" aria-hidden />,
             onSelect: () => setAsking(true),
-            ...deleteBlocked(data),
+            ...(block && { disabled: true, hint: block }),
           },
         ]}
       />
-      <DeleteUploadDialog
-        upload={upload}
-        hasJobs={jobs.length > 0}
-        open={asking}
-        onOpenChange={setAsking}
-      />
+      {asking && (
+        <DeleteUploadDialog
+          upload={upload}
+          onClose={() => setAsking(false)}
+          onDeleted={() => navigate("/files/uploads")}
+        />
+      )}
       <div className="space-y-6">
         <div className="grid gap-6 lg:grid-cols-2">
           <Card title="File">

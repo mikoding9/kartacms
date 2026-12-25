@@ -607,6 +607,14 @@ export interface Upload {
   team: TeamRef | null;
 }
 
+/** An upload in the list and on its page (D-198). */
+export interface ShownUpload extends Upload {
+  /** The caller may download the file, at `GET /api/uploads/:id/download`. */
+  canDownload: boolean;
+  /** What keeps it from being deleted; null: nothing. */
+  inUse: "layer" | "job" | null;
+}
+
 export type JobType =
   | "noop"
   | "vector_ingest"
@@ -795,7 +803,7 @@ export interface LayerRef {
 }
 
 export interface UploadDetail {
-  upload: Upload;
+  upload: ShownUpload;
   jobs: Job[];
   /** The layers made from the upload, as references (D-111). */
   layers: LayerRef[];

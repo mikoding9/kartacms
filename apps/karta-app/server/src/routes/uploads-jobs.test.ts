@@ -31,6 +31,7 @@ const UPLOAD: UploadJson = {
   uploadedBy: ADMIN.id,
   team: null,
 };
+const SHOWN = { ...UPLOAD, canDownload: false, inUse: null };
 
 const JOB: JobRow = {
   id: "33333333-3333-4333-8333-333333333333",
@@ -107,8 +108,8 @@ function make(
     checkUnused: record("checkUnused", UPLOAD),
     deleteLateFiles: record("deleteLateFiles", 0),
     tryDelete: record("tryDelete", true),
-    list: record("list", { uploads: [UPLOAD], total: 1 }),
-    get: record("get", { upload: UPLOAD, jobs: [], layers: [] }),
+    list: record("list", { uploads: [SHOWN], total: 1 }),
+    get: record("get", { upload: SHOWN, jobs: [], layers: [] }),
     ...overrides.uploads,
   };
   const jobs: JobService = {

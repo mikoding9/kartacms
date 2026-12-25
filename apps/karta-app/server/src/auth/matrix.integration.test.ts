@@ -191,6 +191,7 @@ const EXPECTED: Record<string, string> = {
     "ability_required ability_required not_your_upload upload_not_found not_your_upload upload_not_multipart",
   completeUpload:
     "ability_required ability_required not_your_upload upload_not_found not_your_upload 2xx",
+  downloadUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   abortUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   deleteUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   listJobs: "ability_required ability_required 2xx 2xx 2xx 2xx",

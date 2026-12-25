@@ -32,6 +32,7 @@ import { layerBusy, refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
+import { uploadNotFound } from "../uploads/access.js";
 import { canExport, isRasterExport, stillCovers } from "./access.js";
 import { ExportFilterError, type ExportFilterInput, exportFilterRule } from "./filters.js";
 
@@ -138,6 +139,11 @@ export interface ExportService {
    * publisher when it is a file of their team and they manage every layer of it.
    */
   originalUploadUrl(user: User, layerId: string): Promise<string>;
+  /**
+   * The same file from the upload itself (D-198), also when no layer uses it any
+   * more. 404 upload_not_found for one the person can't see.
+   */
+  uploadUrl(user: User, uploadId: string): Promise<string>;
   /**
    * A raster layer's COG, for anyone who may export it (D-105): a signed URL
    * that names the file `<slug>.tif`.
@@ -702,6 +708,55 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           "original_file_not_found",
           "This layer has no original file to download.",
         );
+      }
+      return deps.storage.presignGet(found.storageKey, {
+        expiresIn: signedSeconds(user, deps.settings.signedUrlTtlSeconds),
+        filename: found.filename,
+      });
+    },
+
+    async uploadUrl(user, uploadId) {
+      const u = schema.uploads;
+      const [found] = UUID.test(uploadId)
+        ? await db
+            .select({
+              storageKey: u.storageKey,
+              filename: u.filename,
+              status: u.status,
+              allowed: user.isAdmin ? sql<boolean>`true` : managesWholeUploadSql(u.id, user.id),
+            })
+            .from(u)
+            .where(
+              and(
+                eq(u.id, uploadId),
+                // A zip of photos (D-190) is nobody's upload to see.
+                eq(u.forAttachments, false),
+                user.isAdmin
+                  ? undefined
+                  : inArray(
+                      u.teamId,
+                      db
+                        .select({ id: schema.teamMembers.teamId })
+                        .from(schema.teamMembers)
+                        .where(eq(schema.teamMembers.userId, user.id)),
+                    ),
+              ),
+            )
+        : [];
+      if (!found) throw uploadNotFound(uploadId);
+      if (!found.allowed) {
+        throw new ApiError(
+          403,
+          "manage_required",
+          "The file holds layers you don't manage, so you can't download it.",
+        );
+      }
+      if (
+        found.status === "pending" ||
+        found.status === "aborted" ||
+        (await deps.storage.head(found.storageKey)) === null
+      ) {
+        throw new ApiError(404, "original_file_not_found", "This upload has no file to download.");
       }
       return deps.storage.presignGet(found.storageKey, {
         expiresIn: signedSeconds(user, deps.settings.signedUrlTtlSeconds),
