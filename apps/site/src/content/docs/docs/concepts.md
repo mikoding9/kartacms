@@ -11,7 +11,7 @@ A layer is one set of data on a map, such as roads or parks. It comes from one o
 
 | Source | What Karta does with it | Can you edit it in Karta? |
 |---|---|---|
-| **A table in PostGIS** that you register | Reads it where it is, and never changes it | No |
+| **A table in PostGIS** that you register | Reads it where it is, and never changes its structure | Corrections only, after its owner and an admin allow it |
 | **A file** that you upload | Loads it into the database, in a schema of its own | Yes, if it is vector data |
 | **A remote source**, such as a tile server | Shows it on your maps, directly or through Karta's proxy | No |
 

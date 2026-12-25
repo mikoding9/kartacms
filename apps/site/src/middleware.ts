@@ -3,12 +3,14 @@
  * Markdown pages. This puts the released version there, from the root
  * package.json, so they never have to be edited for a release. The build fails
  * when a page links to a file the repository doesn't have.
+ *
+ * KARTA_RELEASE in a command becomes the version number alone.
  */
 
 import { defineMiddleware } from "astro:middleware";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { AT_VERSION, REPOSITORY } from "./links";
+import { AT_VERSION, REPOSITORY, VERSION } from "./links";
 
 const PLACEHOLDER = `${REPOSITORY}/blob/release`;
 const LINK = new RegExp(`${PLACEHOLDER.replaceAll(".", "\\.")}/([^"#?]+)`, "g");
@@ -24,5 +26,8 @@ export const onRequest = defineMiddleware(async ({ url }, next) => {
       throw new Error(`${url.pathname} links to ${path}, which is not in the repository`);
     }
   }
-  return new Response(html.replaceAll(PLACEHOLDER, AT_VERSION), response);
+  return new Response(
+    html.replaceAll(PLACEHOLDER, AT_VERSION).replaceAll("KARTA_RELEASE", VERSION),
+    response,
+  );
 });

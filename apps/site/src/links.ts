@@ -1,7 +1,5 @@
 /*
- * Where the landing page's links go. The known limitations point to the
- * repository on GitHub, at the version in the root package.json, until their
- * page under /docs/ is written.
+ * Where the landing page's links go.
  */
 import root from "../../../package.json";
 
@@ -23,11 +21,10 @@ export const demo = {
 export const links = {
   docs: "/docs/",
   concepts: "/docs/concepts/",
-  // The quick start, once it is written.
-  getStarted: "/docs/",
+  getStarted: "/docs/quick-start/",
   github: REPOSITORY,
   roadmap: "/docs/project/roadmap/",
-  limitations: `${AT_VERSION}/docs/status.md#known-limitations-and-open-items`,
+  limitations: "/docs/operate/known-limitations/",
   changelog: "/docs/project/changelog/",
   contributing: "/docs/project/contributing/",
   requirements: "/docs/operate/requirements/",

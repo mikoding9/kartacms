@@ -3,7 +3,11 @@ title: Architecture
 description: The parts Karta is made of, and where to read more.
 ---
 
+import ArchitectureDiagram from "../../../../components/ArchitectureDiagram.astro";
+
 The parts Karta is made of, and where to read more.
+
+<ArchitectureDiagram />
 
 Karta has two containers of its own:
 
@@ -14,7 +18,9 @@ They need three other services:
 
 - **PostgreSQL with PostGIS** holds your tables, the data from uploaded files, and Karta's own records. PostGIS is the extension that lets PostgreSQL store spatial data.
 - **S3-compatible storage** holds files, such as uploads, published layers and exports. The default is RustFS.
-- **Hatchet** keeps the queue of background jobs.
+- **Hatchet** keeps the queue of background jobs. It has a database of its own, by default in the same PostgreSQL.
+
+When everything runs on one machine, Caddy stands in front of `karta-app` and the storage, and takes care of HTTPS.
 
 The product repository has the details:
 

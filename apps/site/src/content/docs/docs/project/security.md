@@ -17,7 +17,7 @@ Anything that breaks a promise Karta makes. For example:
 - Getting around sign-in, or using an API key after it was revoked.
 - Making the proxy for remote layers reach an internal address that the operator did not allow.
 - Running code through an uploaded file.
-- Karta changing a table that you registered.
+- Karta changing a table that you registered, when its owner and an admin did not both allow it.
 
 Admins are trusted with everything in an installation, so something only an admin can do does not count.
 

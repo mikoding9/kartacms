@@ -1,0 +1,151 @@
+---
+/*
+ * The parts of Karta and who talks to whom, from the containers diagram in
+ * docs/architecture/01-overview.md. Change both together. The services stand
+ * between the two Karta containers so that no lines cross. The drawing is
+ * narrow on purpose: its words stay readable on a phone.
+ */
+const services = [
+  { x: 10, name: "Storage", note: "S3, RustFS", app: "files", worker: "files" },
+  { x: 140, name: "PostgreSQL", note: "with PostGIS", app: "reads, edits", worker: "loads data" },
+  { x: 270, name: "Hatchet", note: "job queue", app: "adds jobs", worker: "takes jobs" },
+];
+---
+
+<figure class="not-content">
+  <svg
+    viewBox="0 0 400 440"
+    role="img"
+    aria-label="Browsers, QGIS and other apps talk to karta-app, and send and fetch files straight from the storage. karta-app and karta-worker both use the storage and PostgreSQL. karta-app adds jobs to Hatchet, and karta-worker takes them."
+  >
+    <defs>
+      <marker
+        id="arch-arrow"
+        viewBox="0 0 8 8"
+        refX="7"
+        refY="4"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto"
+      >
+        <path d="M0 0 L8 4 L0 8 z"></path>
+      </marker>
+    </defs>
+
+    <rect class="outside" x="10" y="8" width="380" height="44" rx="10"></rect>
+    <text class="name" x="200" y="35">Browsers, QGIS, your own apps</text>
+
+    <path class="line" d="M35 52 V222"></path>
+    <text class="label" x="43" y="83">files</text>
+    <path class="line" d="M230 52 V100"></path>
+    <text class="label" x="238" y="80">panel, tiles, features</text>
+
+    <rect class="karta" x="70" y="102" width="320" height="56" rx="10"></rect>
+    <text class="name" x="230" y="126">karta-app</text>
+    <text class="note" x="230" y="145">admin panel, APIs and tiles</text>
+
+    {
+      services.map(({ x, name, note, app, worker }) => (
+        <g>
+          <path class="line" d={`M${x === 10 ? 85 : x + 40} 158 V222`} />
+          <text class="label" x={(x === 10 ? 85 : x + 40) + 8} y="194">
+            {app}
+          </text>
+          <rect class="service" x={x} y="224" width="120" height="56" rx="10" />
+          <text class="name" x={x + 60} y="248">
+            {name}
+          </text>
+          <text class="note" x={x + 60} y="267">
+            {note}
+          </text>
+          <path class="line" d={`M${x === 10 ? 85 : x + 40} 346 V282`} />
+          <text class="label" x={(x === 10 ? 85 : x + 40) + 8} y="318">
+            {worker}
+          </text>
+        </g>
+      ))
+    }
+
+    <rect class="karta" x="10" y="346" width="380" height="56" rx="10"></rect>
+    <text class="name" x="200" y="370">karta-worker</text>
+    <text class="note" x="200" y="389">loads uploads, builds tile files, makes exports</text>
+
+    <rect class="karta" x="98" y="421" width="12" height="12" rx="3"></rect>
+    <text class="label" x="116" y="431">Karta</text>
+    <rect class="service" x="172" y="421" width="12" height="12" rx="3"></rect>
+    <text class="label" x="190" y="431">services it needs</text>
+  </svg>
+  <figcaption>
+    An arrow points from the part that asks to the part that answers. Uploads and downloads go
+    straight between the browser and the storage, not through karta-app.
+  </figcaption>
+</figure>
+
+<style>
+  figure {
+    margin: 2rem 0;
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    max-width: 520px;
+    height: auto;
+    margin-inline: auto;
+    font-family: var(--karta-font-body);
+  }
+
+  rect {
+    stroke: var(--karta-color-input-border);
+    fill: var(--karta-color-surface);
+  }
+
+  .outside {
+    fill: none;
+    stroke-dasharray: 4 4;
+  }
+
+  .karta {
+    fill: var(--karta-color-primary-tint);
+    stroke: var(--karta-color-primary);
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--karta-color-text-secondary);
+    stroke-width: 1.25;
+    marker-end: url(#arch-arrow);
+  }
+
+  marker path {
+    fill: var(--karta-color-text-secondary);
+  }
+
+  text {
+    fill: var(--karta-color-text);
+    font-size: 12px;
+  }
+
+  .name {
+    font-size: 14px;
+    font-weight: 600;
+    text-anchor: middle;
+  }
+
+  .note {
+    fill: var(--karta-color-text-secondary);
+    text-anchor: middle;
+  }
+
+  .label {
+    fill: var(--karta-color-text-secondary);
+  }
+
+  figcaption {
+    max-width: 520px;
+    margin: 1rem auto 0;
+    color: var(--karta-color-text-secondary);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+</style>

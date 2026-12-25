@@ -12,13 +12,19 @@ import ButtonLink from "../components/ButtonLink.astro";
 import Site from "../layouts/Site.astro";
 import { demo, links, VERSION } from "../links";
 
+// The start step of the quick start. Change both together.
+const START = `docker compose pull
+docker compose up -d hatchet-lite
+deploy/hatchet/create-token.sh
+docker compose up -d`;
+
 // Each step hangs beside a picture drawn in code after a work by Paul Klee.
 const steps = [
   {
     title: "Bring your data",
     Art: Flora,
     after: "Flora on Sand, 1927",
-    text: "Register a PostGIS table, which Karta never changes. Or upload a GeoPackage, GeoJSON, FlatGeobuf, Shapefile, CSV, KML or raster file.",
+    text: "Register a PostGIS table. Karta never changes its structure. Or upload a GeoPackage, GeoJSON, FlatGeobuf, Shapefile, CSV, KML or raster file.",
   },
   {
     title: "Style it",
@@ -128,7 +134,7 @@ const groups = [
       {
         name: "Single sign-on",
         icon: "key",
-        text: "Sign in with your organisation's accounts, through OpenID Connect.",
+        text: "Sign in with your organisation's accounts, through OpenID Connect or GitHub.",
       },
       {
         name: "Audit log",
@@ -353,12 +359,11 @@ const parts = [
           or Hatchet that you already have.
         </p>
         <div class="actions">
-          <ButtonLink href={links.requirements} icon="laptop">See the requirements</ButtonLink>
+          <ButtonLink href={links.getStarted} icon="laptop">Start on your computer</ButtonLink>
+          <ButtonLink href={links.requirements} variant="secondary">See the requirements</ButtonLink>
         </div>
-        {/* The first commands of the quick start go here, once that page is written and tested. */}
-        <p class="terminal">
-          Placeholder. The first commands go here once the quick start is written and tested.
-        </p>
+        {/* The start step of the quick start, tested with that page. Keep them the same. */}
+        <pre class="terminal"><code>{START}</code></pre>
       </div>
       <dl class="parts">
         {
@@ -730,8 +735,11 @@ const parts = [
     border: 1px solid #3a2f26;
     border-radius: var(--karta-radius-card);
     background: #17120e;
-    color: var(--karta-color-text-secondary);
+    color: var(--karta-color-text);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 15px;
+    line-height: 1.7;
+    overflow-x: auto;
   }
 
   /* Where the project stands */

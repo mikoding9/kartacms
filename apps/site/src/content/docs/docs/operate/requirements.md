@@ -53,15 +53,15 @@ Karta itself runs without it, but some parts need a way out:
 
 - A geometry column with a known coordinate system (SRID).
 - A primary key of one column. A view has no primary key, so you name a column with unique values.
-- Read access for Karta. The owner of the database grants it. Karta never grants itself access, and never changes the table.
+- Read access for Karta. The owner of the database grants it. Karta never grants itself access, and never changes the structure of the table.
 
 ## Optional
 
 | To have | You need |
 |---|---|
 | Invitations and password resets by email | A mail server (SMTP) |
-| Sign-in with your organisation's accounts | An OpenID Connect provider, such as Keycloak, Entra ID or Google Workspace |
+| Sign-in with your organisation's accounts | An OpenID Connect provider, such as Keycloak, Entra ID or Google Workspace, or GitHub or another OAuth 2.0 provider |
 | Place search in the map viewer | A geocoder: a service that turns a place name into a location |
 | Metrics | Prometheus |
 
-The [deployment document](https://github.com/mikoding9/kartacms/blob/release/docs/architecture/05-deployment.md) in the product repository describes every setup and setting. It is written for contributors.
+Next: [Install with Docker Compose](/docs/operate/docker-compose/).
