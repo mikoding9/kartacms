@@ -25,17 +25,8 @@ import type {
   LayerAttribute,
 } from "../api/types.ts";
 import { fieldLabel, fieldViews } from "../fields/layerFields.ts";
-import { MarkdownText } from "../fields/MarkdownText.tsx";
-import {
-  Alert,
-  Button,
-  Checkbox,
-  ConfirmDialog,
-  Input,
-  Select,
-  Toggle,
-  ToggleGroup,
-} from "../ui/index.tsx";
+import { MarkdownInput } from "../fields/MarkdownInput.tsx";
+import { Alert, Button, Checkbox, ConfirmDialog, Input, Select } from "../ui/index.tsx";
 import { FieldName } from "./FieldName.tsx";
 import { useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes } from "./fieldText.ts";
@@ -665,64 +656,6 @@ function AttributeField({
         <p id={errorId} className="text-xs text-red-600">
           {error}
         </p>
-      )}
-    </div>
-  );
-}
-
-/** A text box for Markdown with Write and Preview; no rich editor (D-189). */
-function MarkdownInput({
-  label,
-  refusals,
-  value,
-  ...textarea
-}: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & {
-  label: string;
-  refusals: number;
-  value: string;
-}) {
-  const [preview, setPreview] = useState(false);
-  // A refused save goes to the first field with a problem, which must be there for it.
-  const [seen, setSeen] = useState(refusals);
-  if (seen !== refusals) {
-    setSeen(refusals);
-    if (textarea["aria-invalid"]) setPreview(false);
-  }
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <ToggleGroup
-        aria-label={`${label}: write or preview`}
-        value={[preview ? "preview" : "write"]}
-        onValueChange={([next]) => {
-          if (next) setPreview(next === "preview");
-        }}
-      >
-        <Toggle value="write" className="py-0.5 text-xs">
-          Write
-        </Toggle>
-        <Toggle value="preview" className="py-0.5 text-xs">
-          Preview
-        </Toggle>
-      </ToggleGroup>
-      {/* Kept while the preview shows, with its undo history. */}
-      <Input
-        {...(textarea as React.ComponentProps<typeof Input>)}
-        render={<textarea rows={5} />}
-        hidden={preview}
-        className="field-sizing-content max-h-80 min-h-28 w-full resize-y"
-        value={value}
-      />
-      {preview && (
-        <section
-          aria-label={`Preview of ${label}`}
-          className="max-h-80 min-h-28 w-full overflow-y-auto rounded-md border border-neutral-200 p-3 text-sm text-neutral-900"
-        >
-          {value.trim() ? (
-            <MarkdownText text={value} />
-          ) : (
-            <p className="text-neutral-500">Nothing to preview.</p>
-          )}
-        </section>
       )}
     </div>
   );

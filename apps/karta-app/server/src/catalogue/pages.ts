@@ -11,6 +11,7 @@
  */
 import type { Hono } from "hono";
 import { PRODUCT_NAME } from "../brand.js";
+import { plainText } from "./plain.js";
 import type { CatalogueService, SitemapEntry } from "./service.js";
 import { itemUrl, thumbnailUrl } from "./service.js";
 import { type CatalogueLook, catalogueLook, type SettingsService } from "./settings.js";
@@ -58,6 +59,10 @@ export function escapeHtml(text: string): string {
 
 /** Text for XML (the sitemap). */
 export const escapeXml = escapeHtml;
+
+/** A description in Markdown (D-201), or our own words without one, for a page's head. */
+const described = (description: string | null, otherwise: string): string =>
+  summary((description && plainText(description)) || otherwise);
 
 /** One line, at most 300 characters. */
 export function summary(text: string): string {
@@ -143,7 +148,7 @@ export function viewerPages(deps: PageDeps) {
       const head = headTags(
         {
           title: map.title,
-          description: summary(map.description ?? `A map published with ${PRODUCT_NAME}.`),
+          description: described(map.description, `A map published with ${PRODUCT_NAME}.`),
           path: itemUrl("map", slug),
           image: thumbnailUrl(map.thumbnailId),
           index,
@@ -184,7 +189,7 @@ export function viewerPages(deps: PageDeps) {
       {
         title: `${layer.title} · ${siteName ?? catalogueTitle}`,
         siteName,
-        description: summary(layer.description ?? `A layer published with ${PRODUCT_NAME}.`),
+        description: described(layer.description, `A layer published with ${PRODUCT_NAME}.`),
         path: itemUrl("layer", slug),
         image: thumbnailUrl(layer.thumbnailId) ?? heroUrl,
         index,

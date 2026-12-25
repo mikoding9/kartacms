@@ -6,6 +6,7 @@
  * read-only (D-085). Each successful Save also takes a thumbnail of the canvas
  * for the catalogue (D-123); that never holds up or fails the save.
  */
+
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/lu";
@@ -16,6 +17,7 @@ import type { Basemap, KartaMap, Layer, MapLayerInput, Style, StyleLayer } from 
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { optionPicture } from "../basemaps/BasemapPicture.tsx";
+import { MarkdownField } from "../fields/MarkdownInput.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { useMapImages } from "../map/useMapImages.ts";
@@ -28,7 +30,6 @@ import {
   EmptyState,
   Fieldset,
   Spinner,
-  TextArea,
   TextField,
 } from "../ui/index.tsx";
 import { KeywordsField } from "../ui/KeywordsField.tsx";
@@ -633,11 +634,13 @@ function MapEditor({
                 update({ slug: event.target.value });
               }}
             />
-            <TextArea
+            <MarkdownField
               label="Description"
+              description="You can use Markdown, e.g. **bold**, lists and links. Lists of maps show the first line."
               value={draft.description}
               error={errors.description}
-              onChange={(event) => update({ description: event.target.value })}
+              disabled={readOnly}
+              onChange={(description) => update({ description })}
             />
             <KeywordsField
               value={draft.keywords}

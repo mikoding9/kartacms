@@ -40,6 +40,7 @@ import { startTour } from "../onboarding/tour.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Tooltip } from "../ui/index.tsx";
 import { SkeletonBar } from "../ui/skeleton.tsx";
+import { useDebounced } from "../ui/useDebounced.ts";
 import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   PAGES,
@@ -167,15 +168,6 @@ export function CommandPalette() {
 interface ItemGroup {
   group: PaletteGroup;
   items: PaletteItem[];
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return debounced;
 }
 
 const searchKey = (path: string, q: string) =>

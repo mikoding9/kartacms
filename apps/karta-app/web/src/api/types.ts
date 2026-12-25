@@ -3,6 +3,7 @@
 import type { RasterSettings } from "@karta/job-types";
 import type { FieldRules } from "@karta/job-types/form-rules";
 import type { RowRule } from "@karta/job-types/row-rule";
+import type { CatalogueItem } from "../explore/api.ts";
 
 export type { RasterSettings };
 
@@ -1404,13 +1405,26 @@ export interface CatalogueSetting {
   heroImage: string | null;
   heroShade: number;
   accent: string | null;
+  /** Markdown under the list (D-200), ≤ 20,000. */
+  about: string | null;
+  /** ≤ 4, in order; only public ones are shown. */
+  featured: { type: "map" | "layer"; id: string }[];
+  /** ≤ 3 and ≤ 8; `https`, `http` or `mailto`. */
+  headerLinks: { label: string; url: string }[];
+  footerLinks: { label: string; url: string }[];
+  signIn: boolean;
 }
+
+/** A public map or layer, as the settings get it: with its id. */
+export type CatalogueListedItem = CatalogueItem & { id: string };
 
 /** GET and PATCH /api/settings/catalogue (admins). */
 export interface CatalogueSettings {
   catalogue: CatalogueSetting;
   /** What the catalogue would list. */
   publicCounts: { maps: number; layers: number };
+  /** Those of `catalogue.featured` that are public. */
+  featured: CatalogueListedItem[];
 }
 
 /** PATCH /api/settings/catalogue. Title ≤ 100, intro ≤ 1000; empty is null. */

@@ -1,12 +1,16 @@
 import { useLayoutEffect, useRef } from "react";
-import { showMarkdown } from "./markdown.ts";
+import { type MarkdownOptions, showMarkdown } from "./markdown.ts";
 
 /** A Markdown text, drawn (D-189). Its nodes are showMarkdown's; React only holds the place. */
-export function MarkdownText({ text, className }: { text: string; className?: string }) {
+export function MarkdownText({
+  text,
+  className,
+  breaks = false,
+}: { text: string; className?: string } & MarkdownOptions) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (ref.current) return showMarkdown(ref.current, text);
-  }, [text]);
+    if (ref.current) return showMarkdown(ref.current, text, undefined, { breaks });
+  }, [text, breaks]);
   return (
     <div className={className}>
       <div ref={ref} />

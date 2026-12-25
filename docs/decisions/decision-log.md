@@ -1986,3 +1986,26 @@ Reason: someone who only tried Karta leaves a team, layers and files that nobody
 - **"Published with kartaCMS" stays** in the footer, without a setting. **No custom HTML, CSS or scripts:** they would undo the security policy and break with upgrades. The map viewer, the sign-in page and the admin panel don't change ([D-114](#d-114)).
 
 Reason: the catalogue is what an organisation's public sees first. While it looks like Karta's page, a professional user builds their own page beside it.
+
+<a id="d-200"></a>
+
+**D-200. The catalogue's content: About, featured maps and layers, and links. Extends [D-199](#d-199).** Same setting, same form and preview, admins only.
+
+- **About:** a text in Markdown under the list, at most 20,000 characters. The intro stays plain and short, because search engines and link previews use it.
+- **Featured:** up to four maps or layers above the list, in a chosen order, kept by id since a map's slug can change. One that isn't public is left out of the public answer by the same rule as the list: the setting never makes anything public. The form says which ones visitors don't see.
+- **Only on the front page.** While someone searches or filters, About and Featured are gone, and the API doesn't send them.
+- **Links:** up to three in the header and eight in the footer, each a text and a full address that starts with `https://`, `http://` or `mailto:`. Nothing else is stored, since anyone can click them. On a narrow screen those of the header are in a menu.
+- **"Sign in" can be hidden.** `/login` still works, so this is tidiness and not protection, and the form says so.
+
+<a id="d-201"></a>
+
+**D-201. Descriptions of maps and layers are Markdown. Extends [D-189](#d-189) from features to descriptions.**
+
+- **Drawn** on a layer's catalogue page, in the map viewer, and in the panel for whoever can't edit it. **The first line, without marks,** on cards and in lists. **Without marks** in link previews and for search engines.
+- **The API, the OGC API and TileJSON give the text as written.** Nothing stored changes.
+- **Line breaks stay.** Descriptions were plain text until now, and Markdown would join their lines. Fields of features keep Markdown's own rule.
+- **The parser is loaded only for a text that may have marks,** so a map with a plain description loads as little as before.
+- As in D-189: HTML is shown as text, pictures are links, and headings are small.
+- **Writing:** a text box with Write and Preview, also for About.
+
+Reason for both: an organisation that shows its data has to say who it is, what matters most and whom to ask. Without this it needs a page of its own beside the catalogue.

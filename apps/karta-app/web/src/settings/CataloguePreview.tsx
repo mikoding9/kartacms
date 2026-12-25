@@ -8,9 +8,10 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LuMonitor, LuMoon, LuSmartphone, LuSun } from "react-icons/lu";
 import useSWR from "swr";
-import type { CatalogueLook, CataloguePage } from "../explore/api.ts";
+import type { CatalogueItem, CatalogueLook, CataloguePage } from "../explore/api.ts";
 import { CatalogueStill } from "../explore/CataloguePage.tsx";
 import styles from "../explore/explore.css?inline";
+import markdownStyles from "../fields/markdown.css?inline";
 import { useResolvedTheme } from "../theme/theme.ts";
 import { Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
 
@@ -21,12 +22,14 @@ export interface CataloguePreviewProps {
   title: string;
   intro: string | null;
   look: CatalogueLook;
+  about: string | null;
+  featured: CatalogueItem[];
 }
 
 const EMPTY = { total: 0, items: [], keywords: [], counts: { maps: 0, layers: 0 } };
 
-export default function CataloguePreview({ title, intro, look }: CataloguePreviewProps) {
-  const { data } = useSWR<Omit<CataloguePage, "title" | "intro" | "look">>(
+export default function CataloguePreview(own: CataloguePreviewProps) {
+  const { data } = useSWR<Omit<CataloguePage, keyof CataloguePreviewProps>>(
     "/api/settings/catalogue/items",
   );
   const [device, setDevice] = useState<Device>("desktop");
@@ -77,7 +80,7 @@ export default function CataloguePreview({ title, intro, look }: CataloguePrevie
         </div>
       </div>
       <Frame width={WIDTH[device]} dark={theme === "dark"}>
-        <CatalogueStill page={{ ...EMPTY, ...data, title, intro, look }} />
+        <CatalogueStill page={{ ...EMPTY, ...data, ...own }} />
       </Frame>
     </section>
   );
@@ -133,7 +136,7 @@ function Frame({
       {page &&
         createPortal(
           <>
-            <style>{styles}</style>
+            <style>{styles + markdownStyles}</style>
             <div id="viewer" inert>
               {children}
             </div>

@@ -1,7 +1,7 @@
 /**
  * Settings › Catalogue (D-122, D-199): whether public maps and layers are listed at
- * /explore, and how that page looks: whose it is, its heading and its colour. The
- * switch applies at once; the rest is saved with Save, and shown beside the form
+ * /explore, and how that page looks: whose it is, its heading, its colour, and what it
+ * features, says and links to (D-200). The switch applies at once; the rest is saved with Save, and shown beside the form
  * before that. It says how many public maps and layers would be listed, so turning
  * it on is an informed choice.
  */
@@ -18,9 +18,15 @@ import {
 import { LuExternalLink, LuImage, LuUpload } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
-import type { CatalogueSetting, CatalogueSettings, CatalogueSettingsUpdate } from "../api/types.ts";
+import type {
+  CatalogueListedItem,
+  CatalogueSetting,
+  CatalogueSettings,
+  CatalogueSettingsUpdate,
+} from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { MarkdownField } from "../fields/MarkdownInput.tsx";
 import { Card } from "../layers/shared.tsx";
 import {
   Alert,
@@ -38,6 +44,14 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import {
+  FeaturedField,
+  type LinkDraft,
+  LinksField,
+  linkProblem,
+  linksOf,
+  MAX_LINKS,
+} from "./catalogueContent.tsx";
 import { ACCEPT, type ImageUse, savedImageUrl, sendImage, shrink } from "./catalogueImages.ts";
 
 // The public page's components and styles load only here.
@@ -47,6 +61,7 @@ const KEY = "/api/settings/catalogue";
 export const MAX_TITLE = 100;
 export const MAX_INTRO = 1000;
 export const MAX_NAME = 60;
+export const MAX_ABOUT = 20_000;
 /** The server's limits: less than the first, and white text on a white picture is lost. */
 const SHADE = { min: 55, max: 90 };
 /** Karta's green, where the choice of an own colour starts. */
@@ -125,7 +140,15 @@ interface Form {
   heroImage: Picture;
   heroShade: number;
   accent: string | null;
+  about: string;
+  featured: CatalogueSetting["featured"];
+  headerLinks: LinkDraft[];
+  footerLinks: LinkDraft[];
+  signIn: boolean;
 }
+
+const drafts = (links: CatalogueSetting["headerLinks"]): LinkDraft[] =>
+  links.map((link, key) => ({ ...link, key }));
 
 const formOf = (catalogue: CatalogueSetting): Form => ({
   name: catalogue.name ?? "",
@@ -137,6 +160,11 @@ const formOf = (catalogue: CatalogueSetting): Form => ({
   heroImage: saved(catalogue.heroImage),
   heroShade: catalogue.heroShade,
   accent: catalogue.accent,
+  about: catalogue.about ?? "",
+  featured: catalogue.featured,
+  headerLinks: drafts(catalogue.headerLinks),
+  footerLinks: drafts(catalogue.footerLinks),
+  signIn: catalogue.signIn,
 });
 
 const PICTURES = ["logo", "logoDark", "heroImage"] as const;
@@ -153,14 +181,22 @@ function changesOf(form: Form, catalogue: CatalogueSetting): CatalogueSettingsUp
     heroImage: nameOf(form.heroImage),
     heroShade: form.heroShade,
     accent: form.accent,
+    about: form.about.trim() || null,
+    featured: form.featured,
+    headerLinks: linksOf(form.headerLinks),
+    footerLinks: linksOf(form.footerLinks),
+    signIn: form.signIn,
   };
   return Object.fromEntries(
-    Object.entries(next).filter(([key, value]) => value !== catalogue[key as keyof typeof next]),
+    Object.entries(next).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(catalogue[key as keyof typeof next]),
+    ),
   );
 }
 
 const tooLong = (text: string, max: number) =>
-  text.trim().length > max ? `At most ${max} characters.` : undefined;
+  text.trim().length > max ? `At most ${max.toLocaleString("en")} characters.` : undefined;
 
 function CatalogueForm({
   settings,
@@ -172,14 +208,22 @@ function CatalogueForm({
   const { catalogue, publicCounts } = settings;
   const switchId = useId();
   const [form, setForm] = useState(() => formOf(catalogue));
+  // The titles of what is featured: the server's, and what was chosen since.
+  const [known, setKnown] = useState<ReadonlyMap<string, CatalogueListedItem>>(
+    () => new Map(settings.featured.map((item) => [item.id, item])),
+  );
   const [switching, setSwitching] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const nameError = tooLong(form.name, MAX_NAME);
   const titleError = tooLong(form.title, MAX_TITLE);
   const introError = tooLong(form.intro, MAX_INTRO);
+  const aboutError = tooLong(form.about, MAX_ABOUT);
+  const badLink = [...form.headerLinks, ...form.footerLinks].some(linkProblem);
   const pictureMissing = form.hero === "picture" && !form.heroImage;
-  const invalid = Boolean(nameError || titleError || introError || pictureMissing);
+  const invalid = Boolean(
+    nameError || titleError || introError || aboutError || badLink || pictureMissing,
+  );
   const unsent = PICTURES.some((key) => form[key] && "blob" in form[key]);
   const dirty = unsent || Object.keys(changesOf(form, catalogue)).length > 0;
   const { dialog } = useUnsavedChangesGuard(
@@ -394,6 +438,53 @@ function CatalogueForm({
             </div>
           </Card>
 
+          <Card
+            title="Featured"
+            description="Up to four public maps or layers above the list, while nobody is searching."
+          >
+            <FeaturedField
+              value={form.featured}
+              known={known}
+              onChange={(featured, added) => {
+                if (added) setKnown((items) => new Map(items).set(added.id, added));
+                set({ featured });
+              }}
+            />
+          </Card>
+
+          <Card title="About" description="A longer text under the list, for example who you are.">
+            <MarkdownField
+              label="Text"
+              description="You can use Markdown, e.g. **bold**, lists and links. HTML is shown as text."
+              value={form.about}
+              error={aboutError}
+              onChange={(about) => set({ about })}
+            />
+          </Card>
+
+          <Card title="Links" description="Your website, contact, privacy or legal notice.">
+            <div className="space-y-5">
+              <LinksField
+                label="At the top"
+                max={MAX_LINKS.header}
+                value={form.headerLinks}
+                onChange={(headerLinks) => set({ headerLinks })}
+              />
+              <LinksField
+                label="At the bottom"
+                max={MAX_LINKS.footer}
+                value={form.footerLinks}
+                onChange={(footerLinks) => set({ footerLinks })}
+              />
+              <Checkbox
+                label="Show “Sign in” at the top"
+                description="Without it, people can still sign in at /login. It only looks tidier; it protects nothing."
+                checked={form.signIn}
+                onCheckedChange={(signIn) => set({ signIn })}
+              />
+            </div>
+          </Card>
+
           <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t border-neutral-200 bg-neutral-50 px-1 py-3">
             {dirty && !busy && (
               <Button onClick={() => setForm(formOf(catalogue))}>Discard changes</Button>
@@ -418,7 +509,12 @@ function CatalogueForm({
               heroUrl: usesPicture ? urlOf(shown.heroImage) : null,
               heroShade: shown.heroShade,
               accent: shown.accent,
+              headerLinks: linksOf(shown.headerLinks).filter((link) => link.label),
+              footerLinks: linksOf(shown.footerLinks).filter((link) => link.label),
+              signIn: shown.signIn,
             }}
+            about={shown.about.trim() || null}
+            featured={shown.featured.flatMap(({ id }) => known.get(id) ?? [])}
           />
         </Suspense>
       </div>

@@ -190,6 +190,45 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "headerLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ]
+                          }
+                        },
+                        "footerLinks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ]
+                          }
+                        },
+                        "signIn": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -199,9 +238,26 @@
                         "hero",
                         "heroUrl",
                         "heroShade",
-                        "accent"
+                        "accent",
+                        "headerLinks",
+                        "footerLinks",
+                        "signIn"
                       ],
-                      "description": "The owner's name, logo, picture and colour (D-199), for `/explore`. Addresses are relative to the app's URL."
+                      "description": "The owner's name, logo, picture, colour and links (D-199, D-200), for `/explore`. Addresses of pictures are relative to the app's URL."
+                    },
+                    "about": {
+                      "description": "What the owner says about the catalogue, in Markdown (D-200). Only on the first page without `q`, `type` or `keyword`; null otherwise.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "featured": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogueItem"
+                      },
+                      "description": "Up to 4 public maps and layers that the owner chose, in order (D-200); empty where `about` is null for a search. They are in `items` too."
                     },
                     "total": {
                       "type": "integer",
@@ -261,6 +317,8 @@
                     "title",
                     "intro",
                     "look",
+                    "about",
+                    "featured",
                     "total",
                     "items",
                     "keywords",

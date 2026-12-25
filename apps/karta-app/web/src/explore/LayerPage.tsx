@@ -6,6 +6,7 @@
  * D-150: breadcrumbs back to the last search, the preview wide at the top, and
  * "Use this layer" (links, QGIS, MapLibre) beside the description, staying in view.
  */
+
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
 import { Tabs } from "@base-ui/react/tabs";
@@ -20,6 +21,7 @@ import {
 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
+import { MarkdownText } from "../fields/MarkdownText.tsx";
 import { LegendView } from "../legend/Legend.tsx";
 import type { Legend } from "../legend/types.ts";
 import { useMapImages } from "../map/useMapImages.ts";
@@ -216,7 +218,11 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
           )}
           <Section title="About this layer">
             {layer.description ? (
-              <p className="text-base whitespace-pre-line text-neutral-700">{layer.description}</p>
+              <MarkdownText
+                text={layer.description}
+                breaks
+                className="text-base text-neutral-700"
+              />
             ) : (
               <p className="text-sm text-neutral-500">No description yet.</p>
             )}

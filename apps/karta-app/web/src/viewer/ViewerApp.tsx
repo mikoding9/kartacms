@@ -12,6 +12,7 @@
  *
  * It imports nothing of the admin panel except the standalone transformRequest.
  */
+import { MarkdownText } from "../fields/MarkdownText.tsx";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   AttributionControl,
@@ -782,13 +783,13 @@ function ViewerHeader({
               controls={`${id}-description`}
               onToggle={() => setDescriptionOpen((open) => !open)}
             />
-            <p
+            <div
               id={`${id}-description`}
               hidden={!descriptionOpen}
-              className="mt-0.5 mb-2 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-neutral-700"
+              className="mt-0.5 mb-2 max-h-40 overflow-y-auto text-sm text-neutral-700"
             >
-              {meta.description}
-            </p>
+              <MarkdownText text={meta.description ?? ""} breaks />
+            </div>
           </div>
         )}
         {meta.layers.length > 0 && (

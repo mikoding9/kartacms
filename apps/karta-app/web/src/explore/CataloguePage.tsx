@@ -7,6 +7,7 @@
  * show as a grid or a list (kept per browser); the last search is remembered
  * for the layer page's breadcrumbs.
  */
+
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
 import { Toggle as BaseToggle } from "@base-ui/react/toggle";
@@ -33,6 +34,8 @@ import {
 import useSWRInfinite from "swr/infinite";
 import { Link, useSearchParams } from "wouter";
 import { PARNASSUM_GROUND, Parnassum } from "../brand/Parnassum.tsx";
+import { MarkdownText } from "../fields/MarkdownText.tsx";
+import { markdownLine } from "../fields/markdown.ts";
 import { Fieldset, IconButton, Select, ToggleGroup } from "../ui/controls.tsx";
 import { heroColour } from "./accent.ts";
 import {
@@ -100,6 +103,11 @@ export function CataloguePage() {
   }, [frame, look]);
   useEffect(() => rememberSearch(filtersToSearch(filters).toString()), [filters]);
   const [view, setView] = useResultsView();
+  // What stands around the unfiltered list (D-200) is kept, for coming back to it.
+  const searching = hasFilters(filters);
+  const home = useRef<CatalogueAnswer | undefined>(undefined);
+  if (first && !searching) home.current = first;
+  const front = searching ? undefined : home.current;
 
   if (isCatalogueOff(error)) return <CatalogueOff />;
 
@@ -120,6 +128,7 @@ export function CataloguePage() {
         )}
       </Hero>
       <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+        <Featured items={front?.featured} onKeyword={(keyword) => update({ keyword })} />
         <Toolbar
           filters={filters}
           total={first ? total : null}
@@ -194,8 +203,41 @@ export function CataloguePage() {
             </div>
           </section>
         )}
+        <About text={front?.about} />
       </div>
     </PageShell>
+  );
+}
+
+/** What the owner puts first (D-200). */
+function Featured({
+  items,
+  onKeyword,
+}: {
+  items: CatalogueItem[] | undefined;
+  onKeyword: (keyword: string) => void;
+}) {
+  if (!items?.length) return null;
+  return (
+    <section aria-labelledby="explore-featured" className="border-b border-neutral-200 pt-8 pb-10">
+      <h2 id="explore-featured" className="text-xl font-semibold text-neutral-900">
+        Featured
+      </h2>
+      <CardGrid items={items} onKeyword={onKeyword} />
+    </section>
+  );
+}
+
+/** What the owner says about the catalogue, in Markdown (D-200). */
+function About({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  return (
+    <section aria-labelledby="explore-about" className="mt-14 border-t border-neutral-200 pt-10">
+      <h2 id="explore-about" className="text-xl font-semibold text-neutral-900">
+        About
+      </h2>
+      <MarkdownText text={text} breaks className="mt-4 max-w-3xl text-base text-neutral-700" />
+    </section>
   );
 }
 
@@ -229,6 +271,7 @@ export function CatalogueStill({ page }: { page: CatalogueAnswer }) {
           <KeywordFilter keywords={page.keywords} selected={null} onSelect={nothing} />
         </Hero>
         <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+          <Featured items={page.featured} onKeyword={nothing} />
           <Toolbar
             filters={readFilters(new URLSearchParams())}
             total={page.total}
@@ -238,6 +281,7 @@ export function CatalogueStill({ page }: { page: CatalogueAnswer }) {
             onView={nothing}
           />
           <CardGrid items={page.items} onKeyword={nothing} />
+          <About text={page.about} />
         </div>
       </PageShell>
     </LookProvider>
@@ -571,7 +615,9 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
         </h3>
         {geometry && <p className="mt-0.5 text-xs text-neutral-500">{geometry}</p>}
         {item.description && (
-          <p className="mt-1.5 line-clamp-3 text-sm text-neutral-600">{item.description}</p>
+          <p className="mt-1.5 line-clamp-3 text-sm text-neutral-600">
+            {markdownLine(item.description)}
+          </p>
         )}
         <Keywords keywords={item.keywords} onKeyword={onKeyword} />
         <div className="mt-auto flex items-center justify-between pt-4 text-xs text-neutral-500">
@@ -608,7 +654,9 @@ function Row({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: st
           <ItemLink item={item} cover />
         </h3>
         {item.description && (
-          <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{item.description}</p>
+          <p className="mt-1 line-clamp-2 text-sm text-neutral-600">
+            {markdownLine(item.description)}
+          </p>
         )}
         <Keywords keywords={item.keywords} onKeyword={onKeyword} />
       </div>
