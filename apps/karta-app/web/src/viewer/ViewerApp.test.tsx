@@ -11,6 +11,7 @@ vi.mock("maplibre-gl", () => {
     options: Record<string, unknown>;
     handlers = new Map<string, Handler[]>();
     setLayoutProperty = vi.fn();
+    setStyle = vi.fn();
     queryRenderedFeatures = vi.fn((): unknown[] => []);
     easeTo = vi.fn();
     fitBounds = vi.fn();
@@ -105,6 +106,7 @@ interface FakeMapT {
     ) => { url: string; headers?: Record<string, string> } | undefined;
   };
   setLayoutProperty: ReturnType<typeof vi.fn>;
+  setStyle: ReturnType<typeof vi.fn>;
   queryRenderedFeatures: ReturnType<typeof vi.fn>;
   easeTo: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
@@ -274,6 +276,76 @@ describe("ViewerApp", () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:parks:fill", "visibility", "none");
     await userEvent.click(within(group).getByRole("checkbox", { name: "Roads" }));
     expect(all).toBePartiallyChecked();
+  });
+
+  it("shows the page its author designed instead of the usual one (D-203)", async () => {
+    const block = (id: string, rest: object) => ({ id, ...rest });
+    const style = {
+      ...STYLE,
+      metadata: {
+        ...STYLE.metadata,
+        "karta:images": "/pub/maps/city/images/",
+        "karta:basemap": "b1",
+        "karta:basemaps": [
+          { id: "b1", name: "Streets" },
+          { id: "b2", name: "Aerial" },
+        ],
+        "karta:design": {
+          version: 1,
+          panels: [
+            {
+              id: "p1",
+              place: "dock-left",
+              blocks: [
+                block("t", { type: "title", text: "Green city" }),
+                block("x", { type: "text", text: "**Own** words." }),
+                block("i", { type: "picture", image: "logo.png", alt: "Our logo" }),
+                block("g", {
+                  type: "button",
+                  label: "Unsafe",
+                  action: { type: "link", href: "javascript:alert(1)" },
+                }),
+                block("h", {
+                  type: "button",
+                  label: "Safe",
+                  action: { type: "link", href: "https://example.org" },
+                }),
+                block("n", { type: "title", text: "Phones only", show: { desktop: false } }),
+                block("l", { type: "layers", only: ["l-parks"] }),
+                block("s", { type: "basemaps", basemaps: ["b2"] }),
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const { fetch, calls } = fakeFetch({
+      "GET /pub/maps/city/style.json": { status: 200, body: style },
+    });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    act(() => map.fire("style.load"));
+    expect(await screen.findByRole("heading", { name: "Green city" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "City parks" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Phones only")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Our logo" })).toHaveAttribute(
+      "src",
+      "/pub/maps/city/images/logo.png",
+    );
+    expect(screen.queryByRole("link", { name: /Unsafe/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Safe/ })).toHaveAttribute(
+      "href",
+      "https://example.org",
+    );
+    expect(screen.queryByRole("checkbox", { name: "Roads" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Parks" }));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:parks:fill", "visibility", "none");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Aerial" }));
+    await waitFor(() => expect(calls.at(-1)?.url).toBe("/pub/maps/city/style.json?basemap=b2"));
+    // Into the same map, not a new one.
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalled());
+    expect(fake.maps).toHaveLength(1);
   });
 
   it("exchanges a key for a map token and sends it only as a header", async () => {

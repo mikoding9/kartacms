@@ -1,3 +1,4 @@
+import type { MapDesign } from "@karta/job-types/map-design";
 import type { MapFilterExpression } from "@karta/job-types/map-filter";
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
@@ -132,6 +133,8 @@ export interface CachedMap {
   layers: readonly CachedMapLayer[];
   /** The groups its layers stand in (D-174); absent: none. */
   groups?: readonly schema.MapGroup[] | undefined;
+  /** How its page looks (D-202); null or absent: as a map without a design. */
+  design?: MapDesign | null | undefined;
   /**
    * The teams it is shared with (D-133): team id → the layers an admin's share
    * grants, read whole through the map (D-168); none for an owner's share.
@@ -434,6 +437,7 @@ export async function loadCatalog(
       openedLayerIds: schema.maps.openedLayerIds,
       view: schema.maps.view,
       groups: schema.maps.groups,
+      design: schema.maps.design,
       ownerId: schema.maps.ownerId,
     })
     .from(schema.maps);

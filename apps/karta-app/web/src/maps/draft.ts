@@ -3,6 +3,7 @@
  * until then. The panel's list of layers and groups is `items` (items.ts), top
  * first; the API's layers are bottom first.
  */
+import { type MapDesign, type PageBlock, safeAddress } from "@karta/job-types/map-page";
 import type { KartaMap, Layer, MapSaveBody, MapView } from "../api/types.ts";
 import { canonicalJson } from "../styles/spec.ts";
 import { groupsOf, itemsFrom, layersOf, type MapItem } from "./items.ts";
@@ -18,6 +19,8 @@ export interface MapDraft {
   view: MapView | null;
   /** Top first. */
   items: MapItem[];
+  /** How its page looks (D-202); null: as a map without a design. */
+  design: MapDesign | null;
 }
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -35,6 +38,7 @@ export function draftFromMap(map: KartaMap): MapDraft {
     noBasemap: map.noBasemap,
     view: map.view,
     items: itemsFrom(map.layers, map.groups),
+    design: map.design ?? null,
   };
 }
 
@@ -58,8 +62,17 @@ export function saveBody(draft: MapDraft, revision: number): MapSaveBody {
     view: draft.view,
     layers: layersOf(draft.items),
     groups: groupsOf(draft.items).map((group) => ({ ...group, title: group.title.trim() })),
+    design: draft.design,
   };
 }
+
+/** Where a block leads to; undefined for nowhere. */
+const blockAddress = (block: PageBlock): string | undefined =>
+  block.type === "picture"
+    ? block.href
+    : block.type === "button" && block.action.type === "link"
+      ? block.action.href
+      : undefined;
 
 export interface DraftErrors {
   title?: string;
@@ -67,6 +80,8 @@ export interface DraftErrors {
   description?: string;
   /** By group id. */
   groups?: Record<string, string>;
+  /** By block id: an address that leads nowhere. */
+  blocks?: Record<string, string>;
 }
 
 export function validateDraft(draft: MapDraft): DraftErrors {
@@ -87,6 +102,17 @@ export function validateDraft(draft: MapDraft): DraftErrors {
       groups[id] = `At most ${MAX_GROUP_TITLE} characters.`;
   }
   if (Object.keys(groups).length > 0) errors.groups = groups;
+  const blocks = Object.fromEntries(
+    (draft.design?.panels ?? []).flatMap((panel) =>
+      panel.blocks.flatMap((block) => {
+        const address = blockAddress(block);
+        return address === undefined || safeAddress(address)
+          ? []
+          : [[block.id, "Use an address such as https://example.org, or /explore."]];
+      }),
+    ),
+  );
+  if (Object.keys(blocks).length > 0) errors.blocks = blocks;
   return errors;
 }
 

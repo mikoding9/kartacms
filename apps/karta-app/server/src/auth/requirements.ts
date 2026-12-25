@@ -168,6 +168,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // checks. Not for API keys: a draft belongs to someone sitting at the editor.
   ["GET", "/maps/:id/draft", user],
   ["PUT", "/maps/:id/draft", user],
+  ["GET", "/maps/:id/images/:name", user, "read"],
+  ["POST", "/maps/:id/images", user],
   ["GET", "/map-drafts/:id/style.json", user],
   ["GET", "/map-drafts/:id/events", user],
   ["POST", "/map-drafts/:id/camera", user],

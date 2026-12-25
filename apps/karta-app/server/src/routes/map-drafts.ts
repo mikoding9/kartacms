@@ -1,3 +1,4 @@
+import { MapDesignSchema } from "@karta/job-types/map-design";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -30,6 +31,8 @@ const DraftDoc = z.strictObject({
   noBasemap: ReplaceBody.shape.noBasemap,
   view: ReplaceBody.shape.view,
   layers: ReplaceBody.shape.layers,
+  // Its addresses may still be half typed: the save checks them.
+  design: MapDesignSchema.nullable().optional(),
   groups: z
     .array(z.strictObject({ id: z.uuid().toLowerCase(), title: text, folded: z.boolean() }))
     .max(200),
@@ -122,12 +125,15 @@ export function mapDraftRoutes(deps: MapDraftRouteDeps): Hono<AuthEnv> {
       expiresAt: new Date(now().getTime() + 60_000),
     };
     const map = draft.doc ? drawnDraft(draft.doc as MapDraftDoc, saved, snapshot) : saved;
+    // What the visitor chose in the page's basemap switch (D-203).
+    const chosen = c.req.query("basemap");
     const { style, layers } = await mapStyles.map({
       who,
       map,
       saved,
       snapshot,
-      basemap: basemapOf(map, snapshot),
+      basemap: snapshot.basemaps.find((b) => b.id === chosen) ?? basemapOf(map, snapshot),
+      images: `/api/maps/${saved.id}/images/`,
       query: `?map=${encodeURIComponent(saved.slug)}`,
     });
     // Those of a public map that visitors don't get: a layer closed to them (D-170).

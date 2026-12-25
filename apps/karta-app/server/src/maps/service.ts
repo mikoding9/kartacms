@@ -43,6 +43,7 @@
  *   its layers. A change that names its author needs the person's row anyway,
  *   and deleting a person updates their maps.
  */
+import type { MapDesign } from "@karta/job-types/map-design";
 import type { RowRule } from "@karta/job-types/row-rule";
 import {
   and,
@@ -201,6 +202,8 @@ export interface MapJson extends MapSummaryJson {
   layers: MapLayerJson[];
   /** Those that hold one of `layers` (D-174), bottom first. */
   groups: schema.MapGroup[];
+  /** How its page looks (D-202); null: as a map without a design. */
+  design: MapDesign | null;
 }
 
 export type MapListItem = MapSummaryJson & {
@@ -232,6 +235,8 @@ export interface MapDocument {
   layers: readonly MapLayerInput[];
   /** Absent: none. One without a layer is dropped (D-174). */
   groups?: readonly schema.MapGroup[] | undefined;
+  /** Absent: kept as it is; null: none. */
+  design?: MapDesign | null | undefined;
   /** An admin confirms that granting shares also grant the added layers (D-168). */
   grantLayers?: boolean | undefined;
   /** Not stored: a key may only repeat what the map is (D-172); a session's is ignored. */
@@ -554,6 +559,7 @@ export function createMapService(
         activeKeyCount: activeKeys(schema.maps.id),
         view: schema.maps.view,
         groups: schema.maps.groups,
+        design: schema.maps.design,
         revision: schema.maps.revision,
         ownerId: schema.users.id,
         ownerName: schema.users.name,
@@ -586,8 +592,16 @@ export function createMapService(
   }
 
   function toSummary(r: Awaited<ReturnType<typeof summary>>[number]): MapSummaryJson {
-    // Only `owner` and `thumbnailUrl` go out (D-111); the groups go with the layers.
-    const { ownerId, ownerName, thumbnailId: stored, pictureHidden, groups: _, ...rest } = r;
+    // Only `owner` and `thumbnailUrl` go out (D-111); the groups and the design go with the layers.
+    const {
+      ownerId,
+      ownerName,
+      thumbnailId: stored,
+      pictureHidden,
+      groups: _,
+      design: __,
+      ...rest
+    } = r;
     const thumbnailId = pictureHidden ? null : stored;
     return {
       ...rest,
@@ -845,7 +859,12 @@ export function createMapService(
     const [row] = await summary(tx, and(eq(schema.maps.id, id), readableBy(actor)), actor);
     if (!row) throw mapNotFound(id);
     const layers = await layersOf(tx, id, actor);
-    return { ...toSummary(row), layers, groups: groupsInUse(row.groups, layers) };
+    return {
+      ...toSummary(row),
+      layers,
+      groups: groupsInUse(row.groups, layers),
+      design: row.design,
+    };
   }
 
   async function lockMap(tx: Tx, id: string): Promise<MapRow> {
@@ -1333,6 +1352,7 @@ export function createMapService(
               noBasemap: doc.noBasemap,
               view: doc.view,
               groups: groupsInUse(doc.groups ?? [], doc.layers),
+              ...(doc.design !== undefined ? { design: doc.design } : {}),
               revision: sql`${schema.maps.revision} + 1`,
               updatedAt: new Date(),
             })
@@ -1402,6 +1422,7 @@ export function createMapService(
           noBasemap: source.noBasemap,
           view: source.view,
           groups: groupsInUse(source.groups, layers),
+          design: source.design,
           ownerId,
         },
         // A filter that no longer works is copied too: the copy looks the same.

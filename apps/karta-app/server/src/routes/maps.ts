@@ -1,3 +1,5 @@
+import { type MapDesign, MapDesignSchema } from "@karta/job-types/map-design";
+import { safeAddress } from "@karta/job-types/map-page";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -77,6 +79,20 @@ export const CreateBody = z.strictObject({
   layerIds: z.array(id).max(MAX_MAP_LAYERS).optional(),
 });
 
+/** The first address in a design that nothing may lead to, such as `javascript:`; null for none. */
+function badAddress(design: MapDesign): string | null {
+  for (const block of design.panels.flatMap((panel) => panel.blocks)) {
+    const address =
+      block.type === "picture"
+        ? block.href
+        : block.type === "button" && block.action.type === "link"
+          ? block.action.href
+          : undefined;
+    if (address !== undefined && safeAddress(address) === null) return address;
+  }
+  return null;
+}
+
 /** The editor's Save (D-069). Other fields of a map response are ignored. */
 export const ReplaceBody = z
   .object({
@@ -103,6 +119,15 @@ export const ReplaceBody = z
       .meta({
         description:
           "The groups its layers stand in (D-174), in any order; absent for none. One without a layer is dropped.",
+      }),
+    design: MapDesignSchema.nullable()
+      .optional()
+      .refine((design) => design == null || badAddress(design) === null, {
+        error: (issue) => `not an address to link to: ${badAddress(issue.input as MapDesign)}`,
+      })
+      .meta({
+        description:
+          "How the map's page looks (D-202): its panels and their blocks. Null: as a map without a design; absent: kept as it is.",
       }),
     grantLayers: z.boolean().optional().meta({
       description:
@@ -451,6 +476,9 @@ export const MapSchema = named(
     groups: z.array(MapGroupSchema).meta({
       description: "The groups that hold one of `layers` (D-174), bottom first.",
     }),
+    design: MapDesignSchema.nullable().meta({
+      description: "How its page looks (D-202); null: as a map without a design.",
+    }),
   }),
 );
 
@@ -562,7 +590,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Save a whole map",
     description: [
-      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view, layers and groups at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.",
+      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view, layers and groups at once, and bumps the revision. `keywords` and `design`, when given, replace what the map has; absent, they stay.",
       "",
       "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
       "",

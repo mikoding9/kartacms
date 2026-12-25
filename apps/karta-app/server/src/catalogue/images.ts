@@ -22,7 +22,7 @@ export const MAX_IMAGE_BYTES: Record<ImageUse, number> = {
   hero: 1024 * 1024,
 };
 
-const EXTENSIONS = {
+export const IMAGE_EXTENSIONS = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
@@ -57,7 +57,7 @@ export async function openCatalogueImage(
   name: string,
 ): Promise<CatalogueImage | null> {
   const extension = IMAGE_NAME.exec(name)?.[1];
-  const type = Object.entries(EXTENSIONS).find(([, e]) => e === extension)?.[0];
+  const type = Object.entries(IMAGE_EXTENSIONS).find(([, e]) => e === extension)?.[0];
   if (!type) return null;
   const object = await storage.get(catalogueImageKey(name));
   return object && { body: object.body, type, length: object.contentLength };
@@ -79,7 +79,7 @@ export async function storeCatalogueImage(
       "Send a PNG, JPEG or WebP image as the body, with the matching Content-Type.",
     );
   }
-  const name = `${randomUUID()}.${EXTENSIONS[type]}`;
+  const name = `${randomUUID()}.${IMAGE_EXTENSIONS[type]}`;
   await storage.put(catalogueImageKey(name), bytes, { contentType: type });
   return name;
 }

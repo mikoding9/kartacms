@@ -30,6 +30,7 @@ import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import type { DraftEventSource } from "../maps/draft-events.js";
 import type { MapDraftService } from "../maps/drafts.js";
+import type { MapImageService } from "../maps/images.js";
 import { teamUnreadableLayers, unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
@@ -66,6 +67,7 @@ import { jobRoutes } from "./jobs.js";
 import { layerFieldRoutes } from "./layer-fields.js";
 import { layerPresenter, layerReadGuard, layerRightOf, layerRoutes } from "./layers.js";
 import { mapDraftRoutes } from "./map-drafts.js";
+import { mapImageRoutes } from "./map-images.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { scheduleRoutes } from "./schedules.js";
@@ -164,6 +166,8 @@ export interface ApiDeps {
   stats?: StatsService | undefined;
   /** Thumbnails of maps and layers (D-123); without it, they answer 503. */
   thumbnails?: ThumbnailService | undefined;
+  /** Pictures on maps' pages (D-203); without it, they answer 503. */
+  mapImages?: MapImageService | undefined;
   /** Where the catalogue's own pictures are (D-199); without it, their routes answer 503. */
   catalogueStorage?: Pick<Storage, "get" | "head" | "put"> | undefined;
   /** The audit log (D-145); without it, changes are not recorded and the list is empty. */
@@ -235,7 +239,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     await next();
     const change = c.req.method !== "GET" && c.req.method !== "HEAD";
     // Neither is in the catalog.
-    const elsewhere = /\/(tile-tokens|draft|camera)$/.test(c.req.path);
+    const elsewhere = /\/(tile-tokens|draft|camera|images)$/.test(c.req.path);
     if (change && c.res.status < 400 && !elsewhere) deps.onChange?.();
   });
   if (deps.audit)
@@ -261,6 +265,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   if (deps.fields) api.route("/", layerFieldRoutes(deps.fields));
   if (deps.tableEditing) api.route("/", tableEditingRoutes(deps.tableEditing));
   // Before the map routes: the thumbnail's own body limit applies first (D-123).
+  api.route("/", mapImageRoutes(deps.mapImages, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route(
     "/",

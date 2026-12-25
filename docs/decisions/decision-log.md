@@ -2032,7 +2032,9 @@ Reason: maps differ from one another more than their owners do. An author needs 
 - **A panel** floats at one of nine places with a distance from the edge, or is docked as a column or a bar. **Blocks:** title, text, picture, button, layer list, legend, search, basemap switch, saved views, map tools, scale, divider.
 - **Not every element placed by pixels:** that fits the author's screen and falls apart on others. On phones the panels become one sheet unless the author says otherwise, and each panel and block says whether it shows on desktop, on phones and in an embed.
 - **The attribution always stays,** as the licences of the data ask.
-- **Pictures** are checked as in [D-199](#d-199), at most 2 MiB each and 30 per map. Those of a private map need the same access as the map.
+- **Pictures** are checked as in [D-199](#d-199), at most 2 MiB each and 30 in a design. They count in the storage of the person who sent them ([D-196](#d-196)); one that no design and no draft uses is deleted after a day. Those of a private map need the same access as the map.
+- **An address in a block** is `http`, `https`, `mailto`, `tel` or a path on the same site. A draft may hold a half-typed one; saving refuses it, and the page never makes a link of it.
+- **The parts are the same code** in the editor, the preview and the visitor's page (`web/src/page/`). Visitors load it only for a map with a design. Everything that dragging does, the Layout drawer does too, for the keyboard.
 
 Reason: a page that its author can arrange freely, and that still works on a phone and in a small frame.
 

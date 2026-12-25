@@ -24,13 +24,13 @@ const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 type Status = "idle" | "searching" | "done" | "failed";
 
 /** The found attribute's settings on the map (D-158). */
-const fieldOf = (meta: ViewerMeta, hit: FeatureHit) =>
+const fieldOf = (meta: Pick<ViewerMeta, "layers">, hit: FeatureHit) =>
   meta.layers
     .find((layer) => layer.layerId === hit.layerId)
     ?.fields.find((field) => field.name === hit.attribute);
 
 /** What was found, in a line, as the map's popups show it. */
-const hitText = (meta: ViewerMeta, hit: SearchHit) =>
+const hitText = (meta: Pick<ViewerMeta, "layers">, hit: SearchHit) =>
   hit.kind === "feature" ? formatLine(hit.value, fieldOf(meta, hit)) : hit.label;
 
 export function SearchBox({
@@ -38,8 +38,11 @@ export function SearchBox({
   getToken,
   fetchImpl,
   onPick,
+  placeholder: ownPlaceholder,
 }: {
-  meta: ViewerMeta;
+  meta: Pick<ViewerMeta, "search" | "mapSlug" | "layers">;
+  /** The author's own text for it (D-203). */
+  placeholder?: string | undefined;
   getToken: () => string | undefined;
   fetchImpl: typeof fetch;
   onPick: (hit: SearchHit) => void;
@@ -128,11 +131,12 @@ export function SearchBox({
   };
 
   const placeholder =
-    meta.search.features && meta.search.places
+    ownPlaceholder ||
+    (meta.search.features && meta.search.places
       ? "Search features and places"
       : meta.search.places
         ? "Search places"
-        : "Search features";
+        : "Search features");
   const showList = open && q.trim().length >= MIN_QUERY && status !== "idle";
   const listId = `${id}-results`;
 

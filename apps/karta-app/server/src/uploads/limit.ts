@@ -6,6 +6,8 @@
  * - uploads by `counts_for`, those under way too, by their announced size;
  * - attachments by `created_by`, deleted ones too until the clean-up has
  *   removed them;
+ * - pictures on maps' pages (D-203) by `created_by`, unused ones too until they are
+ *   cleaned up;
  * - for an import of photos (D-190), beside the photos it has added: what is left of the
  *   zip's size, or the photos still to come when those are more. So an import takes from
  *   its start what it takes at most.
@@ -53,6 +55,9 @@ function usedSql(userId?: string): SQL {
       union all
       select a.created_by, a.size from ${schema.attachments} a
       where ${of(sql`a.created_by`)}
+      union all
+      select p.created_by, p.size from ${schema.mapImages} p
+      where ${of(sql`p.created_by`)}
       union all
       select i.created_by, greatest(zip.size - added.size, coming.size) - zip.size
       from ${schema.attachmentImports} i

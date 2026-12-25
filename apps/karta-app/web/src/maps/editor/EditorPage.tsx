@@ -1,0 +1,86 @@
+/**
+ * The visitor's page around the editor's map (D-203): the same panels and blocks,
+ * drawn from the draft. It shows while its layout is being worked on; otherwise the
+ * map has the whole room. The tree stays the same, so the map is never drawn anew.
+ *
+ * The page's controls do nothing here (`inert`): a click chooses the part.
+ */
+import { PageContext, type PageData } from "../../page/context.ts";
+import "../../page/page.css";
+import { lazy, type ReactNode, type RefObject, Suspense } from "react";
+import { cx } from "../../layers/shared.tsx";
+
+const parts = () => import("../../page/parts.tsx");
+const PageDock = lazy(() => parts().then((m) => ({ default: m.PageDock })));
+const PageAnchors = lazy(() => parts().then((m) => ({ default: m.PageAnchors })));
+const PageSheet = lazy(() => parts().then((m) => ({ default: m.PageSheet })));
+
+export function EditorPage({
+  page,
+  rootRef,
+  framed,
+  phone,
+  drawerOpen,
+  editing,
+  children,
+}: {
+  /** Null: only the map. */
+  page: PageData | null;
+  rootRef: RefObject<HTMLDivElement | null>;
+  /** In a frame beside the editor's own controls, as large as the room they leave. */
+  framed: boolean;
+  phone: boolean;
+  drawerOpen: boolean;
+  /** What lies over the page while it is arranged. */
+  editing?: ReactNode;
+  /** The map. */
+  children: ReactNode;
+}) {
+  const slot = (content: ReactNode) =>
+    page && (
+      <div inert className="contents">
+        <Suspense>{content}</Suspense>
+      </div>
+    );
+  return (
+    <div
+      className={cx(
+        "absolute flex items-center justify-center",
+        framed
+          ? cx(
+              "inset-x-2 top-28 bottom-16 md:top-16 md:bottom-9 md:left-3",
+              drawerOpen ? "md:right-[30rem]" : "md:right-[4.5rem]",
+            )
+          : "inset-0",
+      )}
+    >
+      <PageContext value={page}>
+        <div
+          ref={rootRef}
+          data-screen={phone ? "phone" : "desktop"}
+          className={cx(
+            "karta-page relative flex flex-col overflow-hidden bg-neutral-100",
+            framed && "rounded-lg shadow-lg ring-1 ring-neutral-300",
+            // The map's own scale and buttons are the editor's, not the page's.
+            framed &&
+              "[&_.maplibregl-ctrl-bottom-left]:hidden [&_.maplibregl-ctrl-bottom-right_.maplibregl-ctrl-group]:hidden",
+            framed && phone ? "h-full max-h-[50rem] w-[24.375rem] max-w-full" : "h-full w-full",
+          )}
+        >
+          {slot(<PageDock side="dock-top" />)}
+          <div className="flex min-h-0 flex-1">
+            {slot(<PageDock side="dock-left" />)}
+            <div className="karta-map relative min-w-0 flex-1 [container-type:size]">
+              {children}
+              {slot(<PageAnchors />)}
+            </div>
+            {slot(<PageDock side="dock-right" />)}
+          </div>
+          {slot(<PageDock side="dock-bottom" />)}
+          {phone && slot(<PageSheet startOpen />)}
+          {editing}
+        </div>
+      </PageContext>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 /**
- * The catalogue's pictures (D-199), made smaller in the browser before they are
+ * The catalogue's pictures (D-199) and those on maps' pages (D-203), made smaller in the browser before they are
  * sent. Drawing them anew also turns an SVG, which can hold scripts, into plain
  * pixels, and leaves out what a camera wrote into the file, such as the place.
  */
@@ -16,7 +16,14 @@ interface Rule {
   formats: [type: string, quality?: number][];
 }
 
-const RULES: Record<ImageUse, Rule> = {
+const RULES: Record<ImageUse | "page", Rule> = {
+  // Often a logo: PNG keeps it see-through where WebP can't be written.
+  page: {
+    width: 1600,
+    height: 1600,
+    maxBytes: 2 * 1024 * 1024,
+    formats: [["image/webp", 0.88], ["image/png"], ["image/webp", 0.6], ["image/jpeg", 0.8]],
+  },
   // Shown 36 px high; sharp on any screen, and as sharp edges need it.
   logo: {
     width: 800,
@@ -55,7 +62,7 @@ export function fitInside(
 
 const NOT_AN_IMAGE = "This file can't be read as a picture. Use PNG, JPEG, WebP or SVG.";
 
-export async function shrink(file: File, use: ImageUse): Promise<Blob> {
+export async function shrink(file: File, use: ImageUse | "page"): Promise<Blob> {
   const rule = RULES[use];
   const url = URL.createObjectURL(file);
   try {

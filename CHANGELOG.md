@@ -8,6 +8,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **Design a map's page** (D-203): in the editor's new Layout drawer, put panels anywhere around the map and fill them with blocks: title, text, pictures, buttons, layer list, legend, search, basemap switch, map tools, scale and dividers. Click a part to change it, or drag it. Each says whether it shows on wide screens, phones and in embeds; on phones the panels become a sheet from below. The design can be copied as JSON. A map without one looks as before. New: `design` on a map, `POST /api/maps/{id}/images`, `GET /api/maps/{id}/images/{name}` and `GET /pub/maps/{slug}/images/{name}`; `?basemap=` on a map's style takes the basemaps its page offers.
 - **A live preview of a map** (D-207): Preview in the map editor opens the visitor's page in a new tab, also on another screen or a phone, and it follows every change within a second. It is for signed-in people who may edit the map.
 - **Unsaved map changes are kept** (D-207): close the tab, and the editor offers to go on where you were. Visitors still see nothing until you save.
 

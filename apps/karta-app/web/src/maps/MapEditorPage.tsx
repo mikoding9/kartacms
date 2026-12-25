@@ -8,6 +8,7 @@
  * for the catalogue (D-123); that never holds up or fails the save.
  */
 
+import type { MapDesign } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,9 +17,12 @@ import {
   LuLayers,
   LuLocateFixed,
   LuMap,
+  LuMonitor,
+  LuPanelsTopLeft,
   LuRedo2,
   LuSave,
   LuShare2,
+  LuSmartphone,
   LuTelescope,
   LuUndo2,
 } from "react-icons/lu";
@@ -58,10 +62,23 @@ import {
   withBasemapValue,
 } from "./draft.ts";
 import { BasemapDrawer, DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
+import {
+  addPanel,
+  findBlock,
+  MAX_BLOCKS,
+  MAX_PANELS,
+  placeBlock,
+  removeBlock,
+  updatePanel,
+} from "./editor/design.ts";
 import { type DrawerDef, EditorDrawer, EditorRail, GLASS } from "./editor/EditorDrawer.tsx";
+import { EditorPage } from "./editor/EditorPage.tsx";
 import { LayerStyles } from "./editor/LayerStyles.tsx";
+import { LayoutDrawer } from "./editor/LayoutDrawer.tsx";
 import { MapReadout } from "./editor/MapReadout.tsx";
+import { PageEditing } from "./editor/PageEditing.tsx";
 import { useDraftHistory } from "./editor/useDraftHistory.ts";
+import { useDraftPage } from "./editor/useDraftPage.tsx";
 import { useServerDraft } from "./editor/useServerDraft.ts";
 import { useSharedCamera } from "./editor/useSharedCamera.ts";
 import { layersOf } from "./items.ts";
@@ -115,7 +132,7 @@ function refusedFilter(error: unknown, layers: readonly MapLayerInput[]): Refuse
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
 
-type DrawerId = "layers" | "basemap" | "view" | "details";
+type DrawerId = "layers" | "basemap" | "layout" | "view" | "details";
 
 const FULL = { dateStyle: "medium", timeStyle: "short" } as const;
 
@@ -510,6 +527,7 @@ function MapEditor({
       problem: errors.groups !== undefined || Object.keys(filterErrors).length > 0,
     },
     { id: "basemap", label: "Basemap", icon: LuMap },
+    { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
     { id: "view", label: "View", icon: LuTelescope },
     {
       id: "details",
@@ -518,6 +536,28 @@ function MapEditor({
       problem: Boolean(errors.title || errors.slug || errors.description || slugTaken),
     },
   ];
+  /** The visitor's page shows while it is worked on, or when asked for. */
+  const [pageOpen, setPageOpen] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const [part, setPart] = useState<string | null>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const { design } = draft;
+  const arranging = drawer === "layout" && !readOnly;
+  const framed = design !== null && (pageOpen || drawer === "layout");
+  const page = useDraftPage({
+    draft,
+    shown: framed,
+    phone,
+    infoById,
+    stylesById,
+    startingStyles,
+    basemaps,
+    mapId: initial.id,
+    map: canvasMap,
+    getImage,
+  });
+  const setDesign = (next: MapDesign | null, what?: string) =>
+    history.change((current) => ({ ...current, design: next }), what && `design:${what}`);
   const drawerLabel = drawers.find((item) => item.id === drawer)?.label;
   const drawable = useMemo(
     () => draftLayers.flatMap(({ layerId }) => (infoById.has(layerId) ? [layerId] : [])),
@@ -544,25 +584,60 @@ function MapEditor({
     // Below md the shell has a top bar of 3.25rem and no height of its own.
     <div className="relative h-[calc(100dvh-3.25rem)] min-h-80 overflow-hidden md:h-full">
       <LayerStyles layerIds={drawable} onStyles={onStyles} />
-      <div className="absolute inset-0">
-        <Suspense
-          fallback={
-            <div className="flex h-full items-center justify-center">
-              <Spinner label="Loading map" />
-            </div>
-          }
-        >
-          <MapCanvas
-            styleUrl={styleUrl}
-            title={draft.title || saved.title}
-            layers={overlayLayers}
-            controllerRef={controllerRef}
-            onMapReady={setCanvasMap}
-            onStartingStyle={onStartingStyle}
-            inspect={inspect}
-          />
-        </Suspense>
-      </div>
+      <EditorPage
+        page={page}
+        rootRef={pageRef}
+        framed={framed}
+        phone={phone && framed}
+        drawerOpen={drawer !== null}
+        editing={
+          design &&
+          arranging && (
+            <PageEditing
+              rootRef={pageRef}
+              design={design}
+              phone={phone}
+              selected={part}
+              onSelect={setPart}
+              onMovePanel={(id, { place, offset }) =>
+                setDesign(updatePanel(design, id, { place, offset }))
+              }
+              onMoveBlock={(id, to) => {
+                const found = findBlock(design, id);
+                if (!found) return;
+                if ("panel" in to) {
+                  const target = design.panels.find((item) => item.id === to.panel);
+                  const full = target !== found.panel && (target?.blocks.length ?? 0) >= MAX_BLOCKS;
+                  if (!full) setDesign(placeBlock(design, found.block, to.panel, to.index));
+                } else if (design.panels.length < MAX_PANELS) {
+                  const next = addPanel(removeBlock(design, id), to.place, [found.block]);
+                  setDesign(updatePanel(next.design, next.id, { offset: to.offset }));
+                }
+              }}
+            />
+          )
+        }
+      >
+        <div className="absolute inset-0">
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center">
+                <Spinner label="Loading map" />
+              </div>
+            }
+          >
+            <MapCanvas
+              styleUrl={styleUrl}
+              title={draft.title || saved.title}
+              layers={overlayLayers}
+              controllerRef={controllerRef}
+              onMapReady={setCanvasMap}
+              onStartingStyle={onStartingStyle}
+              inspect={inspect}
+            />
+          </Suspense>
+        </div>
+      </EditorPage>
       <MapReadout map={canvasMap} />
 
       <header className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
@@ -679,6 +754,35 @@ function MapEditor({
             >
               Discard
             </Button>
+            {design && (
+              <>
+                <IconButton
+                  label="Show the visitor's page"
+                  tooltipSide="bottom"
+                  aria-pressed={framed}
+                  className={framed ? "bg-primary-50 text-primary-700" : undefined}
+                  onClick={() => {
+                    if (framed && drawer === "layout") setDrawer(null);
+                    setPageOpen(!framed);
+                  }}
+                >
+                  <LuPanelsTopLeft className="size-4" aria-hidden />
+                </IconButton>
+                {framed && (
+                  <IconButton
+                    label={phone ? "As on a wide screen" : "As on a phone"}
+                    tooltipSide="bottom"
+                    onClick={() => setPhone(!phone)}
+                  >
+                    {phone ? (
+                      <LuMonitor className="size-4" aria-hidden />
+                    ) : (
+                      <LuSmartphone className="size-4" aria-hidden />
+                    )}
+                  </IconButton>
+                )}
+              </>
+            )}
             <Button
               busy={previewing}
               title="Open the visitor's page in a new tab. It follows your changes."
@@ -752,6 +856,21 @@ function MapEditor({
                 basemaps={basemaps}
                 readOnly={readOnly}
                 onChange={(value) => history.change((current) => withBasemapValue(current, value))}
+              />
+            )}
+            {drawer === "layout" && (
+              <LayoutDrawer
+                mapId={initial.id}
+                design={design}
+                selected={part}
+                onSelect={setPart}
+                onChange={setDesign}
+                layers={[...draftLayers].reverse().map(({ layerId }) => ({
+                  id: layerId,
+                  title: infoById.get(layerId)?.title ?? UNSEEN_LAYER,
+                }))}
+                basemaps={basemaps ?? []}
+                errors={errors.blocks}
               />
             )}
             {drawer === "view" && (

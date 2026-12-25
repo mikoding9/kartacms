@@ -1,0 +1,418 @@
+/**
+ * The Layout drawer of the map editor (D-203): the panels and blocks of the map's
+ * page as a list, and one level deeper the settings of the chosen one. All that
+ * dragging on the page can do is here too, for the keyboard.
+ */
+import type { BlockType, MapDesign, PageBlock, PanelPlace } from "@karta/job-types/map-page";
+import { useState } from "react";
+import {
+  LuArrowDown,
+  LuArrowLeft,
+  LuArrowUp,
+  LuBraces,
+  LuCopy,
+  LuGripVertical,
+  LuPlus,
+  LuTrash2,
+} from "react-icons/lu";
+import type { Basemap } from "../../api/types.ts";
+import { cx } from "../../layers/shared.tsx";
+import { ActionsMenu, Alert, Button, ConfirmDialog, IconButton } from "../../ui/index.tsx";
+import { useReorderRows } from "../../ui/useReorder.ts";
+import { BlockSettings } from "./BlockSettings.tsx";
+import { DesignJsonDialog } from "./DesignJsonDialog.tsx";
+import {
+  addPanel,
+  BLOCK_NAMES,
+  blockHint,
+  copyPanel,
+  findBlock,
+  findPanel,
+  MAX_BLOCKS,
+  MAX_PANELS,
+  newBlock,
+  PLACE_NAMES,
+  panelName,
+  placeBlock,
+  removeBlock,
+  removePanel,
+  stepBlock,
+  stepPanel,
+  updateBlock,
+  updatePanel,
+  usualDesign,
+} from "./design.ts";
+import { PanelSettings } from "./PanelSettings.tsx";
+
+export interface LayoutDrawerProps {
+  mapId: string;
+  design: MapDesign | null;
+  /** The id of the chosen panel or block; null for the list. */
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  /** `what` joins quick changes of one thing into one undo step. */
+  onChange: (design: MapDesign | null, what?: string) => void;
+  /** The map's layers, top first. */
+  layers: readonly { id: string; title: string }[];
+  basemaps: readonly Basemap[];
+  /** By block id. */
+  errors: Record<string, string> | undefined;
+}
+
+export function LayoutDrawer(props: LayoutDrawerProps) {
+  const { design, selected, onSelect, onChange, errors } = props;
+  const [json, setJson] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const jsonDialog = json && (
+    <DesignJsonDialog
+      design={design ?? usualDesign()}
+      onClose={() => setJson(false)}
+      onApply={(next) => {
+        onSelect(null);
+        onChange(next);
+        setJson(false);
+      }}
+    />
+  );
+  if (!design) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-neutral-700">
+          Visitors see this map on Karta's usual page. Design your own: move, add and take away
+          whatever you like. They see it once you save.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => onChange(usualDesign())}>
+            Start from the usual page
+          </Button>
+          <Button onClick={() => onChange({ version: 1, panels: [] })}>Start empty</Button>
+          <Button onClick={() => setJson(true)}>
+            <LuBraces className="size-4" aria-hidden />
+            Paste JSON
+          </Button>
+        </div>
+        {jsonDialog}
+      </div>
+    );
+  }
+
+  const found = findBlock(design, selected);
+  if (found) {
+    const { panel, block } = found;
+    return (
+      <Deeper
+        label={BLOCK_NAMES[block.type]}
+        back={panelName(panel)}
+        onBack={() => onSelect(panel.id)}
+        onDelete={() => {
+          onSelect(panel.id);
+          onChange(removeBlock(design, block.id));
+        }}
+      >
+        <BlockSettings
+          key={block.id}
+          mapId={props.mapId}
+          block={block}
+          panels={design.panels}
+          layers={props.layers}
+          basemaps={props.basemaps}
+          error={errors?.[block.id]}
+          onChange={(change) =>
+            onChange(updateBlock(design, block.id, change), `${block.id}:${Object.keys(change)}`)
+          }
+          onMoveTo={(id) => {
+            const target = findPanel(design, id);
+            if (target) onChange(placeBlock(design, block, id, target.blocks.length));
+          }}
+        />
+      </Deeper>
+    );
+  }
+
+  const panel = findPanel(design, selected);
+  if (panel) {
+    return (
+      <Deeper
+        label={panelName(panel)}
+        back="All panels"
+        onBack={() => onSelect(null)}
+        onDelete={() => {
+          onSelect(null);
+          onChange(removePanel(design, panel.id));
+        }}
+        onCopy={
+          design.panels.length < MAX_PANELS
+            ? () => {
+                const copy = copyPanel(design, panel.id);
+                onChange(copy.design);
+                onSelect(copy.id);
+              }
+            : undefined
+        }
+      >
+        <BlockList {...props} design={design} panelIds={[panel.id]} />
+        <AddBlock
+          full={panel.blocks.length >= MAX_BLOCKS}
+          onAdd={(type) => {
+            const block = newBlock(type);
+            onChange(placeBlock(design, block, panel.id, panel.blocks.length));
+            onSelect(block.id);
+          }}
+        />
+        <PanelSettings
+          key={panel.id}
+          panel={panel}
+          onChange={(change) =>
+            onChange(updatePanel(design, panel.id, change), `${panel.id}:${Object.keys(change)}`)
+          }
+        />
+      </Deeper>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-neutral-500">
+        Click a part of the page to change it, or drag it elsewhere. In this list, Alt+Up and
+        Alt+Down move a row.
+      </p>
+      {errors && <Alert tone="error">A block leads to an address that can't be used.</Alert>}
+      <BlockList {...props} design={design} panelIds={design.panels.map((item) => item.id)} heads />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={design.panels.length >= MAX_PANELS}
+          onClick={() => {
+            const next = addPanel(design, freePlace(design));
+            onChange(next.design);
+            onSelect(next.id);
+          }}
+        >
+          <LuPlus className="size-4" aria-hidden />
+          Add panel
+        </Button>
+        <Button onClick={() => setJson(true)}>
+          <LuBraces className="size-4" aria-hidden />
+          Edit as JSON
+        </Button>
+        <Button onClick={() => setRemoving(true)}>
+          <LuTrash2 className="size-4" aria-hidden />
+          Remove design
+        </Button>
+      </div>
+      {jsonDialog}
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title="Remove the design?"
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={() => {
+          setRemoving(false);
+          onSelect(null);
+          onChange(null);
+        }}
+      >
+        <p>The map goes back to Karta's usual page. Undo brings your design back.</p>
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+/** A place where nothing stands yet. */
+const freePlace = (design: MapDesign): PanelPlace =>
+  (["bottom-left", "bottom-right", "top", "bottom", "left", "right"] as const).find(
+    (place) => !design.panels.some((panel) => panel.place === place),
+  ) ?? "center";
+
+function Deeper({
+  label,
+  back,
+  onBack,
+  onDelete,
+  onCopy,
+  children,
+}: {
+  label: string;
+  back: string;
+  onBack: () => void;
+  onDelete: () => void;
+  onCopy?: (() => void) | undefined;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-4">
+      <div>
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex max-w-full items-center gap-1 rounded text-xs text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+        >
+          <LuArrowLeft className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{back}</span>
+        </button>
+        <div className="mt-1 flex items-center gap-1">
+          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-neutral-900">
+            {label}
+          </h3>
+          {onCopy && (
+            <IconButton label="Copy this panel" onClick={onCopy}>
+              <LuCopy className="size-4" aria-hidden />
+            </IconButton>
+          )}
+          <IconButton label="Delete" onClick={onDelete}>
+            <LuTrash2 className="size-4" aria-hidden />
+          </IconButton>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function AddBlock({ full, onAdd }: { full: boolean; onAdd: (type: BlockType) => void }) {
+  if (full) return <p className="text-xs text-neutral-500">This panel is full.</p>;
+  return (
+    <div className="flex items-center gap-2">
+      <ActionsMenu
+        label="Add a block"
+        items={(Object.keys(BLOCK_NAMES) as BlockType[]).map((type) => ({
+          label: BLOCK_NAMES[type],
+          onSelect: () => onAdd(type),
+        }))}
+      />
+      <span className="text-sm text-neutral-700" aria-hidden>
+        Add a block
+      </span>
+    </div>
+  );
+}
+
+/** Panels with their blocks, or the blocks of one panel; moved by dragging or the keyboard. */
+function BlockList({
+  design,
+  panelIds,
+  heads = false,
+  selected,
+  errors,
+  onSelect,
+  onChange,
+}: Pick<LayoutDrawerProps, "selected" | "errors" | "onSelect" | "onChange"> & {
+  design: MapDesign;
+  panelIds: readonly string[];
+  /** With the panels' own rows. */
+  heads?: boolean;
+}) {
+  const nameOf = (id: string) => {
+    const panel = findPanel(design, id);
+    const block = findBlock(design, id)?.block;
+    return panel ? panelName(panel) : block ? BLOCK_NAMES[block.type] : "";
+  };
+  const rows = useReorderRows<HTMLUListElement>({
+    step: (id, by) => {
+      const next = findPanel(design, id) ? stepPanel(design, id, by) : stepBlock(design, id, by);
+      if (!next) return null;
+      onChange(next);
+      return `${nameOf(id)} moved ${by < 0 ? "up" : "down"}.`;
+    },
+    drop: (id, targetId) => {
+      const next = dropRow(design, id, targetId);
+      if (!next) return null;
+      onChange(next);
+      return `${nameOf(id)} moved.`;
+    },
+  });
+  const row = (id: string, name: string, hint: string | null, isPanel: boolean) => (
+    <div
+      className={cx(
+        "flex items-center gap-1 rounded-md py-1 pr-1",
+        rows.isDropTarget(id) && "outline-2 outline-primary-600",
+        selected === id && "bg-primary-50",
+      )}
+    >
+      <button
+        type="button"
+        aria-label={`Move ${name}`}
+        className="cursor-grab rounded p-1 text-neutral-400 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-primary-600"
+        {...rows.handleProps(id)}
+      >
+        <LuGripVertical className="size-4" aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={() => onSelect(id)}
+        className="min-w-0 flex-1 rounded text-left focus-visible:outline-2 focus-visible:outline-primary-600"
+      >
+        <span className={cx("block truncate text-sm text-neutral-900", isPanel && "font-medium")}>
+          {name}
+        </span>
+        {hint && <span className="block truncate text-xs text-neutral-500">{hint}</span>}
+        {errors?.[id] && <span className="block text-xs text-red-600">Has something to fix</span>}
+      </button>
+      <IconButton label={`Move ${name} up`} onClick={() => rows.step(id, -1)}>
+        <LuArrowUp className="size-3.5" aria-hidden />
+      </IconButton>
+      <IconButton label={`Move ${name} down`} onClick={() => rows.step(id, 1)}>
+        <LuArrowDown className="size-3.5" aria-hidden />
+      </IconButton>
+    </div>
+  );
+  const blockRow = (block: PageBlock) => (
+    <li key={block.id} {...rows.rowProps(block.id)}>
+      {row(block.id, BLOCK_NAMES[block.type], blockHint(block), false)}
+    </li>
+  );
+  const shown = design.panels.filter((panel) => panelIds.includes(panel.id));
+  return (
+    <>
+      <ul ref={rows.listRef} aria-label={heads ? "Panels" : "Blocks"} className="space-y-1">
+        {shown.map((panel) =>
+          heads ? (
+            <li key={panel.id} className="rounded-md border border-neutral-200 bg-surface/60">
+              <div {...rows.rowProps(panel.id)}>
+                {row(panel.id, panelName(panel), PLACE_NAMES[panel.place], true)}
+              </div>
+              {panel.blocks.length > 0 && (
+                <ul aria-label={`Blocks of ${panelName(panel)}`} className="pb-1 pl-5">
+                  {panel.blocks.map(blockRow)}
+                </ul>
+              )}
+            </li>
+          ) : (
+            panel.blocks.map(blockRow)
+          ),
+        )}
+      </ul>
+      {heads && shown.length === 0 && (
+        <p className="text-sm text-neutral-600">The page is empty: only the map shows.</p>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {rows.announcement}
+      </p>
+    </>
+  );
+}
+
+/** A row dropped on another: before it, or after it when it came from above. */
+export function dropRow(design: MapDesign, id: string, targetId: string): MapDesign | null {
+  const dragged = findPanel(design, id);
+  if (dragged) {
+    const onto = findPanel(design, targetId) ?? findBlock(design, targetId)?.panel;
+    if (!onto || onto === dragged) return null;
+    const to = design.panels.indexOf(onto);
+    const rest = design.panels.filter((panel) => panel !== dragged);
+    return { ...design, panels: rest.toSpliced(to, 0, dragged) };
+  }
+  const from = findBlock(design, id);
+  if (!from) return null;
+  const panel = findPanel(design, targetId);
+  if (panel) {
+    return panel !== from.panel && panel.blocks.length >= MAX_BLOCKS
+      ? null
+      : placeBlock(design, from.block, panel.id, 0);
+  }
+  const target = findBlock(design, targetId);
+  if (!target || (target.panel !== from.panel && target.panel.blocks.length >= MAX_BLOCKS)) {
+    return null;
+  }
+  return placeBlock(design, from.block, target.panel.id, target.panel.blocks.indexOf(target.block));
+}

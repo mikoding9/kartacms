@@ -35,6 +35,7 @@ const DRAFT = {
   noBasemap: false,
   view: null,
   items: itemsFrom([layer("a"), layer("b")], []),
+  design: null,
 };
 
 describe("map draft", () => {
@@ -50,6 +51,7 @@ describe("map draft", () => {
       view: null,
       layers: [layer("a"), layer("b")],
       groups: [],
+      design: null,
     });
   });
 
@@ -82,6 +84,35 @@ describe("map draft", () => {
       title: expect.any(String),
       slug: expect.any(String),
     });
+  });
+
+  it("won't save a block that leads to a bad address, but keeps it in the draft (D-203)", () => {
+    const leadingTo = (href: string) => ({
+      ...DRAFT,
+      design: {
+        version: 1 as const,
+        panels: [
+          {
+            id: "p",
+            place: "left" as const,
+            blocks: [
+              {
+                id: "b",
+                type: "button" as const,
+                label: "Go",
+                action: { type: "link" as const, href },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(validateDraft(leadingTo("https://example.org"))).toEqual({});
+    expect(validateDraft(leadingTo("/explore"))).toEqual({});
+    for (const href of ["", "javascript:alert(1)", "example"]) {
+      expect(validateDraft(leadingTo(href)).blocks).toEqual({ b: expect.any(String) });
+    }
+    expect(sameDraft(DRAFT, leadingTo("/explore"))).toBe(false);
   });
 
   it("spells the basemap choice", () => {

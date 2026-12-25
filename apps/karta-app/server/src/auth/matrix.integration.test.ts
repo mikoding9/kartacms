@@ -185,6 +185,10 @@ const EXPECTED: Record<string, string> = {
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   putMapDraft:
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  // Pictures on its page (D-203): read with the map, sent by whoever may edit it.
+  getMapImage: "2xx 2xx 2xx map_not_found 2xx 2xx",
+  addMapImage:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   getMapDraftStyle:
     "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
   streamMapDraft:
@@ -407,6 +411,7 @@ const PUBLIC_BODIES: Record<string, unknown> = {
   requestPasswordReset: { email: "a@example.test" },
 };
 
+const MAP_PICTURE = "5b0a4c1e-2f3d-4a5b-8c6d-7e8f9a0b1c2d.png";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>';
 const TILES = "https://tiles.example/{z}/{x}/{y}.png";
@@ -543,6 +548,10 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     );
     hide(id);
     const [map] = await sql("select thumbnail_id from karta.maps where id = $1", [id]);
+    const picture = { id: "b", type: "picture", image: MAP_PICTURE };
+    const design = { version: 1, panels: [{ id: "p", place: "top", blocks: [picture] }] };
+    await sql("update karta.maps set design = $2 where id = $1", [id, JSON.stringify(design)]);
+    await api.storage.put(`map-images/${MAP_PICTURE}`, PNG);
     await api.storage.put(`thumbnails/${map.thumbnail_id}`, PNG);
     await sql("insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0)", [
       id,
@@ -748,7 +757,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         return { id, name: "name", ...ids };
       }
       case "maps":
-        return route.path.includes(":id") ? { id: await newMap(person), teamId: readers.id } : {};
+        return route.path.includes(":id")
+          ? { id: await newMap(person), teamId: readers.id, name: MAP_PICTURE }
+          : {};
       case "map-drafts":
         return {
           id: await idOf(
@@ -922,7 +933,11 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateWebhook: { name: "Renamed" },
       updateCatalogueSettings: { enabled: false },
     };
-    if (/^(set(Layer|Map|Basemap)Thumbnail|addCatalogue(Logo|Hero))$/.test(route.operationId)) {
+    if (
+      /^(set(Layer|Map|Basemap)Thumbnail|addCatalogue(Logo|Hero)|addMapImage)$/.test(
+        route.operationId,
+      )
+    ) {
       return { png: true };
     }
     if (route.operationId === "addSpriteIcons") return file("star.svg", SVG);

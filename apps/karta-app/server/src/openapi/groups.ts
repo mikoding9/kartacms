@@ -21,6 +21,7 @@ import { jobDocs } from "../routes/jobs.js";
 import { layerFieldDocs } from "../routes/layer-fields.js";
 import { layerDocs } from "../routes/layers.js";
 import { mapDraftDocs } from "../routes/map-drafts.js";
+import { mapImageDocs } from "../routes/map-images.js";
 import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
@@ -224,6 +225,7 @@ export const API_GROUP: DocGroup = {
       ...settingsDocs,
       ...auditDocs,
       ...thumbnailDocs,
+      ...mapImageDocs,
       ...statsDocs,
       ...backgroundDocs,
     ];

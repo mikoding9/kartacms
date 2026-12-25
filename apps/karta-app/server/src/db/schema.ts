@@ -9,6 +9,7 @@
  */
 
 import type { FieldRules } from "@karta/job-types/form-rules";
+import type { MapDesign } from "@karta/job-types/map-design";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { sql } from "drizzle-orm";
 import {
@@ -464,6 +465,8 @@ export const maps = karta.table(
     view: jsonb("view").$type<MapView>(),
     // The groups its layers stand in (D-174), in no particular order.
     groups: jsonb("groups").$type<MapGroup[]>().notNull().default(sql`'[]'::jsonb`),
+    // How the map's page looks (D-202); null: as a map without a design.
+    design: jsonb("design").$type<MapDesign>(),
     // Catalogue metadata and thumbnail, as on layers (D-122, D-123).
     keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
     thumbnailId: uuid("thumbnail_id"),
@@ -670,6 +673,30 @@ export const mapDrafts = karta.table(
     uniqueIndex("map_drafts_map_user_key").on(t.mapId, t.userId),
     index("map_drafts_user_id_idx").on(t.userId),
     index("map_drafts_updated_at_idx").on(t.updatedAt),
+  ],
+);
+
+/**
+ * Pictures on maps' pages (D-203), stored as `map-images/<name>`. The design that
+ * names one shows it, also that of a copy of the map; one that no design and no
+ * draft names for a day is deleted.
+ */
+export const mapImages = karta.table(
+  "map_images",
+  {
+    name: text("name").primaryKey(),
+    // Where it was sent to; null once that map is deleted.
+    mapId: uuid("map_id").references(() => maps.id, { onDelete: "set null" }),
+    // Whose storage it counts in (D-196).
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    size: integer("size").notNull(),
+    // Since when nothing names it.
+    unusedSince: timestamp("unused_since", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("map_images_map_id_idx").on(t.mapId),
+    index("map_images_created_by_idx").on(t.createdBy),
   ],
 );
 

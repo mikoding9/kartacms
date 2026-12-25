@@ -3,6 +3,7 @@
  * for the header and layer switcher, the "fit" target, and visibility changes.
  * Pure helpers, apart from the fetch, so they are tested without MapLibre.
  */
+import type { MapDesign } from "@karta/job-types/map-page";
 import type { StyleSpecification } from "maplibre-gl";
 import type { StyleLayer } from "../api/types.ts";
 import { type AttachmentHint, readAttachmentHint } from "../attachments/popupFeature.ts";
@@ -51,6 +52,14 @@ export interface ViewerMeta {
   groups: ViewerGroup[];
   /** What the search box offers (D-134, D-135); both false from older servers. */
   search: { features: boolean; places: boolean };
+  /** How the page looks (D-202); null: as a map without a design. */
+  design: MapDesign | null;
+  /** What a picture's name follows. */
+  images: string | null;
+  /** To choose from, the map's own first; empty for no choice. */
+  basemaps: { id: string; name: string }[];
+  /** The one drawn. */
+  basemap: string | null;
 }
 
 type Metadata = Record<string, unknown>;
@@ -82,6 +91,9 @@ function readLayer(value: unknown): ViewerLayer | null {
 const isGroup = (value: unknown): value is Metadata & { id: string; title: string } =>
   isObject(value) && typeof value.id === "string" && typeof value.title === "string";
 
+const isBasemap = (value: unknown): value is { id: string; name: string } =>
+  isObject(value) && typeof value.id === "string" && typeof value.name === "string";
+
 /** A group with its layers, top first. */
 export interface LayerGroupEntry {
   group: ViewerGroup;
@@ -101,6 +113,13 @@ export function layerList(
     else list.push({ group, layers: [layer] });
   }
   return list;
+}
+
+/** Checked by the server when it was saved; of another version nothing is known. */
+function readDesign(value: unknown): MapDesign | null {
+  return isObject(value) && value.version === 1 && Array.isArray(value.panels)
+    ? (value as unknown as MapDesign)
+    : null;
 }
 
 /** The title, description and layers of an assembled map style; unknown shapes are skipped. */
@@ -123,6 +142,12 @@ export function readViewerMeta(style: Pick<StyleSpecification, "name" | "metadat
       features: search.features === true && typeof mapSlug === "string",
       places: search.places === true,
     },
+    design: readDesign(metadata["karta:design"]),
+    images: typeof metadata["karta:images"] === "string" ? metadata["karta:images"] : null,
+    basemaps: Array.isArray(metadata["karta:basemaps"])
+      ? metadata["karta:basemaps"].filter(isBasemap)
+      : [],
+    basemap: typeof metadata["karta:basemap"] === "string" ? metadata["karta:basemap"] : null,
   };
 }
 
@@ -134,14 +159,18 @@ export type StyleResult =
 
 export const mapStyleUrl = (slug: string) => `/pub/maps/${encodeURIComponent(slug)}/style.json`;
 
+/** For another basemap than the map's own, which the visitor chose (D-203). */
+const basemapQuery = (id: string | null) => (id ? `?basemap=${encodeURIComponent(id)}` : "");
+
 /** GET the map's style, anonymously or with the map token. Never sends cookies. */
 export async function fetchMapStyle(
   slug: string,
   token: string | undefined,
   fetchImpl: typeof fetch = fetch,
+  basemap: string | null = null,
 ): Promise<StyleResult> {
   const result = await fetchStyle(
-    mapStyleUrl(slug),
+    mapStyleUrl(slug) + basemapQuery(basemap),
     { credentials: "omit", headers: token ? { authorization: `Bearer ${token}` } : {} },
     fetchImpl,
   );
@@ -172,9 +201,10 @@ export function readDraftNote(style: Pick<StyleSpecification, "metadata">): Draf
 export async function fetchDraftStyle(
   id: string,
   fetchImpl: typeof fetch,
+  basemap: string | null = null,
 ): Promise<Exclude<StyleResult, { kind: "unavailable" }> | { kind: "signed-out" | "gone" }> {
   const result = await fetchStyle(
-    `/api/map-drafts/${encodeURIComponent(id)}/style.json`,
+    `/api/map-drafts/${encodeURIComponent(id)}/style.json${basemapQuery(basemap)}`,
     { credentials: "same-origin", cache: "no-store" },
     fetchImpl,
   );

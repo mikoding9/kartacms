@@ -30,6 +30,7 @@ import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
 import { DraftEvents } from "../maps/draft-events.js";
 import { createMapDraftService } from "../maps/drafts.js";
+import { createMapImageService } from "../maps/images.js";
 import { createMapService } from "../maps/service.js";
 import { parseAllowPrivate } from "../net/addresses.js";
 import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
@@ -85,6 +86,11 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     log: () => {},
   });
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
+  const mapImages = createMapImageService(db, storage, maps, {
+    get userStorageMaxBytes() {
+      return options.userStorageMaxBytes;
+    },
+  });
   const teams = createTeamService(db);
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
@@ -230,6 +236,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       settings,
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
+      mapImages,
       catalogueStorage: storage,
       audit: createAuditService(db),
       webhooks: createWebhookService(db, {
@@ -269,6 +276,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     storage,
     events,
     draftEvents,
+    mapImages,
     jobs,
     uploads,
     registry,

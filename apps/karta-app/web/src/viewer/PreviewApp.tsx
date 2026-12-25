@@ -30,6 +30,9 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
   const [connected, setConnected] = useState(true);
   const token = useRef<MapTokenSource | null>(null);
   const map = useRef<MapLibreMap | null>(null);
+  /** What the page's own switch chose (D-203), and how to draw the page with it. */
+  const basemap = useRef<string | null>(null);
+  const reload = useRef(async () => {});
 
   useEffect(() => {
     let stopped = false;
@@ -58,7 +61,7 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
       clearTimeout(retry);
       do {
         again = false;
-        const result = await fetchDraftStyle(id, fetchImpl);
+        const result = await fetchDraftStyle(id, fetchImpl, basemap.current);
         if (stopped) return;
         if (result.kind === "ok") setPhase({ kind: "ready", style: result.style });
         else if (result.kind !== "failed") end(result.kind);
@@ -71,6 +74,8 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
       } while (again);
       busy = false;
     };
+
+    reload.current = load;
 
     source.ready.then(
       () => {
@@ -127,6 +132,11 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
           getToken={getToken}
           refreshToken={refreshToken}
           onMap={onMap}
+          onBasemap={async (next) => {
+            basemap.current = next;
+            await reload.current();
+            return true;
+          }}
         />
         {note && <PreviewNote note={note} connected={connected} />}
       </>

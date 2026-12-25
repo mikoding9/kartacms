@@ -1,0 +1,246 @@
+/** Changes to a map's design (D-203), as functions from one design to the next. */
+import type {
+  BlockType,
+  MapDesign,
+  PageBlock,
+  PagePanel,
+  PanelPlace,
+} from "@karta/job-types/map-page";
+
+export const MAX_PANELS = 20;
+export const MAX_BLOCKS = 40;
+
+const newId = (kind: "p" | "b") =>
+  `${kind}-${Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => n.toString(36).padStart(2, "0")).join("")}`;
+
+/** What a new block starts with. */
+const NEW_BLOCKS: Record<BlockType, () => PageBlock> = {
+  title: () => ({ id: newId("b"), type: "title", size: "l" }),
+  text: () => ({ id: newId("b"), type: "text", text: "Write something about this map." }),
+  picture: () => ({ id: newId("b"), type: "picture", image: null }),
+  button: () => ({
+    id: newId("b"),
+    type: "button",
+    label: "Back to the start",
+    action: { type: "fit" },
+  }),
+  layers: () => ({ id: newId("b"), type: "layers", heading: "Layers" }),
+  legend: () => ({ id: newId("b"), type: "legend" }),
+  search: () => ({ id: newId("b"), type: "search" }),
+  basemaps: () => ({ id: newId("b"), type: "basemaps", heading: "Basemap", basemaps: [] }),
+  tools: () => ({ id: newId("b"), type: "tools", tools: ["zoom", "fit"] }),
+  scale: () => ({ id: newId("b"), type: "scale" }),
+  divider: () => ({ id: newId("b"), type: "divider" }),
+};
+export const newBlock = (type: BlockType): PageBlock => NEW_BLOCKS[type]();
+
+export const BLOCK_NAMES: Record<BlockType, string> = {
+  title: "Title",
+  text: "Text",
+  picture: "Picture",
+  button: "Button",
+  layers: "Layer list",
+  legend: "Legend",
+  search: "Search",
+  basemaps: "Basemap switch",
+  tools: "Map tools",
+  scale: "Scale",
+  divider: "Divider",
+};
+
+export const PLACE_NAMES: Record<PanelPlace, string> = {
+  "top-left": "Top left",
+  top: "Top",
+  "top-right": "Top right",
+  left: "Left",
+  center: "Centre",
+  right: "Right",
+  "bottom-left": "Bottom left",
+  bottom: "Bottom",
+  "bottom-right": "Bottom right",
+  "dock-left": "Column at the left",
+  "dock-right": "Column at the right",
+  "dock-top": "Bar at the top",
+  "dock-bottom": "Bar at the bottom",
+};
+
+/** The page as it is without a design, to begin with. */
+export function usualDesign(): MapDesign {
+  return {
+    version: 1,
+    panels: [
+      {
+        id: newId("p"),
+        place: "top-left",
+        blocks: [
+          { id: newId("b"), type: "title" },
+          { id: newId("b"), type: "search" },
+          { id: newId("b"), type: "text", heading: "Description" },
+          { id: newId("b"), type: "layers", heading: "Layers" },
+        ],
+      },
+      {
+        id: newId("p"),
+        place: "top-right",
+        width: "auto",
+        plain: true,
+        blocks: [
+          {
+            id: newId("b"),
+            type: "tools",
+            tools: ["zoom", "compass", "fit", "distance", "area", "download"],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export const panelName = (panel: PagePanel): string =>
+  panel.name ||
+  panel.heading ||
+  (panel.blocks.length > 0
+    ? panel.blocks
+        .slice(0, 3)
+        .map((block) => BLOCK_NAMES[block.type])
+        .join(", ")
+    : "Empty panel");
+
+/** What tells one block from another of its type. */
+export function blockHint(block: PageBlock): string | null {
+  switch (block.type) {
+    case "title":
+      return block.text ?? "The map's title";
+    case "text":
+      return block.heading || (block.text === undefined ? "The map's description" : block.text);
+    case "picture":
+      return block.alt || (block.image ? null : "None chosen yet");
+    case "button":
+      return block.label;
+    case "layers":
+    case "legend":
+    case "basemaps":
+      return block.heading || null;
+    default:
+      return null;
+  }
+}
+
+export const findPanel = (design: MapDesign, id: string | null) =>
+  design.panels.find((panel) => panel.id === id);
+
+/** A block with the panel it is in. */
+export function findBlock(design: MapDesign, id: string | null) {
+  for (const panel of design.panels) {
+    const block = panel.blocks.find((item) => item.id === id);
+    if (block) return { panel, block };
+  }
+  return undefined;
+}
+
+export function addPanel(
+  design: MapDesign,
+  place: PanelPlace,
+  blocks: PageBlock[] = [],
+): { design: MapDesign; id: string } {
+  const id = newId("p");
+  return { design: { ...design, panels: [...design.panels, { id, place, blocks }] }, id };
+}
+
+/** An undefined value takes the setting off, so that a design holds no more than was set. */
+function merge<T extends object>(item: T, change: Partial<Record<string, unknown>>): T {
+  return Object.fromEntries(
+    Object.entries({ ...item, ...change }).filter(([, value]) => value !== undefined),
+  ) as T;
+}
+
+export type PanelChange = { [K in keyof PagePanel]?: PagePanel[K] | undefined };
+
+export const updatePanel = (design: MapDesign, id: string, change: PanelChange): MapDesign => ({
+  ...design,
+  panels: design.panels.map((panel) => (panel.id === id ? merge(panel, change) : panel)),
+});
+
+export const updateBlock = (
+  design: MapDesign,
+  id: string,
+  change: Record<string, unknown>,
+): MapDesign => ({
+  ...design,
+  panels: design.panels.map((panel) =>
+    panel.blocks.some((block) => block.id === id)
+      ? {
+          ...panel,
+          blocks: panel.blocks.map((block) => (block.id === id ? merge(block, change) : block)),
+        }
+      : panel,
+  ),
+});
+
+export const removePanel = (design: MapDesign, id: string): MapDesign => ({
+  ...design,
+  panels: design.panels.filter((panel) => panel.id !== id),
+});
+
+export const removeBlock = (design: MapDesign, id: string): MapDesign => ({
+  ...design,
+  panels: design.panels.map((panel) => ({
+    ...panel,
+    blocks: panel.blocks.filter((block) => block.id !== id),
+  })),
+});
+
+/** Puts the block into a panel, before the block that is at `index` without it. */
+export function placeBlock(
+  design: MapDesign,
+  block: PageBlock,
+  panelId: string,
+  index: number,
+): MapDesign {
+  return {
+    ...design,
+    panels: removeBlock(design, block.id).panels.map((panel) =>
+      panel.id === panelId ? { ...panel, blocks: panel.blocks.toSpliced(index, 0, block) } : panel,
+    ),
+  };
+}
+
+export function copyPanel(design: MapDesign, id: string): { design: MapDesign; id: string } {
+  const panel = findPanel(design, id);
+  if (!panel) return { design, id };
+  const copy: PagePanel = {
+    ...panel,
+    id: newId("p"),
+    blocks: panel.blocks.map((block) => ({ ...block, id: newId("b") })),
+  };
+  return {
+    design: {
+      ...design,
+      panels: design.panels.toSpliced(design.panels.indexOf(panel) + 1, 0, copy),
+    },
+    id: copy.id,
+  };
+}
+
+/** One step up or down in the list: a panel among panels. */
+export function stepPanel(design: MapDesign, id: string, by: -1 | 1): MapDesign | null {
+  const from = design.panels.findIndex((panel) => panel.id === id);
+  const panel = design.panels[from];
+  if (!panel || !design.panels[from + by]) return null;
+  return {
+    ...design,
+    panels: design.panels.toSpliced(from, 1).toSpliced(from + by, 0, panel),
+  };
+}
+
+/** A block among its panel's, and past the last into the next panel. */
+export function stepBlock(design: MapDesign, id: string, by: -1 | 1): MapDesign | null {
+  const found = findBlock(design, id);
+  if (!found) return null;
+  const { panel, block } = found;
+  const at = panel.blocks.indexOf(block) + by;
+  if (at >= 0 && at < panel.blocks.length) return placeBlock(design, block, panel.id, at);
+  const other = design.panels[design.panels.indexOf(panel) + by];
+  if (!other || other.blocks.length >= MAX_BLOCKS) return null;
+  return placeBlock(design, block, other.id, by === 1 ? 0 : other.blocks.length);
+}
