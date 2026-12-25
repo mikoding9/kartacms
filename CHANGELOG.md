@@ -8,6 +8,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **A new map editor** (D-202): the map fills the screen, and round buttons at the right open floating drawers for layers, basemap, view and details. New are undo and redo, zoom, scale and coordinates, and a click that says which layer and feature is there.
 - The viewer link in a map's Share dialog ends in `#key=`, to show where a key goes, and says who can open it. Without a key it works as before.
 
 ## [0.6.0] - 2026-12-25

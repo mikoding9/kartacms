@@ -27,13 +27,17 @@ import {
   type LngLatBoundsLike,
   type ErrorEvent as MapErrorEvent,
   Map as MapLibreMap,
+  type MapMouseEvent,
   NavigationControl,
+  Popup,
   ScaleControl,
   setWorkerUrl,
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { MapView, StyleLayer } from "../api/types.ts";
+import type { FieldView } from "../fields/format.ts";
+import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { captureMap } from "../map/thumbnail.ts";
 import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "../map/tileToken.ts";
@@ -63,6 +67,13 @@ export interface MapCanvasController {
   fitExtent(extent: Extent): void;
   /** A thumbnail of what the map shows now (D-123); rejects before the map is ready. */
   captureThumbnail(): Promise<Blob>;
+}
+
+/** How a click names the layer it hit, and shows its feature. */
+export interface InspectLayer {
+  title: string;
+  fields: FieldView[];
+  popupTitle: string | null;
 }
 
 type Status =
@@ -102,6 +113,7 @@ export function MapCanvas({
   controllerRef,
   onMapReady,
   onStartingStyle,
+  inspect,
 }: {
   styleUrl: string;
   /** For the region's name. */
@@ -113,9 +125,11 @@ export function MapCanvas({
   onMapReady?: ((map: MapLibreMap | null) => void) | undefined;
   /** The style layers the server draws a layer with, once fetched for one without a style. */
   onStartingStyle?: ((slug: string, layers: StyleLayer[]) => void) | undefined;
+  /** What a click on a layer's feature shows, by the layer's slug (D-202). */
+  inspect?: ((slug: string) => InspectLayer | null) | undefined;
 }) {
-  const latest = useRef({ onMapReady, onStartingStyle });
-  latest.current = { onMapReady, onStartingStyle };
+  const latest = useRef({ onMapReady, onStartingStyle, inspect });
+  latest.current = { onMapReady, onStartingStyle, inspect };
   const { token, error: tokenError } = useTileToken();
   const [started, setStarted] = useState(false);
   useEffect(() => {
@@ -163,9 +177,9 @@ export function MapCanvas({
     }
     let disposed = false;
     mapRef.current = map;
-    map.addControl(new NavigationControl(), "top-right");
     map.addControl(new ScaleControl(), "bottom-left");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+    map.addControl(new NavigationControl({ visualizePitch: true }), "bottom-right");
 
     const setStyle = (url: string) => {
       state.styleLoaded = false;
@@ -205,6 +219,28 @@ export function MapCanvas({
       setStyleGeneration((value) => value + 1);
       setStatus({ kind: "ready" });
       latest.current.onMapReady?.(map);
+    });
+
+    // Which layer and feature is there: for the author, so it isn't the visitor's popup.
+    map.on("click", (event: MapMouseEvent) => {
+      const feature = map
+        .queryRenderedFeatures(event.point)
+        .find((item) => item.layer.id.startsWith(KARTA_PREFIX));
+      const slug = feature?.layer.id.split(":")[1];
+      const layer = slug ? latest.current.inspect?.(slug) : null;
+      if (!feature || !layer) return;
+      const { properties } = feature;
+      const { title, fields, popupTitle } = layer;
+      const content = popupContent({
+        ...popupHeading(title, popupTitle, properties, fields),
+        properties,
+        fields,
+      });
+      const popup = new Popup({ maxWidth: "320px" })
+        .setLngLat(event.lngLat)
+        .setDOMContent(content)
+        .addTo(map);
+      startPopup(content, popup);
     });
 
     const retryStyle = async () => {
@@ -392,7 +428,7 @@ export function MapCanvas({
 
   return (
     <section
-      aria-label={`Map preview of ${title}`}
+      aria-label={`Map: ${title}`}
       className="relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
     >
       <div className="absolute inset-0">

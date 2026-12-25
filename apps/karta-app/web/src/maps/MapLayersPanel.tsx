@@ -50,6 +50,7 @@ import {
 } from "../ui/index.tsx";
 import { useReorderRows } from "../ui/useReorder.ts";
 import { MAX_GROUP_TITLE, MAX_MAP_GROUPS, MAX_MAP_LAYERS } from "./draft.ts";
+import { layerStylesKey } from "./editor/LayerStyles.tsx";
 import {
   addGroup,
   addLayers,
@@ -102,7 +103,6 @@ export function MapLayersPanel({
   saveOpens,
   allLayers,
   onChange,
-  onStyles,
   onZoomTo,
   startingStyles,
   getImage,
@@ -123,8 +123,6 @@ export function MapLayersPanel({
   /** Every layer, for the picker; undefined while loading. */
   allLayers: Layer[] | undefined;
   onChange: (items: MapItem[]) => void;
-  /** Reports each layer's styles once known ([] when they could not be loaded). */
-  onStyles: (layerId: string, styles: Style[]) => void;
   onZoomTo: (layerId: string) => void;
   /** The style layers of layers without a style of their own, by slug, once known. */
   startingStyles: Record<string, StyleLayer[]>;
@@ -203,7 +201,6 @@ export function MapLayersPanel({
           onChange(removeLayer(items, layerId));
           reorder.setAnnouncement(`${titleOf(layerId)} removed from the map.`);
         }}
-        onStyles={onStyles}
         onZoomTo={() => onZoomTo(layerId)}
         startingStyle={startingStyles[info?.slug ?? ""]}
         getImage={getImage}
@@ -212,11 +209,8 @@ export function MapLayersPanel({
   };
 
   return (
-    <section aria-labelledby="map-layers-heading" className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="map-layers-heading" className="text-sm font-semibold text-neutral-900">
-          Layers
-        </h2>
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
         <div className="flex gap-2">
           {layers.length > 0 && (
             <Button
@@ -313,7 +307,7 @@ export function MapLayersPanel({
           }}
         />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -459,7 +453,6 @@ function LayerRow({
   onFilter,
   filterError,
   onRemove,
-  onStyles,
   onZoomTo,
   startingStyle,
   getImage,
@@ -484,7 +477,6 @@ function LayerRow({
   /** Why the server refused the filter. */
   filterError: string | undefined;
   onRemove: () => void;
-  onStyles: (layerId: string, styles: Style[]) => void;
   onZoomTo: () => void;
   startingStyle: StyleLayer[] | undefined;
   getImage: GetImage;
@@ -492,13 +484,9 @@ function LayerRow({
   const id = useId();
   const title = info?.title ?? UNSEEN_LAYER;
   const { data, error } = useSWR<{ styles: Style[] }, ApiError>(
-    info ? `/api/layers/${layer.layerId}/styles` : null,
+    info ? layerStylesKey(layer.layerId) : null,
   );
   const styles = data?.styles;
-  useEffect(() => {
-    if (styles) onStyles(layer.layerId, styles);
-    else if (error) onStyles(layer.layerId, []);
-  }, [styles, error, layer.layerId, onStyles]);
 
   const defaultStyle = styles?.find((style) => style.isDefault);
   const percent = Math.round(layer.opacity * 100);
