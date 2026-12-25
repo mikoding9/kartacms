@@ -1,6 +1,7 @@
 /**
  * Instance settings an admin changes in the panel (D-122), one row per key in
- * `karta.instance_settings`. Only `catalogue` so far: `{ enabled, title, intro }`.
+ * `karta.instance_settings`. Here, only `catalogue`: whether it is on, its title and
+ * intro, and its owner's look (D-199).
  *
  * The setting is read on every catalogue request, viewer page and root file,
  * so it is kept in memory. A change through this replica clears it at once;
@@ -10,24 +11,81 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { catalogueImageUrl, IMAGE_NAME } from "./images.js";
 
 export const CATALOGUE_KEY = "catalogue";
 export const MAX_CATALOGUE_TITLE = 100;
 export const MAX_CATALOGUE_INTRO = 1000;
 
+export const MAX_CATALOGUE_NAME = 60;
+export const HEROES = ["painting", "picture", "plain"] as const;
+export type Hero = (typeof HEROES)[number];
+/** Percent of black over the hero's picture. White text on a white picture needs 54. */
+export const HERO_SHADE = { min: 55, max: 90, default: 60 } as const;
+export const ACCENT = /^#[0-9a-f]{6}$/;
+
 export interface CatalogueSetting {
   enabled: boolean;
   title: string | null;
   intro: string | null;
+  /** Whose catalogue it is; null: Karta's logo stands in the header. */
+  name: string | null;
+  /** Names of stored pictures (images.ts). `logoDark` is for the dark theme; null: `logo`. */
+  logo: string | null;
+  logoDark: string | null;
+  hero: Hero;
+  heroImage: string | null;
+  heroShade: number;
+  /** `#rrggbb`; the page works out its shades. */
+  accent: string | null;
 }
 
 /** A missing row: the catalogue is off (D-122). */
-export const CATALOGUE_DEFAULT: CatalogueSetting = { enabled: false, title: null, intro: null };
+export const CATALOGUE_DEFAULT: CatalogueSetting = {
+  enabled: false,
+  title: null,
+  intro: null,
+  name: null,
+  logo: null,
+  logoDark: null,
+  hero: "painting",
+  heroImage: null,
+  heroShade: HERO_SHADE.default,
+  accent: null,
+};
 
-export interface CatalogueChanges {
-  enabled?: boolean | undefined;
-  title?: string | null | undefined;
-  intro?: string | null | undefined;
+export type CatalogueChanges = { [K in keyof CatalogueSetting]?: CatalogueSetting[K] | undefined };
+
+/** What the public pages draw (D-199): the look, with addresses instead of names. */
+export interface CatalogueLook {
+  name: string | null;
+  logoUrl: string | null;
+  logoDarkUrl: string | null;
+  hero: Hero;
+  heroUrl: string | null;
+  heroShade: number;
+  accent: string | null;
+}
+
+export function catalogueLook(setting: CatalogueSetting): CatalogueLook {
+  const { name, logo, logoDark, heroImage, heroShade, accent } = setting;
+  // A picture that was never sent, or was taken away: the painting.
+  const hero = setting.hero === "picture" && !heroImage ? "painting" : setting.hero;
+  return {
+    name,
+    logoUrl: catalogueImageUrl(logo),
+    logoDarkUrl: catalogueImageUrl(logo && logoDark),
+    hero,
+    heroUrl: hero === "picture" ? catalogueImageUrl(heroImage) : null,
+    heroShade,
+    accent,
+  };
+}
+
+/** Whether the public pages show the picture; no other may be fetched. */
+export function showsImage(setting: CatalogueSetting, name: string): boolean {
+  const { logoUrl, logoDarkUrl, heroUrl } = catalogueLook(setting);
+  return [logoUrl, logoDarkUrl, heroUrl].includes(catalogueImageUrl(name));
 }
 
 /** The stored value, read leniently: a field that does not fit takes its default. */
@@ -35,13 +93,25 @@ const Stored = z.object({
   enabled: z.boolean().catch(false),
   title: z.string().nullable().catch(null),
   intro: z.string().nullable().catch(null),
+  name: z.string().nullable().catch(null),
+  logo: z.string().regex(IMAGE_NAME).nullable().catch(null),
+  logoDark: z.string().regex(IMAGE_NAME).nullable().catch(null),
+  hero: z.enum(HEROES).catch("painting"),
+  heroImage: z.string().regex(IMAGE_NAME).nullable().catch(null),
+  heroShade: z.number().min(HERO_SHADE.min).max(HERO_SHADE.max).catch(HERO_SHADE.default),
+  accent: z.string().regex(ACCENT).nullable().catch(null),
 });
 
 export function parseCatalogueSetting(value: unknown): CatalogueSetting {
   const parsed = Stored.safeParse(value ?? {});
   if (!parsed.success) return { ...CATALOGUE_DEFAULT };
-  const { enabled, title, intro } = parsed.data;
-  return { enabled, title: title?.trim() || null, intro: intro?.trim() || null };
+  const { title, intro, name, ...rest } = parsed.data;
+  return {
+    ...rest,
+    title: title?.trim() || null,
+    intro: intro?.trim() || null,
+    name: name?.trim() || null,
+  };
 }
 
 export interface SettingsService {
@@ -85,10 +155,9 @@ export function createSettingsService(
     },
 
     async updateCatalogue(changes) {
-      const patch: Record<string, unknown> = {};
-      if (changes.enabled !== undefined) patch.enabled = changes.enabled;
-      if (changes.title !== undefined) patch.title = changes.title;
-      if (changes.intro !== undefined) patch.intro = changes.intro;
+      const patch = Object.fromEntries(
+        Object.entries(changes).filter(([, value]) => value !== undefined),
+      );
       // One statement: the first change creates the row from the defaults;
       // later ones merge only the given fields into what is stored.
       const [row] = await db

@@ -10,6 +10,7 @@ import { Link, Route, Switch } from "wouter";
 import { ThemeSync } from "../theme/theme.ts";
 import { CataloguePage } from "./CataloguePage.tsx";
 import { LayerPage } from "./LayerPage.tsx";
+import { LookProvider, usePageLook } from "./look.ts";
 import { BUTTON_SECONDARY, PageShell, StateMessage } from "./ui.tsx";
 
 /** The routes, inside whatever wouter Router the caller provides (tests use a memory one). */
@@ -39,11 +40,19 @@ export function ExploreRoutes() {
   );
 }
 
+function WithLook() {
+  return (
+    <LookProvider value={usePageLook()}>
+      <ExploreRoutes />
+    </LookProvider>
+  );
+}
+
 export function ExploreApp() {
   return (
     <SWRConfig value={{ revalidateOnFocus: false, errorRetryCount: 2 }}>
       <ThemeSync />
-      <ExploreRoutes />
+      <WithLook />
     </SWRConfig>
   );
 }

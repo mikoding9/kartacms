@@ -168,3 +168,35 @@ def test_cleanup_runs_the_step_and_reports_it() -> None:
     assert outcome["thumbnail_errors"] == 0
     assert outcome["bytes"] == 7
     assert storage.deleted == [f"thumbnails/{orphan}"]
+
+
+def test_catalogue_pictures_use_their_own_prefix_and_question() -> None:
+    used, orphan = f"{uuid.uuid4()}.png", f"{uuid.uuid4()}.webp"
+
+    class Db(FakeDb):
+        def execute(self, query: str, params: dict[str, Any]) -> FakeDb:
+            assert query == cleanup.KNOWN_CATALOGUE_IMAGES_SQL
+            self._rows = [{"id": i} for i in params["ids"] if i in self.known]
+            return self
+
+    class Files(FakeStorage):
+        def list(self, prefix: str) -> Iterator[StoredObject]:
+            assert prefix == "catalogue/"
+            yield from self.objects
+
+    storage = Files(
+        [
+            StoredObject(key=f"catalogue/{name}", size=1, last_modified=OLD)
+            for name in (used, orphan, "notes.txt", f"{uuid.uuid4()}.svg")
+        ]
+    )
+    counts = _counts()
+    assert cleanup.cleanup_catalogue_images(
+        Db({used}),  # type: ignore[arg-type]
+        storage,  # type: ignore[arg-type]
+        counts,
+        None,
+        lambda: True,
+        CUTOFF,
+    )
+    assert storage.deleted == [f"catalogue/{orphan}"]

@@ -35,7 +35,8 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    ``karta.basemaps`` points at, once their last-modified time is older than the grace period. A new
    thumbnail always gets a new key, so the one it replaced becomes such an
    orphan. A storage error on one object is logged and counted
-   (``thumbnail_errors``), and the run goes on.
+   (``thumbnail_errors``), and the run goes on. So do the catalogue's own
+   pictures (D-199), ``catalogue/<name>``, that its setting doesn't name.
 7. **Unused icon, sprite and font files** (D-157): an icon's SVG or a font's
    source that no row points at, and the files of a sprite or glyph build that
    is not the current one. Only once the file is older than the grace period,
@@ -113,6 +114,7 @@ EXECUTION_TIMEOUT = timedelta(minutes=30)
 BUILDS_PREFIX = "builds/"
 EXPORTS_PREFIX = "exports/"
 THUMBNAILS_PREFIX = "thumbnails/"
+CATALOGUE_PREFIX = "catalogue/"
 SPRITES_PREFIX = "sprites/"
 FONTS_PREFIX = "fonts/"
 ATTACHMENTS_PREFIX = "attachments/"
@@ -136,6 +138,7 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.(?:pmtiles|tif)$")
 _EXPORT_KEY = re.compile(rf"^{re.escape(EXPORTS_PREFIX)}({_UUID})/[^/]+$")
 _THUMBNAIL_KEY = re.compile(rf"^{re.escape(THUMBNAILS_PREFIX)}({_UUID})$")
+_CATALOGUE_IMAGE_KEY = re.compile(rf"^{re.escape(CATALOGUE_PREFIX)}({_UUID}\.(?:png|jpg|webp))$")
 _ATTACHMENT_KEY = re.compile(rf"^{re.escape(ATTACHMENTS_PREFIX)}{_UUID}/({_UUID})/[^/]+$")
 # Group 1 is what a row points at (the whole key of an icon or a font's source, the
 # directory of a build), group 2 the set or font.
@@ -195,6 +198,14 @@ UNION
 SELECT thumbnail_id AS id FROM karta.maps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
 UNION
 SELECT thumbnail_id AS id FROM karta.basemaps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
+"""
+# Pictures the catalogue's setting names, under whatever field (D-199).
+KNOWN_CATALOGUE_IMAGES_SQL = """
+SELECT n.name AS id FROM unnest(%(ids)s::text[]) AS n(name)
+WHERE EXISTS (
+  SELECT 1 FROM karta.instance_settings s
+  WHERE s.key = 'catalogue' AND position(n.name IN s.value::text) > 0
+)
 """
 # Icon, sprite and font files that may go (D-157). Each query answers with the targets
 # that are free, so anything it does not name is kept. A file's date is when it was
@@ -553,6 +564,7 @@ def cleanup(
     exports = [str(i) for i in only_exports or []] if scoped else None
     thumbnails = [str(i) for i in only_thumbnails or []] if scoped else None
     assets = [str(i) for i in only_assets or []] if scoped else None
+    images: list[str] | None = [] if scoped else None
     counts = {
         "deleted_builds": 0,
         "deleted_orphans": 0,
@@ -646,6 +658,8 @@ def cleanup(
         return {**counts, "complete": False}
     if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, now() - grace):
         return {**counts, "complete": False}
+    if not cleanup_catalogue_images(db, storage, counts, images, keep_going, now() - grace):
+        return {**counts, "complete": False}
     if not cleanup_assets(db, storage, counts, assets, keep_going, now() - grace):
         return {**counts, "complete": False}
     if not cleanup_attachments(db, storage, counts, layers, keep_going, grace, now() - grace):
@@ -694,9 +708,15 @@ def delete_old_feature_edits(conn: Any, days: int) -> int:
     return deleted
 
 
-def _known_thumbnails(db: Database, ids: list[str]) -> set[str]:
+def parse_catalogue_image_key(key: str) -> str | None:
+    """``catalogue/<name>`` -> the picture's name, else None."""
+    match = _CATALOGUE_IMAGE_KEY.match(key)
+    return match[1] if match else None
+
+
+def _known_pictures(db: Database, query: str, ids: list[str]) -> set[str]:
     with db.connect() as conn:
-        rows = conn.execute(KNOWN_THUMBNAILS_SQL, {"ids": ids}).fetchall()
+        rows = conn.execute(query, {"ids": ids}).fetchall()
     return {str(r["id"]) for r in rows}
 
 
@@ -714,43 +734,90 @@ def cleanup_thumbnails(
     error, listing or deleting, is logged and counted in ``thumbnail_errors``;
     it does not fail the run.
     """
+    return _cleanup_pictures(
+        db,
+        storage,
+        counts,
+        only,
+        keep_going,
+        cutoff,
+        prefix=THUMBNAILS_PREFIX,
+        parse=parse_thumbnail_key,
+        known_sql=KNOWN_THUMBNAILS_SQL,
+    )
+
+
+def cleanup_catalogue_images(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    only: list[str] | None,
+    keep_going: Callable[[], bool],
+    cutoff: datetime,
+) -> bool:
+    """The same for the catalogue's own pictures (D-199), counted with the thumbnails."""
+    return _cleanup_pictures(
+        db,
+        storage,
+        counts,
+        only,
+        keep_going,
+        cutoff,
+        prefix=CATALOGUE_PREFIX,
+        parse=parse_catalogue_image_key,
+        known_sql=KNOWN_CATALOGUE_IMAGES_SQL,
+    )
+
+
+def _cleanup_pictures(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    only: list[str] | None,
+    keep_going: Callable[[], bool],
+    cutoff: datetime,
+    *,
+    prefix: str,
+    parse: Callable[[str], object | None],
+    known_sql: str,
+) -> bool:
     if only == []:
         return True
     wanted = set(only) if only is not None else None
-    for batch in _batches(_listed(storage, THUMBNAILS_PREFIX, counts, "thumbnail_errors"), 500):
+    for batch in _batches(_listed(storage, prefix, counts, "thumbnail_errors"), 500):
         if not keep_going():
             return False
         candidates: dict[str, Any] = {}
         for obj in batch:
-            thumbnail_id = parse_thumbnail_key(obj.key)
-            if thumbnail_id is None:
-                log.warning("cleanup: ignoring %s, not a thumbnail name", obj.key)
+            picture = parse(obj.key)
+            if picture is None:
+                log.warning("cleanup: ignoring %s, not a picture's name", obj.key)
                 continue
-            if wanted is not None and str(thumbnail_id) not in wanted:
+            if wanted is not None and str(picture) not in wanted:
                 continue
             if obj.last_modified <= cutoff:
-                candidates[str(thumbnail_id)] = obj
+                candidates[str(picture)] = obj
         if not candidates:
             continue
-        known = _known_thumbnails(db, list(candidates))
-        for thumbnail_id, obj in candidates.items():
-            if thumbnail_id in known:
+        known = _known_pictures(db, known_sql, list(candidates))
+        for name, obj in candidates.items():
+            if name in known:
                 continue
             if not keep_going():
                 return False
             # Checked again just before: an upload points its row at a new
             # object at once, so one this old is not about to be used, but be sure.
-            if _known_thumbnails(db, [thumbnail_id]):
+            if _known_pictures(db, known_sql, [name]):
                 continue
             try:
                 storage.delete(obj.key)
             except Exception:
                 counts["thumbnail_errors"] += 1
-                log.warning("cleanup: could not delete thumbnail %s", obj.key, exc_info=True)
+                log.warning("cleanup: could not delete picture %s", obj.key, exc_info=True)
                 continue
             counts["deleted_thumbnails"] += 1
             counts["bytes"] += obj.size
-            log.info("cleanup: deleted orphaned thumbnail %s", obj.key)
+            log.info("cleanup: deleted orphaned picture %s", obj.key)
     return True
 
 
@@ -1246,6 +1313,7 @@ __all__ = [
     "cleanup_assets",
     "cleanup_attachment_imports",
     "cleanup_attachments",
+    "cleanup_catalogue_images",
     "cleanup_crons",
     "cleanup_thumbnails",
     "delete_old_audit_events",
@@ -1254,6 +1322,7 @@ __all__ = [
     "parse_asset_key",
     "parse_attachment_key",
     "parse_build_key",
+    "parse_catalogue_image_key",
     "parse_duration",
     "parse_export_key",
     "parse_thumbnail_key",

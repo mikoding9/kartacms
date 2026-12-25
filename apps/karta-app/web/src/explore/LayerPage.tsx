@@ -33,6 +33,7 @@ import {
   layerUrl,
 } from "./api.ts";
 import { formatDate, geometryLabel, kindLabel, sourceLabel, zoomRange } from "./format.ts";
+import { pageTitle, useLook } from "./look.ts";
 import { lastSearchHref } from "./prefs.ts";
 import { qgisSteps } from "./qgis.ts";
 import {
@@ -60,7 +61,8 @@ export function LayerPage({ slug }: { slug: string }) {
     window.scrollTo?.({ top: 0 });
   }, []);
 
-  const title = data?.layer.title;
+  const look = useLook();
+  const title = data && pageTitle(data.layer.title, look);
   const notFound =
     error instanceof CatalogueError && error.status === 404 && !isCatalogueOff(error);
   useEffect(() => {

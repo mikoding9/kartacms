@@ -11,7 +11,14 @@ import {
   viewerPages,
 } from "./pages.js";
 import { escapeLike } from "./service.js";
-import { parseCatalogueSetting } from "./settings.js";
+import {
+  CATALOGUE_DEFAULT,
+  type CatalogueChanges,
+  type CatalogueSetting,
+  catalogueLook,
+  parseCatalogueSetting,
+  showsImage,
+} from "./settings.js";
 import { checkThumbnail, matchesType, thumbnailType } from "./thumbnails.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
@@ -76,16 +83,14 @@ describe("thumbnail checks (D-123)", () => {
 
 describe("the setting", () => {
   it("reads a stored value leniently, off by default", () => {
-    expect(parseCatalogueSetting(undefined)).toEqual({ enabled: false, title: null, intro: null });
-    expect(parseCatalogueSetting({ enabled: "yes", title: "  ", intro: 3 })).toEqual({
-      enabled: false,
-      title: null,
-      intro: null,
-    });
+    expect(parseCatalogueSetting(undefined)).toEqual(CATALOGUE_DEFAULT);
+    expect(parseCatalogueSetting({ enabled: "yes", title: "  ", intro: 3 })).toEqual(
+      CATALOGUE_DEFAULT,
+    );
     expect(parseCatalogueSetting({ enabled: true, title: "Open data" })).toEqual({
+      ...CATALOGUE_DEFAULT,
       enabled: true,
       title: "Open data",
-      intro: null,
     });
   });
 
@@ -155,11 +160,17 @@ describe("head tags (D-124)", () => {
 });
 
 describe("viewer pages (D-124)", () => {
-  const pages = (enabled: boolean) =>
+  const pages = (enabled: boolean, look: CatalogueChanges = {}) =>
     viewerPages({
       publicAppUrl: "https://maps.example.test/",
       settings: {
-        catalogue: async () => ({ enabled, title: enabled ? "Open <data>" : null, intro: null }),
+        catalogue: async () =>
+          ({
+            ...CATALOGUE_DEFAULT,
+            enabled,
+            title: enabled ? "Open <data>" : null,
+            ...look,
+          }) as CatalogueSetting,
       },
       catalogue: {
         mapPage: async (slug) =>
@@ -216,6 +227,67 @@ describe("viewer pages (D-124)", () => {
     for (const path of ["/explore/layers/private", "/explore/layers", "/explore/other/x"]) {
       expect((await pages(true)(path)).status).toBe(404);
     }
+  });
+
+  it("puts the owner's name, picture and look into /explore's pages (D-199)", async () => {
+    const heroImage = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d91.webp";
+    const own = pages(true, { name: 'City "X"', hero: "picture", heroImage });
+    const explore = (await own("/explore")).head;
+    expect(explore).toContain("<title>Open &lt;data&gt; · City &quot;X&quot;</title>");
+    expect(explore).toContain('property="og:site_name" content="City &quot;X&quot;"');
+    expect(explore).toContain(`https://maps.example.test/pub/catalogue/images/${heroImage}`);
+    expect(explore).toContain('<meta name="karta:look" content="{&quot;name&quot;');
+    // A layer without a picture of its own.
+    const layer = (await own("/explore/layers/trees")).head;
+    expect(layer).toContain("<title>Trees · City &quot;X&quot;</title>");
+    expect(layer).toContain(heroImage);
+    expect((await own("/explore/layers/private")).head).toContain("karta:look");
+    expect((await own("/m/parks")).head).not.toContain("karta:look");
+    expect((await pages(false, { name: "City" })("/explore")).head).not.toContain("karta:look");
+  });
+});
+
+describe("the owner's look (D-199)", () => {
+  const LOGO = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d90.png";
+  const HERO = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d91.webp";
+
+  it("gives addresses, and the painting when there is no picture", () => {
+    expect(catalogueLook(CATALOGUE_DEFAULT)).toEqual({
+      name: null,
+      logoUrl: null,
+      logoDarkUrl: null,
+      hero: "painting",
+      heroUrl: null,
+      heroShade: 60,
+      accent: null,
+    });
+    const setting = { ...CATALOGUE_DEFAULT, logo: LOGO, hero: "picture" as const };
+    expect(catalogueLook(setting)).toMatchObject({
+      logoUrl: `/pub/catalogue/images/${LOGO}`,
+      hero: "painting",
+    });
+    expect(catalogueLook({ ...setting, heroImage: HERO }).heroUrl).toContain(HERO);
+  });
+
+  it("shows only the pictures in use", () => {
+    const setting = { ...CATALOGUE_DEFAULT, logo: LOGO, heroImage: HERO };
+    expect(showsImage(setting, LOGO)).toBe(true);
+    // Kept for later, while the heading has the painting.
+    expect(showsImage(setting, HERO)).toBe(false);
+    expect(showsImage({ ...setting, hero: "picture" }, HERO)).toBe(true);
+  });
+
+  it("reads a stored value leniently", () => {
+    expect(
+      parseCatalogueSetting({
+        enabled: true,
+        name: " City ",
+        logo: "../secret",
+        hero: "video",
+        heroShade: 5,
+        accent: "red;}",
+      }),
+    ).toEqual({ ...CATALOGUE_DEFAULT, enabled: true, name: "City" });
   });
 });
 

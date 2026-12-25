@@ -13,7 +13,7 @@ import type { Hono } from "hono";
 import { PRODUCT_NAME } from "../brand.js";
 import type { CatalogueService, SitemapEntry } from "./service.js";
 import { itemUrl, thumbnailUrl } from "./service.js";
-import type { SettingsService } from "./settings.js";
+import { type CatalogueLook, catalogueLook, type SettingsService } from "./settings.js";
 
 /** The catalogue's title when the setting has none. */
 export const DEFAULT_CATALOGUE_TITLE = "Explore";
@@ -38,6 +38,8 @@ export interface HeadFields {
   /** Relative to the app URL; absent: no image. */
   image?: string | null | undefined;
   index: boolean;
+  /** The catalogue's owner (D-199). */
+  siteName?: string | null | undefined;
 }
 
 export interface ViewerPage {
@@ -74,6 +76,9 @@ export function headTags(fields: HeadFields, publicAppUrl: string): string {
     `<title>${escapeHtml(fields.title)}</title>`,
     `<meta name="description" content="${attr(fields.description)}" />`,
     `<meta property="og:type" content="website" />`,
+    ...(fields.siteName
+      ? [`<meta property="og:site_name" content="${attr(fields.siteName)}" />`]
+      : []),
     `<meta property="og:title" content="${attr(fields.title)}" />`,
     `<meta property="og:description" content="${attr(fields.description)}" />`,
     `<meta property="og:url" content="${attr(url)}" />`,
@@ -84,6 +89,13 @@ export function headTags(fields: HeadFields, publicAppUrl: string): string {
   if (!fields.index) tags.push(NOINDEX);
   return tags.join("\n    ");
 }
+
+/**
+ * The catalogue's look for the page's script (D-199), so that no visit starts with
+ * Karta's logo. Data, not a script. The page reads it by this name (explore/look.ts).
+ */
+export const lookTag = (look: CatalogueLook): string =>
+  `<meta name="karta:look" content="${escapeHtml(JSON.stringify(look))}" />`;
 
 /** The page for a private or unknown item: no details, never indexed. */
 export const genericHead = (): string => `<title>${GENERIC_TITLE}</title>\n    ${NOINDEX}`;
@@ -143,10 +155,18 @@ export function viewerPages(deps: PageDeps) {
 
     // /explore…: only while the catalogue is on.
     if (!catalogue.enabled) return generic(404);
+    const look = catalogueLook(catalogue);
+    const { name: siteName, heroUrl } = look;
+    const withLook = (head: string) => `${head}\n    ${lookTag(look)}`;
     if (parts.length === 1) {
       const head = headTags(
         {
-          title: catalogueTitle,
+          title:
+            siteName && siteName !== catalogueTitle
+              ? `${catalogueTitle} · ${siteName}`
+              : catalogueTitle,
+          siteName,
+          image: heroUrl,
           description: summary(
             catalogue.intro ?? `Maps and layers published with ${PRODUCT_NAME}.`,
           ),
@@ -155,22 +175,23 @@ export function viewerPages(deps: PageDeps) {
         },
         appUrl,
       );
-      return { status: 200, head };
+      return { status: 200, head: withLook(head) };
     }
     const slug = parts[1] === "layers" && parts.length === 3 ? segment(parts[2]) : undefined;
     const layer = slug ? await deps.catalogue.layerPage(slug) : undefined;
-    if (!slug || !layer) return generic(404);
+    if (!slug || !layer) return { status: 404, head: withLook(genericHead()) };
     const head = headTags(
       {
-        title: `${layer.title} · ${catalogueTitle}`,
+        title: `${layer.title} · ${siteName ?? catalogueTitle}`,
+        siteName,
         description: summary(layer.description ?? `A layer published with ${PRODUCT_NAME}.`),
         path: itemUrl("layer", slug),
-        image: thumbnailUrl(layer.thumbnailId),
+        image: thumbnailUrl(layer.thumbnailId) ?? heroUrl,
         index,
       },
       appUrl,
     );
-    return { status: 200, head };
+    return { status: 200, head: withLook(head) };
   };
 }
 

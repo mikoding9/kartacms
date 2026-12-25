@@ -214,6 +214,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       settings,
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
+      catalogueStorage: storage,
       audit: createAuditService(db),
       webhooks: createWebhookService(db, {
         secrets: webhookSecrets,

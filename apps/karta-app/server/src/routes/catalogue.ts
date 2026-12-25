@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { APP_NAME } from "../brand.js";
+import { type CatalogueImage, openCatalogueImage } from "../catalogue/images.js";
 import { DEFAULT_CATALOGUE_TITLE } from "../catalogue/pages.js";
 import {
   type CatalogueLayerRow,
@@ -10,7 +11,7 @@ import {
   TOP_KEYWORDS,
   thumbnailUrl,
 } from "../catalogue/service.js";
-import type { SettingsService } from "../catalogue/settings.js";
+import { catalogueLook, HEROES, type SettingsService, showsImage } from "../catalogue/settings.js";
 import { thumbnailKey } from "../catalogue/thumbnails.js";
 import { errorJson } from "../errors.js";
 import { named, Timestamp } from "../openapi/schemas.js";
@@ -143,6 +144,7 @@ export function catalogueRoutes(deps: CatalogueRouteDeps): Hono {
     return c.json({
       title: on.value.title ?? DEFAULT_CATALOGUE_TITLE,
       intro: on.value.intro,
+      look: catalogueLook(on.value),
       ...result,
     });
   });
@@ -167,6 +169,18 @@ export function catalogueRoutes(deps: CatalogueRouteDeps): Hono {
     });
   });
 
+  // The logos and the hero's picture (D-199): only those the pages show now.
+  routes.get("/catalogue/images/:name", async (c) => {
+    const on = await setting(c);
+    if (on instanceof Response) return on;
+    const name = c.req.param("name");
+    const image = showsImage(on.value, name) ? await openCatalogueImage(deps.storage, name) : null;
+    if (!image) {
+      return c.json(errorJson("image_not_found", `The catalogue has no picture ${name}.`), 404);
+    }
+    return publicImage(image);
+  });
+
   // A thumbnail of a public map or layer (D-123), whatever the catalogue setting.
   routes.get("/thumbnails/:id", async (c) => {
     const id = c.req.param("id");
@@ -174,19 +188,21 @@ export function catalogueRoutes(deps: CatalogueRouteDeps): Hono {
     if (!type) return c.json(thumbnailNotFound(id), 404);
     const object = await deps.storage.get(thumbnailKey(id));
     if (!object) return c.json(thumbnailNotFound(id), 404);
-    const headers: Record<string, string> = {
-      "Content-Type": type,
-      // The id never names other bytes: a new picture gets a new id.
-      "Cache-Control": "public, max-age=31536000, immutable",
-      "X-Content-Type-Options": "nosniff",
-    };
-    if (object.contentLength !== undefined) {
-      headers["Content-Length"] = String(object.contentLength);
-    }
-    return new Response(object.body, { status: 200, headers });
+    return publicImage({ body: object.body, type, length: object.contentLength });
   });
 
   return routes;
+}
+
+/** A picture anyone may keep: its id or name never names other bytes. */
+function publicImage(image: CatalogueImage): Response {
+  const headers: Record<string, string> = {
+    "Content-Type": image.type,
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (image.length !== undefined) headers["Content-Length"] = String(image.length);
+  return new Response(image.body, { status: 200, headers });
 }
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
@@ -219,11 +235,7 @@ const ItemSchema = named(
   }),
 );
 
-const CatalogueSchema = z.strictObject({
-  title: z.string().meta({
-    description: `The catalogue's title; "${DEFAULT_CATALOGUE_TITLE}" unless an admin set one.`,
-  }),
-  intro: z.string().nullable(),
+export const CatalogueResultSchema = z.strictObject({
   total: z.number().int().meta({ description: "Items that match, before paging." }),
   items: z.array(ItemSchema),
   keywords: z.array(z.strictObject({ keyword: z.string(), count: z.number().int() })).meta({
@@ -232,6 +244,28 @@ const CatalogueSchema = z.strictObject({
   counts: z.strictObject({ maps: z.number().int(), layers: z.number().int() }).meta({
     description: "Every listed map and layer, before any filter (D-150).",
   }),
+});
+
+const CatalogueSchema = z.strictObject({
+  title: z.string().meta({
+    description: `The catalogue's title; "${DEFAULT_CATALOGUE_TITLE}" unless an admin set one.`,
+  }),
+  intro: z.string().nullable(),
+  look: z
+    .strictObject({
+      name: z.string().nullable(),
+      logoUrl: z.string().nullable(),
+      logoDarkUrl: z.string().nullable(),
+      hero: z.enum(HEROES),
+      heroUrl: z.string().nullable(),
+      heroShade: z.number().int(),
+      accent: z.string().nullable(),
+    })
+    .meta({
+      description:
+        "The owner's name, logo, picture and colour (D-199), for `/explore`. Addresses are relative to the app's URL.",
+    }),
+  ...CatalogueResultSchema.shape,
 });
 
 const CatalogueLayerSchema = z.strictObject({
@@ -293,6 +327,31 @@ const offDoc: ErrorDoc = {
 
 /** OpenAPI descriptions of this file's routes, in the /pub document (D-109). */
 export const catalogueDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/catalogue/images/:name",
+    operationId: "getCatalogueImage",
+    tag: "Catalogue",
+    summary: "A picture of the catalogue's look",
+    description:
+      "The logo or the picture behind the heading (D-199), only while the catalogue is on and shows it.",
+    auth: "public",
+    params: { name: "The picture's name, from `look`." },
+    responses: {
+      200: {
+        description: "The image.",
+        contentType: "image/webp",
+        headers: {
+          "Content-Type": "`image/png`, `image/jpeg` or `image/webp`.",
+          "Cache-Control": "`public, max-age=31536000, immutable`.",
+        },
+      },
+    },
+    errors: [
+      offDoc,
+      { status: 404, code: "image_not_found", when: "The catalogue doesn't show such a picture." },
+    ],
+  },
   {
     method: "get",
     path: "/catalogue",

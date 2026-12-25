@@ -17242,12 +17242,62 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "logo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "logoDark": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hero": {
+                          "type": "string",
+                          "enum": [
+                            "painting",
+                            "picture",
+                            "plain"
+                          ]
+                        },
+                        "heroImage": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "heroShade": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "accent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
                         "enabled",
                         "title",
-                        "intro"
+                        "intro",
+                        "name",
+                        "logo",
+                        "logoDark",
+                        "hero",
+                        "heroImage",
+                        "heroShade",
+                        "accent"
                       ]
                     },
                     "publicCounts": {
@@ -17347,6 +17397,81 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "name": {
+                    "description": "Whose catalogue it is, at most 60 characters: in the header, unless there is a logo, and in page titles.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "logo": {
+                    "description": "The logo; null: the name, or Karta's logo without one, as `POST /settings/catalogue/images/{use}` named it.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg|webp)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "logoDark": {
+                    "description": "The logo for the dark theme; null: the same, as `POST /settings/catalogue/images/{use}` named it.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg|webp)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "hero": {
+                    "description": "What is behind the heading: Karta's painting, `heroImage`, or the plain colour.",
+                    "type": "string",
+                    "enum": [
+                      "painting",
+                      "picture",
+                      "plain"
+                    ]
+                  },
+                  "heroImage": {
+                    "description": "The picture behind the heading, also for link previews, as `POST /settings/catalogue/images/{use}` named it.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg|webp)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "heroShade": {
+                    "description": "How dark the picture is made, in percent, so that the title can be read.",
+                    "type": "integer",
+                    "minimum": 55,
+                    "maximum": 90
+                  },
+                  "accent": {
+                    "description": "The colour of buttons and links, `#rrggbb`; null: Karta's green.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9a-f]{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -17389,12 +17514,62 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "logo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "logoDark": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hero": {
+                          "type": "string",
+                          "enum": [
+                            "painting",
+                            "picture",
+                            "plain"
+                          ]
+                        },
+                        "heroImage": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "heroShade": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "accent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
                         "enabled",
                         "title",
-                        "intro"
+                        "intro",
+                        "name",
+                        "logo",
+                        "logoDark",
+                        "hero",
+                        "heroImage",
+                        "heroShade",
+                        "accent"
                       ]
                     },
                     "publicCounts": {
@@ -17427,7 +17602,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`image_not_found`: A picture was never sent, or is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17448,6 +17623,377 @@
           },
           "403": {
             "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/settings/catalogue/images/{name}": {
+      "get": {
+        "operationId": "getCatalogueSettingsImage",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "A picture of the catalogue, for its settings",
+        "description": "Also while the catalogue is off, or the picture isn't in use.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The picture's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png`, `image/jpeg` or `image/webp`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, max-age=86400`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`image_not_found`: No such picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/settings/catalogue/images/hero": {
+      "post": {
+        "operationId": "addCatalogueHero",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Send a picture for the heading",
+        "description": "Stores the picture under a new name (D-199). It shows nowhere until `PATCH /settings/catalogue` names it; one that is never named is deleted after a day.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "requestBody": {
+          "required": true,
+          "description": "The image itself, at most 1024 KiB: PNG, JPEG or WebP, with the matching `Content-Type`.",
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "image": {
+                      "type": "string",
+                      "description": "Its name."
+                    }
+                  },
+                  "required": [
+                    "image"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_image`: It is not a PNG, JPEG or WebP image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`image_too_large`: The image is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/settings/catalogue/images/logo": {
+      "post": {
+        "operationId": "addCatalogueLogo",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Send a logo",
+        "description": "Stores the picture under a new name (D-199). It shows nowhere until `PATCH /settings/catalogue` names it; one that is never named is deleted after a day.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "requestBody": {
+          "required": true,
+          "description": "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type`.",
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "image": {
+                      "type": "string",
+                      "description": "Its name."
+                    }
+                  },
+                  "required": [
+                    "image"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_image`: It is not a PNG, JPEG or WebP image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`image_too_large`: The image is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/settings/catalogue/items": {
+      "get": {
+        "operationId": "previewCatalogueItems",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "What the catalogue would list first",
+        "description": "The latest public maps and layers, also while the catalogue is off.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "The items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Items that match, before paging."
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogueItem"
+                      }
+                    },
+                    "keywords": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "keyword": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "keyword",
+                          "count"
+                        ]
+                      },
+                      "description": "The 30 most used keywords over every listed item (not only the matches), for filters."
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "maps": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "layers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "maps",
+                        "layers"
+                      ],
+                      "description": "Every listed map and layer, before any filter (D-150)."
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "items",
+                    "keywords",
+                    "counts"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23187,6 +23733,94 @@
           "usedBy"
         ],
         "description": "A background map: a MapLibre style URL or a raster tile URL template."
+      },
+      "CatalogueItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "map",
+              "layer"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "thumbnailUrl": {
+            "description": "`/pub/thumbnails/<id>`, relative to the app's URL; null when there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "The item's page, relative to the app's URL: `/m/<slug>` for a map, `/explore/layers/<slug>` for a layer."
+          },
+          "layer": {
+            "description": "Layers only.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "vector",
+                  "raster"
+                ]
+              },
+              "geometryType": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceType": {
+                "type": "string",
+                "enum": [
+                  "postgis_table",
+                  "upload",
+                  "remote"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "geometryType",
+              "sourceType"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "slug",
+          "title",
+          "description",
+          "keywords",
+          "updatedAt",
+          "thumbnailUrl",
+          "url"
+        ],
+        "description": "A public map or layer, as the catalogue lists it."
       },
       "Delivery": {
         "anyOf": [

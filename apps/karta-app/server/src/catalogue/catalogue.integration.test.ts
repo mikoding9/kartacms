@@ -10,7 +10,7 @@ import { fakeQueue } from "../testing/fakes.js";
 import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { type CatalogueService, createCatalogueService } from "./service.js";
-import { createSettingsService } from "./settings.js";
+import { CATALOGUE_DEFAULT, createSettingsService } from "./settings.js";
 import { createThumbnailService, thumbnailDropper } from "./thumbnails.js";
 
 const USER_TABLES = `
@@ -403,25 +403,30 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
   it("keeps the setting off until changed, merging changes into one row", async () => {
     const settings = createSettingsService(db);
     const elsewhere = createSettingsService(db, { ttlMs: 0 });
-    expect(await settings.catalogue()).toEqual({ enabled: false, title: null, intro: null });
-    expect(await settings.updateCatalogue({ title: "Open data" })).toEqual({
-      enabled: false,
+    expect(await settings.catalogue()).toEqual(CATALOGUE_DEFAULT);
+    expect(await settings.updateCatalogue({ title: "Open data", accent: "#ffee00" })).toEqual({
+      ...CATALOGUE_DEFAULT,
       title: "Open data",
-      intro: null,
+      accent: "#ffee00",
     });
-    expect(await settings.updateCatalogue({ enabled: true, intro: "Hello" })).toEqual({
+    expect(await settings.updateCatalogue({ enabled: true, intro: "Hello" })).toMatchObject({
       enabled: true,
       title: "Open data",
+      accent: "#ffee00",
       intro: "Hello",
     });
     expect(await settings.catalogue()).toMatchObject({ enabled: true });
-    expect(await elsewhere.catalogue()).toEqual({
+    expect(await elsewhere.catalogue()).toMatchObject({
       enabled: true,
       title: "Open data",
       intro: "Hello",
     });
     await settings.updateCatalogue({ title: null, enabled: false });
-    expect(await elsewhere.catalogue()).toEqual({ enabled: false, title: null, intro: "Hello" });
+    expect(await elsewhere.catalogue()).toMatchObject({
+      enabled: false,
+      title: null,
+      intro: "Hello",
+    });
     const rows = await testDb.query("superuser", "select key from karta.instance_settings");
     expect(rows.rows).toEqual([{ key: "catalogue" }]);
   });

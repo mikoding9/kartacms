@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AuthEnv } from "../auth/guard.js";
 import type { CatalogueLayerRow, CatalogueQuery } from "../catalogue/service.js";
-import type { CatalogueSetting } from "../catalogue/settings.js";
+import { CATALOGUE_DEFAULT, type CatalogueSetting } from "../catalogue/settings.js";
 import type { ThumbnailService } from "../catalogue/thumbnails.js";
 import { checkThumbnail } from "../catalogue/thumbnails.js";
 import { ApiError } from "../errors.js";
@@ -17,6 +17,7 @@ import { thumbnailRoutes } from "./thumbnails.js";
 const json = async (res: Response): Promise<any> => res.json();
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const LOGO = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d91.png";
 const THUMB = "6f1c2c1e-6b8a-4c55-9d2e-1f8a3b5c7d90";
 
 const TREES: CatalogueLayerRow = {
@@ -74,7 +75,12 @@ function pub() {
         layer: async (slug) => (slug === "trees" ? TREES : undefined),
         thumbnailType: async (id) => (id === THUMB ? "image/png" : undefined),
       },
-      storage: objectStore(new Map([[`thumbnails/${THUMB}`, "png-bytes"]])),
+      storage: objectStore(
+        new Map([
+          [`thumbnails/${THUMB}`, "png-bytes"],
+          [`catalogue/${LOGO}`, "logo-bytes"],
+        ]),
+      ),
       ogcBaseUrl: "https://maps.example.test/ogc",
       pubBaseUrl: "https://maps.example.test/pub",
     }),
@@ -83,11 +89,26 @@ function pub() {
 }
 
 beforeEach(() => {
-  setting = { enabled: true, title: null, intro: "Our data" };
+  setting = { ...CATALOGUE_DEFAULT, enabled: true, intro: "Our data" };
   searched.length = 0;
 });
 
 describe("GET /pub/catalogue (D-122)", () => {
+  it("serves only the pictures its look shows, while on (D-199)", async () => {
+    const get = () => pub().request(`/pub/catalogue/images/${LOGO}`);
+    expect((await get()).status).toBe(404);
+    setting = { ...setting, logo: LOGO };
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toContain("immutable");
+    expect(await res.text()).toBe("logo-bytes");
+    const list = await json(await pub().request("/pub/catalogue"));
+    expect(list.look.logoUrl).toBe(`/pub/catalogue/images/${LOGO}`);
+    setting = { ...setting, enabled: false };
+    expect((await json(await get())).error).toBe("catalogue_off");
+  });
+
   it("answers 404 catalogue_off while off, before reading the query", async () => {
     setting = { ...setting, enabled: false };
     for (const path of [
@@ -184,7 +205,8 @@ describe("GET /pub/thumbnails/:id (D-123)", () => {
 
 describe("/api/settings/catalogue (D-122)", () => {
   function api(isAdmin = true) {
-    let stored: CatalogueSetting = { enabled: false, title: null, intro: null };
+    let stored: CatalogueSetting = CATALOGUE_DEFAULT;
+    const objects = new Map<string, Uint8Array>();
     const changes: unknown[] = [];
     const app = new Hono<AuthEnv>();
     app.use("*", async (c, next) => {
@@ -198,15 +220,27 @@ describe("/api/settings/catalogue (D-122)", () => {
           catalogue: async () => stored,
           async updateCatalogue(change) {
             changes.push(change);
-            stored = {
-              enabled: change.enabled ?? stored.enabled,
-              title: change.title === undefined ? stored.title : change.title,
-              intro: change.intro === undefined ? stored.intro : change.intro,
-            };
+            stored = { ...stored, ...change } as CatalogueSetting;
             return stored;
           },
         },
-        catalogue: { publicCounts: async () => ({ maps: 2, layers: 3 }) },
+        catalogue: {
+          publicCounts: async () => ({ maps: 2, layers: 3 }),
+          search: async () => ({
+            total: 0,
+            items: [],
+            keywords: [],
+            counts: { maps: 0, layers: 0 },
+          }),
+        },
+        storage: {
+          async put(key, body) {
+            objects.set(key, body as Uint8Array);
+            return { etag: "e" };
+          },
+          head: async (key) => (objects.has(key) ? { size: 1, etag: "e" } : null),
+          get: async (key) => objectStore(new Map([[key, String(objects.get(key))]])).get(key),
+        },
       }),
     );
     const call = (method: string, body?: unknown) =>
@@ -215,7 +249,13 @@ describe("/api/settings/catalogue (D-122)", () => {
         headers: { "content-type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    return { call, changes };
+    const send = (use: string, body: Uint8Array<ArrayBuffer>, type = "image/png") =>
+      app.request(`/api/settings/catalogue/images/${use}`, {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      });
+    return { app, call, changes, send };
   }
 
   it("reads and changes the setting with the counts", async () => {
@@ -224,14 +264,55 @@ describe("/api/settings/catalogue (D-122)", () => {
     const before = await json(read);
     expectDocumented("getCatalogueSettings", 200, before);
     expect(before).toEqual({
-      catalogue: { enabled: false, title: null, intro: null },
+      catalogue: CATALOGUE_DEFAULT,
       publicCounts: { maps: 2, layers: 3 },
     });
     const res = await call("PATCH", { enabled: true, title: "  Open data ", intro: "   " });
     const after = await json(res);
     expectDocumented("updateCatalogueSettings", 200, after);
-    expect(after.catalogue).toEqual({ enabled: true, title: "Open data", intro: null });
+    expect(after.catalogue).toEqual({
+      ...CATALOGUE_DEFAULT,
+      enabled: true,
+      title: "Open data",
+      intro: null,
+    });
     expect(changes).toEqual([{ enabled: true, title: "Open data", intro: null }]);
+  });
+
+  it("takes pictures, checked by their bytes, and names them in the setting (D-199)", async () => {
+    const { app, call, changes, send } = api();
+    const sent = await send("logo", PNG);
+    expect(sent.status).toBe(201);
+    const body = await json(sent);
+    expectDocumented("addCatalogueLogo", 201, body);
+    expect(body.image).toMatch(/^[0-9a-f-]{36}\.png$/);
+    expect(changes).toEqual([]);
+
+    const set = await call("PATCH", { logo: body.image, accent: "#FFEE00", heroShade: 70 });
+    expect((await json(set)).catalogue).toMatchObject({ logo: body.image, accent: "#ffee00" });
+    const image = await app.request(`/api/settings/catalogue/images/${body.image}`);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+
+    const gone = await call("PATCH", { heroImage: LOGO });
+    expect(gone.status).toBe(400);
+    expect((await json(gone)).error).toBe("image_not_found");
+
+    // Not what it says it is, and an SVG, which can hold scripts.
+    for (const [bytes, type] of [
+      [new Uint8Array([1, 2, 3]), "image/png"],
+      [PNG, "image/webp"],
+      [new TextEncoder().encode("<svg/>"), "image/svg+xml"],
+    ] as const) {
+      const res = await send("hero", bytes, type);
+      expect(res.status).toBe(400);
+      expect((await json(res)).error).toBe("invalid_image");
+    }
+    const large = new Uint8Array(600 * 1024);
+    large.set(PNG);
+    expect((await send("logo", large)).status).toBe(413);
+    expect((await send("hero", large)).status).toBe(201);
+    expect((await api(false).send("logo", PNG)).status).toBe(403);
   });
 
   it("refuses long text and unknown fields", async () => {
@@ -240,6 +321,12 @@ describe("/api/settings/catalogue (D-122)", () => {
       { title: "x".repeat(101) },
       { intro: "x".repeat(1001) },
       { other: 1 },
+      { name: "x".repeat(61) },
+      { accent: "red" },
+      { accent: "#fff" },
+      { heroShade: 20 },
+      { hero: "video" },
+      { logo: "../../x.png" },
       "x",
     ]) {
       const res = await call("PATCH", body);

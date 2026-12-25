@@ -235,6 +235,10 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["POST", "/webhooks/:id/deliveries/:deliveryId/resend", admin],
   ["GET", "/settings/catalogue", admin],
   ["PATCH", "/settings/catalogue", admin],
+  ["GET", "/settings/catalogue/items", admin],
+  ["POST", "/settings/catalogue/images/logo", admin],
+  ["POST", "/settings/catalogue/images/hero", admin],
+  ["GET", "/settings/catalogue/images/:name", admin],
   ["GET", "/audit", admin],
 ];
 

@@ -145,6 +145,64 @@
                         "null"
                       ]
                     },
+                    "look": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "logoUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "logoDarkUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hero": {
+                          "type": "string",
+                          "enum": [
+                            "painting",
+                            "picture",
+                            "plain"
+                          ]
+                        },
+                        "heroUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "heroShade": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "accent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "logoUrl",
+                        "logoDarkUrl",
+                        "hero",
+                        "heroUrl",
+                        "heroShade",
+                        "accent"
+                      ],
+                      "description": "The owner's name, logo, picture and colour (D-199), for `/explore`. Addresses are relative to the app's URL."
+                    },
                     "total": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -202,6 +260,7 @@
                   "required": [
                     "title",
                     "intro",
+                    "look",
                     "total",
                     "items",
                     "keywords",
@@ -231,6 +290,65 @@
           },
           "404": {
             "description": "`catalogue_off`: The catalogue is off (D-122).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/catalogue/images/{name}": {
+      "get": {
+        "operationId": "getCatalogueImage",
+        "tags": [
+          "Catalogue"
+        ],
+        "summary": "A picture of the catalogue's look",
+        "description": "The logo or the picture behind the heading (D-199), only while the catalogue is on and shows it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The picture's name, from `look`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png`, `image/jpeg` or `image/webp`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=31536000, immutable`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`catalogue_off`: The catalogue is off (D-122).\n\n`image_not_found`: The catalogue doesn't show such a picture.",
             "content": {
               "application/json": {
                 "schema": {

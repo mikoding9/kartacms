@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
+import { CATALOGUE_DEFAULT } from "./catalogue/settings.js";
 import { parseServerRoles } from "./config.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits } from "./net/rate-limit.js";
@@ -352,7 +353,7 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
   let enabled = false;
   const pages: AppOptions["pages"] = {
     publicAppUrl: "http://localhost:5173",
-    settings: { catalogue: async () => ({ enabled, title: null, intro: null }) },
+    settings: { catalogue: async () => ({ ...CATALOGUE_DEFAULT, enabled }) },
     catalogue: {
       mapPage: async (slug) =>
         slug === "city"

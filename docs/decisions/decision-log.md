@@ -1971,3 +1971,18 @@ Reason: someone who only tried Karta leaves a team, layers and files that nobody
 - **The Layers table marks each layer** with an icon for points, lines, areas, other geometry or raster. No card view: layers have no pictures in the panel, and people compare and select them.
 - **Pages use the whole width,** Maps too; its cards take as many columns as fit.
 - **People:** a row's actions are in one menu, and the status names the sign-in provider. `sso.createsAccounts` of `GET /api/health` lets the sign-in page say how to get an account.
+
+<a id="d-199"></a>
+
+**D-199. The catalogue wears its owner's name, logo, picture and colour. Extends [D-122](#d-122) and [D-150](#d-150).** For `/explore` and its layer pages only.
+
+- **Name and logo:** the logo stands in the header, or the name without one, or Karta's logo without either. The name is in page titles too. A second logo for the dark theme is optional.
+- **Behind the heading:** Karta's painting (the default), an own picture, or the plain colour. A picture is darkened by 55 to 90 percent: below that, white text on a white picture can't be read.
+- **One colour.** The page works out the shades for light and dark, and black or white text on it, and mixes a colour that would be hard to see until it can be read. So a pale yellow can't hide a button.
+- **Pictures are drawn anew in the browser and made smaller** before they are sent: an SVG, which can hold scripts, becomes a PNG, and what a camera wrote into a photo is gone. The server takes PNG, JPEG and WebP, by their first bytes. Each gets a new name (rule 7). The public address answers only for those the page shows; the worker's clean-up deletes those the setting doesn't name.
+- **Link previews** use the picture, for `/explore` and for layers without one of their own.
+- **The look is in the page's head as data,** so that no visit starts with Karta's logo.
+- **The form has a preview beside it,** for desktop and phone, light and dark, made of the public page's own components with the values not saved yet. It is a frame without an address, which the panel's policy (`frame-src 'none'`, [D-182](#d-182)) allows. Turning the catalogue on or off stays apart from Save.
+- **"Published with kartaCMS" stays** in the footer, without a setting. **No custom HTML, CSS or scripts:** they would undo the security policy and break with upgrades. The map viewer, the sign-in page and the admin panel don't change ([D-114](#d-114)).
+
+Reason: the catalogue is what an organisation's public sees first. While it looks like Karta's page, a professional user builds their own page beside it.

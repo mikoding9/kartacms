@@ -89,7 +89,10 @@ export function thumbnailRoutes(
   return routes;
 }
 
-function imageResponse(image: StoredThumbnail): Response {
+/** A picture for the admin panel. */
+export function imageResponse(
+  image: Pick<StoredThumbnail, "body" | "type"> & { length?: number | undefined },
+): Response {
   const headers: Record<string, string> = {
     "Content-Type": image.type,
     // The URL names the picture (`?v=`); private, since the map may be.
@@ -127,7 +130,7 @@ const imageErrors: ErrorDoc[] = [
 const stored =
   "Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).";
 
-const imageAnswer: RouteDoc["responses"] = {
+export const imageAnswer: RouteDoc["responses"] = {
   200: {
     description: "The image.",
     contentType: "image/webp",

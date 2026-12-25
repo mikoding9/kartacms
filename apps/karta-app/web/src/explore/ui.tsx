@@ -1,7 +1,7 @@
 /** Building blocks shared by the explore pages: the page frame, badges, thumbnails and states. */
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Menu } from "@base-ui/react/menu";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { IconType } from "react-icons";
 import {
   LuCheck,
@@ -19,7 +19,9 @@ import logoUrl from "../brand/karta-logo.svg";
 import logoOnDarkUrl from "../brand/karta-logo-on-dark.svg";
 import { APP_NAME, PRODUCT_NAME } from "../brand/name.ts";
 import { THEME_CHOICES, type ThemeChoice, useResolvedTheme, useTheme } from "../theme/theme.ts";
+import { accentCss } from "./accent.ts";
 import { getJson } from "./api.ts";
+import { useLook } from "./look.ts";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
   classes.filter(Boolean).join(" ");
@@ -29,8 +31,11 @@ export const FOCUS_RING =
 
 /** The frame of every explore page: a top bar, the content, and a footer (D-150). */
 export function PageShell({ children }: { children: ReactNode }) {
+  const accent = useLook()?.accent;
+  const css = useMemo(() => (accent ? accentCss(accent) : null), [accent]);
   return (
     <div className="flex min-h-full flex-col bg-surface text-neutral-900">
+      {css && <style>{css}</style>}
       <a
         href="#explore-main"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:shadow"
@@ -39,15 +44,10 @@ export function PageShell({ children }: { children: ReactNode }) {
       </a>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-surface/85 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <Link href="/explore" className={cx("rounded-md", FOCUS_RING)}>
-            <img src={logoUrl} alt={`${APP_NAME}: explore`} className="h-7 w-auto dark:hidden" />
-            <img
-              src={logoOnDarkUrl}
-              alt={`${APP_NAME}: explore`}
-              className="hidden h-7 w-auto dark:block"
-            />
+          <Link href="/explore" className={cx("min-w-0 rounded-md", FOCUS_RING)}>
+            <Brand />
           </Link>
-          <nav aria-label="Site" className="flex items-center gap-1 sm:gap-2">
+          <nav aria-label="Site" className="flex shrink-0 items-center gap-1 sm:gap-2">
             <Link
               href="/explore"
               className={cx(
@@ -77,6 +77,33 @@ export function PageShell({ children }: { children: ReactNode }) {
       </main>
       <Footer />
     </div>
+  );
+}
+
+/** The owner's logo, or their name, or Karta's logo (D-199). */
+function Brand() {
+  const look = useLook();
+  // Not known yet: nothing, rather than a logo that is replaced.
+  if (!look) return <span className="block h-7" />;
+  if (!look.logoUrl && look.name) {
+    return (
+      <span className="block truncate font-heading text-lg font-semibold text-neutral-900">
+        {look.name}
+      </span>
+    );
+  }
+  const own = look.logoUrl !== null;
+  const alt = own ? (look.name ?? "Explore") : `${APP_NAME}: explore`;
+  const size = own ? "h-9 w-auto max-w-44 object-contain object-left sm:max-w-64" : "h-7 w-auto";
+  return (
+    <>
+      <img src={look.logoUrl ?? logoUrl} alt={alt} className={cx(size, "dark:hidden")} />
+      <img
+        src={look.logoDarkUrl ?? look.logoUrl ?? logoOnDarkUrl}
+        alt={alt}
+        className={cx(size, "hidden dark:block")}
+      />
+    </>
   );
 }
 

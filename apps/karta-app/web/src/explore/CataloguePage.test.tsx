@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
-import type { CatalogueItem, CataloguePage } from "./api.ts";
+import type { CatalogueItem, CatalogueLook, CataloguePage } from "./api.ts";
 import { ExploreRoutes } from "./ExploreApp.tsx";
+import { DEFAULT_LOOK, LookProvider, lookOfPage } from "./look.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,6 +45,7 @@ function answer(overrides: Partial<CataloguePage> = {}): CataloguePage {
       { keyword: "water", count: 2 },
     ],
     counts: { maps: 1, layers: 1 },
+    look: DEFAULT_LOOK,
     ...overrides,
   };
 }
@@ -52,6 +54,56 @@ const query = (request: StubRequest) => new URL(request.url, "http://localhost")
 const catalogueCalls = (calls: StubRequest[]) =>
   calls.filter((call) => call.path === "/pub/catalogue");
 const lastQuery = (calls: StubRequest[]) => query(catalogueCalls(calls).at(-1) as StubRequest);
+
+describe("the owner's look (D-199)", () => {
+  const show = (look: Partial<CatalogueLook>) => {
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    return renderAt(
+      "/explore",
+      <LookProvider value={{ ...DEFAULT_LOOK, ...look }}>
+        <ExploreRoutes />
+      </LookProvider>,
+    );
+  };
+
+  it("has Karta's logo and painting without one, and no colours of its own", async () => {
+    show({});
+    expect(screen.getAllByRole("img", { name: "Karta: explore" })[0]).toBeInTheDocument();
+    expect(screen.getByTestId("explore-art")).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("--color-primary-600");
+  });
+
+  it("shows the name, or the logo with the name for screen readers", async () => {
+    show({ name: "Springfield" });
+    expect(screen.getByRole("link", { name: "Springfield" })).toHaveAttribute("href", "/explore");
+    await waitFor(() => expect(document.title).toBe("Open data of Springfield · Springfield"));
+    cleanup();
+    show({ name: "Springfield", logoUrl: "/logo.png", accent: "#0b5cad" });
+    const logos = screen.getAllByRole("img", { name: "Springfield" });
+    // One for each theme; without a second logo, the same.
+    expect(logos.map((logo) => logo.getAttribute("src"))).toEqual(["/logo.png", "/logo.png"]);
+    expect(document.body.innerHTML).toContain("--color-primary-600:#0b5cad");
+  });
+
+  it("puts the picture behind the heading, or only the colour", () => {
+    show({ hero: "picture", heroUrl: "/hero.webp", heroShade: 70 });
+    expect(screen.getByTestId("explore-picture")).toHaveAttribute("src", "/hero.webp");
+    expect(screen.queryByTestId("explore-art")).toBeNull();
+    cleanup();
+    show({ hero: "plain" });
+    expect(screen.queryByTestId("explore-picture")).toBeNull();
+    expect(screen.queryByTestId("explore-art")).toBeNull();
+  });
+
+  it("reads the look from the page's head, and nothing from a broken one", () => {
+    const page = document.implementation.createHTMLDocument();
+    expect(lookOfPage(page)).toBeNull();
+    page.head.innerHTML = '<meta name="karta:look" content="{&quot;name&quot;:&quot;City&quot;}">';
+    expect(lookOfPage(page)).toEqual({ ...DEFAULT_LOOK, name: "City" });
+    page.head.innerHTML = '<meta name="karta:look" content="{">';
+    expect(lookOfPage(page)).toBeNull();
+  });
+});
 
 describe("/explore", () => {
   it("shows the title, the intro and a card per item", async () => {
