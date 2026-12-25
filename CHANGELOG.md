@@ -61,6 +61,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
+- **The install steps in the deploy bundle and the deployment guide** started everything before the Hatchet token existed, so a first start ended with an error. Hatchet now starts first. `.env.example` says which passwords Hatchet accepts.
 - A scheduled download that waited more than 30 seconds for the database at its start could be given up without a word.
 - An admin could disable, demote or delete themselves, also as the last admin, through the API with their id in upper case.
 - A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
