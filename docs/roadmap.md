@@ -431,6 +431,15 @@ Groundwork for running many instances, each a whole kartaCMS (D-209, D-210):
 2. Limits for one instance: connections, tasks at once, memory.
 3. Measurements of one instance, idle and at work, and two instances side by side on a server like the ones we would rent.
 
+## Milestone 45: numbers, charts and filters on a map's page
+
+A map's page says how many there are and of what (D-211 to D-214):
+
+1. Totals of a layer's rows, exact, bounded in time and kept for a minute.
+2. Blocks for numbers, six kinds of chart, and filters for visitors, on the page and in the editor.
+
+A time slider can come later.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
