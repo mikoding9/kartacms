@@ -15,9 +15,28 @@ export const versionsUrl = (mapId: string, cursor?: string) =>
 export const versionUrl = (mapId: string, versionId: string) =>
   `${versionsUrl(mapId)}/${encodeURIComponent(versionId)}`;
 
-/** “Before the move”, or: the version of 3 Dec 2026, 10:00. */
-export const versionLabel = ({ name, createdAt }: Pick<MapVersion, "name" | "createdAt">) =>
-  name ? `“${name}”` : `the version of ${formatDateTime(createdAt)}`;
+/** When a version was saved, as other times in the panel; `exact` adds the seconds. */
+export function versionTime(iso: string, exact = false): string {
+  const date = new Date(iso);
+  if (!exact || Number.isNaN(date.getTime())) return formatDateTime(iso);
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+}
+
+/** The versions that share their minute with another of the list: only seconds tell them apart. */
+export function sameMinute(versions: Pick<MapVersion, "id" | "createdAt">[]): Set<string> {
+  const byMinute = new Map<string, string[]>();
+  for (const { id, createdAt } of versions) {
+    const minute = versionTime(createdAt);
+    byMinute.set(minute, [...(byMinute.get(minute) ?? []), id]);
+  }
+  return new Set([...byMinute.values()].filter((ids) => ids.length > 1).flat());
+}
+
+/** “Before the move”, or: the version of 3 Dec 2026, 10:00. With `exact`, to the second. */
+export const versionLabel = (
+  { name, createdAt }: Pick<MapVersion, "name" | "createdAt">,
+  exact = false,
+) => (name ? `“${name}”` : `the version of ${versionTime(createdAt, exact)}`);
 
 /**
  * What a restore could not bring back, one sentence each. The server gives only

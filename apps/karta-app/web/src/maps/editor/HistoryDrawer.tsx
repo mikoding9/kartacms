@@ -6,7 +6,6 @@
  */
 import { useEffect, useRef, useState } from "react";
 import useSWRInfinite from "swr/infinite";
-import { formatDateTime, Time } from "../../activity/shared.tsx";
 import { ApiError, api } from "../../api/client.ts";
 import type { MapVersion, MapVersionsPage, NamedLayer } from "../../api/types.ts";
 import {
@@ -23,9 +22,11 @@ import { UNSEEN_LAYER } from "../layerNames.ts";
 import {
   layersToOpen,
   MAX_VERSION_NAME,
+  sameMinute,
   versionLabel,
   versionMessage,
   versionsUrl,
+  versionTime,
   versionUrl,
 } from "./versions.ts";
 
@@ -65,6 +66,10 @@ export function HistoryDrawer({
     { revalidateOnFocus: false },
   );
   const versions = data?.flatMap((page) => page.versions) ?? [];
+  /** Saved within one minute of another: their times are shown to the second. */
+  const close = sameMinute(versions);
+  const timeOf = (version: MapVersion | null) =>
+    version ? versionTime(version.createdAt, close.has(version.id)) : "—";
   const loadingMore = isValidating && data !== undefined && size > data.length;
 
   const listed = useRef(revision);
@@ -203,6 +208,7 @@ export function HistoryDrawer({
               <Row
                 key={version.id}
                 version={version}
+                exact={close.has(version.id)}
                 saving={saving}
                 onRestore={() => {
                   setProblem(null);
@@ -251,8 +257,8 @@ export function HistoryDrawer({
       >
         <div className="space-y-2">
           <p>
-            This saves the map as it was on {formatDateTime(restoring?.createdAt ?? null)}. Sharing
-            and the address stay as they are.
+            This saves the map as it was on {timeOf(restoring)}. Sharing and the address stay as
+            they are.
           </p>
           {opening && (
             <div ref={question} tabIndex={-1} className="outline-none">
@@ -293,8 +299,14 @@ export function HistoryDrawer({
       >
         <div className="space-y-2">
           <p>
-            This deletes {deleting ? versionLabel(deleting) : "the version"} for good. It can't be
-            undone.
+            {/* Always to the second: two saves of one minute must not look the same here. */}
+            This deletes{" "}
+            {deleting
+              ? `${versionLabel(deleting, true)}${
+                  deleting.name ? `, saved on ${versionTime(deleting.createdAt, true)},` : ""
+                }`
+              : "the version"}{" "}
+            for good. It can't be undone.
           </p>
           <p>The map itself stays as it is.</p>
           <p>A picture that only this version uses is deleted a day later.</p>
@@ -305,7 +317,7 @@ export function HistoryDrawer({
         open={naming !== null}
         onOpenChange={(open) => !open && !busy && setNaming(null)}
         title="Name this version"
-        description={`From ${formatDateTime(naming?.createdAt ?? null)}. A version with a name is kept until you remove the name.`}
+        description={`From ${timeOf(naming)}. A version with a name is kept until you remove the name.`}
         submitLabel="Save name"
         busy={busy}
         submitDisabled={name.trim() === (naming?.name ?? "")}
@@ -327,19 +339,23 @@ export function HistoryDrawer({
 
 function Row({
   version,
+  exact,
   saving,
   onRestore,
   onName,
   onDelete,
 }: {
   version: MapVersion;
+  /** Another version of the list has the same minute. */
+  exact: boolean;
   saving: boolean;
   onRestore: () => void;
   onName: () => void;
   onDelete: () => void;
 }) {
   const { id, name, createdAt, by, current } = version;
-  const label = versionLabel(version);
+  const label = versionLabel(version, exact);
+  const time = <time dateTime={createdAt}>{versionTime(createdAt, exact)}</time>;
   return (
     <li
       tabIndex={-1}
@@ -347,9 +363,7 @@ function Row({
       className="space-y-1 py-2.5 focus-visible:outline-2 focus-visible:outline-primary-600"
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 font-medium break-words text-neutral-900">
-          {name ?? <Time iso={createdAt} />}
-        </p>
+        <p className="min-w-0 font-medium break-words text-neutral-900">{name ?? time}</p>
         {current && (
           <Badge tone="green" title="The map as it is saved now">
             Current
@@ -357,11 +371,7 @@ function Row({
         )}
       </div>
       <p className="text-xs break-words text-neutral-600">
-        {name && (
-          <>
-            <Time iso={createdAt} /> ·{" "}
-          </>
-        )}
+        {name && <>{time} · </>}
         {by ? by.name : "Changed outside the editor, or by someone since deleted"}
       </p>
       <div className="-ml-2 flex flex-wrap gap-1">
