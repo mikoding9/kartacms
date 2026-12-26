@@ -321,6 +321,59 @@ describe("assembleStyle", () => {
     expect(validateStyleMin(style)).toEqual([]);
   });
 
+  it("vector base: nothing in the remote style can speak for Karta (D-223)", () => {
+    const remote = remoteStyle();
+    const says = {
+      "karta:design": { version: 1, panels: [] },
+      "karta:note": "hello",
+      "karta:images": "https://basemaps.example.test/images/",
+      "karta:draft": { unsaved: true },
+      "karta:anything": 1,
+    };
+    remote.metadata = { ...says, "maputnik:renderer": "mlgljs" };
+    remote.sources["karta:other"] = {
+      type: "raster-dem",
+      url: "https://x.example.test/t.json",
+      bounds: [1, 2, 3, 4],
+      metadata: { ...says, own: 1 },
+    } as never;
+    remote.terrain = { source: "karta:other" };
+    remote.layers.push(
+      { id: "karta:other:hills", type: "hillshade", source: "karta:other" },
+      {
+        id: "land",
+        type: "background",
+        metadata: { ...says, "mapbox:group": "g" },
+      },
+      { id: "sea", type: "background", metadata: "karta:note" },
+    );
+    const given = structuredClone(remote);
+
+    const style = assembleStyle({ name: "x", base: vectorBase(remote), layers: [styled({})] });
+
+    expect(remote).toEqual(given);
+    expect(style.metadata).toEqual({
+      "maputnik:renderer": "mlgljs",
+      "karta:basemap": "bm-1",
+      "karta:basemapStatus": "ok",
+      "karta:fonts": ["Noto Sans Regular"],
+    });
+    // The viewer takes what is named `karta:` for a layer of the map.
+    expect(Object.keys(style.sources).filter((id) => id.startsWith("karta:"))).toEqual([
+      "karta:parcels",
+    ]);
+    expect(style.sources["basemap:karta:other"]).toMatchObject({ metadata: { own: 1 } });
+    expect(JSON.stringify(style.sources)).not.toContain("karta:note");
+    expect(style.terrain).toEqual({ source: "basemap:karta:other" });
+    expect(style.layers.find((l) => l.id === "basemap:karta:other:hills")).toMatchObject({
+      source: "basemap:karta:other",
+    });
+    expect(style.layers.find((l) => l.id === "land")?.metadata).toEqual({ "mapbox:group": "g" });
+    expect(
+      style.layers.filter((l) => l.id.startsWith("karta:") && !l.id.startsWith("karta:parcels:")),
+    ).toEqual([]);
+  });
+
   it("raster base: a raster source and layer at the bottom", () => {
     const style = assembleStyle({
       name: "x",

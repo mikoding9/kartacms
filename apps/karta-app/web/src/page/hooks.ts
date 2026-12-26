@@ -1,5 +1,6 @@
 import { PHONE_WIDTH } from "@karta/job-types/map-page";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isKartaUrl, tokenHeader } from "../map/transformRequest.ts";
 
 /** Whether the page is as narrow as a phone: the page itself, not the window. */
 export function usePhone(root: RefObject<HTMLElement | null>): boolean {
@@ -34,7 +35,7 @@ export async function fetchFont(
   const url = own ? `/api/fonts/${id}/file` : images.replace(/images\/$/, `fonts/${id}`);
   const answer = await fetchImpl(url, {
     credentials: own ? "same-origin" : "omit",
-    headers: token && !own ? { authorization: `Bearer ${token}` } : {},
+    headers: tokenHeader(url, token),
   });
   if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
   return answer.arrayBuffer();
@@ -63,12 +64,12 @@ export function usePictures(
     (name) => {
       const url = `${base ?? ""}${name}`;
       const token = latest.current.getToken();
-      // The preview's come with the session.
-      if (!token || url.startsWith("/api/")) return url;
+      // The preview's come with the session; what isn't Karta's own never gets the token.
+      if (!token || !isKartaUrl(url)) return url;
       const known = fetched.current.get(name);
       if (known) return known;
       const loading = latest.current
-        .fetchImpl(url, { headers: { authorization: `Bearer ${token}` }, credentials: "omit" })
+        .fetchImpl(url, { headers: tokenHeader(url, token), credentials: "omit" })
         .then(async (answer) => {
           if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
           return URL.createObjectURL(await answer.blob());

@@ -383,7 +383,7 @@ describe("LayerMap", () => {
       const init = mock.mock.calls.find(([url]) => String(url).startsWith("/pub/layers"))?.[1];
       expect(init).toMatchObject({
         credentials: "omit",
-        headers: { authorization: "Bearer team" },
+        headers: { Authorization: "Bearer team" },
       });
     });
 

@@ -6,6 +6,7 @@
 import type { BlockData, Choices, DataBlock } from "@karta/job-types/map-data";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { tokenHeader } from "../../map/transformRequest.ts";
 import { usePage } from "../context.ts";
 
 export interface RowsQuery {
@@ -67,12 +68,11 @@ export function askAt(
     const query = new URLSearchParams();
     if (bbox !== undefined) query.set("bbox", bbox);
     if (Object.keys(choices).length > 0) query.set("filters", JSON.stringify(choices));
-    const token = own ? undefined : getToken();
     const url = `${base}${encodeURIComponent(block.id)}${query.size > 0 ? `?${query}` : ""}`;
     return readRows(
       await fetchImpl(url, {
         credentials: own ? "same-origin" : "omit",
-        headers: token ? { authorization: `Bearer ${token}` } : {},
+        headers: tokenHeader(url, getToken()),
         signal,
       }),
     );

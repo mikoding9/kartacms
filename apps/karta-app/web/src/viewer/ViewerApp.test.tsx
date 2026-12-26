@@ -203,7 +203,7 @@ function fakeFetch(routes: Record<string, Route>) {
     const call: Call = {
       url: String(input),
       method: init.method ?? "GET",
-      headers: (init.headers ?? {}) as Record<string, string>,
+      headers: Object.fromEntries(new Headers(init.headers)),
       credentials: init.credentials,
     };
     calls.push(call);
