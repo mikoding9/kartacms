@@ -3,6 +3,7 @@
 *.jpg binary
 *.pbf binary
 *.pmtiles binary
+*.gpkg binary
 *.tif binary
 *.ttf binary
 *.otf binary

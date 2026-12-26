@@ -1,0 +1,235 @@
+{
+  "title": "Earthquakes of the last ten years",
+  "description": "Strong earthquakes from 2016 to 2025, of magnitude 6 and more. **The bigger the dot, the stronger the earthquake.** The colour says how deep it began.",
+  "view": { "center": [150, 8], "zoom": 2.1, "bearing": 0, "pitch": 0 },
+  "layers": [
+    {
+      "table": "earthquakes",
+      "about": {
+        "description": "Earthquakes of magnitude 6 and more, 2016 to 2025, that the U.S. Geological Survey located and measured itself. Part of Karta's sample data.",
+        "attribution": "Earthquakes: U.S. Geological Survey",
+        "licence": "Public domain",
+        "popupTitle": "place",
+        "searchAttributes": [],
+        "fields": [
+          { "name": "place", "label": "Place" },
+          { "name": "magnitude", "label": "Magnitude", "format": { "decimals": 1 } },
+          { "name": "depth", "label": "Depth" },
+          {
+            "name": "depth_km",
+            "label": "Depth in kilometres",
+            "format": { "decimals": 0, "suffix": " km" }
+          },
+          { "name": "time", "label": "Time", "format": { "date": "medium" } },
+          { "name": "event_page", "label": "Read more", "display": "link" }
+        ]
+      },
+      "interaction": {
+        "click": "popup",
+        "text": "**Magnitude {magnitude}**\n\n{place}\n\n{time}\n\n{depth_km} below the ground\n\n[Read more at the USGS]({event_page})",
+        "hover": "highlight"
+      },
+      "style": {
+        "metadata": {
+          "karta:legend": {
+            "title": "How deep it began",
+            "labels": {
+              "value:Shallow": "Less than 70 km",
+              "value:Intermediate": "70 to 300 km",
+              "value:Deep": "300 km and more",
+              "other": "Not known"
+            }
+          }
+        },
+        "layers": [
+          {
+            "id": "earthquakes",
+            "type": "circle",
+            "layout": { "circle-sort-key": ["-", 0, ["get", "magnitude"]] },
+            "paint": {
+              "circle-color": [
+                "match",
+                ["get", "depth"],
+                "Shallow",
+                "#fbbf24",
+                "Intermediate",
+                "#fb7185",
+                "Deep",
+                "#818cf8",
+                "#94a3b8"
+              ],
+              "circle-opacity": 0.75,
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                1,
+                ["interpolate", ["exponential", 1.6], ["get", "magnitude"], 6, 2.5, 9, 14],
+                6,
+                ["interpolate", ["exponential", 1.6], ["get", "magnitude"], 6, 7, 9, 40]
+              ],
+              "circle-stroke-color": "#0f172a",
+              "circle-stroke-width": 0.75
+            }
+          }
+        ]
+      }
+    },
+    {
+      "table": "cities",
+      "about": {
+        "description": "The largest cities and the capitals of the world, 243 in all. Part of Karta's sample data.",
+        "attribution": "Cities: Made with Natural Earth",
+        "licence": "Public domain",
+        "popupTitle": "name",
+        "searchAttributes": ["name"],
+        "fields": [
+          { "name": "name", "label": "Name" },
+          { "name": "country", "label": "Country" },
+          { "name": "population", "label": "Population", "format": { "thousands": true } },
+          { "name": "capital", "label": "Capital" }
+        ]
+      },
+      "interaction": {
+        "click": "popup",
+        "text": "**{name}**\n\n{country}\n\nPopulation: {population}",
+        "hover": "none"
+      },
+      "style": {
+        "layers": [
+          {
+            "id": "dots",
+            "type": "circle",
+            "paint": {
+              "circle-color": "#f8fafc",
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 1.5, 6, 4],
+              "circle-stroke-color": "#0f172a",
+              "circle-stroke-width": 1
+            }
+          },
+          {
+            "id": "names",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["get", "name"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 1, 11, 6, 15],
+              "text-anchor": "left",
+              "text-offset": [0.6, 0],
+              "text-padding": 6,
+              "symbol-sort-key": ["-", 0, ["get", "population"]]
+            },
+            "paint": {
+              "text-color": "#e2e8f0",
+              "text-halo-color": "#0f172a",
+              "text-halo-width": 1.5
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "design": {
+    "version": 1,
+    "look": {
+      "background": "#0f172a",
+      "text": "#e2e8f0",
+      "accent": "#38bdf8",
+      "border": "#1e293b",
+      "font": "space-grotesk"
+    },
+    "basemap": {
+      "groups": {
+        "land": { "color": "#273449" },
+        "water": { "color": "#111c30" },
+        "borders": { "color": "#475569" },
+        "roads": { "color": "#334155" },
+        "buildings": { "color": "#334155" },
+        "names": { "hidden": true }
+      }
+    },
+    "scene": {
+      "globe": true,
+      "sky": { "color": "#0b1120", "horizon": "#1e3a5f", "haze": 40 }
+    },
+    "css": "/* Dark behind the map too, for when the basemap can't be reached. */\n.maplibregl-map { background: #0b1120; }",
+    "panels": [
+      {
+        "id": "top",
+        "name": "Top bar",
+        "place": "dock-top",
+        "blocks": [
+          { "id": "title", "type": "title", "size": "l" },
+          { "id": "search", "type": "search", "placeholder": "Find a city" }
+        ]
+      },
+      {
+        "id": "side",
+        "name": "Numbers",
+        "place": "dock-left",
+        "width": 320,
+        "blocks": [
+          { "id": "about", "type": "text" },
+          {
+            "id": "count",
+            "type": "number",
+            "layer": "table:earthquakes",
+            "size": "xl",
+            "text": "{value} earthquakes in view"
+          },
+          {
+            "id": "depths",
+            "type": "chart",
+            "form": "bars",
+            "heading": "How deep they began",
+            "layer": "table:earthquakes",
+            "field": "depth"
+          },
+          {
+            "id": "strength",
+            "type": "filter",
+            "form": "range",
+            "heading": "Choose the magnitude",
+            "layer": "table:earthquakes",
+            "field": "magnitude"
+          },
+          {
+            "id": "try",
+            "type": "text",
+            "heading": "Things to try",
+            "text": "In the editor, press Preview first.\n\n- Turn the globe. The number and the chart count what you see.\n- Click a bar in the chart to see only those earthquakes.\n- Set the lowest magnitude to 7.5. Few are left.\n- Click a dot to read about one earthquake.\n\nThis map is yours. The editor shows how it is made. Change what you like."
+          },
+          {
+            "id": "sources",
+            "type": "text",
+            "heading": "Where the data comes from",
+            "folded": true,
+            "text": "The earthquakes are from the [U.S. Geological Survey](https://earthquake.usgs.gov/). Those that others located or measured are left out. The cities are from [Natural Earth](https://www.naturalearthdata.com/). Both are in the public domain."
+          }
+        ]
+      },
+      {
+        "id": "tools",
+        "name": "Map tools",
+        "place": "top-right",
+        "width": "auto",
+        "plain": true,
+        "blocks": [
+          {
+            "id": "buttons",
+            "type": "tools",
+            "tools": ["zoom", "fit", "locate", "fullscreen"],
+            "direction": "column"
+          }
+        ]
+      },
+      {
+        "id": "layers",
+        "name": "Legend",
+        "place": "bottom-right",
+        "width": "auto",
+        "blocks": [{ "id": "legend", "type": "layers", "heading": "Layers" }]
+      }
+    ]
+  }
+}
