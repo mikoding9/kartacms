@@ -25,9 +25,9 @@
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "@karta/job-types": "workspace:*",
     "@scalar/api-reference-react": "^0.9.107",
-    "@tanstack/react-table": "^9.3.5",
+    "@tanstack/react-table": "^9.3.7",
     "driver.js": "^1.14.0",
-    "maplibre-gl": "^6.23.0",
+    "maplibre-gl": "^6.23.1",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm-autolink-literal": "2.1.2",
     "mdast-util-gfm-strikethrough": "2.0.1",
@@ -43,7 +43,7 @@
     "terra-draw": "^1.41.0",
     "terra-draw-maplibre-gl-adapter": "^1.5.0",
     "wouter": "^3.13.0",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -53,11 +53,11 @@
     "@types/mdast": "4.0.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }
