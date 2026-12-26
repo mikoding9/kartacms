@@ -199,11 +199,12 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 | `KARTA_OWNER_DB_PASSWORD`, `KARTA_APP_DB_PASSWORD`, `KARTA_WORKER_DB_PASSWORD` | `\password karta_owner`, `karta_app`, `karta_worker`. With a database elsewhere, there, and in the three database addresses | A short interruption |
 | `HATCHET_DB_PASSWORD` | `\password hatchet` | A short interruption |
 | `KARTA_STORAGE_SECRET_KEY` and the other storage secrets | Nothing with the bundled RustFS. At a provider, make a new key there | Uploads and downloads in progress fail once |
+| `HATCHET_CLIENT_TOKEN` | `deploy/hatchet/create-token.sh --force`, see [Hatchet's token](#hatchets-token) | A short interruption |
 | `HATCHET_ADMIN_PASSWORD` | It only counts when Hatchet makes its database. Change the password in [Hatchet's dashboard](#hatchets-dashboard) and write the new one here too | |
 
 ## Monitor
 
-`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up, and under `storage` whether its [storage key](#storage-keys) may do what it needs. For more, `karta-app` reports metrics in Prometheus form (D-183).
+`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up, and under `storage` whether its [storage key](#storage-keys) may do what it needs. `/api/health` also says under `hatchetToken` when [Hatchet's token](#hatchets-token) is about to end; before that it is null. For more, `karta-app` reports metrics in Prometheus form (D-183).
 
 1. Set `KARTA_METRICS_TOKEN` in `.env` to a random text of at least 16 characters (`openssl rand -hex 32`) and start `karta-app` again. Without it, `/api/metrics` doesn't exist.
 2. Let Prometheus read **each replica by its own address**, not through the load balancer: every replica counts its own requests.
@@ -281,9 +282,22 @@ Schedules, webhook messages and clean-up run in the background, on the replicas 
 1. **Does such a replica run?** `docker compose ps`. With `KARTA_SERVER_ROLE=api,tiles` in `.env`, there must be a `karta-background` (`deploy/compose.background.yaml` in `COMPOSE_FILE`).
 2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It logs once when it loses Hatchet, and connects again by itself. "Hatchet calls this worker PAUSED" means that someone paused it in the dashboard.
 3. **Does Hatchet run?** `docker compose ps hatchet-lite` and its log. If uploads stay queued too, it is Hatchet.
-4. **Is the token right?** After Hatchet's database was made anew, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+4. **Is the token right?** It may have [ended](#hatchets-token). After Hatchet's database was made anew, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
 
 Nothing is lost meanwhile: what is due runs once when the work goes on. A schedule whose run still waits can be changed, turned off or removed, which drops that run.
+
+### Hatchet's token
+
+`karta-app` and `karta-worker` reach Hatchet with `HATCHET_CLIENT_TOKEN`, and a token has an end. After it, no job, schedule or webhook starts; maps and layers stay available. `create-token.sh` makes tokens for 5 years; up to 0.8.1 they lasted 90 days (D-223). From 30 days before the end, Karta says so on the admins' dashboard, in the log of `karta-app` once a day, and in `/api/health` as `hatchetToken`, with the date. It reads the date from the token. It can't warn about a token that has none, or that it can't read.
+
+To renew it with the bundled Hatchet, before or after the end:
+
+```sh
+deploy/hatchet/create-token.sh --force   # --days N for another lifetime
+docker compose up -d
+```
+
+Run the second command from a shell that has not exported `.env`: Compose would take the old token from the shell. Jobs that wait stay in the queue. With Hatchet Cloud or a Hatchet of your own, make a token in its dashboard, choose its lifetime there, and put it in `.env` on every machine. The old token goes on working until its end; [after a leak](#replace-a-secret), revoke it.
 
 ### Hatchet's dashboard
 

@@ -71,7 +71,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 
 | Setting | What it is |
 |---|---|
-| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite |
+| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files

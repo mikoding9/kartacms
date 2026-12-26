@@ -27,6 +27,7 @@ import type { FeatureEditService } from "../data/write.js";
 import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
 import type { JobEventSource } from "../jobs/events.js";
+import type { HatchetTokenNotice } from "../jobs/hatchet-token.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import type { DraftEventSource } from "../maps/draft-events.js";
@@ -163,6 +164,8 @@ export interface ApiDeps {
   now?: (() => Date) | undefined;
   /** What the storage key may do (D-221), for health. app.ts passes it. */
   storageHealth?: (() => StorageHealth) | undefined;
+  /** That Hatchet's token ends (D-223), for health. app.ts passes it. */
+  hatchetToken?: (() => HatchetTokenNotice | null) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
   email?: boolean | undefined;
   /** Single sign-on (D-137): health names the provider for the sign-in button. */
@@ -211,6 +214,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       sso: deps.sso ?? null,
       catalogue: await publicCatalogue(deps.settings),
       storage: deps.storageHealth?.(),
+      hatchetToken: deps.hatchetToken?.() ?? null,
     }),
   );
   // The admin API's OpenAPI document is public (D-108).

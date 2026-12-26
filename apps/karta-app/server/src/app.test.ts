@@ -641,6 +641,25 @@ describe("createApp: health says whether email is on (D-120)", () => {
   });
 });
 
+describe("createApp: health says when Hatchet's token ends (D-223)", () => {
+  const ending = { status: "expires_soon", expiresAt: "2027-01-01T00:00:00.000Z" } as const;
+
+  it.each(["all", "api", "background"])("for the role %s", async (role) => {
+    const app = make({ serverRole: parseServerRoles(role), hatchetToken: () => ending });
+    const body = await (await app.request("/api/health")).json();
+    expect(body).toMatchObject({ status: "ok", hatchetToken: ending });
+  });
+
+  it("documented, also when there is nothing to say", async () => {
+    for (const hatchetToken of [() => ending, () => null]) {
+      const app = make({ serverRole: parseServerRoles("all"), hatchetToken });
+      const body = await (await app.request("/api/health")).json();
+      expect(body).toMatchObject({ hatchetToken: hatchetToken() });
+      expectDocumented("apiHealth", 200, body);
+    }
+  });
+});
+
 describe("createApp: forgot password (D-120)", () => {
   const APP = "http://localhost:5173";
   /** A users service that records forgot-password requests. */

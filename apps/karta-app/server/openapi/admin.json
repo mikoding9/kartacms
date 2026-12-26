@@ -2953,7 +2953,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221).\n\n**Stable:** part of the API promise.",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221); `hatchetToken` says when the token for the job service needs a new one (D-223).\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -3053,6 +3053,34 @@
                         "status",
                         "refused"
                       ]
+                    },
+                    "hatchetToken": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "expires_soon",
+                                "expired"
+                              ]
+                            },
+                            "expiresAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "expiresAt"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "From 30 days before the server's token for Hatchet ends (D-223); null before, and for a token without an end. After it no job starts, but the rest works, so `status` stays `ok`."
                     }
                   },
                   "required": [
@@ -3060,7 +3088,8 @@
                     "version",
                     "email",
                     "sso",
-                    "catalogue"
+                    "catalogue",
+                    "hatchetToken"
                   ]
                 }
               }

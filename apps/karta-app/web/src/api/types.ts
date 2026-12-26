@@ -1286,6 +1286,8 @@ export interface HealthJson {
   sso?: SsoProvider | null;
   /** The public catalogue at /explore (D-148): its title, or null when it is off. */
   catalogue?: { title: string | null } | null;
+  /** From 30 days before the end of Hatchet's token (D-223); null before. */
+  hatchetToken?: { status: "expires_soon" | "expired"; expiresAt: string } | null;
 }
 
 /** GET /api/invitations/:token */
