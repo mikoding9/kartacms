@@ -127,6 +127,8 @@ If the new file lacks a column that a team's row rule uses, the job fails and th
 
 If features of the layer have photos or PDFs, the new data would remove them all: the answer is `409 attachments_lost`, with their `count`. Add `dropAttachments: true` beside `replaceLayerId` to go ahead. While photos from a zip are being added to the layer, it is `409 import_active`: try again when that is over.
 
+A large file needn't be sent to learn this. Give `replaceLayerId`, and `dropAttachments` with it, in the first request too (`POST /api/uploads`): it is then refused for the same reasons before you send the file. It is only a check, so send them at `/complete` as well.
+
 ## Add many photos from a zip
 
 A key that may change things, of someone who manages the layer, can send a zip of photos and PDFs (D-190). The files find their features by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` go to the feature whose field says `A-12`. When the name and the folder belong to different features, the file goes to neither: for photos numbered in a folder for each feature, such as `A-12/1.jpg`, use the way `folder_has_value`.

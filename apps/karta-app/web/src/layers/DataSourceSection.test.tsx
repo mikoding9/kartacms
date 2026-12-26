@@ -512,6 +512,60 @@ describe("Replace data dialog", () => {
     expect(within(dialog).getByRole("button", { name: "Upload and replace" })).toBeInTheDocument();
   });
 
+  it("says that a replace already runs before the file is sent", async () => {
+    const message = "Data for this layer is already being replaced or built. Wait until it ends.";
+    const { calls, xhr } = setup({
+      "POST /api/uploads": { status: 409, body: { error: "replace_active", message } },
+    });
+    const dialog = await openDialog();
+    await pickAndReplace(dialog);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("The data could not be replaced");
+    expect(alert).toHaveTextContent(message);
+    // The first request named the layer, and nothing went to storage.
+    expect(calls.find((c) => c.path === "/api/uploads" && c.method === "POST")?.body).toMatchObject(
+      { replaceLayerId: layer.id },
+    );
+    expect(xhr.requests).toHaveLength(0);
+    expect(calls.some((c) => c.path.endsWith("/abort"))).toBe(false);
+    expect(within(dialog).getByRole("button", { name: "Upload and replace" })).toBeInTheDocument();
+  });
+
+  it("asks about photos and files it could not count, before the file is sent (D-186)", async () => {
+    const withFiles = { ...layer, effectiveFeatureId: "karta_fid" };
+    const lost = { status: 409, body: { error: "attachments_lost", message: "Lost.", count: 4 } };
+    const starts = [lost];
+    const { calls, xhr } = setup(
+      {
+        [`GET /api/layers/${layer.id}/attachments/summary`]: { status: 500, body: {} },
+        "POST /api/uploads": () =>
+          starts.shift() ?? {
+            status: 201,
+            body: { upload: UPLOAD, method: "single", url: "https://s3.test/object", headers: {} },
+          },
+        // As many as agreed to before the file went: not asked again.
+        "POST /api/uploads/up1/complete": ({ body }) =>
+          (body as { dropAttachments?: boolean }).dropAttachments
+            ? { body: { upload: { ...UPLOAD, status: "uploaded" }, job: JOB } }
+            : lost,
+      },
+      withFiles,
+    );
+    const dialog = await openDialog();
+    await pickAndReplace(dialog);
+    expect(await within(dialog).findByText(/The new file isn't sent yet/)).toBeInTheDocument();
+    expect(xhr.requests).toHaveLength(0);
+    await events.click(within(dialog).getByRole("button", { name: "Remove them and replace" }));
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.path.endsWith("/complete")).map((c) => c.body)).toEqual([
+        { replaceLayerId: layer.id },
+        { replaceLayerId: layer.id, dropAttachments: true },
+      ]),
+    );
+    expect(xhr.requests).toHaveLength(1);
+    expect(screen.queryByText(/The new file is already sent/)).not.toBeInTheDocument();
+  });
+
   it("takes raster files for a raster, without the vector options, and sends a zip's kind", async () => {
     const raster = makeLayer({
       kind: "raster",

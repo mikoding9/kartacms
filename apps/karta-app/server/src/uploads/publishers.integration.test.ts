@@ -237,6 +237,22 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       expect(await payload(job.id)).toEqual({ job_id: job.id, upload_id: id, layer_id: mine });
     });
 
+    it("says so when the upload starts, before the file is sent", async () => {
+      const [hidden, readable, mine] = [await layer(), await layer(), await managed()];
+      await allow(town, readable, ["read"]);
+      const start = (layerId: string) =>
+        uploads.create({ ...tif, teamId: town.id, replace: { layerId } }, pat);
+      const count = async () =>
+        (await sql("select count(*)::int as n from karta.uploads")).rows[0].n;
+      const before = await count();
+      expect(await failure(start(hidden))).toBe("422 layer_not_found");
+      expect(await failure(start(NOWHERE))).toBe("422 layer_not_found");
+      expect(await failure(start(readable))).toBe("403 manage_required");
+      // Refused before anything is recorded or asked of storage.
+      expect(await count()).toBe(before);
+      expect((await start(mine)).upload.status).toBe("pending");
+    });
+
     it("checks the layer again when the job is recorded", async () => {
       const mine = await managed();
       const id = await started(pat, town.id, tif);

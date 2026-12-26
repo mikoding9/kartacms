@@ -85,6 +85,7 @@ Error codes and statuses:
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
 - **Everyone can duplicate a map they see,** from its ⋯ menu on the Maps page; the copy is their own private map. Only admins had the item, although the API copied a map for anyone. When the map shows a layer that none of your teams reads, the panel says so.
+- **Replacing a layer's data says no before the file is sent.** That another replace or build of the layer runs, that photos would be lost or that the file is of the wrong kind was said only after the whole file had arrived. In the API: `replaceLayerId` and `dropAttachments` on `POST /api/uploads` ask for the same checks there; `/complete` still makes them.
 
 ### Security
 

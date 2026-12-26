@@ -47,9 +47,14 @@ import { useReloadLayerData } from "./shared.tsx";
 
 const SETTINGS_KEY = "/api/uploads/settings";
 
-/** Photos and files were added while the file was being sent: asked again, with their number (D-186). */
+/**
+ * More photos and files than were agreed to: counted anew before the file is
+ * sent, or added while it was. Asked again, with their number (D-186).
+ */
 interface Lost {
   count: number;
+  /** Whether the file has been sent by now. */
+  sent: boolean;
   answer: (agreed: boolean) => void;
 }
 
@@ -198,6 +203,8 @@ export function ReplaceDataDialog({
       cancelling: false,
       lost: null,
     });
+    // How many photos and files they agreed to lose, at most.
+    let agreed = dropFiles ? fileCount : 0;
     try {
       const table = sourceTable.trim();
       const { upload, job: started } = await uploadFile(file, {
@@ -207,21 +214,24 @@ export function ReplaceDataDialog({
         ...(extensionOf(file.name) === ".zip" ? { kind: layer.kind } : {}),
         ...(vector && table ? { sourceTable: table } : {}),
         ...(vector && allowDropped ? { allowDroppedColumns: true } : {}),
-        onAttachmentsLost: (count) =>
+        onAttachmentsLost: (count, sent) =>
           new Promise((resolve) => {
-            // As many as they ticked, or fewer: agreed to already.
-            if (dropFiles && count <= fileCount) {
+            // As many as they ticked or agreed to before the file went, or fewer.
+            if (count <= agreed) {
               resolve(true);
               return;
             }
-            const answer = (agreed: boolean) => {
+            const answer = (yes: boolean) => {
+              if (yes) agreed = count;
               setState((current) =>
                 current.phase === "uploading" ? { ...current, lost: null } : current,
               );
-              resolve(agreed);
+              resolve(yes);
             };
             setState((current) =>
-              current.phase === "uploading" ? { ...current, lost: { count, answer } } : current,
+              current.phase === "uploading"
+                ? { ...current, lost: { count, sent, answer } }
+                : current,
             );
           }),
         ...(sourceSrid !== undefined ? { sourceSrid } : {}),
@@ -310,7 +320,10 @@ export function ReplaceDataDialog({
                 <Alert tone="warning" title="Photos and files would be removed">
                   <p>
                     The layer's features have {filesText(state.lost.count)} by now. The new data
-                    removes all of them, and they can't be restored. The new file is already sent.
+                    removes all of them, and they can't be restored.{" "}
+                    {state.lost.sent
+                      ? "The new file is already sent."
+                      : "The new file isn't sent yet."}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button variant="danger" onClick={() => state.lost?.answer(true)}>

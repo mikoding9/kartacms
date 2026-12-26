@@ -703,6 +703,10 @@ export interface CreateUploadInput {
   contentType: string;
   /** The team the upload and its layers belong to; only admins may leave it out (D-169). */
   teamId?: string;
+  /** The layer whose data the file replaces: only checked here, and sent again at /complete. */
+  replaceLayerId?: string;
+  /** With `replaceLayerId`: don't refuse for the photos and files that are lost (D-186). */
+  dropAttachments?: boolean;
 }
 
 /** POST /api/uploads answers one of these. */
