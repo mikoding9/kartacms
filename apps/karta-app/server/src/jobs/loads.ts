@@ -1,0 +1,64 @@
+/**
+ * A fair share of the worker for everyone who loads files (D-223). The worker runs a
+ * few loads of one person at once (`karta_worker/loads.py`), and the rest wait in
+ * Hatchet; here a person has a limit on how many can wait and run.
+ */
+import { and, eq, inArray, sql } from "drizzle-orm";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import type { DbOrTx, JobRow } from "./service.js";
+
+/** `KARTA_USER_UNFINISHED_LOADS`. */
+export const DEFAULT_UNFINISHED_LOADS = 100;
+
+/** Beside the input of a load's run: whose share it takes. The worker's key reads it. */
+export const PERSON_KEY = "person";
+
+const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build"];
+export const isLoad = (type: string): boolean => LOAD_TYPES.includes(type);
+
+/**
+ * 409 too_many_loads when the person has as many unfinished loads as they may. With
+ * `lock`, for the transaction that adds one, a second one waits for its end. Taken after
+ * the locks on the layer and the upload.
+ */
+export async function refuseMoreLoads(
+  tx: DbOrTx,
+  userId: string,
+  max: number,
+  options: { lock?: boolean } = {},
+): Promise<void> {
+  if (options.lock) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`karta.loads:${userId}`}::text, 0))`,
+    );
+  }
+  const n = await tx.$count(
+    schema.jobs,
+    and(
+      eq(schema.jobs.createdBy, userId),
+      inArray(schema.jobs.type, [...LOAD_TYPES]),
+      inArray(schema.jobs.status, ["queued", "running"]),
+    ),
+  );
+  if (n >= max) {
+    throw new ApiError(
+      409,
+      "too_many_loads",
+      `${max === 1 ? "One file is" : `${max} files are`} waiting or being loaded already, the most for one person at a time. Try again when some are finished, or cancel some of the jobs.`,
+    );
+  }
+}
+
+/** Whose share of the worker a load takes: who started it, or who set the schedule. */
+export async function personOf(
+  db: DbOrTx,
+  job: Pick<JobRow, "createdBy" | "uploadId">,
+): Promise<string | null> {
+  if (job.createdBy !== null || job.uploadId === null) return job.createdBy;
+  const [upload] = await db
+    .select({ countsFor: schema.uploads.countsFor })
+    .from(schema.uploads)
+    .where(eq(schema.uploads.id, job.uploadId));
+  return upload?.countsFor ?? null;
+}

@@ -115,6 +115,8 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
         task: "vector_ingest",
         input: { job_id: done.job.id, upload_id: upload.id },
         runId: "run-1",
+        // Whose share of the worker it takes (D-223).
+        metadata: { person: admin.id },
       },
     ]);
     expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(

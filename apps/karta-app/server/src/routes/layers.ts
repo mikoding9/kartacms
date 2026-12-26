@@ -38,7 +38,7 @@ import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
 import type { UploadService } from "../uploads/service.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
-import { JobSchema } from "./jobs.js";
+import { JobSchema, tooManyLoads } from "./jobs.js";
 import {
   anyOf,
   contains,
@@ -1614,6 +1614,7 @@ export const layerDocs: RouteDoc[] = [
       { status: 409, code: "layer_not_raster", when: "Not an uploaded raster layer." },
       { status: 409, code: "no_upload", when: "The raster's upload is gone." },
       { status: 409, code: "build_active", when: "A build of the raster is queued or running." },
+      tooManyLoads,
     ],
   },
   {

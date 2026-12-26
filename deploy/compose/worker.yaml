@@ -19,6 +19,8 @@ services:
       # Loading data (ogr2ogr, ANALYZE) and the whole ingest run may take longer.
       KARTA_DB_LOAD_STATEMENT_TIMEOUT: ${KARTA_DB_LOAD_STATEMENT_TIMEOUT:-1h}
       KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
+      # How many files of one person load at once (D-223).
+      KARTA_USER_LOAD_CONCURRENCY: ${KARTA_USER_LOAD_CONCURRENCY:-4}
       # The tile-cache sweep's Hatchet cron (D-076); "off" registers none.
       KARTA_TILE_CACHE_SWEEP_CRON: ${KARTA_TILE_CACHE_SWEEP_CRON:-*/15 * * * *}
       # Published builds (D-078, D-081): the time limit of one build, how long a

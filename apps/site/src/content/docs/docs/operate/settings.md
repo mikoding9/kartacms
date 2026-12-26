@@ -75,6 +75,8 @@ Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL`
 |---|---|---|
 | `KARTA_UPLOAD_MAX_BYTES` | 2 GB | One uploaded file |
 | `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs. Admins have no limit |
+| `KARTA_USER_UNFINISHED_LOADS` | 100 | Files of one person that can wait to be loaded or be loading |
+| `KARTA_USER_LOAD_CONCURRENCY` | 4 | Files of one person that load at once, vector files and rasters each. The others wait their turn |
 | `KARTA_ATTACHMENT_MAX_BYTES` | 20 MB | One photo or PDF. At most 200 MB |
 | `KARTA_ATTACHMENTS_PER_FEATURE` | 20 | Photos and PDFs on one feature |
 | `KARTA_RASTER_MAX_PIXELS` | 2.5 billion | The size of a raster |

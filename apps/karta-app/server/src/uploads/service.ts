@@ -1182,7 +1182,11 @@ export function createUploadService(
 
     async create(input, user) {
       const teamId = input.teamId ?? null;
-      const may = async (tx: Tx) => assertUploadTeam(tx, await uploadRights(tx, user), teamId);
+      const may = async (tx: Tx) => {
+        await assertUploadTeam(tx, await uploadRights(tx, user), teamId);
+        // Before the file is sent for nothing; checked again when it is complete.
+        await jobs.refuseMoreLoads(tx, user.id);
+      };
       const { upload } = await begin(planUpload(input, settings), user, { teamId }, { may });
       return upload;
     },

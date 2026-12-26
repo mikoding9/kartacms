@@ -71,6 +71,14 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+Fixes from a review of our own code (D-223). Upgrade `karta-app` and the worker together.
+
+- **A zip can no longer fill the worker's memory** with its list of files. A zip may hold 100,000 files and folders.
+- **A layer in a file whose name starts with a dash** is loaded under that name; GDAL took it for an option.
+- **One person's uploads no longer hold up everyone else's.** The worker loads 4 files of one person at once (`KARTA_USER_LOAD_CONCURRENCY`), and the others wait. A person can have 100 unfinished loads (`KARTA_USER_UNFINISHED_LOADS`); more answer `409 too_many_loads`.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.

@@ -13,7 +13,7 @@ import {
   type UploadService,
 } from "../uploads/service.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
-import { JobSchema } from "./jobs.js";
+import { JobSchema, tooManyLoads } from "./jobs.js";
 import { LayerRefSchema } from "./layers.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
 
@@ -335,6 +335,7 @@ export const uploadDocs: RouteDoc[] = [
       { status: 422, code: "team_not_found", when: "An admin names a team that doesn't exist." },
       { status: 400, code: "empty_file", when: "`size` is 0." },
       storageLimitDoc("`size` is more than you may still store."),
+      tooManyLoads,
       { status: 413, code: "file_too_large", when: "`size` is above the limit." },
       {
         status: 415,
@@ -449,6 +450,7 @@ export const uploadDocs: RouteDoc[] = [
         when: "A non-admin replaces the data of a layer none of their teams manages, but they can read.",
       },
       storageLimitDoc(STILL_OVER),
+      tooManyLoads,
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
       {
         status: 400,

@@ -55,7 +55,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import attachment_imports, attachments, gdal, grants, messages, teams
+from karta_worker import attachment_imports, attachments, gdal, grants, loads, messages, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
@@ -66,7 +66,7 @@ from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.untrusted_zip import Member, ZipRefused, list_members
-from karta_worker.waiting import WAIT_LIMIT
+from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -1401,8 +1401,9 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=VectorIngestJob,
         execution_timeout=timedelta(seconds=ingest_timeout_seconds()),
-        schedule_timeout=WAIT_LIMIT,
+        schedule_timeout=LOAD_WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
+        concurrency=loads.per_person(),
     )
     def vector_ingest(payload: VectorIngestJob, ctx: Context) -> dict[str, Any]:
         deps = IngestDeps.from_env(run_task=runner)

@@ -2251,3 +2251,15 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 - **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
+
+## Decisions from the security review before 1.0 (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What the review of our own security changed.**
+
+**Files and the worker. Refines [D-059](#d-059), [D-210](#d-210) and [D-215](#d-215).**
+- **The worker reads nothing into its own memory whose size a file decides.** The list of files in a zip is counted while it is read, up to 100,000 entries and 32 MB, as it is for photos ([D-190](#d-190)). What GDAL prints about a file is held to 16 MB. GDAL's own memory is held by the container's limit.
+- **A layer's name from a file is never a word of its own on a command line** when it starts with a dash. ogr2ogr can't be told where its options end, so such a layer is named inside a query. It loads like any other; refusing it would have been the alternative.
+- **Everyone has a fair share of the worker.** It loads 4 files of one person at once, vector files and rasters each, and the others wait in Hatchet. A person can have 100 unfinished loads; one more is refused before the file is sent. Both numbers are settings, and count for admins too: a script of theirs can fill the queue as well.
+- **Per person, not per team:** a file belongs to who sent it, and a team of ten shouldn't wait for one of them. What a schedule loads counts for who set it.
+- **A load may wait 72 hours, not 24,** as it now waits for the person's own earlier ones. With the defaults even 100 loads that each take the full 2 hours are through before that.

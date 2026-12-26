@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from karta_worker import tasks
-from karta_worker.waiting import WAIT_LIMIT
+from karta_worker.waiting import LOAD_WAIT_LIMIT, WAIT_LIMIT
 
 
 class FakeHatchet:
@@ -47,4 +47,6 @@ def test_the_jobs_are_found() -> None:
 
 @pytest.mark.parametrize("name", JOBS)
 def test_a_job_may_wait_for_its_turn(name: str) -> None:
-    assert OPTIONS[name].get("schedule_timeout") == WAIT_LIMIT
+    load = name in ("vector_ingest", "raster_build")
+    assert OPTIONS[name].get("schedule_timeout") == (LOAD_WAIT_LIMIT if load else WAIT_LIMIT)
+    assert LOAD_WAIT_LIMIT > WAIT_LIMIT

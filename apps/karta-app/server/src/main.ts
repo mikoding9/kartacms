@@ -162,7 +162,10 @@ async function main(): Promise<void> {
 
   // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
   const queue = config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue;
-  const jobs = createJobService(db, queue, { log });
+  const jobs = createJobService(db, queue, {
+    log,
+    maxUnfinishedLoads: config.userUnfinishedLoads,
+  });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
