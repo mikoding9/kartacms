@@ -42,6 +42,7 @@ import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } 
 import type { MapView, StyleLayer } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
 import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
+import { featuresAt } from "../map/featuresAt.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { captureMap } from "../map/thumbnail.ts";
@@ -254,9 +255,9 @@ export function MapCanvas({
 
     // Which layer and feature is there: for the author, so it isn't the visitor's popup.
     map.on("click", (event: MapMouseEvent) => {
-      const feature = map
-        .queryRenderedFeatures(event.point)
-        .find((item) => item.layer.id.startsWith(KARTA_PREFIX));
+      const feature = featuresAt(map, event.point).find((item) =>
+        item.layer.id.startsWith(KARTA_PREFIX),
+      );
       const slug = feature?.layer.id.split(":")[1];
       const layer = slug ? latest.current.inspect?.(slug) : null;
       if (!feature || !layer) return;
@@ -280,7 +281,7 @@ export function MapCanvas({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (disposed) return;
-        const over = map.queryRenderedFeatures(event.point).some((item) => {
+        const over = featuresAt(map, event.point).some((item) => {
           const slug = item.layer.id.startsWith(KARTA_PREFIX) && item.layer.id.split(":")[1];
           return slug && latest.current.inspect?.(slug);
         });
