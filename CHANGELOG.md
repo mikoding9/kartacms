@@ -13,6 +13,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Fixed
 
 - **A chart has the map's colour for every value,** also for one that the style only colours as "all others", and for each value of a class that has several. They were grey in the chart.
+- On a phone, the text below a map can be scrolled with a keyboard.
+- The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - **A job that waited more than five minutes to start never ran** (D-215). Hatchet dropped it, and Karta showed it as queued until its check for lost jobs marked it as failed. It happened while the worker was stopped or restarting for that long, and with a low `KARTA_WORKER_SLOTS`. Jobs now wait up to a day.
 
 ## [0.8.0] - 2026-12-26

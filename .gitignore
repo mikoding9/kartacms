@@ -34,3 +34,6 @@ apps/karta-app/server/glyphs/
 
 # Backups made by scripts/backup.sh (they hold secrets)
 /backups/
+
+# The browser tests' stack and results (scripts/browser-tests-stack.sh)
+.browser-tests/

@@ -2167,6 +2167,17 @@ Reason: the viewer stays small, and six kinds of chart are less code than fittin
 
 Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task says otherwise. Found in the measurements for Milestone 44: with one slot, the third of three large rasters never ran, and stayed "queued". The same happens to every job sent while the worker is away for longer than that.
 
+## Decisions on quality before 1.0 (2026-12-26)
+
+<a id="d-216"></a>
+**D-216. About twelve journeys run in three browsers against the whole stack.**
+- Playwright, in Chromium, Firefox and WebKit, in CI for every change to the product (`apps/karta-app/browser-tests`). The pages that visitors open also run at a phone's size, and are checked for accessibility with axe.
+- **What only a browser can tell:** that a file reaches the storage, that a map draws, that a page works in a frame of another site. Details stay in the unit and integration tests, which are faster and say more exactly what broke.
+- **A map is checked by its pixels:** each test gives its layer a colour of its own and looks for it. No pictures to compare, because every browser draws text and lines a little differently.
+- WebKit isn't Safari. Safari, an iPhone and an Android phone are tried by hand before 1.0.
+
+Reason: all of it was only ever tried by hand, in Chrome.
+
 ## Decisions on earlier versions of maps (2026-12-26)
 
 <a id="d-217"></a>

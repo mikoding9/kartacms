@@ -367,7 +367,9 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     }
   };
 
-  const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
+  // The name says what the badge shows, so that voice control finds it by either.
+  const count = unread > 9 ? "9+" : String(unread);
+  const label = unread > 0 ? `Notifications, ${count} unread` : "Notifications";
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Tooltip label={label} side={collapsed ? "right" : "bottom"}>
@@ -383,7 +385,7 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
               aria-hidden
               className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold text-white"
             >
-              {unread > 9 ? "9+" : unread}
+              {count}
             </span>
           )}
         </Popover.Trigger>

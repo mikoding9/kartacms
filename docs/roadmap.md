@@ -440,6 +440,19 @@ A map's page says how many there are and of what (D-211 to D-214):
 
 A time slider can come later.
 
+## Milestone 46: quality before 1.0
+
+No big feature. What removes a risk or a stumbling block:
+
+1. The main journeys in three browsers, on every change (D-216).
+2. An earlier version of a map can be looked at and brought back.
+3. The first ten minutes: sample data, a list of first steps, and error messages that say what to do.
+4. The API read once from start to end, then promised.
+5. A security review by area, signed images, and separate storage keys for the app and the worker.
+6. Speed and size measured, an upgrade from 0.6.0 tested, the documentation followed as a newcomer.
+
+Then four weeks without features, and 1.0.0.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
