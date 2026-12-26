@@ -5,6 +5,7 @@ import Castle from "../art/Castle.astro";
 import Flora from "../art/Flora.astro";
 import Highways from "../art/Highways.astro";
 import Icon from "../art/Icon.astro";
+import Memory from "../art/Memory.astro";
 import Mode from "../art/Mode.astro";
 import Senecio from "../art/Senecio.astro";
 import Ticket from "../art/Ticket.astro";
@@ -275,6 +276,35 @@ const parts = [
         }
       </div>
       <div class="ticket"><Ticket /></div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap halves">
+      <div>
+        <h2>Made to run on a small server</h2>
+        <blockquote>
+          <p>
+            I come from a place where efficiency is valued. I wanted a tool for maps that does not
+            waste computing power.
+          </p>
+          <footer>Miko (@mikoding), who makes Karta</footer>
+        </blockquote>
+        <p class="more"><a href={links.why}>Why I built Karta</a></p>
+      </div>
+      <figure class="memory">
+        <div class="frame"><Memory /></div>
+        <figcaption>
+          <p>
+            A 2 GB server, in squares of 128 MB. All of Karta takes about five of them after it
+            starts, with its database, storage and job queue.
+          </p>
+          <p>
+            In our test, every job finished within that much memory, with swap turned on. For daily
+            work, we recommend 4 GB. <a href={`${links.requirements}#memory`}>See the memory table</a>
+          </p>
+        </figcaption>
+      </figure>
     </div>
   </section>
 
@@ -640,6 +670,28 @@ const parts = [
     justify-self: center;
   }
 
+  /* Made to run on a small server */
+  blockquote {
+    margin: 20px 0 0;
+  }
+  blockquote p {
+    font-size: clamp(20px, 2.4vw, 24px);
+    line-height: 1.45;
+  }
+  blockquote footer {
+    margin-top: 16px;
+    color: var(--karta-color-text-secondary);
+  }
+  .memory {
+    margin: 0;
+  }
+  .memory figcaption {
+    display: grid;
+    gap: 8px;
+    margin-top: 20px;
+    color: var(--karta-color-text-secondary);
+  }
+
   /* Three ways to serve a layer */
   .modes {
     display: grid;
@@ -676,12 +728,14 @@ const parts = [
     margin-top: 24px;
   }
   .more a,
+  .memory a,
   .links a {
     color: var(--karta-color-link);
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
   .more a:hover,
+  .memory a:hover,
   .links a:hover {
     color: var(--karta-color-link-hover);
   }

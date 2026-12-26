@@ -10,7 +10,7 @@ The licences of Karta's code and of this website, and how you may use the name a
 - The server is licensed under [AGPL-3.0](https://github.com/mikoding9/kartacms/blob/release/LICENSE).
 - The JSON Schemas, and the types generated from them, are licensed under [MIT](https://github.com/mikoding9/kartacms/blob/release/packages/schemas/LICENSE).
 
-Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors.
+Copyright (c) 2026 Miko (@mikoding) and kartaCMS contributors.
 
 ## This website
 

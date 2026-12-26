@@ -27,6 +27,7 @@ export const links = {
   limitations: "/docs/operate/known-limitations/",
   changelog: "/docs/project/changelog/",
   contributing: "/docs/project/contributing/",
+  why: "/docs/project/why-karta/",
   requirements: "/docs/operate/requirements/",
   modes: "/docs/concepts/#three-ways-to-serve-a-layer",
   licence: "/docs/project/licence-and-brand/",
