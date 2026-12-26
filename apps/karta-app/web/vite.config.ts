@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import { type Connect, defineConfig, type Plugin } from "vite";
 import { APP_NAME } from "./src/brand/name.ts";
 import { isExplorePath } from "./src/explore/paths.ts";
+import { preloadScript, scriptsOf } from "./src/viewer/preload.ts";
 
 // The Hono dev server runs on the host; Vite forwards the three route prefixes to it.
 // Storage is never proxied: a signed URL includes the host in its signature.
@@ -48,8 +49,32 @@ function appName(): Plugin {
   };
 }
 
+/**
+ * Makes a map's page ask for the viewer's files at once (src/viewer/preload.ts). The
+ * script is inline, and karta-app allows it by its hash, as it does the theme's (D-182).
+ */
+function viewerPreload(): Plugin {
+  return {
+    name: "karta-viewer-preload",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(html, { filename, bundle }) {
+        if (!filename.endsWith("viewer.html") || !bundle) return html;
+        // Without those the page names already.
+        const files = scriptsOf(bundle, "/src/viewer/ViewerApp.tsx")
+          .map((file) => `/${file}`)
+          .filter((file) => !html.includes(file));
+        if (files.length === 0)
+          throw new Error("viewer.html: the map viewer's files were not found");
+        return [{ tag: "script", children: preloadScript(files), injectTo: "head" }];
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [viewerRoutes(), appName(), react(), tailwindcss()],
+  plugins: [viewerRoutes(), appName(), viewerPreload(), react(), tailwindcss()],
   build: {
     // What each page loads, for the page-size check (scripts/page-size.mjs).
     manifest: true,
