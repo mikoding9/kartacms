@@ -67,6 +67,21 @@ describe("clientAddress (D-121)", () => {
     expect(await addressOf(false, {})).toBe(UNKNOWN_ADDRESS);
   });
 
+  it("takes an IPv6 network of 64 bits as one client: a home or a server has a whole one", async () => {
+    for (const [address, key] of [
+      ["2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"],
+      ["2001:DB8:1:2:ffff:1:2:3", "2001:db8:1:2::/64"],
+      ["2001:db8:1:3::1", "2001:db8:1:3::/64"],
+      ["fe80::1%en0", "fe80:0:0:0::/64"],
+      // IPv4 in the form a socket gives it when it listens on both.
+      ["::ffff:203.0.113.9", "203.0.113.9"],
+      ["203.0.113.9", "203.0.113.9"],
+    ] as const) {
+      expect(await addressOf(false, {}, socket(address))).toBe(key);
+      expect(await addressOf(true, { "x-forwarded-for": address })).toBe(key);
+    }
+  });
+
   it("uses the last X-Forwarded-For entry behind a trusted proxy", async () => {
     const env = socket("172.18.0.5");
     expect(await addressOf(true, { "x-forwarded-for": "6.6.6.6, 203.0.113.9" }, env)).toBe(
@@ -75,6 +90,13 @@ describe("clientAddress (D-121)", () => {
     expect(await addressOf(true, { "x-forwarded-for": " 198.51.100.1 " }, env)).toBe(
       "198.51.100.1",
     );
+    // Some proxies add the port, which is another one each time.
+    for (const [sent, key] of [
+      ["198.51.100.1:50123", "198.51.100.1"],
+      ["[2001:db8:1:2:3:4:5:6]:50123", "2001:db8:1:2::/64"],
+    ] as const) {
+      expect(await addressOf(true, { "x-forwarded-for": sent }, env)).toBe(key);
+    }
     // No header, or an empty one: the connection.
     expect(await addressOf(true, {}, env)).toBe("172.18.0.5");
     expect(await addressOf(true, { "x-forwarded-for": "" }, env)).toBe("172.18.0.5");

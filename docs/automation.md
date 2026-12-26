@@ -12,7 +12,7 @@ You need `curl` and `jq`. The commands are for bash and run as they stand, in on
 - No key manages people, teams, permissions, keys or settings, makes anything public or private, or shares a map. Those need a person who is signed in.
 - Send it as `Authorization: Bearer karta_…`. In an address (`?api_key=`), `/api` refuses it.
 - A revoked key stops at once. Tile tokens (minutes) and signed file addresses (up to an hour) it was already given work until they expire.
-- Setting a new password through a reset link also revokes the person's write keys. Someone removed only at your identity provider keeps theirs: disable them in Karta too.
+- A new password, changed or set through a reset link, also revokes the person's write keys. Someone removed only at your identity provider keeps theirs: disable them in Karta too.
 - The audit log says which key made each change.
 
 Give a script its own user, a publisher in the one team it works for. Then a leaked key reaches only what that team does.

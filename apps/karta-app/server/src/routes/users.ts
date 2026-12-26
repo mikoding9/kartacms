@@ -521,7 +521,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Rename yourself",
     description:
-      "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.",
+      "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`, which also ends your other sessions and revokes your keys that write (D-223).",
     auth: "user",
     stability: "stable",
     body: MeBody,
@@ -583,13 +583,20 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Set a password through a link",
     description:
-      "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere; they then sign in with the new password. Needs no session.",
+      "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere and their keys that write are revoked; they then sign in with the new password. Needs no session. A link that cannot be used answers 404, whatever the body.",
     auth: "public",
     stability: "stable",
     params: { token: "The token at the end of the link." },
     body: PasswordBody,
     responses: { 204: { description: "The password is set." } },
-    errors: [invalidLink],
+    errors: [
+      invalidLink,
+      {
+        status: 429,
+        code: "rate_limited",
+        when: "More than 10 requests in a minute from one address. `Retry-After` gives the seconds to wait.",
+      },
+    ],
   },
   {
     method: "post",

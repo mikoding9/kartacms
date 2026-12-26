@@ -2251,3 +2251,21 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 - **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
+
+## Decisions from the security review before 1.0 (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What Karta's own security review before 1.0 changed.**
+
+**Accounts and sign-in. Refines [D-121](#d-121), [D-145](#d-145), [D-172](#d-172) and [D-194](#d-194).**
+- **A link is looked at before the password that comes with it.** Hashing is slow on purpose, so only a link that works costs it. Any other answers the same, whatever is sent, and tries are limited to 10 a minute per client.
+- **better-auth's routes are closed unless Karta uses them:** an allow list in `src/auth/auth.ts`, compared with the path as it was sent. A test names every route of the library, so an update that adds one fails until someone has looked at it.
+- **A name has at most 100 characters in the database too** (migration 0063). Longer ones are shortened: a row that broke the rule could not be changed at all.
+- **Single sign-on always goes through the provider's page.** An ID token that is sent without it is refused, since nothing ties it to the browser that sends it.
+- **A new password ends what the old one opened, whichever way it is set:** the other sessions and the keys that write. The server does it, whatever the client asks. A sign-in or a change of password that another new password overtook is undone. Read keys stay, as in D-172.
+- **The audit log has a password that was set through a link, and one that was changed.** It never holds the link.
+- **A client is an IPv4 address or an IPv6 network of 64 bits,** for every limit: one home or server has all addresses of such a network.
+- **Guessing one person's password from many places is slowed down, never locked.** After 30 wrong ones in 10 minutes, each client has 3 tries in 5 minutes for that person. A lock would let anyone keep a person out by guessing wrongly; here the person's own tries are always there. The answer doesn't say whether the account exists.
+- **What a stranger sends to sign in, to a link or to forgot password is at most 16 KB.**
+
+Reason: these routes answer anyone, so they must cost little, give nothing away and leave nothing open behind a new password.

@@ -239,7 +239,6 @@ describe("createApp: the body limit", () => {
   it.each([
     ["/api/teams", "POST"],
     ["/api/tile-tokens", "POST"],
-    ["/api/auth/sign-in/email", "POST"],
     ["/api/layers/l1", "PATCH"],
     ["/api/uploads", "POST"],
   ])("refuses a large body on %s", async (path, method) => {
@@ -798,6 +797,81 @@ describe("createApp: auth rate limits (D-121)", () => {
     for (let i = 0; i < 70; i++) {
       expect((await app.request("/api/auth/get-session")).status).toBe(200);
     }
+  });
+
+  /** Sign-ins answered as better-auth would: 200 for this password only. */
+  const makeSignIn = (now = () => 0) =>
+    make(
+      { serverRole: parseServerRoles("all") },
+      {
+        rateLimits: createRateLimits(now),
+        clientAddress: clientAddress(true),
+        authHandler: async (request) => {
+          const text = await request.text();
+          return new Response(null, { status: text.includes("right") ? 200 : 401 });
+        },
+      },
+    );
+  const signIn = (
+    app: ReturnType<typeof createApp>,
+    ip: string,
+    password: string,
+    email = "ada@example.test",
+    form = false,
+  ) =>
+    app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: {
+        "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: form
+        ? new URLSearchParams({ email, password }).toString()
+        : JSON.stringify({ email, password }),
+    });
+
+  it("counts wrong passwords for one address from everywhere, and never shuts anyone out (D-223)", async () => {
+    let t = 0;
+    const app = makeSignIn(() => t);
+    // Signing in rightly never counts.
+    for (let i = 0; i < 40; i++) {
+      expect((await signIn(app, `10.1.0.${i}`, "right")).status).toBe(200);
+    }
+    for (let i = 0; i < 30; i++) {
+      const email = i % 2 ? "ada@example.test" : "ADA@Example.test";
+      expect((await signIn(app, `10.2.0.${i}`, "wrong", email, i % 3 === 0)).status).toBe(401);
+    }
+    // Now each client has three tries in five minutes, those who guessed and the person.
+    for (let i = 0; i < 3; i++) expect((await signIn(app, "10.3.0.1", "wrong")).status).toBe(401);
+    const res = await signIn(app, "10.3.0.1", "right");
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("retry-after"))).toBe(300);
+    expect((await signIn(app, "10.4.0.1", "right")).status).toBe(200);
+    // Nobody else is held up.
+    expect((await signIn(app, "10.3.0.1", "right", "bo@example.test")).status).toBe(200);
+    t = 5 * 60_000;
+    expect((await signIn(app, "10.3.0.1", "right")).status).toBe(200);
+    t = 10 * 60_000;
+    for (let i = 0; i < 9; i++) expect((await signIn(app, "10.3.0.1", "right")).status).toBe(200);
+  });
+
+  it("takes small bodies only where nobody is signed in yet (D-223)", async () => {
+    const app = make429();
+    const send = (path: string, bytes: number) =>
+      app.request(`/api/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ x: "x".repeat(bytes) }),
+      });
+    for (const path of ["auth/sign-in/social", "invitations/x", "password-resets"]) {
+      const res = await send(path, 17 * 1024);
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({
+        error: "body_too_large",
+        message: "This is too large: Karta takes at most 16 KB here. Send less at once.",
+      });
+    }
+    expect((await send("auth/sign-in/social", 15 * 1024)).status).toBe(200);
   });
 
   it("limits nothing without the limits (tests and integration suites)", async () => {

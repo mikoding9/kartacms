@@ -42,7 +42,7 @@ export const authDocs: RouteDoc[] = [
     tag: "Authentication",
     summary: "Sign in",
     description:
-      'Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{"error": "rate_limited", "message": …}`.',
+      'Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. After 30 wrong passwords for one email address within 10 minutes, from anywhere, each client has 3 tries in 5 minutes for it (D-223). Over a limit the answer is `429` with `Retry-After` and the usual error body, `{"error": "rate_limited", "message": …}`.',
     auth: "public",
     stability: "stable",
     body: SignInBody,
@@ -91,7 +91,14 @@ export const authDocs: RouteDoc[] = [
         schema: z.object({ url: z.url(), redirect: z.boolean() }).catchall(z.unknown()),
       },
     },
-    errors: [{ status: 404, code: "PROVIDER_NOT_FOUND", when: "Single sign-on is off." }],
+    errors: [
+      {
+        status: 400,
+        code: "ID_TOKEN_NOT_SUPPORTED",
+        when: "`idToken` was sent. A sign-in always goes through the provider's page.",
+      },
+      { status: 404, code: "PROVIDER_NOT_FOUND", when: "Single sign-on is off." },
+    ],
     errorBody: AuthError,
   },
   {

@@ -71,6 +71,19 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+From our own review before 1.0 (D-223). Nothing to set.
+
+- **Invite and reset links that don't work are refused before any slow work,** and each client has 10 tries a minute. Before, requests with a made-up link could slow the server down.
+- **Routes of the sign-in library that Karta doesn't use are closed.** Through one, a person's name could be of any length. Names have at most 100 characters in the database now, and migration 0063 shortens longer ones.
+- **Changing your password also revokes your API keys that can write,** as a reset link does, and always ends your other sessions. Give your scripts new keys afterwards.
+- A sign-in with the old password at the very moment a new one is set leaves no session.
+- Single sign-on takes no ID token without the way through the provider's page.
+- The audit log shows when someone set a password through a link or changed it.
+- Limits count an IPv6 network (/64) as one client. After many wrong passwords for one person, each client has fewer tries for them; nobody is locked out.
+- Requests to sign in, to open a link or for a forgotten password can be at most 16 KB.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.
