@@ -105,7 +105,7 @@ export function mapDraftRoutes(deps: MapDraftRouteDeps): Hono<AuthEnv> {
     const snapshot = await deps.catalog?.current();
     const saved = snapshot?.mapsById.get(draft.mapId);
     if (!snapshot || !saved) throw notReady();
-    const map = draft.doc ? drawnDraft(draft.doc as MapDraftDoc, saved, snapshot) : saved;
+    const map = draft.doc ? drawnDraft(draft.doc, saved, snapshot) : saved;
     return { draft, map, saved, snapshot, who: readerOf(user) };
   }
 
@@ -174,6 +174,8 @@ export function mapDraftRoutes(deps: MapDraftRouteDeps): Hono<AuthEnv> {
         closed,
         /** On the map, but not for this reader. */
         hidden: map.layers.length - layers.length,
+        /** An earlier version of the map, not a draft (D-217). */
+        ...(draft.kept ? { kept: draft.kept } : {}),
       },
     };
     c.header("Cache-Control", "no-store");
@@ -347,7 +349,12 @@ const notEditable: ErrorDoc = {
 const draftNotFound: ErrorDoc = {
   status: 404,
   code: "draft_not_found",
-  when: "No such draft, or the caller may not edit its map.",
+  when: "No such draft or version, or the caller may not edit its map.",
+};
+const unreadable: ErrorDoc = {
+  status: 422,
+  code: "version_unreadable",
+  when: "It is an earlier version (D-217) with a design that this Karta can't read.",
 };
 const invalidBody: ErrorDoc = { status: 400, code: "invalid_body", when: "The body is not valid." };
 
@@ -415,16 +422,16 @@ export const mapDraftDocs: RouteDoc[] = [
   {
     method: "get",
     path: "/map-drafts/:id/style.json",
-    params: { id: "The draft's id." },
+    params: { id: "The id of a draft or of an earlier version." },
     operationId: "getMapDraftStyle",
     tag: "Maps",
     summary: "Get the style of a draft",
     description:
-      "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`).",
+      "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`). The id may also be that of an earlier version (`GET /maps/{id}/versions`, D-217): `kept` then has its `name` and `createdAt`. A version has a style, block data and events, but no camera.",
     auth: "user",
     internal: true,
     responses: { 200: { description: "A MapLibre style.", schema: z.looseObject({}) } },
-    errors: [draftNotFound],
+    errors: [draftNotFound, unreadable],
   },
   {
     method: "get",
@@ -443,6 +450,7 @@ export const mapDraftDocs: RouteDoc[] = [
       { status: 400, code: "invalid_query", when: "`bbox` or `filters` is not of its form." },
       { status: 400, code: "invalid_filter", when: "A choice doesn't fit the draft's filters." },
       draftNotFound,
+      unreadable,
       { status: 404, code: "block_not_found", when: "No such block, or its layer can't be read." },
       { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
       { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
@@ -490,7 +498,7 @@ export const mapDraftDocs: RouteDoc[] = [
         contentType: "text/event-stream",
       },
     },
-    errors: [draftNotFound],
+    errors: [draftNotFound, unreadable],
   },
   {
     method: "post",

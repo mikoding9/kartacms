@@ -11,6 +11,9 @@ type Handler = (event: Record<string, unknown>) => void;
 
 const fake = vi.hoisted(() => ({ maps: [] as unknown[] }));
 
+const captureMap = vi.hoisted(() => vi.fn(async () => new Blob(["shot"])));
+vi.mock("../map/thumbnail.ts", () => ({ captureMap }));
+
 vi.mock("maplibre-gl", () => {
   class FakeMap {
     options: Record<string, unknown>;
@@ -34,6 +37,7 @@ vi.mock("maplibre-gl", () => {
     addSource = vi.fn((id: string, source: unknown) => {
       this.style.sources[id] = source;
     });
+    triggerRepaint = vi.fn();
     setMaxPitch = vi.fn();
     setProjection = vi.fn();
     setSky = vi.fn();
@@ -49,6 +53,13 @@ vi.mock("maplibre-gl", () => {
     }
     on(type: string, handler: Handler) {
       this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler]);
+      return this;
+    }
+    off(type: string, handler: Handler) {
+      this.handlers.set(
+        type,
+        (this.handlers.get(type) ?? []).filter((item) => item !== handler),
+      );
       return this;
     }
     fire(type: string, event: Record<string, unknown> = {}) {
@@ -89,6 +100,7 @@ interface FakeMapT {
   jumpTo: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
   addSource: ReturnType<typeof vi.fn>;
+  triggerRepaint: ReturnType<typeof vi.fn>;
   fire: (type: string, event?: Record<string, unknown>) => void;
 }
 
@@ -264,6 +276,89 @@ describe("MapCanvas", () => {
     });
     controllerRef.current?.fitExtent([0, 0, 10, 10]);
     expect(map.fitBounds).toHaveBeenCalledWith([0, 0, 10, 10], expect.any(Object));
+  });
+
+  describe("captureSettled", () => {
+    const parks = (loaded: boolean): OverlayLayerInput => ({
+      slug: "parks",
+      styleId: null,
+      visible: true,
+      opacity: 1,
+      filter: null,
+      styles: loaded ? styles("p", "fill") : null,
+    });
+    const URL = "/pub/maps/city/style.json?plain=true";
+
+    async function open(layers: OverlayLayerInput[]) {
+      captureMap.mockClear();
+      const controllerRef = { current: null as MapCanvasController | null };
+      const canvas = (next: OverlayLayerInput[], url = URL) => (
+        <MapCanvas styleUrl={url} title="City" layers={next} controllerRef={controllerRef} />
+      );
+      const { rerender } = render(canvas(layers));
+      const map = await createdMap();
+      loadSaved(map);
+      return {
+        map,
+        show: (next: OverlayLayerInput[], url?: string) => rerender(canvas(next, url)),
+        capture: (signal = new AbortController().signal) =>
+          (controllerRef.current as MapCanvasController).captureSettled(signal),
+      };
+    }
+    /** The overlay is on the map: a frame was asked for after it. */
+    const drawn = async (map: FakeMapT) => {
+      map.triggerRepaint.mockClear();
+      await waitFor(() => expect(map.triggerRepaint).toHaveBeenCalled());
+    };
+
+    it("waits for the styles and the overlay of the present layers, then for idle", async () => {
+      const { map, show, capture } = await open([parks(true)]);
+      await waitFor(() => expect(map.style.layers).toHaveLength(2));
+      // A restore: a layer's styles are still on their way while the old tiles are all there.
+      show([parks(false)]);
+      const shot = capture();
+      act(() => map.fire("idle"));
+      expect(captureMap).not.toHaveBeenCalled();
+      show([parks(true)]);
+      act(() => map.fire("idle"));
+      expect(captureMap).not.toHaveBeenCalled();
+      await drawn(map);
+      expect(captureMap).not.toHaveBeenCalled();
+      act(() => map.fire("idle"));
+      expect(await shot).toBeInstanceOf(Blob);
+      act(() => map.fire("idle"));
+      expect(captureMap).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for another basemap's style, and for the layers over it", async () => {
+      const { map, show, capture } = await open([parks(true)]);
+      await waitFor(() => expect(map.style.layers).toHaveLength(2));
+      show([parks(true)], `${URL}&basemap=none`);
+      const shot = capture();
+      // Longer than an overlay takes: the style has not come yet.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+      act(() => map.fire("idle"));
+      expect(captureMap).not.toHaveBeenCalled();
+      loadSaved(map);
+      act(() => map.fire("idle"));
+      expect(captureMap).not.toHaveBeenCalled();
+      await drawn(map);
+      act(() => map.fire("idle"));
+      await shot;
+      expect(captureMap).toHaveBeenCalledTimes(1);
+    });
+
+    it("takes none once it is called off", async () => {
+      const { map, capture } = await open([]);
+      const waiting = new AbortController();
+      const shot = capture(waiting.signal);
+      const refused = expect(shot).rejects.toThrow();
+      waiting.abort();
+      await refused;
+      await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+      act(() => map.fire("idle"));
+      expect(captureMap).not.toHaveBeenCalled();
+    });
   });
 
   it("says when the map cannot be found", async () => {

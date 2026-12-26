@@ -57,8 +57,9 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 | `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, listed (public: in the catalogue, D-208), taken_down (an admin made it private, D-208), visibility (public, private; private by default; a public map's layers are readable through it, D-071), opened_layer_ids (the layers a public map reads whole for everyone though they aren't public, D-170; empty while private), view (centre, zoom, bearing, pitch; empty: fit to the layers), groups (the titles of its layer groups, D-174), design (its page: panels and blocks, look, own CSS, saved views and limits, D-202 to D-204, D-206; null: as without one), revision (for whole-map saves, D-069) |
 | `map_layers` | map_id → maps, layer_id → layers (a layer at most once per map), style_id → styles (empty: the layer's default), position, visible, opacity (D-068), group_id (which of the map's groups it is in, D-174), filter (a rule for the rows this map shows, D-175), interaction (what a click and the pointer over a feature do, D-206; empty: a popup with the fields), style (the map's own style of it, instead of style_id, D-205), below (`names` or `buildings`: under those of the basemap) |
 | `map_teams` | map_id → maps, team_id → teams (once per map), grants (an admin made it, so only admins change the map), granted_layer_ids (the layers the team reads whole through the map (D-168); empty for an owner's share), created_by → users, created_at (D-133) |
-| `map_images` | name (`<uuid>.<png, jpg or webp>`, stored under `map-images/`), map_id → maps (null once it is deleted), who sent it and its size (for D-196), created_at. A picture that no saved design and no draft names is deleted after a day (D-203) |
+| `map_images` | name (`<uuid>.<png, jpg or webp>`, stored under `map-images/`), map_id → maps (null once it is deleted), who sent it and its size (for D-196), created_at. A picture that no saved design, no draft and no version names is deleted after a day (D-203) |
 | `map_drafts` | id (in the preview's address), map_id → maps, user_id → users (one per map and person), base_revision (the map's revision it started from), doc (the unsaved map; null when nothing is unsaved), version (a write names the one it follows), created_at, updated_at. Never in the catalog; deleted after 30 days without a change (D-207) |
+| `map_versions` | id (in the preview's address), map_id → maps, revision (the map's then), user_id → users (who saved it; empty for a change outside the editor, or once they are deleted), name (one with a name is kept), doc (the map without its slug, visibility, owner and shares), pictures (the names in its design), created_at. Never in the catalog; the newest 50 of a map and those of 30 days are kept, at most 500 without a name (D-217) |
 | `basemaps` | id, name, type (vector style, raster tiles), url, attribution, is_default |
 
 - A map is a first-class entity with an owner, like a project, and is what people share.
@@ -124,6 +125,8 @@ erDiagram
   maps ||--o{ map_images : "has on its page"
   maps ||--o{ map_drafts : "has unsaved changes in"
   users ||--o{ map_drafts : "is changing maps in"
+  maps ||--o{ map_versions : "was before"
+  users ||--o{ map_versions : "saved"
   teams ||--o{ uploads : "owns"
   layers ||--o{ permissions : "is protected by"
   users ||--o{ api_keys : "owns"

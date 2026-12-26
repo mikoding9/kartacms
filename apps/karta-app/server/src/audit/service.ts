@@ -86,6 +86,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TITLES = {
   layer: { table: schema.layers, id: schema.layers.id, title: schema.layers.title },
   map: { table: schema.maps, id: schema.maps.id, title: schema.maps.title },
+  map_version: {
+    table: schema.mapVersions,
+    id: schema.mapVersions.id,
+    title: schema.mapVersions.name,
+  },
   style: { table: schema.styles, id: schema.styles.id, title: schema.styles.name },
   user: { table: schema.users, id: schema.users.id, title: schema.users.email },
   team: { table: schema.teams, id: schema.teams.id, title: schema.teams.name },

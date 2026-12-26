@@ -23,6 +23,7 @@ const canvas = vi.hoisted(() => ({
   props: null as null | { styleUrl: string; layers: OverlayLayerInput[] },
   fitExtent: (() => {}) as (extent: number[]) => void,
   capture: undefined as undefined | (() => Promise<Blob>),
+  settled: undefined as undefined | ((signal: AbortSignal) => Promise<Blob>),
 }));
 vi.mock("./MapCanvas.tsx", () => ({
   MapCanvas: (props: {
@@ -36,6 +37,7 @@ vi.mock("./MapCanvas.tsx", () => ({
         getView: () => ({ center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 }),
         fitExtent: canvas.fitExtent,
         ...(canvas.capture ? { captureThumbnail: canvas.capture } : {}),
+        ...(canvas.settled ? { captureSettled: canvas.settled } : {}),
       };
     }
     return <div data-testid="canvas">{props.styleUrl}</div>;
@@ -152,6 +154,7 @@ beforeEach(() => {
   user.canAdminister = true;
   canvas.props = null;
   canvas.capture = undefined;
+  canvas.settled = undefined;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -192,7 +195,7 @@ async function ready() {
 }
 
 /** The drawer opens unless it is open already. */
-async function openDrawer(name: "Layers" | "Basemap" | "Layout" | "View" | "Details") {
+async function openDrawer(name: "Layers" | "Basemap" | "Layout" | "View" | "Details" | "History") {
   const button = await screen.findByRole("button", { name });
   if (button.getAttribute("aria-expanded") !== "true") await userEvent.click(button);
 }
@@ -861,6 +864,181 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(heading()).toHaveTextContent("Left here");
     expect(saveButton()).toBeEnabled();
+  });
+
+  describe("History (D-217)", () => {
+    const createdAt = "2026-12-03T10:00:00Z";
+    const VERSIONS = {
+      versions: [
+        { id: "v1", name: "Launch", createdAt, by: { id: "u1", name: "A" }, current: false },
+      ],
+      next: null,
+    };
+    const NOTHING = { layers: 0, styles: 0, basemap: false };
+    const heading = () => screen.getByRole("heading", { level: 1 });
+    /** The map as the version has it. */
+    const earlier = (more: Partial<KartaMap> = {}) =>
+      makeMap({ revision: 4, title: "Old town", layers: [mapLayer(roads)], ...more });
+    const restoreRoutes = (map = earlier(), leftOut = NOTHING): StubRoutes => ({
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/maps/m1/versions": { body: VERSIONS },
+      "POST /api/maps/m1/versions/v1/restore": { body: { map, leftOut } },
+    });
+    async function restore() {
+      await openDrawer("History");
+      await userEvent.click(await screen.findByRole("button", { name: "Restore “Launch”" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "Restore this version?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+
+    it("restores a version over unsaved changes, and Undo brings them back", async () => {
+      const { calls } = renderEditor(restoreRoutes());
+      await ready();
+      await fromMenu("Roads", "Remove from map");
+      await restore();
+      await findToast("Restored “Launch”.");
+      expect(calls.find((call) => call.method === "POST")?.body).toEqual({ revision: 3 });
+      expect(heading()).toHaveTextContent("Old town");
+      expect(overlaySlugs()).toEqual(["roads"]);
+      expect(saveButton()).toBeDisabled();
+      // The list is asked for again: the restore made a version.
+      await waitFor(() =>
+        expect(calls.filter((c) => c.path === "/api/maps/m1/versions")).toHaveLength(2),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(heading()).toHaveTextContent("City");
+      expect(overlaySlugs()).toEqual(["parks"]);
+      expect(saveButton()).toBeEnabled();
+    });
+
+    it("says what was left out", async () => {
+      renderEditor(restoreRoutes(earlier(), { layers: 1, styles: 0, basemap: true }));
+      await ready();
+      await restore();
+      await findToast("Restored “Launch”, but not all of it");
+      await findToast(/^1 layer was left out/);
+      await findToast(/the default basemap/);
+    });
+
+    it("offers to reload when someone saved the map meanwhile", async () => {
+      renderEditor({
+        ...restoreRoutes(),
+        "POST /api/maps/m1/versions/v1/restore": {
+          status: 409,
+          body: { error: "map_changed", message: "x" },
+        },
+      });
+      await ready();
+      await restore();
+      const name = "Someone else saved this map";
+      const dialog = await screen.findByRole("alertdialog", { name });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+      await waitFor(() => expect(heading()).toHaveTextContent("City"));
+    });
+
+    it("sends the layers that visitors may see, and is no conflict", async () => {
+      const { calls } = renderEditor(
+        {
+          ...restoreRoutes(),
+          "POST /api/maps/m1/versions/v1/restore": ({ body }) =>
+            (body as { openLayers?: string[] }).openLayers
+              ? { body: { map: earlier({ visibility: "public" }), leftOut: NOTHING } }
+              : {
+                  status: 409,
+                  body: {
+                    error: "layers_would_open",
+                    message: "x",
+                    layers: [{ id: "l-roads", title: "Roads" }],
+                  },
+                },
+        },
+        makeMap({ visibility: "public" }),
+      );
+      await ready();
+      await openDrawer("History");
+      await userEvent.click(await screen.findByRole("button", { name: "Restore “Launch”" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "Restore this version?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+      await userEvent.click(
+        await within(dialog).findByRole("button", { name: "Restore and show them" }),
+      );
+      await findToast("Restored “Launch”.");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
+        { revision: 3 },
+        { revision: 3, openLayers: ["l-roads"] },
+      ]);
+    });
+
+    it("asks for the basemap by name once another was restored, also after Undo", async () => {
+      renderEditor(restoreRoutes(earlier({ basemapId: "bm-dark" })));
+      await ready();
+      await restore();
+      await waitFor(() => expect(canvas.props?.styleUrl).toMatch(/&basemap=bm-dark$/));
+      await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(canvas.props?.styleUrl).toMatch(/&basemap=bm-liberty$/);
+    });
+
+    it("uploads a new picture once the canvas shows the saved map, and none of changes", async () => {
+      const image = new Blob(["webp"], { type: "image/webp" });
+      const waits: { signal: AbortSignal; done: (image: Blob) => void }[] = [];
+      canvas.settled = (signal) => new Promise((done) => waits.push({ signal, done }));
+      const { calls } = renderEditor({
+        ...restoreRoutes(),
+        "PUT /api/maps/m1/thumbnail": { body: { thumbnailUrl: null } },
+      });
+      const uploads = () => calls.filter((call) => call.path.endsWith("/thumbnail"));
+      await ready();
+      expect(waits).toHaveLength(0);
+      await restore();
+      await waitFor(() => expect(waits.length).toBeGreaterThan(0));
+      const first = waits.at(-1);
+      expect(first?.signal.aborted).toBe(false);
+      await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(first?.signal.aborted).toBe(true);
+      first?.done(image);
+      const count = waits.length;
+      await userEvent.click(screen.getByRole("button", { name: "Redo" }));
+      await waitFor(() => expect(waits.length).toBeGreaterThan(count));
+      expect(uploads()).toHaveLength(0);
+      waits.at(-1)?.done(image);
+      await waitFor(() => expect(uploads()).toHaveLength(1));
+      expect(uploads()[0]?.body).toBe(image);
+    });
+
+    it("sends no picture of the map as it was before the restore", async () => {
+      let taken: (image: Blob) => void = () => {};
+      canvas.capture = () =>
+        new Promise((resolve) => {
+          taken = resolve;
+        });
+      const { calls } = renderEditor({
+        ...restoreRoutes(earlier({ revision: 5 })),
+        "PUT /api/maps/m1": { body: { map: makeMap({ revision: 4, title: "City!" }) } },
+      });
+      await ready();
+      await openDrawer("Details");
+      await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "!");
+      await userEvent.click(saveButton());
+      await findToast("Saved.");
+      await restore();
+      taken(new Blob(["old"], { type: "image/webp" }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(calls.some((call) => call.path.endsWith("/thumbnail"))).toBe(false);
+    });
+
+    it("isn't there for a map one may only look at", async () => {
+      user.canAdminister = false;
+      renderEditor(
+        {},
+        makeMap({ visibility: "public", owner: { id: "u9", name: "Ada" }, canEdit: false }),
+      );
+      await screen.findByRole("button", { name: "Details" });
+      expect(screen.queryByRole("button", { name: "History" })).not.toBeInTheDocument();
+      await userEvent.keyboard("8");
+      expect(screen.queryByRole("region", { name: "History" })).not.toBeInTheDocument();
+    });
   });
 
   it("opens the preview in a new tab", async () => {

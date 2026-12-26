@@ -1011,6 +1011,36 @@ export interface KartaMap {
   updatedAt: string;
 }
 
+/** An earlier version of a map (D-217): GET /api/maps/:id/versions. */
+export interface MapVersion {
+  id: string;
+  name: string | null;
+  createdAt: string;
+  /** Null: changed outside the editor, or by someone since deleted. */
+  by: { id: string; name: string } | null;
+  /** The newest version, while the map is still as it says. */
+  current: boolean;
+}
+
+export interface MapVersionsPage {
+  versions: MapVersion[];
+  /** The cursor of the next page; null on the last. */
+  next: string | null;
+}
+
+/** What a restore could not bring back: how many layers and styles, and whether the basemap. */
+export interface MapVersionLeftOut {
+  layers: number;
+  styles: number;
+  basemap: boolean;
+}
+
+/** POST /api/maps/:id/versions/:versionId/restore. */
+export interface MapRestoreResult {
+  map: KartaMap;
+  leftOut: MapVersionLeftOut;
+}
+
 /** A team a map is shared with (D-133). */
 export interface MapTeamRef {
   id: string;

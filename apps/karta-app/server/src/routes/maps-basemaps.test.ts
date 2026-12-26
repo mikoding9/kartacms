@@ -36,6 +36,7 @@ function make(over: { get?: object } = {}) {
     replace: record("replace", { id: "m", teams: [] }) as unknown as MapService["replace"],
     update: record("update", { id: "m", teams: [] }) as unknown as MapService["update"],
     duplicate: record("duplicate", { id: "m2", teams: [] }) as unknown as MapService["duplicate"],
+    restore: record("restore", {}) as unknown as MapService["restore"],
     remove: record("remove", undefined),
     usingLayer: record("usingLayer", {
       maps: [{ id: "m", slug: "m", title: "M", blocksDelete: false, opensLayer: false }],

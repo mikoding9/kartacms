@@ -43,6 +43,7 @@ import { DRAFTS_CHANNEL, DraftEvents } from "./maps/draft-events.js";
 import { createMapDraftService } from "./maps/drafts.js";
 import { createMapImageService } from "./maps/images.js";
 import { createMapService } from "./maps/service.js";
+import { createMapVersionService } from "./maps/versions.js";
 import { createMetrics } from "./metrics/metrics.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
@@ -210,6 +211,7 @@ async function main(): Promise<void> {
   const catalogue = createCatalogueService(db);
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapDrafts = createMapDraftService(db, maps);
+  const mapVersions = createMapVersionService(db, maps);
   const mapImages = createMapImageService(db, storage, maps, { userStorageMaxBytes });
   const teams = createTeamService(db);
   // Remote basemap styles, fetched through the outbound guard (rule 13).
@@ -284,6 +286,7 @@ async function main(): Promise<void> {
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
       mapDrafts,
+      mapVersions,
       totals,
       draftEvents,
       // As /pub builds them for visitors.
@@ -488,7 +491,8 @@ async function main(): Promise<void> {
         tasks: {
           ...uploadCleanup(uploads),
           "old map drafts": () => mapDrafts.deleteOld(),
-          // After them: a draft may be what still names one.
+          "old map versions": () => mapVersions.deleteOld(),
+          // After them: a draft or a version may be what still names one.
           "unused map pictures": () => mapImages.deleteUnused(),
         },
         log,

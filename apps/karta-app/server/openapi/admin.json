@@ -15901,7 +15901,7 @@
             }
           },
           "404": {
-            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.",
+            "description": "`draft_not_found`: No such draft or version, or the caller may not edit its map.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16027,7 +16027,7 @@
             }
           },
           "404": {
-            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.\n\n`block_not_found`: No such block, or its layer can't be read.",
+            "description": "`draft_not_found`: No such draft or version, or the caller may not edit its map.\n\n`block_not_found`: No such block, or its layer can't be read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16037,7 +16037,7 @@
             }
           },
           "422": {
-            "description": "`block_not_usable`: The field is gone or of another type.",
+            "description": "`version_unreadable`: It is an earlier version (D-217) with a design that this Karta can't read.\n\n`block_not_usable`: The field is gone or of another type.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16127,7 +16127,17 @@
             }
           },
           "404": {
-            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.",
+            "description": "`draft_not_found`: No such draft or version, or the caller may not edit its map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`version_unreadable`: It is an earlier version (D-217) with a design that this Karta can't read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16161,14 +16171,14 @@
           "Maps"
         ],
         "summary": "Get the style of a draft",
-        "description": "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "description": "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`). The id may also be that of an earlier version (`GET /maps/{id}/versions`, D-217): `kept` then has its `name` and `createdAt`. A version has a style, block data and events, but no camera.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "The draft's id.",
+            "description": "The id of a draft or of an earlier version.",
             "schema": {
               "type": "string"
             }
@@ -16208,7 +16218,17 @@
             }
           },
           "404": {
-            "description": "`draft_not_found`: No such draft, or the caller may not edit its map.",
+            "description": "`draft_not_found`: No such draft or version, or the caller may not edit its map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`version_unreadable`: It is an earlier version (D-217) with a design that this Karta can't read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30706,6 +30726,462 @@
         ]
       }
     },
+    "/maps/{id}/versions": {
+      "get": {
+        "operationId": "listMapVersions",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "List a map's earlier versions",
+        "description": "What the map was after each save (D-217), 50 at a time, newest first. For whoever may edit the map; not for API keys. A change made outside the editor is kept with the next save. Versions without a name go after 30 days, but for the map's newest 50, and there are at most 500 of them.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "`next` of the page before.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MapVersion"
+                      }
+                    },
+                    "next": {
+                      "description": "Null on the last page.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "versions",
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_cursor`: `cursor` is not one of this list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/maps/{id}/versions/{versionId}": {
+      "patch": {
+        "operationId": "renameMapVersion",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Name a version of a map",
+        "description": "A version with a name is kept until the map is deleted (D-217).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "description": "The version's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "A version with a name is never deleted by age; null takes the name away."
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "$ref": "#/components/schemas/MapVersion"
+                    }
+                  },
+                  "required": [
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/maps/{id}/versions/{versionId}/restore": {
+      "post": {
+        "operationId": "restoreMapVersion",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Save a map as an earlier version has it",
+        "description": "A save like `PUT /maps/{id}`, with the content of the version (D-217): it bumps the revision and becomes the newest version. The slug, visibility, listing, owner, shares and map keys stay as they are, and the thumbnail is taken away until the next one is sent.\n\nIt opens nothing that a save couldn't. On a public map, or one with a map key, a layer comes back only if it is public, open there already, or one that both the caller and the map's owner may make public. On any other map, if it is on the map now or both may read it. Shares grant no more than before.\n\nIf a private layer would then be read by others who don't read it through the map now, being public or having a map key, nothing changes and the answer is 409 `layers_would_open` with those `layers`. Send their ids in `openLayers` to go ahead. Every layer that would open must be in it, so one that came up since is asked about again.\n\nWhat is gone is replaced: a style by the layer's default one, the basemap by the instance's. A filter that no longer fits stays, and the map shows nothing of its layer (`filterProblem`).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "description": "The version's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The map's `revision` as the caller last saw it, as for a save."
+                  },
+                  "openLayers": {
+                    "description": "The private layers that the caller agrees to open to others, as `layers_would_open` named them. One that wouldn't open is ignored.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The map as it is now, and what of the version didn't come back.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "map": {
+                      "$ref": "#/components/schemas/Map"
+                    },
+                    "leftOut": {
+                      "type": "object",
+                      "properties": {
+                        "layers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Layers that are deleted or that the map may not have; not which."
+                        },
+                        "styles": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Layers that have their default style, as theirs is gone or doesn't fit."
+                        },
+                        "basemap": {
+                          "type": "boolean",
+                          "description": "The basemap is gone."
+                        }
+                      },
+                      "required": [
+                        "layers",
+                        "styles",
+                        "basemap"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "map",
+                    "leftOut"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.\n\n`admin_required`: The right to change the map went away at that moment.\n\n`make_public_required`: The map is public, and its owner may no longer make public a layer it opens (D-170).\n\n`row_rule_admin_only`: The map is public, and a team has a row rule on a layer it opens (D-170).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`map_changed`: Someone saved the map since `revision`; reload it.\n\n`layers_would_open`: Others would read the private `layers` (`id`, `title`) through the map, which don't now, and `openLayers` doesn't name them all.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`version_unreadable`: The version's design is of a form that this Karta can't read. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/maps/{id}/visibility": {
       "post": {
         "operationId": "setMapVisibility",
@@ -44774,6 +45250,62 @@
           "styleName"
         ],
         "description": "One layer of a map, with its style, visibility and opacity."
+      },
+      "MapVersion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Also opens its preview, as a draft's id does."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who saved it; null for a change outside the editor, such as a renamed field or a deleted layer, or once that person is deleted."
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The newest version, while the map is still as it says."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "by",
+          "current"
+        ],
+        "description": "What a map was after a save (D-217)."
       },
       "MapView": {
         "type": "object",

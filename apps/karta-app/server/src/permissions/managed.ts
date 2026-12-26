@@ -152,6 +152,25 @@ export const mapPublishableSql = (
 ): SQL<boolean> =>
   sql<boolean>`(${mapManagedSql(mapId, userId, scope)} and not ${mapHasRowRuleSql(mapId, scope)})`;
 
+/** Whether the person is an active admin, read now. */
+const isActiveAdmin = (userId: string): SQL => sql`exists (
+  select 1 from ${schema.users} au where au.id = ${userId}::uuid and au.status = 'active'
+    and au.role::text = any(${sql.param(rolesWith("administer"))}::text[]))`;
+
+/** `readsLayerSql` for anyone, an admin too. */
+export const mayReadLayerSql = (layerId: SQL | PgColumn, userId: string): SQL<boolean> =>
+  sql<boolean>`(${isActiveAdmin(userId)} or ${readsLayerSql(layerId, userId)})`;
+
+/**
+ * Whether the person could open this one layer, which isn't public, to everyone
+ * (D-170): `mapPublishableSql` for a single layer, and for admins too.
+ */
+export const mayOpenLayerSql = (layerId: SQL | PgColumn, userId: string): SQL<boolean> =>
+  sql<boolean>`(${isActiveAdmin(userId)} or (${isPublisher(userId)}
+    and ${throughTeam(layerId, userId, true)}
+    and not exists (select 1 from ${schema.permissions} orp
+      where orp.layer_id = ${outer(layerId)} and orp.row_filter is not null)))`;
+
 /** The codes of manage.ts for a layer, said of a map. */
 export const mapNotManaged = () =>
   new ApiError(

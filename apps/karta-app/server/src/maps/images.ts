@@ -3,8 +3,8 @@
  * design, and shown to whoever may read the map. Checked as the catalogue's are
  * (D-199); each has a name of its own that is never used again (rule 7).
  *
- * A row is written before its object, so that no object is unknown. What no design
- * and no draft names for a day is deleted, by karta-app's own clean-up: the worker
+ * A row is written before its object, so that no object is unknown. What no design,
+ * no draft and no version (D-217) names for a day is deleted, by karta-app's own clean-up: the worker
  * needs no rights to designs and drafts.
  */
 import { randomUUID } from "node:crypto";
@@ -18,7 +18,8 @@ import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import type { Storage } from "../storage/types.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
-import { type MapActor, type MapService, mayWorkOn } from "./service.js";
+import { pictureNamesSql } from "./keep-version.js";
+import { type MapActor, type MapService, mapToWorkOn, mayWorkOn } from "./service.js";
 
 export const MAX_MAP_IMAGE_BYTES = 2 * 1024 * 1024;
 /** Sent to one map and not cleaned up yet: more than a design may use, for trying things out. */
@@ -43,7 +44,7 @@ export interface MapImageService {
     bytes: Uint8Array,
     actor: MapActor,
   ): Promise<string>;
-  /** One that was sent to the map, or that its design or a draft of it names. */
+  /** One that was sent to the map, or that its design, a draft or a version of it names. */
   ofMap(mapId: string, name: string, actor: MapActor): Promise<CatalogueImage>;
   /** Deletes those that nothing has named for a day. */
   deleteUnused(): Promise<number>;
@@ -61,14 +62,29 @@ export async function openMapImage(
   return object && { body: object.body, type, length: object.contentLength };
 }
 
-/** The names in every design and draft. */
+/** The names in every design, draft and version. */
 const NAMED = sql`
-  select (regexp_matches(doc, '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(?:png|jpg|webp)', 'g'))[1]
+  select ${pictureNamesSql(sql`doc`)}
   from (
-    select design::text as doc from ${schema.maps} where design is not null
+    select design as doc from ${schema.maps} where design is not null
     union all
-    select (doc -> 'design')::text from ${schema.mapDrafts} where doc is not null
-  ) docs`;
+    select doc -> 'design' from ${schema.mapDrafts} where doc is not null
+  ) docs
+  union all
+  select unnest(pictures) from ${schema.mapVersions}`;
+
+/**
+ * The pictures in a map's places: all that were sent to it, but for those that only
+ * its versions name. Nobody could make room among them.
+ */
+const placesTaken = (mapId: string) => sql<{ count: number }>`
+  select count(*)::int as count from ${schema.mapImages} i
+  where i.map_id = ${mapId}::uuid and (
+    not exists (select 1 from ${schema.mapVersions} v where v.map_id = i.map_id and i.name = any(v.pictures))
+    or exists (select 1 from ${schema.maps} m
+      where m.id = i.map_id and position(i.name in m.design::text) > 0)
+    or exists (select 1 from ${schema.mapDrafts} d
+      where d.map_id = i.map_id and position(i.name in (d.doc -> 'design')::text) > 0))`;
 
 export function createMapImageService(
   db: Db,
@@ -87,9 +103,7 @@ export function createMapImageService(
           "Send a PNG, JPEG or WebP image as the body, with the matching Content-Type.",
         );
       }
-      if (!mayWorkOn(await maps.get(mapId, actor), actor)) {
-        throw new ApiError(403, "map_not_editable", "You can't change this map.");
-      }
+      await mapToWorkOn(maps, mapId, actor);
       const name = `${randomUUID()}.${IMAGE_EXTENSIONS[type]}`;
       await transact(db, async (tx) => {
         // Locked, so that two at once can't both take the last place.
@@ -102,8 +116,8 @@ export function createMapImageService(
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`karta.map_images:${mapId}`}::text, 0))`,
         );
-        const count = await tx.$count(schema.mapImages, eq(schema.mapImages.mapId, mapId));
-        if (count >= MOST_IMAGES) {
+        const { rows } = await tx.execute<{ count: number }>(placesTaken(mapId));
+        if ((rows[0]?.count ?? 0) >= MOST_IMAGES) {
           throw new ApiError(
             409,
             "too_many_images",
@@ -132,7 +146,9 @@ export function createMapImageService(
         ? sql`or exists (select 1 from ${schema.mapDrafts} d
             where d.map_id = ${map.id}::uuid and position(${name} in (d.doc -> 'design')::text) > 0)
           or exists (select 1 from ${schema.mapImages} i
-            where i.map_id = ${map.id}::uuid and i.name = ${name})`
+            where i.map_id = ${map.id}::uuid and i.name = ${name})
+          or exists (select 1 from ${schema.mapVersions} v
+            where v.map_id = ${map.id}::uuid and ${name} = any(v.pictures))`
         : sql``;
       const { rows } = await db.execute<{ named: boolean }>(sql`
         select exists (select 1 from ${schema.maps} m

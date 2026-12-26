@@ -13,6 +13,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LuGlobe,
+  LuHistory,
   LuInfo,
   LuLayers,
   LuMonitor,
@@ -28,7 +29,16 @@ import {
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Basemap, KartaMap, Layer, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
+import type {
+  Basemap,
+  KartaMap,
+  Layer,
+  MapLayerInput,
+  MapRestoreResult,
+  MapVersion,
+  Style,
+  StyleLayer,
+} from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { fieldViews } from "../fields/layerFields.ts";
@@ -52,6 +62,7 @@ import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   basemapParam,
+  basemapValue,
   draftFromMap,
   type Extent,
   type MapDraft,
@@ -79,6 +90,7 @@ import {
 } from "./editor/design.ts";
 import { type DrawerDef, EditorDrawer, EditorRail, GLASS } from "./editor/EditorDrawer.tsx";
 import { EditorPage } from "./editor/EditorPage.tsx";
+import { HistoryDrawer } from "./editor/HistoryDrawer.tsx";
 import { InteractionDrawer } from "./editor/InteractionDrawer.tsx";
 import { LayerStyles } from "./editor/LayerStyles.tsx";
 import { LayoutDrawer } from "./editor/LayoutDrawer.tsx";
@@ -90,6 +102,7 @@ import { useDraftPage } from "./editor/useDraftPage.tsx";
 import { useServerDraft } from "./editor/useServerDraft.ts";
 import { useSharedCamera } from "./editor/useSharedCamera.ts";
 import { ViewSettings } from "./editor/ViewSettings.tsx";
+import { leftOutLines, versionLabel, versionUrl } from "./editor/versions.ts";
 import { layersOf, updateLayer } from "./items.ts";
 import { drawnFilter } from "./layerFilter.ts";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
@@ -151,7 +164,8 @@ const NO_ERRORS: Record<string, string> = {};
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
 
-type DrawerId = "layers" | "basemap" | "layout" | "look" | "interaction" | "view" | "details";
+type DrawerId =
+  "layers" | "basemap" | "layout" | "look" | "interaction" | "view" | "details" | "history";
 
 const FULL = { dateStyle: "medium", timeStyle: "short" } as const;
 
@@ -412,7 +426,13 @@ function MapEditor({
       : NO_ERRORS;
   }, [draftLayers, refused]);
 
-  const styleUrl = mapStyleUrl(saved.slug, basemapParam(draft, baseline, defaultBasemap?.id));
+  // Once another basemap was saved, the server no longer gives the first one by itself.
+  const basemapSaved = useRef(false);
+  if (basemapValue(saved) !== basemapValue(baseline)) basemapSaved.current = true;
+  const styleUrl = mapStyleUrl(
+    saved.slug,
+    basemapParam(draft, basemapSaved.current ? null : baseline, defaultBasemap?.id),
+  );
   const controllerRef = useRef<MapCanvasController | null>(null);
 
   /** The thumbnail taken at the last save, shown until the page is left (an object URL). */
@@ -426,18 +446,57 @@ function MapEditor({
   const thumbnail =
     localThumbnail ?? (saved.visibility === "public" ? (saved.thumbnailUrl ?? null) : null);
 
-  /** Uploads the picture taken at Save. Any failure only warns: the map is saved already. */
-  async function saveThumbnail(mapId: string, shot: Promise<Blob>) {
+  /** What changes the map's picture on the server, one at a time and in order. */
+  const pictureQueue = useRef<Promise<unknown>>(Promise.resolve());
+  function inOrder<T>(work: () => Promise<T>): Promise<T> {
+    const run = pictureQueue.current.then(work);
+    pictureQueue.current = run.catch(() => {});
+    return run;
+  }
+  /** The saved revision as soon as the server answers: a picture of another one isn't sent. */
+  const savedRevision = useRef(initial.revision);
+  /** A restore took the map's picture away: a new one is taken once the canvas shows it. */
+  const [needsPicture, setNeedsPicture] = useState(false);
+
+  /** Uploads a picture of the map as saved. Any failure only warns: the map is saved already. */
+  async function saveThumbnail(mapId: string, shot: Promise<Blob>, revision: number) {
     try {
       const image = await shot;
-      const thumbnailUrl = await uploadThumbnail({ kind: "map", id: mapId }, image);
-      setSaved((current) => (current.id === mapId ? { ...current, thumbnailUrl } : current));
-      void globalMutate("/api/maps");
-      setLocalThumbnail(previewUrl(image));
+      await inOrder(async () => {
+        if (revision !== savedRevision.current) return;
+        setNeedsPicture(false);
+        const thumbnailUrl = await uploadThumbnail({ kind: "map", id: mapId }, image);
+        setSaved((current) => (current.id === mapId ? { ...current, thumbnailUrl } : current));
+        void globalMutate("/api/maps");
+        setLocalThumbnail(previewUrl(image));
+      });
     } catch (error) {
       console.warn("The map's thumbnail was not saved.", error);
     }
   }
+  const saveThumbnailRef = useRef(saveThumbnail);
+  saveThumbnailRef.current = saveThumbnail;
+
+  // Only of what is saved: while the canvas shows other changes it waits for a save or an undo.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each draft is drawn anew, and `canvasMap` says when the canvas can be asked.
+  useEffect(() => {
+    if (!needsPicture || dirty) return;
+    const capture = controllerRef.current?.captureSettled;
+    if (typeof capture !== "function") return;
+    const waiting = new AbortController();
+    capture(waiting.signal).then(
+      (image) => {
+        if (waiting.signal.aborted) return;
+        void saveThumbnailRef.current(initial.id, Promise.resolve(image), saved.revision);
+      },
+      (error) => {
+        if (waiting.signal.aborted) return;
+        setNeedsPicture(false);
+        console.warn("The map's thumbnail could not be taken.", error);
+      },
+    );
+    return () => waiting.abort();
+  }, [needsPicture, dirty, draft, canvasMap, initial.id, saved.revision]);
 
   const update = (change: Partial<MapDraft>) => {
     if (change.slug !== undefined) setSlugTaken(null);
@@ -530,13 +589,14 @@ function MapEditor({
         method: "PUT",
         body: { ...saveBody(draft, saved.revision), ...(grantLayers ? { grantLayers: true } : {}) },
       });
+      savedRevision.current = result.map.revision;
       setGrants(null);
       setSaved(result.map);
       history.replace(draftFromMap(result.map));
       onSaved(result.map);
       void globalMutate("/api/maps");
       toast.success("Saved.");
-      if (shot) void saveThumbnail(result.map.id, shot);
+      if (shot) void saveThumbnail(result.map.id, shot, result.map.revision);
     } catch (error) {
       const asked = teamGrants(error);
       setGrants(asked);
@@ -558,6 +618,44 @@ function MapEditor({
       } else toast.error(mapMessage(error), "The map could not be saved");
     } finally {
       setSaving(false);
+    }
+  }
+
+  /** Saves the map as an earlier version has it (D-217). Rejects with what the dialog should say. */
+  async function restore(version: MapVersion, openLayers?: string[]) {
+    let result: MapRestoreResult;
+    try {
+      // In the pictures' order: one of the map as it was must not reach the server after this.
+      result = await inOrder(async () => {
+        const answer = await api<MapRestoreResult>(`${versionUrl(saved.id, version.id)}/restore`, {
+          method: "POST",
+          body: { revision: saved.revision, ...(openLayers && { openLayers }) },
+        });
+        savedRevision.current = answer.map.revision;
+        return answer;
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === "map_changed")) throw error;
+      setConflict("changed");
+      return;
+    }
+    const { map, leftOut } = result;
+    setSaved(map);
+    // A step of its own, as Discard: Undo goes back to what the editor had.
+    history.change(() => draftFromMap(map));
+    setSlugTaken(null);
+    setRefused(null);
+    setLocalThumbnail(null);
+    setNeedsPicture(true);
+    onSaved(map);
+    void globalMutate("/api/maps");
+    const left = leftOutLines(leftOut);
+    if (left.length === 0) toast.success(`Restored ${versionLabel(version)}.`);
+    else {
+      toast.warning(
+        left.map((line) => <p key={line}>{line}</p>),
+        `Restored ${versionLabel(version)}, but not all of it`,
+      );
     }
   }
 
@@ -591,6 +689,7 @@ function MapEditor({
       icon: LuInfo,
       problem: Boolean(errors.title || errors.slug || errors.description || slugTaken),
     },
+    ...(readOnly ? [] : [{ id: "history" as const, label: "History", icon: LuHistory }]),
   ];
   /** The visitor's page shows while it is worked on, or when asked for. */
   const [pageOpen, setPageOpen] = useState(false);
@@ -1011,6 +1110,16 @@ function MapEditor({
                 thumbnail={thumbnail}
                 readOnly={readOnly}
                 onChange={update}
+              />
+            )}
+            {drawer === "history" && (
+              <HistoryDrawer
+                mapId={initial.id}
+                revision={saved.revision}
+                hasVisitors={saved.visibility === "public" || saved.activeKeyCount > 0}
+                dirty={dirty}
+                saving={saving}
+                onRestore={restore}
               />
             )}
           </Fieldset>

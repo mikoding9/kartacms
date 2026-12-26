@@ -17,6 +17,8 @@
  *   just created may not be in the server's catalog cache yet), then an error.
  *   Tile 401 on a karta source: new token and reload those sources, at most
  *   once per 30 s.
+ * - `captureSettled` waits until the map shows what it was given last: its style
+ *   loaded, the overlay applied, and MapLibre idle (tiles and transitions done).
  * - `captureThumbnail` copies one frame inside its `render` event (map/thumbnail.ts),
  *   so the map does not need `preserveDrawingBuffer`.
  */
@@ -71,6 +73,12 @@ export interface MapCanvasController {
   fitExtent(extent: Extent): void;
   /** A thumbnail of what the map shows now (D-123); rejects before the map is ready. */
   captureThumbnail(): Promise<Blob>;
+  /**
+   * The same once the map shows all of the present props: after a change that
+   * needs other styles, sources or tiles. Waits as long as that takes, and
+   * rejects when `signal` aborts.
+   */
+  captureSettled(signal: AbortSignal): Promise<Blob>;
 }
 
 /** How a click names the layer it hit, and shows its feature. */
@@ -158,6 +166,10 @@ export function MapCanvas({
   const [styleGeneration, setStyleGeneration] = useState(0);
   /** The loaded style as it came, and how its basemap is drawn now. */
   const plainRef = useRef<PlainStyle | null>(null);
+  /** The overlay on the map is of the present props. */
+  const drawnRef = useRef(false);
+  /** How many wait for the map to settle: it is asked for a frame, as it may have nothing to draw. */
+  const waitingRef = useRef(0);
   /** kartaCMS sources seen in loaded styles and fetched layer documents. */
   const [sources, setSources] = useState<Record<string, SourceSpec>>({});
   const [docs, setDocs] = useState<Record<string, LayerDoc | "pending">>({});
@@ -199,6 +211,7 @@ export function MapCanvas({
       state.styleLoaded = false;
       // Nothing can be changed in a style that is still loading.
       plainRef.current = null;
+      drawnRef.current = false;
       setStatus({ kind: "loading" });
       map.setStyle(url, { diff: false });
     };
@@ -366,6 +379,32 @@ export function MapCanvas({
           map.fitBounds(extent as unknown as LngLatBoundsLike, { padding: 40, maxZoom: 14 }),
         captureThumbnail: () =>
           state.styleLoaded ? captureMap(map) : Promise.reject(new Error("The map is not ready.")),
+        captureSettled: (signal) =>
+          new Promise<Blob>((resolve, reject) => {
+            if (signal.aborted) {
+              reject(signal.reason);
+              return;
+            }
+            const stop = () => {
+              waitingRef.current -= 1;
+              map.off("idle", look);
+              signal.removeEventListener("abort", abort);
+            };
+            const look = () => {
+              // With new access on its way, the tiles that were refused come again.
+              if (!state.styleLoaded || !drawnRef.current || state.tileRefreshing) return;
+              stop();
+              captureMap(map).then(resolve, reject);
+            };
+            const abort = () => {
+              stop();
+              reject(signal.reason);
+            };
+            waitingRef.current += 1;
+            map.on("idle", look);
+            signal.addEventListener("abort", abort);
+            map.triggerRepaint();
+          }),
       };
     }
 
@@ -425,6 +464,7 @@ export function MapCanvas({
     layers.every((layer) => layer.styles !== null) &&
     needDocs.every((slug) => docs[slug] !== undefined && docs[slug] !== "pending");
   useEffect(() => {
+    drawnRef.current = false;
     // A new style load (styleGeneration) brings back the saved layers: apply again.
     if (!overlayReady || styleGeneration === 0) return;
     const timer = setTimeout(() => {
@@ -450,6 +490,8 @@ export function MapCanvas({
         }
         redrawTerrain(map);
       }
+      drawnRef.current = true;
+      if (waitingRef.current > 0) map.triggerRepaint();
     }, OVERLAY_DELAY_MS);
     return () => clearTimeout(timer);
   }, [overlayReady, layers, docs, sources, status.kind, styleGeneration, terrain]);

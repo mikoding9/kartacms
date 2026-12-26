@@ -186,14 +186,15 @@ export function describeView(view: MapView | null): string {
 /**
  * The `?basemap=` of the editor's style request: none while the draft keeps the
  * saved basemap (the server already resolves it), else the draft's choice,
- * with "instance default" spelled as the default basemap's id.
+ * with "instance default" spelled as the default basemap's id. Null for `saved`:
+ * always the draft's choice.
  */
 export function basemapParam(
   draft: Pick<MapDraft, "basemapId" | "noBasemap">,
-  saved: Pick<MapDraft, "basemapId" | "noBasemap">,
+  saved: Pick<MapDraft, "basemapId" | "noBasemap"> | null,
   defaultBasemapId: string | undefined,
 ): string | null {
-  if (basemapValue(draft) === basemapValue(saved)) return null;
+  if (saved && basemapValue(draft) === basemapValue(saved)) return null;
   if (draft.noBasemap) return "none";
   return draft.basemapId ?? defaultBasemapId ?? null;
 }

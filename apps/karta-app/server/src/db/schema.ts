@@ -692,9 +692,45 @@ export const mapDrafts = karta.table(
 );
 
 /**
+ * What a map was after each save (D-217), to go back to. Only /api reads it, for
+ * whoever may edit the map. The clean-up keeps the last 50, those of 30 days, at
+ * most 500 without a name, and every one with a name.
+ */
+export const mapVersions = karta.table(
+  "map_versions",
+  {
+    // In the preview's address, as a draft's.
+    id: uuid("id").primaryKey().defaultRandom(),
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => maps.id, { onDelete: "cascade" }),
+    // The map's revision then; it may stand still between two versions.
+    revision: integer("revision").notNull(),
+    // Who saved it; null for a change outside the editor, or once they are deleted.
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name"),
+    // The map without its slug and all that decides who sees it. A migration that
+    // changes the form of a design or of a map's layers changes it here too.
+    doc: jsonb("doc").$type<Record<string, unknown>>().notNull(),
+    // The pictures its design names, so that the clean-up needn't read every `doc`.
+    pictures: text("pictures").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Nulls first, as `order by … desc` asks for them, or it isn't used.
+    index("map_versions_map_id_idx").on(
+      t.mapId,
+      t.revision.desc().nullsFirst(),
+      t.createdAt.desc().nullsFirst(),
+    ),
+    index("map_versions_user_id_idx").on(t.userId),
+  ],
+);
+
+/**
  * Pictures on maps' pages (D-203), stored as `map-images/<name>`. The design that
- * names one shows it, also that of a copy of the map; one that no design and no
- * draft names for a day is deleted.
+ * names one shows it, also that of a copy of the map; one that no design, no
+ * draft and no version names for a day is deleted.
  */
 export const mapImages = karta.table(
   "map_images",

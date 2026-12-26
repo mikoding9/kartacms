@@ -169,6 +169,25 @@ describe("AuditLogPage (D-145)", () => {
     );
   });
 
+  it("says what was done to a version of a map (D-217)", async () => {
+    const of = { entityType: "map_version", entityId: "v1", title: "Launch" };
+    const details = { parent: { type: "map", id: "m1" } };
+    const events = [
+      event({ ...of, id: "1", action: "update", details }),
+      event({ ...of, id: "2", action: "restore", details }),
+    ];
+    stubFetch({ "GET /api/audit": { body: { events, total: 2 } } });
+    renderAt("/access/audit", <AuditLogPage />);
+    const named = await screen.findByRole("button", { name: "Details: Changed the name Launch" });
+    expect(named.closest("tr")).toHaveTextContent("Map versionLaunch");
+    expect(screen.getByRole("button", { name: "Details: Restored Launch" })).toBeInTheDocument();
+    await userEvent.click(named);
+    expect(await screen.findByRole("link", { name: "Open the map it belongs to" })).toHaveAttribute(
+      "href",
+      "/maps/m1",
+    );
+  });
+
   it("asks the server for the chosen filter and sorts newest first", async () => {
     const { calls } = stubFetch({ "GET /api/audit": { body: { events: EVENTS, total: 3 } } });
     const { current } = renderAt("/access/audit", <AuditLogPage />);

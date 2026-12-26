@@ -33,6 +33,7 @@ import { DraftEvents } from "../maps/draft-events.js";
 import { createMapDraftService } from "../maps/drafts.js";
 import { createMapImageService } from "../maps/images.js";
 import { createMapService } from "../maps/service.js";
+import { createMapVersionService } from "../maps/versions.js";
 import { parseAllowPrivate } from "../net/addresses.js";
 import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
 import { createDownloader } from "../net/safe-fetch.js";
@@ -93,6 +94,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       return options.userStorageMaxBytes;
     },
   });
+  const mapVersions = createMapVersionService(db, maps);
   const teams = createTeamService(db);
   const data = createDataService(db);
   const totals = createTotalsService(db);
@@ -155,6 +157,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => ["Noto Sans Regular"] }),
       maps,
       mapDrafts: createMapDraftService(db, maps),
+      mapVersions,
       totals,
       draftEvents,
       mapStyles: createMapStyles({
@@ -281,6 +284,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     events,
     draftEvents,
     mapImages,
+    mapVersions,
     jobs,
     uploads,
     registry,

@@ -22,6 +22,7 @@ export interface AuditNote {
 const COLLECTIONS: Record<string, string> = {
   layers: "layer",
   maps: "map",
+  versions: "map_version",
   styles: "style",
   users: "user",
   teams: "team",
