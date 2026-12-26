@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+Numbers, charts and filters on a map's page: visitors see how many there are and of what, and narrow the map down for themselves.
+
+### Upgrading from 0.7.2
+
+Nothing to do: one migration (0059) runs when `karta-app` starts, and no setting has to change. It lets the worker read and change the design of maps, so upgrade `karta-app` before or together with the worker, or a field can't be renamed until then. To change `KARTA_TOTALS_TIMEOUT_SECONDS`, take the new Compose files too. Coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26) and go straight to 0.8.0.
+
 ### Added
 
 - **Numbers, charts and filters on a map's page** (D-211 to D-214), as blocks in the Layout drawer. A number counts rows, or gives the sum, average, smallest or largest of a field. Charts are bars, a pie, a ring, one bar in parts, a histogram or a line over time. They follow what is in view.
@@ -351,7 +359,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mikoding9/kartacms/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/mikoding9/kartacms/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mikoding9/kartacms/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mikoding9/kartacms/compare/v0.6.0...v0.7.0
