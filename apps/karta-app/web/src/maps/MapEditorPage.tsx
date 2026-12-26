@@ -999,7 +999,12 @@ function MapEditor({
 
       <EditorRail drawers={drawers} open={drawer} onOpen={setDrawer} />
       {drawer && drawerLabel && (
-        <EditorDrawer id={drawer} label={drawerLabel} onClose={() => setDrawer(null)}>
+        <EditorDrawer
+          id={drawer}
+          label={drawerLabel}
+          at={drawer === "layout" ? part : null}
+          onClose={() => setDrawer(null)}
+        >
           {/* A disabled fieldset turns the native controls of a read-only map off at once;
               Base UI controls are told (D-140). */}
           <Fieldset
