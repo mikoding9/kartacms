@@ -3,10 +3,11 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { Timestamp } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { MAX_STYLE_NAME, type StyleService, TOP_VALUES } from "../styles/service.js";
 import { type LayerPresenter, LayerSchema, presentChanged } from "./layers.js";
+import { StyleSchema } from "./style-schema.js";
 
 /** A style document is small; 2 MB leaves room for big rule sets. */
 const MAX_STYLE_BODY = 2 * 1024 * 1024;
@@ -113,28 +114,6 @@ export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono
 }
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
-
-/** A style as the API returns it (`StyleJson`). */
-export const StyleSchema = named(
-  "Style",
-  "One of a layer's styles: the MapLibre style layers that draw it (D-062).",
-  z.strictObject({
-    id: Uuid,
-    layerId: Uuid,
-    name: z.string(),
-    spec: z.unknown().meta({
-      description:
-        'The style: MapLibre style layers for this layer\'s source, checked against the assembled style when saved. `metadata["karta:legend"]` holds its legend settings (`LegendSettings` in the /pub document, D-161).',
-    }),
-    isDefault: z.boolean(),
-    usedBy: z.number().int().meta({
-      description:
-        "How many maps chose this style; they fall back to the default if it is deleted.",
-    }),
-    createdAt: Timestamp,
-    updatedAt: Timestamp,
-  }),
-);
 
 const StyleBody = z.strictObject({ style: StyleSchema });
 const STYLE_PARAMS = { id: "The layer's id.", styleId: "The style's id." };
