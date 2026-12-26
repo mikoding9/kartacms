@@ -11,7 +11,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { liveAttributesFor, ruleFits } from "../permissions/fit.js";
 import { lockUser } from "../users/lock.js";
@@ -123,8 +123,8 @@ export interface TeamService {
   ): Promise<{ team: string; member: TeamMemberJson; changed: boolean }>;
 }
 
-const notFound = (id: string) => new ApiError(404, "team_not_found", `No team with id ${id}.`);
-const userNotFound = (id: string) => new ApiError(404, "user_not_found", `No user with id ${id}.`);
+const notFound = (id: string) => notThere("team", id);
+const userNotFound = (id: string) => notThere("user", id);
 const nameTaken = (name: string) =>
   new ApiError(409, "team_name_taken", `Another team is already called "${name}".`);
 

@@ -10,7 +10,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { refuseKey } from "../keys/use.js";
 import { readableBy } from "../maps/readers.js";
@@ -312,7 +312,7 @@ export function createFieldChangeService(
       const [layer] = UUID.test(layerId)
         ? await db.select().from(schema.layers).where(eq(schema.layers.id, layerId))
         : [];
-      if (!layer) throw new ApiError(404, "layer_not_found", `No layer with id ${layerId}.`);
+      if (!layer) throw notThere("layer", layerId);
       assertChangeable(layer);
       assertField(layer, name);
       return usageOf(db, layer, name, actor);

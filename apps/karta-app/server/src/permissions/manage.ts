@@ -9,7 +9,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { keyNotAllowed, type RequestKey } from "../keys/use.js";
 import { teamsAccess } from "../tiles/access.js";
@@ -37,8 +37,7 @@ export interface Management {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const layerNotFound = (id: string) =>
-  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
+const layerNotFound = (id: string) => notThere("layer", id);
 
 export const manageRequired = () =>
   new ApiError(403, "manage_required", "None of your teams manages this layer.");

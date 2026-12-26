@@ -20,7 +20,7 @@ import { EDIT_BLOCK_MESSAGES, featureEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import { canExport } from "../exports/access.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { type PermissionJson, rowFilterText } from "../teams/service.js";
@@ -129,9 +129,8 @@ const EMPTY: Pick<CatalogSnapshot, "permissionsByTeam"> = { permissionsByTeam: n
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const layerNotFound = (id: string) =>
-  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
-const teamNotFound = (id: string) => new ApiError(404, "team_not_found", `No team with id ${id}.`);
+const layerNotFound = (id: string) => notThere("layer", id);
+const teamNotFound = (id: string) => notThere("team", id);
 
 const REASONS: Record<RowRuleBlock, string> = {
   not_vector: "Row rules apply to vector layers from a table or an upload only.",

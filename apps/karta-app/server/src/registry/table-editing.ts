@@ -13,7 +13,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import {
   type ColumnReason,
@@ -85,7 +85,7 @@ export function createTableEditingService(
   async function layerOf(tx: DbOrTx, id: string, lock = false): Promise<Layer> {
     const query = tx.select().from(schema.layers).where(eq(schema.layers.id, id));
     const [layer] = UUID.test(id) ? await (lock ? query.for("no key update") : query) : [];
-    if (!layer) throw new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
+    if (!layer) throw notThere("layer", id);
     if (!isRegisteredTable(layer, dataSchema)) {
       throw new ApiError(400, "not_registered", "This layer isn't a registered table.");
     }

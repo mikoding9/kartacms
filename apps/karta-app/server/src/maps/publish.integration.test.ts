@@ -2,6 +2,7 @@
  * A publisher's own maps made public (D-170), against a real database: who may
  * switch one, who may still save it, and what stops them in between.
  */
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { loadCatalog } from "../catalog/cache.js";
@@ -9,7 +10,7 @@ import { createCatalogueService } from "../catalogue/service.js";
 import { createSettingsService } from "../catalogue/settings.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoiceMessage } from "../errors.js";
 import { createApiKeyService } from "../keys/service.js";
 import { createPermissionService } from "../permissions/service.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
@@ -640,7 +641,7 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       ]);
       return errors.map((e) => `${e.status} ${e.code} ${e.message}`.replaceAll(layerId, "ID"));
     };
-    const expected = Array(2).fill("422 layer_not_found No layer with id ID.");
+    const expected = Array(2).fill(`422 layer_not_found ${notAChoiceMessage("layer")}`);
     expect(await answer(hidden)).toEqual(expected);
     expect(await answer(missing)).toEqual(expected);
   });

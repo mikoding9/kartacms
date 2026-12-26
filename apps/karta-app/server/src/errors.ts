@@ -11,6 +11,28 @@ export class ApiError extends Error {
   }
 }
 
+/** What a person may not see is said to be missing, so a message names both (D-085). */
+const maybeDeleted = "Someone may have deleted it.";
+
+/** The message of `notThere`, for the routes that answer without an ApiError. */
+export const notThereMessage = (thing: string) =>
+  `This ${thing} doesn't exist, or you may not open it. ${maybeDeleted} Go back to the list.`;
+
+/** The message of `notAChoice`. */
+export const notAChoiceMessage = (thing: string) =>
+  `The ${thing} you chose doesn't exist, or you may not use it. ${maybeDeleted} Reload the page and choose again.`;
+
+/**
+ * 404 `<thing>_not_found` for what the path names. The same answer for what is
+ * gone and for what the person may not see; the id they sent is in `id`.
+ */
+export const notThere = (thing: string, id: string) =>
+  new ApiError(404, `${thing}_not_found`, notThereMessage(thing), { id });
+
+/** 422 `<thing>_not_found` for what the body names; as `notThere`. */
+export const notAChoice = (thing: string, id: string | null) =>
+  new ApiError(422, `${thing}_not_found`, notAChoiceMessage(thing), { id });
+
 /** Shared `onError` for /api route groups: ApiError → its JSON; anything else → rethrown. */
 export function apiErrorResponse(
   error: Error,

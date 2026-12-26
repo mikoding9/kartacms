@@ -361,7 +361,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       const unknown = await json(await post({ colour: "red" }));
       expect(unknown).toMatchObject({
         error: "invalid_body",
-        message: "Unknown attribute colour.",
+        message: "The layer has no field “colour”. Its fields may have changed: reload the page.",
       });
       const fid = await json(await post({ karta_fid: 99 }));
       expect(fid).toMatchObject({ error: "invalid_body", message: "karta_fid cannot be changed." });
