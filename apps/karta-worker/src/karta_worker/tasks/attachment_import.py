@@ -67,6 +67,7 @@ from karta_worker.untrusted_zip import (
     UntrustedZip,
     ZipRefused,
 )
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -76,8 +77,6 @@ EXECUTION_TIMEOUT = timedelta(hours=8)
 SPARE = timedelta(minutes=15)
 # After running out of time, or while the database or the storage is away: about 11 minutes.
 RETRIES = 5
-# Only one runs at a time, over all workers.
-WAIT_LIMIT = timedelta(hours=24)
 
 READ_AHEAD = 1024**2
 # So many faults of ours in a row are not about the files: the disk is full, say.

@@ -25,6 +25,7 @@ from karta_worker.fields import MAX_FIELDS, FieldError, check_name, column_sql, 
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks.vector_ingest import table_name
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -126,6 +127,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=LayerCreateJob,
         execution_timeout=EXECUTION_TIMEOUT,
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def layer_create(payload: LayerCreateJob, ctx: Context) -> dict[str, Any]:

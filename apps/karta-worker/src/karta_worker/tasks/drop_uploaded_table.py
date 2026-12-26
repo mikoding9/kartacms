@@ -18,6 +18,7 @@ from psycopg import sql
 from karta_job_types import DropUploadedTableJob
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +74,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=DropUploadedTableJob,
         execution_timeout=EXECUTION_TIMEOUT,
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def drop_uploaded_table(payload: DropUploadedTableJob, ctx: Context) -> dict[str, Any]:
