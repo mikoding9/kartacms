@@ -191,7 +191,8 @@ export interface MapSummaryJson {
   thumbnailUrl: string | null;
   /**
    * `/api/maps/<id>/thumbnail?v=<thumbnail id>`, the same picture for the admin
-   * panel whatever the visibility, to whoever may read the map (D-152); null for none.
+   * panel whatever the visibility, to whoever may read the map (D-152); null for none,
+   * and where it may show what they can't read (D-170, D-223).
    */
   panelThumbnailUrl: string | null;
   basemapId: string | null;
@@ -407,7 +408,8 @@ export interface MapService {
   get(id: string, actor?: MapActor): Promise<MapJson>;
   /**
    * The map's stored thumbnail, checked as `get` (D-152); null when it has none,
-   * or it may show someone else a layer they can't see on the map (D-170).
+   * or it may show the actor a layer (D-170) or rows of one (D-223) that they can't
+   * see on the map.
    */
   thumbnailOf(id: string, actor?: MapActor): Promise<{ id: string; type: string } | null>;
   create(input: NewMap, ownerId: string | null, actor?: MapActor): Promise<MapJson>;

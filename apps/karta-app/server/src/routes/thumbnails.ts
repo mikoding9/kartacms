@@ -58,6 +58,8 @@ export function thumbnailRoutes(
       bytes,
       actorOf(c.var.user),
     );
+    // Who sent it decides whether they see it later (`mapPictureHiddenSql`).
+    c.set("audit", { details: { thumbnail: url.slice(url.lastIndexOf("/") + 1) } });
     return c.json({ thumbnailUrl: url });
   });
 
@@ -246,7 +248,7 @@ export const thumbnailDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "A map's thumbnail",
     description:
-      "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.",
+      "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152) and all of its layers: it may show rows that a row rule keeps from the caller (D-223). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.",
     auth: "user",
     stability: "internal",
     params: { id: "The map's id." },
@@ -257,7 +259,11 @@ export const thumbnailDocs: RouteDoc[] = [
         code: "map_not_found",
         when: "No such map, or a private map of another user (non-admins).",
       },
-      { status: 404, code: "thumbnail_not_found", when: "The map has no thumbnail yet." },
+      {
+        status: 404,
+        code: "thumbnail_not_found",
+        when: "The map has no thumbnail yet, or it may show what the caller can't read.",
+      },
     ],
   },
 ];
