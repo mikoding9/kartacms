@@ -71,6 +71,15 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+From our own review of permissions and row rules (D-223). Nothing needs to be done after the update.
+
+- **An export's estimated number of features is no longer shown to people under a row rule.** It was about the whole table.
+- **A map's picture is only for people who read all of its layers whole.** It could show rows that a row rule hides. A map's owner who is under a rule doesn't see an older picture until they save the map again.
+- **A map's page design no longer names layers that the reader can't see.** The map's owner sees "Hidden block" in place of a block about one, and saving keeps it.
+- **"My exports" no longer tells the title of a layer that the person can't read any more,** or whether it changed.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.
