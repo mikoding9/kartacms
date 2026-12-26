@@ -16,6 +16,8 @@ export const AT_VERSION = `${REPOSITORY}/blob/v${VERSION}`;
 export const demo = {
   ready: true as boolean,
   url: "https://demo.kartacms.com/login",
+  /** The demo's list of public maps: no sign-in. */
+  catalogue: "https://demo.kartacms.com/explore",
 };
 
 /*
@@ -42,7 +44,6 @@ export const links = {
   changelog: "/docs/project/changelog/",
   contributing: "/docs/project/contributing/",
   why: "/docs/project/why-karta/",
-  charts: "/docs/guides/design-a-map/#add-numbers-charts-and-filters",
   compare: "/docs/project/which-one-fits-you/",
   requirements: "/docs/operate/requirements/",
   modes: "/docs/concepts/#three-ways-to-serve-a-layer",

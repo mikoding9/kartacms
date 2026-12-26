@@ -9,7 +9,6 @@ import Memory from "../art/Memory.astro";
 import Mode from "../art/Mode.astro";
 import Senecio from "../art/Senecio.astro";
 import Ticket from "../art/Ticket.astro";
-import mapCharts from "../assets/screens/screen-map-charts.webp";
 import styleEditor from "../assets/screens/screen-landing.webp";
 import ButtonLink from "../components/ButtonLink.astro";
 import Site from "../layouts/Site.astro";
@@ -251,41 +250,26 @@ const parts = [
     </figure>
   </section>
 
-  <section class="wrap how">
-    <h2>A page that answers questions</h2>
-    <p class="intro">
-      Give a map a page of its own, with your texts, colours, numbers and charts. They follow what
-      is in view, and a click on a chart filters the map.
-    </p>
-    <figure class="shot near">
-      <div class="frame">
-        <Image
-          src={mapCharts}
-          alt="A map of earthquakes around the Pacific. Beside it, the number of earthquakes in view and three charts: how deep they are, how strong, and how many in each year."
-          widths={[640, 1080, 1600, 2560]}
-          sizes="(min-width: 1240px) 1160px, 94vw"
-        />
-      </div>
-      <figcaption>
-        A page made in Karta. Earthquakes from the U.S. Geological Survey, magnitude 6 and more
-        since 2000. <a href={links.charts}>How to add numbers, charts and filters</a>
-      </figcaption>
-    </figure>
-  </section>
-
   <section class="band run night" id="demo">
     <div class="wrap halves">
       <div>
         <h2>Try it before you install it</h2>
         <p class="intro">
-          Sign in to the demo with your GitHub account and work as a publisher for about 3
+          Look at maps made with Karta on the demo: pages with texts, numbers and charts that follow
+          what is in view. You do not have to sign in for that.
+        </p>
+        <p class="intro">
+          To make one yourself, sign in with your GitHub account and work as a publisher for about 3
           days. Upload a file, style it, and put it on a map. Do not upload anything private.
         </p>
         {
           demo.ready ? (
             <>
               <div class="actions">
-                <ButtonLink href={demo.url} icon="github">
+                <ButtonLink href={demo.catalogue} icon="rocket">
+                  See the maps
+                </ButtonLink>
+                <ButtonLink href={demo.url} icon="github" variant="secondary">
                   Sign in with GitHub
                 </ButtonLink>
               </div>
@@ -652,9 +636,6 @@ const parts = [
   .how {
     padding-block: clamp(56px, 8vw, 104px);
   }
-  .how + .how {
-    padding-top: 0;
-  }
   .steps {
     display: grid;
     gap: 48px 32px;
@@ -669,9 +650,6 @@ const parts = [
   }
   .shot {
     margin: clamp(56px, 8vw, 96px) 0 0;
-  }
-  .near {
-    margin-top: 32px;
   }
   .shot img {
     min-height: 200px;
