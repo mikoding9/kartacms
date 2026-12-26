@@ -91,6 +91,7 @@ function make(
         abort: unused,
         abortAbandoned: unused,
         receive: unused,
+        storeSample: unused,
         recordReplace: unused,
         discard: unused,
         tidyScheduled: unused,

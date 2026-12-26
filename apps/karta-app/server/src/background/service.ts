@@ -1,8 +1,8 @@
 /**
  * The background work of karta-app (D-185, D-191). Hatchet runs what is slow and
  * can fail: a schedule's download. What only looks whether there is something to
- * do is a timer here: the rounds that find the schedules that are due, and the
- * clean-up of uploads (D-155), in ../maintenance.ts.
+ * do is a timer here: the rounds that find the schedules that are due and the sample
+ * data that was loaded (D-218), and the clean-up of uploads (D-155), in ../maintenance.ts.
  */
 import { reason } from "../maintenance.js";
 import { MAX_RETRIES, type ScheduleRunner } from "../schedules/runner.js";
@@ -26,6 +26,8 @@ const FIRST_CHECK_MS = 5_000;
 
 export interface BackgroundOptions {
   runner: Pick<ScheduleRunner, "round" | "run" | "stop">;
+  /** Makes the maps of the sample data that has been loaded (D-218). */
+  finishSamples: () => Promise<unknown>;
   /** Writes down that the background work runs, for the panel and the metrics. */
   recordWorking: () => Promise<void>;
   /** KARTA_SCHEDULE_TIMEOUT_MS. */
@@ -81,13 +83,14 @@ export function startBackground(
   options: BackgroundOptions,
   startWorker: (tasks: BackgroundTask[], onConnected: () => void) => BackgroundWorker,
 ): Background {
-  const { runner, log } = options;
+  const { runner, finishSamples, log } = options;
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let going: Promise<void> | undefined;
   let again = false;
   /** The last failure logged: the same one is not repeated until a round has worked. */
   let said: string | undefined;
+  let saidOfSamples: string | undefined;
   let checkAt = 0;
 
   function say(what: string): void {
@@ -121,11 +124,24 @@ export function startBackground(
     }
   }
 
+  /** Apart from the schedules: what is wrong with one does not hold up the other. */
+  async function samples(): Promise<void> {
+    try {
+      await finishSamples();
+      saidOfSamples = undefined;
+    } catch (e) {
+      const what = `Sample data: a map could not be made; it is tried again: ${reason(e)}`;
+      if (!stopping && what !== saidOfSamples) log(what);
+      saidOfSamples = what;
+    }
+  }
+
   async function rounds(): Promise<void> {
     let worked: boolean;
     do {
       again = false;
       worked = await round();
+      if (!stopping) await samples();
     } while (again && !stopping);
     going = undefined;
     next(worked ? ROUND_MS : FAILED_ROUND_MS);

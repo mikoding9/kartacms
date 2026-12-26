@@ -89,9 +89,9 @@ export function createStatsService(db: Db): StatsService {
      * maps too. Layers, styles and what is public don't say who did it, so those come
      * from the audit log, which forgets after KARTA_AUDIT_RETENTION_DAYS.
      *
-     * Sample data must not count. When it comes, leave it out here: its uploads in
-     * `ownUploads`, its maps in `maps`, and styles of its layers in `styled`, whose
-     * layer is the entry's `details.parent`.
+     * Sample data (D-218) doesn't count: not its upload, not its map, and not a style of
+     * its layers, which the entry about its map names, also once they are gone. A copy
+     * of its map is a map like any other.
      */
     async firstSteps(userId) {
       const { uploads, auditEvents, maps, mapLayers, mapTeams, apiKeys } = schema;
@@ -100,10 +100,18 @@ export function createStatsService(db: Db): StatsService {
         where e.actor_id = ${userId}::uuid and e.entity_type = ${entityType} and ${actions}`;
       const ownUploads = sql`
         select 1 from ${uploads} u
-        where u.uploaded_by = ${userId}::uuid and u.status = 'done' and not u.for_attachments`;
-      const styled = did("style", sql`e.action in ('create', 'update')`);
+        where u.uploaded_by = ${userId}::uuid and u.status = 'done' and not u.for_attachments
+          and u.sample is null`;
+      const styled = did(
+        "style",
+        sql`e.action in ('create', 'update') and not exists (
+          select 1 from ${auditEvents} s
+          where s.actor_id = ${userId}::uuid and s.entity_type = 'sample' and s.action = 'finish'
+            and s.details -> 'layers' ? (e.details -> 'parent' ->> 'id'))`,
+      );
       const { rows } = await db.execute<{ [K in keyof FirstSteps]: boolean }>(sql`
-        with maps as (select m.id, m.owner_id, m.visibility from ${maps} m)
+        with maps as (select m.id, m.owner_id, m.visibility from ${maps} m
+          where m.sample_upload_id is null)
         select
           exists (${ownUploads}) or exists (${did("layer", sql`e.action = 'create'`)}) as data,
           exists (${styled})

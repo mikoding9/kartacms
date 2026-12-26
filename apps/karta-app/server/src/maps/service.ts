@@ -67,6 +67,7 @@ import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notAChoice, notAChoiceMessage, notThere } from "../errors.js";
+import type { DbOrTx } from "../jobs/service.js";
 import { keyNotAllowed, type RequestKey, refuseKey } from "../keys/use.js";
 import { canonicalJson } from "../permissions/canonical.js";
 import { isAdminNow } from "../permissions/manage.js";
@@ -243,6 +244,15 @@ export interface NewMap {
   layerIds?: string[] | undefined;
 }
 
+export type WholeMap = Omit<typeof schema.maps.$inferInsert, "slug"> & { title: string };
+
+/** Run in the transaction that inserts a map, which may run more than once. */
+export interface WholeMapSteps {
+  /** First of all; an error leaves everything as it was. */
+  before?: ((tx: DbOrTx) => Promise<void>) | undefined;
+  after?: ((tx: DbOrTx, map: MapRef) => Promise<void>) | undefined;
+}
+
 /** The whole map, as the editor saves it (D-069). */
 export interface MapDocument {
   revision: number;
@@ -401,6 +411,15 @@ export interface MapService {
    */
   thumbnailOf(id: string, actor?: MapActor): Promise<{ id: string; type: string } | null>;
   create(input: NewMap, ownerId: string | null, actor?: MapActor): Promise<MapJson>;
+  /**
+   * A map with everything on it, by the server itself (D-218). The caller answers for
+   * the design and the styles, and for whose layers they are.
+   */
+  createWhole(
+    values: WholeMap,
+    layers: readonly MapLayerInput[],
+    steps?: WholeMapSteps,
+  ): Promise<MapJson>;
   replace(id: string, doc: MapDocument, actor?: MapActor): Promise<MapJson>;
   update(id: string, changes: MapChanges, actor?: MapActor): Promise<MapJson>;
   /**
@@ -1464,13 +1483,15 @@ export function createMapService(
 
   /** Inserts a map with a free slug from its title, retrying if another insert takes it first. */
   async function insertMap(
-    values: Omit<typeof schema.maps.$inferInsert, "slug"> & { title: string },
+    values: WholeMap,
     layers: readonly MapLayerInput[],
     actor?: MapActor,
+    { before, after }: WholeMapSteps = {},
   ): Promise<MapJson> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await transact(db, async (tx) => {
+          await before?.(tx);
           const by = await lockActor(tx, actor);
           // First, so a layer hidden from them answers as a missing one.
           await checkReadable(
@@ -1488,7 +1509,9 @@ export function createMapService(
           await writeLayers(tx, row.id, layers);
           await keepVersion(tx, row.id, by?.id ?? null);
           await notifyCatalog(tx, { entity: "map", id: row.id, action: "insert" });
-          return getIn(tx, row.id, by);
+          const map = await getIn(tx, row.id, by);
+          await after?.(tx, map);
+          return map;
         });
       } catch (e) {
         const err = pgError(e);
@@ -1570,6 +1593,8 @@ export function createMapService(
         actor,
       );
     },
+
+    createWhole: (values, layers, steps) => insertMap(values, layers, undefined, steps),
 
     async replace(id, doc, actor) {
       checkLayerList(doc.layers.map((l) => l.layerId));

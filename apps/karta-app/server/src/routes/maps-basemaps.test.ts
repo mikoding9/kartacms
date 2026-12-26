@@ -60,6 +60,7 @@ function make(over: { get?: object } = {}) {
       teams: [],
     }) as unknown as MapService["unshareTeam"],
     teamChoices: record("teamChoices", []) as MapService["teamChoices"],
+    createWhole: record("createWhole", { id: "m" }) as MapService["createWhole"],
   };
   const basemaps: BasemapService = {
     list: record("bList", []),
