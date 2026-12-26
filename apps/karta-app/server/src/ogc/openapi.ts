@@ -146,7 +146,7 @@ export function openApiDocument(
           tags: ["Collections"],
           summary: "Collections",
           description:
-            "The layers the caller may read: public layers, and with a tile token the layers it grants.",
+            "The layers the caller may read: listed public layers, and with a tile token or an API key the layers it grants. A public layer that is not listed answers at its own address.",
           operationId: "getCollectionsList",
           security: optionalAuth,
           parameters: [ref("parameters", "f-metadata"), ref("parameters", "token")],

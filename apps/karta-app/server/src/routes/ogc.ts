@@ -47,7 +47,13 @@ import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/t
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import { mapTilesUrl, rasterSource } from "../styles/raster.js";
-import { isPublicRead, layerAccess, mapFromQuery, tileCacheControl } from "../tiles/access.js";
+import {
+  isListedFor,
+  isPublicRead,
+  layerAccess,
+  mapFromQuery,
+  tileCacheControl,
+} from "../tiles/access.js";
 import { gzipTile } from "../tiles/gzip.js";
 import type { RasterTileReader } from "../tiles/pmtiles.js";
 import { credentialQuery } from "../tiles/query.js";
@@ -72,6 +78,8 @@ export interface OgcCatalog {
 }
 
 export interface OgcDeps {
+  /** Whether everything public is listed, whatever `listed` says (D-208). Default: no. */
+  listAll?: (() => Promise<boolean>) | undefined;
   catalog: OgcCatalog;
   /** Live or cached by the layer's mode (src/tiles/cached.ts). */
   tiles: TileService;
@@ -236,7 +244,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
 
   interface Readable {
     layer: CachedLayer;
-    /** The map named by `?map=` (D-071), if the cache knows it. */
+    /** The map named by `?map=` (D-071), if the caller can read it (D-223). */
     via: CachedMap | undefined;
     /** The caller's row rule on the layer (D-084); null: the whole layer. */
     rowFilter: RowRule | null;
@@ -256,7 +264,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     if (who instanceof Response) return who;
     const layer = await deps.catalog.layerBySlug(c.req.param("collectionId") ?? "");
     const snapshot = await deps.catalog.current();
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     // Remote layers are not OGC collections: /ogc neither lists nor serves them (D-091).
     if (!layer || !isOgcCollection(layer)) return notFound(c);
     if (as === "vector" && layer.kind !== "vector") return notFound(c);
@@ -318,11 +326,14 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const snapshot = await deps.catalog.current();
     // A map token or key also sees its map's layers; ?map= is not applied here (D-071).
     // Remote layers are not OGC collections (D-091).
+    const listAll = (await deps.listAll?.()) ?? false;
     const layers = [...snapshot.layersBySlug.values()]
       .filter((l) => isOgcCollection(l))
       .flatMap((layer) => {
         const access = layerAccess(who, layer, undefined, snapshot);
-        return access.read ? [{ layer, rowFilter: access.rowFilter }] : [];
+        return access.read && isListedFor(who, layer, listAll, snapshot)
+          ? [{ layer, rowFilter: access.rowFilter }]
+          : [];
       })
       .sort((a, b) => a.layer.slug.localeCompare(b.layer.slug));
     // The list depends on who asks.

@@ -462,6 +462,7 @@ async function main(): Promise<void> {
     },
     ogc: {
       catalog,
+      listAll: async () => (await settings.catalogue()).listAll,
       // Live, from the tile cache or from the published build, by each layer's mode (D-074, D-079).
       tiles: createTileService(publicDb, createLiveTileEngine(publicDb), {
         log,

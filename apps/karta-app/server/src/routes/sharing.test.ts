@@ -25,6 +25,7 @@ const layer = (n: number, slug: string, visibility: "public" | "private"): Cache
     description: null,
     attribution: null,
     visibility,
+    listed: true,
     geometryType: "Point",
     attributes: [],
     geometryColumn: "geom",
@@ -225,6 +226,39 @@ describe("?map= on the tile path (D-071)", () => {
     expect((await get(tile("hidden", "?map=other"), bearer(t))).status).toBe(404);
     expect((await get(tile("hidden", "?map=city"), bearer(t))).status).toBe(404);
     expect((await get(tile("hidden"), bearer(t))).status).toBe(404);
+  });
+});
+
+describe("?map= of a map that the caller cannot read (D-223)", () => {
+  const same = async (path: string, headers: Record<string, string> = {}) => {
+    const [named, unknown] = await Promise.all(
+      ["city", "no-such-map"].map(async (map) => {
+        const res = await get(`${path}?map=${map}`, headers);
+        return {
+          status: res.status,
+          headers: Object.fromEntries(res.headers),
+          body: await res.text(),
+        };
+      }),
+    );
+    expect(named, path).toEqual(unknown);
+  };
+
+  it("answers as for a map that does not exist, on every route that takes it", async () => {
+    for (const path of [
+      tile("parks"),
+      "/ogc/collections/parks",
+      "/ogc/collections/parks/tiles",
+      "/ogc/collections/parks/tiles/WebMercatorQuad",
+      "/ogc/collections/parks/styles",
+      "/pub/layers/parks/style.json",
+      "/pub/layers/parks/tilejson.json",
+      "/pub/layers/parks/tiles/0/0/0",
+      "/pub/layers/parks/build.pmtiles",
+    ]) {
+      await same(path);
+      await same(path, bearer(editorKey.key));
+    }
   });
 });
 

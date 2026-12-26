@@ -886,13 +886,16 @@ export function createLayerRegistry(
 
     async setListed(id, listed) {
       const layer = await get(id);
-      const [changed] = await db
-        .update(schema.layers)
-        .set({ listed })
-        .where(and(eq(schema.layers.id, layer.id), eq(schema.layers.visibility, "public")))
-        .returning();
-      if (!changed) throw notPublic("layer");
-      return changed;
+      return db.transaction(async (tx) => {
+        const [changed] = await tx
+          .update(schema.layers)
+          .set({ listed })
+          .where(and(eq(schema.layers.id, layer.id), eq(schema.layers.visibility, "public")))
+          .returning();
+        if (!changed) throw notPublic("layer");
+        await notifyCatalog(tx, { entity: "layer", id: layer.id, action: "update" });
+        return changed;
+      });
     },
 
     async update(id, changes, actor) {

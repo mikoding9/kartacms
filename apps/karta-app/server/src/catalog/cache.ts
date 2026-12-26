@@ -29,7 +29,7 @@ import { CATALOG_CHANNEL } from "./notify.js";
  * Columns the tile path never reads: catalogue metadata and thumbnails
  * (D-122, D-123). The catalogue reads them from the database.
  */
-const CATALOGUE_ONLY = ["keywords", "contact", "listed", "thumbnailId", "thumbnailType"] as const;
+const CATALOGUE_ONLY = ["keywords", "contact", "thumbnailId", "thumbnailType"] as const;
 
 /**
  * What the tile path needs to know about a layer. The revision is left out on
@@ -308,7 +308,6 @@ export async function loadCatalog(
     revision: _,
     keywords: _k,
     contact: _c,
-    listed: _l,
     thumbnailId: _t,
     thumbnailType: _tt,
     ...columns

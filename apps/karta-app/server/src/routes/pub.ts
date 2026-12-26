@@ -236,7 +236,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
     // `?map=<slug>`: the layer is read through that map (D-071).
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     // Unknown and unreadable look the same, so private layers do not leak.
     const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
     if (!layer || !access?.read) {
@@ -563,7 +563,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     if (!layer || rasterServe(layer) !== "dem" || !canReadLayer(who, layer, via, snapshot)) {
       return c.json(layerNotFound(c.req.param("slug")), 404);
     }
@@ -586,7 +586,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     const tile = parseTile(c.req.param("z"), c.req.param("x"), c.req.param("y"));
     // Row rules never apply here (D-096, D-105): a layer with one for the caller
     // answers as an unreadable one, the same as an unknown one.
@@ -649,7 +649,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     // Unknown, unreadable and not published look the same, as for tiles. The
     // file is read whole: a row rule cannot apply to it, so it denies (D-043).
     const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;

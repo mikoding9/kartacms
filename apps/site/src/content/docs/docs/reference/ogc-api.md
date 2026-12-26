@@ -29,6 +29,8 @@ Public layers need nothing. For private ones, send an [API key](/docs/guides/api
 
 In the tile addresses, the row `{y}` comes before the column `{x}`. Web Mercator is the only tile grid.
 
+A public layer that no admin lists is in `/ogc/collections` only for people who have rights on it. Its own address works for everyone.
+
 Remote layers, and rasters with values, are not in this list. They are under [`/pub`](/docs/reference/public-api/).
 
 ## Ask for features
