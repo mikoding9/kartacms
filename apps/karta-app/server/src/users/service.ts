@@ -14,9 +14,12 @@
  * - With a mailer (D-120), a new link is also emailed, after the transaction
  *   commits. A failed send never fails the request or undoes the link: the
  *   admin gets the link and the delivery's outcome.
+ * - Webhooks go on when the admin who set them up is one no longer, unless the
+ *   request asks to turn them off, in the same transaction (D-224).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import type { AuditService } from "../audit/service.js";
 import { can, type UserRole } from "../auth/roles.js";
 import { OUTER_USER_ID, teamsOfUser, type UserTeam } from "../auth/teams.js";
 import { notifyCatalog } from "../catalog/notify.js";
@@ -29,6 +32,7 @@ import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
 import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
+import { type TurningOff, turnOffWebhooksOf } from "../webhooks/turn-off.js";
 import { forgetApproval } from "./approval.js";
 import { lockUser } from "./lock.js";
 import { endAccess } from "./password.js";
@@ -117,10 +121,15 @@ export interface UserService {
     input: NewUser,
     actorId: string,
   ): Promise<{ user: UserJson; link: LinkJson; delivery: Delivery }>;
+  /**
+   * With `turnOffWebhooks`, also turns off the webhooks they set up, in that
+   * admin's name (D-224); 409 still_admin when they stay an active admin.
+   */
   update(
     id: string,
     changes: UserChanges,
     actorId: string,
+    turnOffWebhooks?: TurningOff | undefined,
   ): Promise<{ user: UserJson; changes: AccessChanges }>;
   /** A new invite or reset link; earlier unused links of the user stop working. */
   createLink(id: string, actorId: string): Promise<{ link: LinkJson; delivery: Delivery }>;
@@ -132,7 +141,7 @@ export interface UserService {
    */
   requestPasswordReset(email: string): Promise<Delivery>;
   /** The account only: their maps and personal team stay. With the data: deletion.ts (D-197). */
-  remove(id: string, actorId: string): Promise<void>;
+  remove(id: string, actorId: string, turnOffWebhooks?: TurningOff | undefined): Promise<void>;
   /** The user's own name (PATCH /api/me). */
   rename(id: string, name: string): Promise<void>;
   /** What a link is for, if it can still be used; 404 invalid_link otherwise. */
@@ -145,6 +154,8 @@ export interface UserServiceOptions extends StorageLimit {
   publicAppUrl: string;
   /** better-auth's hasher, as bootstrap uses it. */
   hashPassword: (password: string) => Promise<string>;
+  /** For the webhooks turned off with a person (D-224), in the same transaction. */
+  audit: Pick<AuditService, "record">;
   /** Emails new links (D-120); without one, email is off and `delivery` is null. */
   mailer?: Mailer | null | undefined;
   now?: () => Date;
@@ -162,6 +173,13 @@ export const cannotChangeSelf = () =>
     409,
     "cannot_change_self",
     "You cannot disable, delete or change the role of yourself.",
+  );
+
+const stillAdmin = () =>
+  new ApiError(
+    409,
+    "still_admin",
+    "This person stays an active admin, so their webhooks were not turned off and nothing was changed.",
   );
 
 /** The stored form of a link's token: its hex SHA-256. */
@@ -368,7 +386,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       }
     },
 
-    update(givenId, changes, actorId) {
+    update(givenId, changes, actorId, turnOffWebhooks) {
       return transact(db, async (tx) => {
         const { target, otherAdmins } = await lock(tx, givenId);
         const { id } = target;
@@ -381,6 +399,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
         const activeAdminAfter =
           (changes.status ?? target.status) === "active" && can({ role }, "administer");
         if (activeAdmin && !activeAdminAfter && otherAdmins === 0) throw lastAdmin();
+        if (turnOffWebhooks && activeAdminAfter) throw stillAdmin();
 
         await tx
           .update(schema.users)
@@ -401,6 +420,9 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
           // An admin who enables them wants them back: no deletion goes on (D-197).
           await forgetApproval(tx, id);
+        }
+        if (turnOffWebhooks) {
+          await turnOffWebhooksOf(tx, options.audit, target, turnOffWebhooks, "PATCH");
         }
         await notifyCatalog(tx, { entity: "user", id, action: "update" });
         const user = await one(tx, id);
@@ -456,13 +478,16 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       return deliver(made.email, contentOf(made.link, undefined));
     },
 
-    async remove(givenId, actorId) {
+    async remove(givenId, actorId, turnOffWebhooks) {
       await transact(db, async (tx) => {
         const { target, otherAdmins } = await lock(tx, givenId);
         const { id } = target;
         if (id === actorId) throw cannotChangeSelf();
         if (target.status === "active" && can(target, "administer") && otherAdmins === 0)
           throw lastAdmin();
+        if (turnOffWebhooks) {
+          await turnOffWebhooksOf(tx, options.audit, target, turnOffWebhooks, "DELETE");
+        }
         await forgetApproval(tx, id);
         // Sessions, accounts and links cascade; maps and keys keep a null user.
         await tx.delete(schema.users).where(eq(schema.users.id, id));

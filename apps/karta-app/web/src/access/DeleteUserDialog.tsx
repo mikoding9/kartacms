@@ -12,6 +12,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { PersonDataJson, PersonDeletion, UserJson } from "../api/types.ts";
 import { formatBytes } from "../fields/bytes.ts";
 import { Alert, Button, Checkbox, Spinner } from "../ui/index.tsx";
+import { PersonWebhooks, usePersonWebhooks } from "./PersonWebhooks.tsx";
 
 const url = (user: UserJson) => `/api/users/${encodeURIComponent(user.id)}`;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -38,6 +39,7 @@ export function DeleteUserDialog({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [withData, setWithData] = useState(user.deletionStarted);
   const [othersMaps, setOthersMaps] = useState(false);
+  const hooks = usePersonWebhooks([user]);
   const [busy, setBusy] = useState<"delete" | "disable" | null>(null);
   const [left, setLeft] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +68,10 @@ export function DeleteUserDialog({
     setBusy("disable");
     setError(null);
     try {
-      await patchUser(user.id, { status: "disabled" });
+      await patchUser(user.id, {
+        status: "disabled",
+        ...(hooks.turnOff ? { turnOffWebhooks: true } : {}),
+      });
       await onDone(`${user.name} was disabled.`);
     } catch (caught) {
       setError(accessMessage(caught));
@@ -78,7 +83,7 @@ export function DeleteUserDialog({
     setBusy("delete");
     setError(null);
     try {
-      await api<void>(path, { method: "DELETE" });
+      await api<void>(hooks.turnOff ? `${path}?turnOffWebhooks=true` : path, { method: "DELETE" });
       await onDone(`${user.name} was deleted.`);
     } catch (caught) {
       setError(accessMessage(caught));
@@ -91,6 +96,7 @@ export function DeleteUserDialog({
     setError(null);
     const query = new URLSearchParams({ data: "true", fingerprint: shown.fingerprint });
     if (shown.otherMaps.length > 0) query.set("othersMaps", "true");
+    if (hooks.turnOff) query.set("turnOffWebhooks", "true");
     try {
       for (;;) {
         const result = await api<PersonDeletion>(`${path}?${query}`, { method: "DELETE" });
@@ -188,6 +194,7 @@ export function DeleteUserDialog({
                 />
               </div>
             )}
+            <PersonWebhooks state={hooks} disabled={busy !== null} />
             {left !== null && (
               <p role="status" className="text-sm text-neutral-600">
                 Still deleting: {count(left, "item")} left. Keep this open.
@@ -202,7 +209,7 @@ export function DeleteUserDialog({
             {user.status === "active" && !data?.started && (
               <Button
                 busy={busy === "disable"}
-                disabled={busy !== null}
+                disabled={busy !== null || hooks.loading}
                 onClick={() => void disable()}
               >
                 Disable instead
@@ -211,7 +218,12 @@ export function DeleteUserDialog({
             <Button
               variant="danger"
               busy={busy === "delete"}
-              disabled={busy !== null || (!data && !loadError) || (needsMaps && !othersMaps)}
+              disabled={
+                busy !== null ||
+                (!data && !loadError) ||
+                (needsMaps && !othersMaps) ||
+                hooks.loading
+              }
               onClick={() => void (all ? deleteWithData(data) : deleteAlone())}
             >
               {all ? "Delete user and data" : "Delete user"}

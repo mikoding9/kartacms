@@ -26,7 +26,14 @@ export function useUsers() {
 
 export async function patchUser(
   id: string,
-  body: { name?: string; role?: UserRole; teamIds?: string[]; status?: UserJson["status"] },
+  body: {
+    name?: string;
+    role?: UserRole;
+    teamIds?: string[];
+    status?: UserJson["status"];
+    /** Also turn off the webhooks they set up (D-224). */
+    turnOffWebhooks?: true;
+  },
 ): Promise<UserJson> {
   const result = await api<{ user: UserJson }>(`/api/users/${encodeURIComponent(id)}`, {
     method: "PATCH",
@@ -65,6 +72,7 @@ const MESSAGES: Record<string, string> = {
   too_many_teams: `One person can be in at most ${MAX_TEAMS_PER_USER} teams.`,
   manage_needs_whole_read:
     "A team that manages the layer reads all of it. Remove its row rule first, or take “Can manage” away.",
+  still_admin: "They are still an active admin, so nothing was changed. Reload the page.",
   admin_required: "Only admins can do this.",
   user_not_found: "That user does not exist any more. Reload the page.",
   data_changed: "Their data changed meanwhile. Look at it again, then delete.",

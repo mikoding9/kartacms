@@ -197,6 +197,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       users: createUserService(db, {
         publicAppUrl: TEST_APP_URL,
         hashPassword: async () => "hash",
+        audit,
         get userStorageMaxBytes() {
           return options.userStorageMaxBytes;
         },

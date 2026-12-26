@@ -92,6 +92,12 @@ The secret is shown once, when the webhook is made. A new secret replaces the ol
 - Deliveries are listed for 30 days with their status. Each can be sent again, with the same `webhook-id`.
 - A test is tried once.
 
+## When the person who set it up leaves
+
+A webhook belongs to Karta, not to the admin who set it up. It keeps sending when that person loses the admin role, is disabled or is deleted. Karta then lists the webhooks they set up that are on, and you can turn them off in the same step (D-224).
+
+**Settings › Webhooks** shows who set up each webhook. It marks one whose person is no longer an active admin or was deleted, also when single sign-on or the command line changed that. Look at its address: does the message still go to the right place? If the person knew the signing secret, make a new one.
+
 ## Private addresses
 
 As for remote layers, Karta doesn't send to private or internal addresses. If your receiver is on an internal network, the operator allows its host with `KARTA_PROXY_ALLOW_PRIVATE`.

@@ -25,6 +25,7 @@ import {
   TableSkeleton,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { SetUpBy } from "./SetUpBy.tsx";
 import { WebhookDialog, WebhookSecretDialog } from "./webhookDialogs.tsx";
 import {
   DELIVERY_STATUS,
@@ -273,6 +274,9 @@ function SettingsCard({ webhook }: { webhook: Webhook }) {
               ))}
             </ul>
           )}
+        </Row>
+        <Row label="Set up by">
+          <SetUpBy webhook={webhook} />
         </Row>
         <Row label="Added">{formatDateTime(webhook.createdAt)}</Row>
       </dl>

@@ -23,6 +23,7 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import { SecretsKeyHelp } from "./SecretsKeyHelp.tsx";
+import { SetUpBy } from "./SetUpBy.tsx";
 import { WebhookDialog, WebhookSecretDialog } from "./webhookDialogs.tsx";
 import {
   DELIVERY_STATUS,
@@ -76,6 +77,14 @@ const COLUMNS: TableColumn<Webhook>[] = [
     header: "Layers",
     meta: { className: "text-neutral-700" },
     cell: ({ row }) => layersText(row.original.layerIds),
+  },
+  {
+    id: "creator",
+    header: "Set up by",
+    accessorFn: (webhook) => webhook.createdBy?.name?.toLowerCase() ?? "",
+    enableSorting: true,
+    meta: { className: "text-neutral-700" },
+    cell: ({ row }) => <SetUpBy webhook={row.original} />,
   },
   {
     id: "last",

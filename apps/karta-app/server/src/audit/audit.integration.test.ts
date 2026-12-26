@@ -48,6 +48,7 @@ describe.skipIf(!adminUrl)("audit log (integration)", () => {
       "/",
       userRoutes(
         createUserService(db, {
+          audit: createAuditService(db),
           publicAppUrl: "http://karta.test",
           hashPassword: async (password) => password,
         }),
