@@ -54,11 +54,15 @@ Error codes and statuses:
 ### Added
 
 - **Try it with sample data** (D-219): one click gives you a finished map of earthquakes with two layers, to look at and to change, and one click removes it all. It is on the dashboard and on the empty Maps and Layers pages, and always in the command palette, for admins and for publishers in a team. Nothing is downloaded. What another map uses stays when you remove it.
+- **Storage keys with fewer rights** (D-221). karta-app, the worker and the backup can each have a key that may do only what its work needs: `KARTA_WORKER_STORAGE_*` and `KARTA_BACKUP_STORAGE_*` beside `KARTA_STORAGE_*`. A new install with the bundled RustFS gets them by itself, and RustFS's root key (`KARTA_STORAGE_ADMIN_*`) stays with the set-up. Policies for AWS are in `deploy/storage/`. Existing installs go on with their one key and need no change; [how to move over](docs/operations.md#move-an-existing-install-to-limited-keys).
+- `GET /api/health` and `/pub/health` say under `storage` whether karta-app's key may do what it needs, and what is missing. The worker says it in its log.
 - `?page` at the end of a map's address in the panel opens the editor with the visitor's page shown.
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 
 ### Changed
 
+- **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
+- `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.
 - **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. Which codes and statuses changed is in the table above. An answer that something doesn't exist has the id that was sent in a field `id`.
 - An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.

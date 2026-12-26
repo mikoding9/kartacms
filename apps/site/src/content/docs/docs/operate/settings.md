@@ -60,7 +60,12 @@ Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL`
 | `KARTA_STORAGE_ENDPOINT` | The address of your S3 service. Leave it out for the included RustFS |
 | `KARTA_STORAGE_BUCKET`, `KARTA_STORAGE_REGION` | The bucket and its region |
 | `KARTA_STORAGE_PREFIX` | The folder in the bucket for all of Karta's files |
-| `KARTA_STORAGE_ACCESS_KEY`, `KARTA_STORAGE_SECRET_KEY` | The keys |
+| `KARTA_STORAGE_ACCESS_KEY`, `KARTA_STORAGE_SECRET_KEY` | The key of `karta-app`. Alone, it is used for everything |
+| `KARTA_WORKER_STORAGE_ACCESS_KEY`, `KARTA_WORKER_STORAGE_SECRET_KEY` | A key of its own for the worker. Optional |
+| `KARTA_BACKUP_STORAGE_ACCESS_KEY`, `KARTA_BACKUP_STORAGE_SECRET_KEY` | A key of its own for the backup scripts. Optional |
+| `KARTA_STORAGE_ADMIN_ACCESS_KEY`, `KARTA_STORAGE_ADMIN_SECRET_KEY` | The main key of the included RustFS. Only the set-up uses it |
+
+See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key may do.
 
 ## Hatchet
 

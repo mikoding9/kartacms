@@ -101,6 +101,21 @@ Only Caddy is reachable from outside. The other ports are bound to `127.0.0.1`.
 
 If your PostgreSQL goes through a pooler in transaction mode, set `KARTA_LISTEN_DATABASE_URL` to an address that reaches it directly.
 
+## Storage keys
+
+`karta-app`, the worker and the backup each have a storage key that may do only what its work needs. If one leaks, the damage is smaller. With the included RustFS, the first start makes these keys from `.env`.
+
+With another storage service, make the keys yourself:
+
+- **AWS and services with the same kind of policies:** use the three [policy files](https://github.com/mikoding9/kartacms/blob/release/deploy/storage). Replace `BUCKET` and `PREFIX` in them. The prefix ends in `/`. They were tested with RustFS, not with AWS itself.
+- **Cloudflare R2:** a token works for a whole bucket. It cannot be limited to a folder, or to single actions such as deleting. Give Karta a bucket of its own, and make an "Object Read & Write" token for it.
+
+One key for everything works too: set only `KARTA_STORAGE_ACCESS_KEY` and `KARTA_STORAGE_SECRET_KEY`.
+
+**An older installation** goes on with its one key, and nothing has to change. To give it limited keys, follow [the steps in the operations guide](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#move-an-existing-install-to-limited-keys).
+
+If a key may not do something that Karta needs, the log says what is missing. For `karta-app`, `/api/health` says it too.
+
 ## More than one machine or replica
 
 One `karta-app` does everything by default, and that is enough for one machine. To run several, let some answer requests and others do the background work:

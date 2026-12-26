@@ -31,6 +31,8 @@ This makes a new folder with all three. Karta keeps running meanwhile. For every
 The backup holds your secrets and all your data. Encrypt it and keep it on another machine. The script does not do that, and does not delete old backups.
 :::
 
+The script reads the storage with `KARTA_BACKUP_STORAGE_ACCESS_KEY`. Without it, it uses the key of `karta-app`.
+
 - `--no-env` leaves `.env` out.
 - `--karta-only` leaves out your own tables in the same database, if you back those up yourself.
 

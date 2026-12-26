@@ -9,6 +9,8 @@ Know that Karta is up, and see early when something is wrong.
 
 `GET /api/health` answers with the version and `"status":"ok"`. Point your uptime check at it.
 
+The same answer has `storage`. Its `status` is `ok` when the storage key of `karta-app` may do what Karta needs. With `refused`, the list beside it names what is missing. See [Storage keys](/docs/operate/docker-compose/#storage-keys).
+
 ## Metrics
 
 Karta reports numbers for [Prometheus](https://prometheus.io), once you set a token:

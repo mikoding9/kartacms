@@ -393,8 +393,8 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Operations and deployment
 
-- The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`deploy/compose/storage.yaml` and `deploy/compose/app.yaml` with `.env.example`]
-- Several instances can share a PostgreSQL server only: each needs its own bucket and Hatchet tenant, and nothing here creates, upgrades or backs up instances as a group. How many fit on a machine is not measured yet, and the defaults of the limits are not tuned. [D-209, D-210]
+- An install from before D-221 goes on using RustFS's root key for everything until its operator [moves it over](operations.md#move-an-existing-install-to-limited-keys). The policies for AWS were tested against RustFS only, and Cloudflare R2 can't limit a key to a prefix or to single actions. [D-221]
+- Several instances can share a PostgreSQL server and a storage server: each needs its own Hatchet tenant, and its own bucket or its own prefix and keys (D-221), and nothing here creates, upgrades or backs up instances as a group. How many fit on a machine is not measured yet, and the defaults of the limits are not tuned. [D-209, D-210]
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools (D-144). [`scripts/backup-lib.sh`]
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only (D-144).
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]

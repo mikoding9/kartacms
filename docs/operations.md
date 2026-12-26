@@ -42,6 +42,8 @@ Schedule it with cron or a systemd timer, for example nightly:
 15 2 * * * cd /srv/kartacms && scripts/backup.sh --out /mnt/backups >>/var/log/karta-backup.log 2>&1
 ```
 
+**The storage key:** the scripts use `KARTA_BACKUP_STORAGE_ACCESS_KEY`, which may list, read and write but not delete, or karta-app's key without one. A key that is refused stops a backup, and stops a restore before it touches the database. See [Storage keys](#storage-keys).
+
 **Storage outside Compose:** with an external S3-compatible store, the script copies from `KARTA_STORAGE_ENDPOINT`. Set `KARTA_BACKUP_STORAGE_ENDPOINT` if that address only works from the host. **A database outside Compose** (a provider's, or `compose.utils.yaml` on another machine) is not covered by the scripts, which stop and say so: use the provider's backups, or `pg_dump -Fc --exclude-table-data=karta.tile_cache` and `pg_restore` against it yourself, then copy storage, in the same order.
 
 **Point-in-time recovery:** a nightly dump loses up to a day. For a large or busy deployment, use PostgreSQL's [continuous archiving](https://www.postgresql.org/docs/current/continuous-archiving.html) (WAL archiving) as well, and keep copying storage; kartaCMS does not script it.
@@ -105,9 +107,75 @@ From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading fro
 
 **A new PostgreSQL major version** (the changelog says so when the PostgreSQL image moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), take the new version's files, and restore.
 
+## Storage keys
+
+karta-app, karta-worker and the backup can each have a storage key of their own, with the least rights that its work needs (D-221). A fresh install with the bundled RustFS has them. One key for everything goes on working.
+
+| Setting | Whose | Without it |
+|---|---|---|
+| `KARTA_STORAGE_ACCESS_KEY`, `KARTA_STORAGE_SECRET_KEY` | karta-app's | needed |
+| `KARTA_WORKER_STORAGE_ACCESS_KEY`, `KARTA_WORKER_STORAGE_SECRET_KEY` | karta-worker's | karta-app's key |
+| `KARTA_BACKUP_STORAGE_ACCESS_KEY`, `KARTA_BACKUP_STORAGE_SECRET_KEY` | `scripts/backup.sh` and `restore.sh` | karta-app's key |
+| `KARTA_STORAGE_ADMIN_ACCESS_KEY`, `KARTA_STORAGE_ADMIN_SECRET_KEY` | the root key of the bundled RustFS, for `rustfs-init`, its console and `scripts/storage-setup.sh`. No part of kartaCMS gets it | karta-app's key |
+
+What each may do, under `KARTA_STORAGE_PREFIX` only. R read, W write, D delete, L list:
+
+| Folder | karta-app | karta-worker | Backup |
+|---|---|---|---|
+| `uploads/` | R W D | R D L | R W L |
+| `builds/`, `exports/` | R | R W D L | R W L |
+| `attachments/` | R; W D of the originals | R W D L | R W L |
+| `sprites/` | R; W D of the icons | R of the icons, W of the builds, D L | R W L |
+| `fonts/` | R; W D of the source | R of the source, W of the builds, D L | R W L |
+| `thumbnails/` | R W D | D L | R W L |
+| `catalogue/` | R W | D L | R W L |
+| `map-images/` | R W D | nothing | R W L |
+
+- **A signed address has the rights of the key that signed it.** Only karta-app signs, so browsers can send and fetch what karta-app may write and read, and a new key ends every address signed with the old one.
+- karta-app may also list the prefix. It uses that only to tell a missing file from a refused one: S3 answers 403 to both when a key may not list.
+- The backup's key can't delete, but it can overwrite files, as a restore must.
+
+**When a key lacks a right,** kartaCMS starts all the same. karta-app and karta-worker each try their key at the start and log what it may not do, such as `write uploads/`, never the key. For karta-app, `GET /api/health` (and `/pub/health`) says the same under `storage`: `status` is `checking`, `ok`, `refused` or `unreachable`, and `refused` lists what is missing. The HTTP status stays 200, because tiles from the database still work. karta-app looks again every hour, and more often while something is wrong. The worker's result is only in its log.
+
+### Move an existing install to limited keys
+
+Nothing has to change at an upgrade: with the old `.env`, all parts go on using the one key, which with the bundled RustFS is its root key. To move over with the bundled RustFS:
+
+1. Back up: `scripts/backup.sh`.
+2. In `.env`, set `KARTA_STORAGE_ADMIN_ACCESS_KEY` and `KARTA_STORAGE_ADMIN_SECRET_KEY` to the **present** values of `KARTA_STORAGE_ACCESS_KEY` and `KARTA_STORAGE_SECRET_KEY`.
+3. Give `KARTA_STORAGE_*`, `KARTA_WORKER_STORAGE_*` and `KARTA_BACKUP_STORAGE_*` new pairs: a name each, such as `karta-app`, `karta-worker` and `karta-backup`, and a secret each from `openssl rand -hex 24`.
+4. `docker compose up -d`. `rustfs-init` makes the keys; `docker compose logs rustfs-init` names them.
+5. Check `"storage"` in `/api/health` and `docker compose logs karta-worker`.
+
+Uploads and downloads in progress fail once, because their addresses were signed with the old key. In a split setup, the machine with the storage needs all four pairs; one with only karta-app needs `KARTA_STORAGE_*`, one with only a worker may have the worker's pair alone, under either name.
+
+**To change a secret,** put a new one in `.env` and run `docker compose up -d`; `rustfs-init` updates the key. To change a key's *name*, delete the old user in RustFS's console afterwards: `rustfs-init` never removes one. The root key's secret can be changed the same way.
+
+### Keys at a provider
+
+The policies are in [`deploy/storage/`](../deploy/storage): `karta-app.json`, `karta-worker.json` and `karta-backup.json`. Fill in the bucket and the prefix, which ends in `/`:
+
+```sh
+sed -e 's#BUCKET#my-bucket#g' -e 's#PREFIX#karta/#g' deploy/storage/karta-app.json
+```
+
+- **AWS:** make an IAM user for each, attach its policy inline, and make an access key. Without a prefix (`-e 's#PREFIX##g'`), also take the `Condition` out of `karta-app.json` and `karta-backup.json`: a list of the whole bucket names no prefix. The policies are written from AWS's documentation and tested against RustFS, not against AWS itself. A bucket encrypted with a KMS key of your own needs rights on that key as well.
+- **Cloudflare R2:** a token can be limited to a bucket and to reading or to reading and writing, but not to a prefix or to single actions ([documentation](https://developers.cloudflare.com/r2/api/tokens/)). So give kartaCMS a bucket of its own and make an "Object Read & Write" token for it for each part. That lets you replace one without the others, and none reaches another bucket, but each can do everything in this one.
+- **Another RustFS,** or one that several instances share: `scripts/storage-setup.sh --rustfs-keys` makes the bucket and the keys that `.env` names. Run it with each instance's `.env`; give each its own prefix and its own key names. An instance's keys then can't read, list or change another's files. The CORS rules belong to the bucket, so `KARTA_STORAGE_CORS_ORIGINS` must name the addresses of all instances.
+
+### What RustFS does not refuse
+
+Checked with the pinned version by `scripts/smoke/storage-keys.sh`, which tries every folder and action with each key:
+
+- Its admin interface refuses the limited keys everything but `accountinfo`. That one answers any key, with the key's own name and policy and the number of disks, and nothing about other keys.
+- A limited key can ask for temporary credentials (`AssumeRole`). They have the same rights, but whether they end when the key is replaced was not checked.
+- The root key is above every policy.
+
+From outside, Caddy passes on only the bucket's path. RustFS's admin interface, console and health check are reachable on `KARTA_BIND_ADDRESS` alone.
+
 ## Monitor
 
-`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up. For more, `karta-app` reports metrics in Prometheus form (D-183).
+`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up, and under `storage` whether its [storage key](#storage-keys) may do what it needs. For more, `karta-app` reports metrics in Prometheus form (D-183).
 
 1. Set `KARTA_METRICS_TOKEN` in `.env` to a random text of at least 16 characters (`openssl rand -hex 32`) and start `karta-app` again. Without it, `/api/metrics` doesn't exist.
 2. Let Prometheus read **each replica by its own address**, not through the load balancer: every replica counts its own requests.
