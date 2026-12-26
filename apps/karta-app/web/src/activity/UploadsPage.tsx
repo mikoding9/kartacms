@@ -2,9 +2,9 @@ import { useId, useMemo, useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2, LuUpload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { ShownUpload, Upload, UploadDetail } from "../api/types.ts";
-import { can } from "../auth/can.ts";
+import { can, canAddData, NEEDS_TEAM } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { FilesTabs } from "../files/FilesTabs.tsx";
@@ -238,7 +238,12 @@ function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: ()
 export function UploadsPage() {
   const user = useCurrentUser();
   const admin = can(user, "administer");
-  const canUpload = admin || user.teams.length > 0;
+  const uploadButton = canAddData(user) ? (
+    <ButtonLink href="/layers/new?source=upload" variant="primary">
+      <LuUpload className="size-4" aria-hidden />
+      Upload a file
+    </ButtonLink>
+  ) : undefined;
   const table = useTableView({ sort: "-created", filters: ["status"] });
   const [asked, setAsked] = useState<RowAction | null>(null);
   const columns = useMemo<TableColumn<ShownUpload>[]>(
@@ -264,14 +269,7 @@ export function UploadsPage() {
       <PageHeader
         title="Files"
         description={`Files ${admin ? "" : "your teams "}uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
-        actions={
-          canUpload ? (
-            <ButtonLink href="/layers/new?source=upload" variant="primary">
-              <LuUpload className="size-4" aria-hidden />
-              Upload a file
-            </ButtonLink>
-          ) : undefined
-        }
+        actions={uploadButton}
       />
       <FilesTabs current="uploads" />
       {error && !data ? (
@@ -295,8 +293,10 @@ export function UploadsPage() {
           searchPlaceholder="Search file names"
           skeletonColumns={5}
           empty={
-            <EmptyState title="No uploads yet">
-              Upload a vector file or a raster from Add layer.
+            <EmptyState title="No uploads yet" action={uploadButton}>
+              {uploadButton
+                ? "Upload map data, a table with coordinates, or an aerial or satellite image."
+                : NEEDS_TEAM}
             </EmptyState>
           }
         />
@@ -460,9 +460,7 @@ export function UploadDetailPage({ id }: { id: string }) {
     );
   }
   if (!data) {
-    return (
-      <Alert title="The upload could not be loaded">{error?.message ?? "No data received."}</Alert>
-    );
+    return <Alert title="The upload could not be loaded">{error?.message ?? NO_DATA}</Alert>;
   }
   const { upload, jobs, layers } = data;
   const block = deleteBlock(upload);

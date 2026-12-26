@@ -763,7 +763,7 @@ export function ViewerMap({
         withLegend ? legendItems : [],
       );
     } catch {
-      setNotice("The image could not be made: a layer's tiles do not allow it.");
+      setNotice("The image could not be made. Make the window smaller, or try another browser.");
     } finally {
       setPngBusy(false);
     }

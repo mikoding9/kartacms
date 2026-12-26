@@ -24,7 +24,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
@@ -152,8 +152,7 @@ export interface UserServiceOptions extends StorageLimit {
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 
-export const userNotFound = (id: string) =>
-  new ApiError(404, "user_not_found", `No user with id ${id}.`);
+export const userNotFound = (id: string) => notThere("user", id);
 const invalidLink = () =>
   new ApiError(404, "invalid_link", "This link is unknown, used or expired.");
 export const lastAdmin = () => new ApiError(409, "last_admin", "This would leave no active admin.");

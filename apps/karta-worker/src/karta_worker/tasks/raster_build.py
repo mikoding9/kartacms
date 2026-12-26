@@ -50,8 +50,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import RasterBuildJob
-from karta_worker import gdal, pmtiles, raster, teams
-from karta_worker.brand import APP_NAME
+from karta_worker import gdal, messages, pmtiles, raster, teams
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.raster import RasterError, RasterLimits
@@ -59,17 +58,31 @@ from karta_worker.storage import Storage
 from karta_worker.styles import load_raster_styles, raster_style
 from karta_worker.tasks.vector_ingest import (
     MAX_UNZIPPED_BYTES,
+    UNPACKS_TOO_LARGE,
+    IngestError,
     file_stem,
     gdal_message,
     list_zip,
     readable_title,
 )
-from karta_worker.tasks.vector_tile_build import CLEANUP_MARGIN_SECONDS, build_timeout_seconds
+from karta_worker.tasks.vector_tile_build import (
+    CLEANUP_MARGIN_SECONDS,
+    TIMEOUT_ENV,
+    build_timeout_seconds,
+)
 from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "raster_build"
+READ_TOO_SLOW = (
+    "Reading the raster took too long and was stopped. Cut it into smaller parts or lower its "
+    "resolution, and upload it again."
+)
+TOO_SLOW = (
+    "Processing the raster took too long and was stopped. Cut it into smaller parts or lower "
+    f"its resolution, and upload it again, or {messages.more_time(TIMEOUT_ENV)}."
+)
 # The image's own Python, with the GDAL bindings and numpy (D-021).
 GDAL_PYTHON = "/usr/bin/python3"
 ENCODE_SCRIPT = Path(raster.__file__).with_name("dem_encode.py")
@@ -178,7 +191,7 @@ class _Build:
     def remaining(self, cap: float | None = None) -> float:
         left = self.deadline - time.monotonic()
         if left <= 0:
-            raise RasterError("Processing the raster took too long and was stopped.")
+            raise RasterError(TOO_SLOW)
         return min(left, cap) if cap else left
 
     def tool(
@@ -209,7 +222,9 @@ class _Build:
             detail = gdal_message(e.result.stderr, self.filename)
             raise RasterError(f"{what} failed: {detail}" if detail else f"{what} failed.") from e
         except gdal.ToolTimeout as e:
-            raise RasterError("Processing the raster took too long and was stopped.") from e
+            # A step's own cap can't be raised.
+            capped = cap is not None and time.monotonic() < self.deadline
+            raise RasterError(READ_TOO_SLOW if capped else TOO_SLOW) from e
         except gdal.ToolCancelled as e:
             raise Stopped from e
 
@@ -229,7 +244,7 @@ class _Build:
             raise
         except Exception as e:
             log.exception("raster_build %s failed", self.job_id)
-            self._failed("Processing failed because of an internal error; see the worker log.")
+            self._failed(messages.internal_error("The raster could not be processed."))
             raise RasterError("internal error") from e
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -393,18 +408,22 @@ class _Build:
             ).fetchone()
         if current is None:
             raise RasterError("The upload was not found.")
-        raise RasterError(f"The upload is {current['status']}; it cannot be processed now.")
+        log.warning("job %s: upload %s is %s", self.job_id, self.upload_id, current["status"])
+        raise RasterError(messages.UPLOAD_NOT_WAITING)
 
     def _open(self, key: str, size: int) -> Source:
         storage = self.deps.storage
         remote = storage.vsis3_path(key)
         base = gdal.hardened_read_config(storage, remote)
         if self.filename.lower().endswith(".zip"):
-            members = list_zip(storage, key)
+            try:
+                members = list_zip(storage, key)
+            except IngestError as e:
+                raise RasterError(str(e)) from e
             member = raster.zip_raster([m.filename for m in members])
             unzipped = sum(m.file_size for m in members)
             if unzipped > MAX_UNZIPPED_BYTES:
-                raise RasterError(f"The zip file expands to more than {APP_NAME} accepts.")
+                raise RasterError(UNPACKS_TOO_LARGE)
             return Source(
                 path=f"/vsizip/{remote}/{member}",
                 driver=raster.input_driver(member),
@@ -424,8 +443,9 @@ class _Build:
         free = shutil.disk_usage(tmp).free
         if free < DISK_FACTOR * size:
             raise RasterError(
-                "There is not enough free temporary disk space to process this raster "
-                f"(needs {DISK_FACTOR * size:,} bytes, has {free:,})."
+                "The server has too little free disk space for this raster: it needs "
+                f"{messages.size_text(DISK_FACTOR * size)} and has {messages.size_text(free)}. "
+                "Retry the job later, or ask whoever runs this server to make room."
             )
 
     def _env(self, config: Mapping[str, str] | None, tmp: Path | None = None) -> dict[str, str]:
@@ -442,7 +462,10 @@ class _Build:
         try:
             return json.loads(result.stdout)
         except ValueError as e:
-            raise RasterError("The file could not be read as a raster.") from e
+            raise RasterError(
+                "The file could not be read as a raster. It may be damaged. Save it again as "
+                "GeoTIFF and upload that."
+            ) from e
 
     def _local_info(self, path: Path) -> dict[str, Any]:
         result = self.tool(
@@ -529,11 +552,14 @@ class _Build:
             )
         except gdal.ToolFailed as e:
             if e.result.returncode == 2:
-                raise RasterError("The raster has no values: every pixel is nodata.") from e
+                raise RasterError(
+                    "Every pixel of the raster is marked as empty (nodata). Check its nodata "
+                    "value, then upload it again."
+                ) from e
             log.warning("job %s: dem_encode: %s", self.job_id, e.result.stderr[-2000:])
-            raise RasterError("Encoding the raster's values failed; see the worker log.") from e
+            raise RasterError(messages.internal_error("The raster could not be processed.")) from e
         except gdal.ToolTimeout as e:
-            raise RasterError("Processing the raster took too long and was stopped.") from e
+            raise RasterError(TOO_SLOW) from e
         except gdal.ToolCancelled as e:
             raise Stopped from e
         return raster.parse_encode_output(result.stdout)
@@ -844,7 +870,7 @@ class _Build:
             self._mark_upload_failed("Processing was cancelled.")
             log.info("job %s was cancelled; cleaned up", self.job_id)
             return {"status": "cancelled"}
-        message = "The task runner stopped the job (timed out or cancelled)."
+        message = messages.stopped()
         self.job.fail(message)
         self._mark_upload_failed(message)
         return {"status": "stopped"}

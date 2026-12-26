@@ -21,7 +21,7 @@ import {
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ListingField } from "../access/ListingField.tsx";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type {
   CurrentUser,
   Job,
@@ -160,9 +160,7 @@ export function LayerDetailPage({
     );
   }
   if (error || !data) {
-    return (
-      <Alert title="The layer could not be loaded">{error?.message ?? "No data received."}</Alert>
-    );
+    return <Alert title="The layer could not be loaded">{error?.message ?? NO_DATA}</Alert>;
   }
   // Keyed, so that a dialog open on one layer never carries over to another.
   return <LayerDetail key={data.layer.id} layer={data.layer} tab={tab} styleId={styleId} />;

@@ -201,7 +201,9 @@ export function MapEditorPage({ id }: { id: string }) {
     );
   } else if (error || !data) {
     content = (
-      <Alert title="The map could not be loaded">{error?.message ?? "No data received."}</Alert>
+      <Alert title="The map could not be loaded">
+        {error?.message ?? "The server's answer could not be read. Reload the page."}
+      </Alert>
     );
   } else {
     return (

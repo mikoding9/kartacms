@@ -42,7 +42,23 @@ export interface ResponseDoc {
 
 /** A route-specific error: the `error` code in the body, its status, and when it happens. */
 export interface ErrorDoc {
-  status: 400 | 401 | 403 | 404 | 409 | 410 | 412 | 413 | 415 | 422 | 428 | 429 | 502 | 503 | 504;
+  status:
+    | 400
+    | 401
+    | 403
+    | 404
+    | 409
+    | 410
+    | 412
+    | 413
+    | 415
+    | 422
+    | 428
+    | 429
+    | 500
+    | 502
+    | 503
+    | 504;
   code: string;
   when: string;
 }

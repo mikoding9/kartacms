@@ -15,7 +15,7 @@ import {
   searchCandidates,
 } from "../data/search.js";
 import type { DataService } from "../data/service.js";
-import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
+import { ApiError, apiErrorResponse, errorJson, notThere, notThereMessage } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { jobToJson } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
@@ -241,7 +241,7 @@ async function findLayer(registry: Pick<LayerRegistry, "get">, id: string) {
 }
 
 /** Unknown and unreadable look the same (D-085, D-111). */
-const unknownLayer = (id: string) => errorJson("layer_not_found", `No layer with id ${id}.`);
+const unknownLayer = (id: string) => errorJson("layer_not_found", notThereMessage("layer"), { id });
 
 /** What the feature settings need from the data service (D-089, D-088). */
 export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "timeCandidates">;
@@ -388,7 +388,7 @@ export async function presentChanged(
   user: CurrentUser,
 ): Promise<LayerView> {
   const view = await present.one(layer, user);
-  if (!view) throw new ApiError(404, "layer_not_found", `No layer with id ${layer.id}.`);
+  if (!view) throw notThere("layer", layer.id);
   return view;
 }
 

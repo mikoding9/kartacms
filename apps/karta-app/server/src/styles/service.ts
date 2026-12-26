@@ -10,7 +10,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import { lockForChange, type Manager } from "../permissions/manage.js";
 import type { Layer } from "../registry/layers.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
@@ -124,11 +124,15 @@ function cleanName(name: string): string {
 export function createStyleService(db: Db, options: { pubBaseUrl: string }): StyleService {
   const pubBaseUrl = options.pubBaseUrl.replace(/\/+$/, "");
 
-  const layerNotFound = (id: string) =>
-    new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
+  const layerNotFound = (id: string) => notThere("layer", id);
   /** 404 for a style in the path; 422 for one the body names (D-111). */
   const styleNotFound = (id: string, status: 404 | 422 = 404) =>
-    new ApiError(status, "style_not_found", `No style with id ${id} on this layer.`);
+    new ApiError(
+      status,
+      "style_not_found",
+      "The layer has no such style. Someone may have deleted it. Reload the page and choose another.",
+      { id },
+    );
 
   async function getLayer(id: string): Promise<Layer> {
     if (!UUID.test(id)) throw layerNotFound(id);
@@ -384,14 +388,14 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
           throw new ApiError(
             503,
             "stats_timed_out",
-            "Computing the statistics took too long (statement_timeout). Try again later.",
+            "Counting this field's values took too long. Try again later, or type the values yourself.",
           );
         }
         if (err?.code === "42P01" || err?.code === "42703") {
           throw new ApiError(
             404,
             "attribute_not_found",
-            `The source table or the column "${attributeName}" no longer exists.`,
+            `The field “${attributeName}” can't be found in the layer's table any more. Refresh the layer, then try again.`,
           );
         }
         throw e;

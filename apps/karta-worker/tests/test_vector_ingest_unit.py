@@ -328,7 +328,7 @@ def test_list_zip_reads_a_zip_through_ranges() -> None:
     assert names == ["roads.shp", "roads.dbf"]
 
     data = b"not a zip at all" * 10
-    with pytest.raises(IngestError, match="not a valid zip"):
+    with pytest.raises(IngestError, match="can't be opened as a zip"):
         vi.list_zip(FakeStorage(), "k")  # type: ignore[arg-type]
 
 

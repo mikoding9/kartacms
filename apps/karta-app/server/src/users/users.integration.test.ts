@@ -2,6 +2,7 @@
  * Users, teams, invite links, accounts and non-admin maps and keys against
  * PostgreSQL (D-082, D-085, D-165), signed in through better-auth.
  */
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { type Auth, createAuth } from "../auth/auth.js";
@@ -12,7 +13,7 @@ import { loadCatalog } from "../catalog/cache.js";
 import { parseServerRoles } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoiceMessage } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
 import type { Mailer, MailMessage } from "../mail/mailer.js";
@@ -744,7 +745,8 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       expect(refused.status).toBe(422);
       expect(await json(refused)).toEqual({
         error: "layer_not_found",
-        message: `No layer with id ${parks.id}.`,
+        id: parks.id,
+        message: notAChoiceMessage("layer"),
       });
       const missingId = "00000000-0000-4000-8000-000000000000";
       const missing = await call(jo.cookie, "POST", "/maps", {
@@ -754,7 +756,8 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       expect(missing.status).toBe(422);
       expect(await json(missing)).toEqual({
         error: "layer_not_found",
-        message: `No layer with id ${missingId}.`,
+        id: missingId,
+        message: notAChoiceMessage("layer"),
       });
 
       await testDb.query(
@@ -791,7 +794,8 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       expect(added.status).toBe(422);
       expect(await json(added)).toEqual({
         error: "layer_not_found",
-        message: `No layer with id ${roads.id}.`,
+        id: roads.id,
+        message: notAChoiceMessage("layer"),
       });
       const saved = await save([parks.id]);
       expect(saved.status).toBe(200);
@@ -871,7 +875,8 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       expect(refused.status).toBe(403);
       expect(await json(refused)).toEqual({
         error: "admin_required",
-        message: "Only admins change this map: an admin made a map key for this map.",
+        message:
+          "An admin made a key for this map, so only admins can change it. Ask one, or work on a copy.",
       });
       expect(await canEdit()).toBe(false);
       const listed = (await json(await call(pat.cookie, "GET", "/maps"))).maps.find(

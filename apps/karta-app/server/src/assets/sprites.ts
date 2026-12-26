@@ -137,7 +137,12 @@ export function createSpriteSetService(
   const setNotFound = (id: string) =>
     new ApiError(404, "sprite_set_not_found", `No sprite set with id ${id}.`);
   const iconNotFound = (id: string) =>
-    new ApiError(404, "icon_not_found", `No icon with id ${id} in this set.`);
+    new ApiError(
+      404,
+      "icon_not_found",
+      "This icon is not in the set. Someone may have deleted it. Reload the page.",
+      { id },
+    );
   const iconNameTaken = (name: string) =>
     new ApiError(409, "icon_name_taken", `The set already has an icon named "${name}".`);
 

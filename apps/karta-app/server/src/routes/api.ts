@@ -35,6 +35,7 @@ import type { MapImageService } from "../maps/images.js";
 import { teamUnreadableLayers, unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import type { MapVersionService } from "../maps/versions.js";
+import { featureBodyLimit, generalBodyLimit } from "../net/body-limit.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
@@ -190,6 +191,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.onError(apiErrorResponse);
 
   api.use("*", refuseKeyInUrl);
+  api.use("*", generalBodyLimit());
   // Open routes, registered before the guards.
   api.get("/health", async (c) =>
     c.json({
@@ -242,6 +244,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // auth/requirements.ts, applied by guardApi (D-171).
   api.use("*", requireUser(deps.resolveUser));
   api.use("*", guardApi(deps.publicAppUrl, layerRightOf(deps.registry, deps.permissions)));
+  api.use("*", featureBodyLimit());
   api.use("*", async (c, next) => {
     await next();
     const change = c.req.method !== "GET" && c.req.method !== "HEAD";

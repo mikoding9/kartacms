@@ -11,7 +11,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoice, notThere } from "../errors.js";
 import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import { rasterStartingStyle, remoteVectorStartingStyle } from "../registry/starting-styles.js";
 import {
@@ -284,7 +284,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
           .leftJoin(schema.remoteSources, eq(schema.remoteSources.layerId, schema.layers.id))
           .where(eq(schema.layers.id, id))
       : [];
-    if (!row) throw new ApiError(missing, "layer_not_found", `No layer with id ${id}.`);
+    if (!row) throw missing === 404 ? notThere("layer", id) : notAChoice("layer", id);
     if (!row.remote) {
       throw new ApiError(409, "layer_not_remote", "The layer is not a remote layer.");
     }
@@ -478,7 +478,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
           .where(eq(schema.layers.id, layerId))
           .returning();
         if (!remote || !layer) {
-          throw new ApiError(404, "layer_not_found", `No layer with id ${layerId}.`);
+          throw notThere("layer", layerId);
         }
         await notifyCatalog(tx, { entity: "layer", id: layerId, action: "update" });
         return { layer, remote };

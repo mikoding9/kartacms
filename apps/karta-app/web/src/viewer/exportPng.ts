@@ -133,7 +133,7 @@ export function downloadPng(
           resolve();
         }, "image/png");
       } catch (error) {
-        // A canvas tainted by a basemap without CORS cannot be read.
+        // Out of memory, mostly. WebGL never draws what a site doesn't share (CORS).
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });

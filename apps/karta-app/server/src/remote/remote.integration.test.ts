@@ -319,7 +319,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
     });
     expect(warned.status).toBe(201);
     expect(warned.json.warnings).toEqual([
-      "Test connection failed: The server answered 404. The layer is saved anyway.",
+      "Test connection failed: That server has nothing at this address (404). Check it for typing errors. The layer is saved anyway.",
     ]);
   });
 
@@ -433,7 +433,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
     expect(wrong.status).toBe(400);
     expect(wrong.json).toMatchObject({
       error: "probe_failed",
-      message: "The server answered 403.",
+      message: "That server refused the request (403). It may want a key or a password.",
     });
   });
 
@@ -450,7 +450,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
     });
     // The upstream now refuses kartaCMS: an unproxied layer only warns.
     expect(off.json.warnings).toEqual([
-      "Test connection failed: The server answered 403. The layer is saved anyway.",
+      "Test connection failed: That server refused the request (403). It may want a key or a password. The layer is saved anyway.",
     ]);
     const rules = await call(`/api/layers/${securedId}/remote`, "PATCH", {
       queryRules: [{ name: "a", value: "b" }],

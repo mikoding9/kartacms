@@ -14,7 +14,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import {
   type BasemapCheckResult,
   type BasemapFetchers,
@@ -68,8 +68,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Key of the advisory lock that serialises basemap writes. */
 const LOCK = sql`select pg_advisory_xact_lock(hashtext('karta.basemaps'))`;
 
-const notFound = (id: string) =>
-  new ApiError(404, "basemap_not_found", `No basemap with id ${id}.`);
+const notFound = (id: string) => notThere("basemap", id);
 
 export function createBasemapService(
   db: Db,

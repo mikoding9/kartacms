@@ -2,9 +2,10 @@ import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AuditNote } from "../audit/trail.js";
+import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { errorJson } from "../errors.js";
+import { errorJson, notThereMessage } from "../errors.js";
 import type { ApiKeyService, ResolvedApiKey } from "../keys/service.js";
 import { bearerKey, keyNotAllowed, type RequestKey } from "../keys/use.js";
 import { manageRequired } from "../permissions/manage.js";
@@ -163,7 +164,8 @@ export const requireUser = (resolveUser: ResolveUser) =>
   createMiddleware<AuthEnv>(async (c, next) => {
     if (c.var.key) return next();
     const user = await resolveUser(c.req.raw.headers);
-    if (!user) return c.json(errorJson("unauthenticated", "Sign in first: no valid session."), 401);
+    if (!user)
+      return c.json(errorJson("unauthenticated", "You are not signed in. Sign in again."), 401);
     c.set("user", user);
     await next();
   });
@@ -189,7 +191,7 @@ export const guardApi = (
         return c.json(
           errorJson(
             "cross_origin_request_refused",
-            "Changes are accepted only from the app's own origin.",
+            `This page was opened at another address than the server expects, so it can't change anything. Open ${APP_NAME} at ${publicAppUrl}. If that address is wrong, ask whoever runs this server to correct KARTA_PUBLIC_APP_URL.`,
           ),
           403,
         );
@@ -204,7 +206,10 @@ export const guardApi = (
         return next();
       case "ability":
         if (can(user, requirement.ability)) return next();
-        return c.json(errorJson("ability_required", "Your role does not let you do this."), 403);
+        return c.json(
+          errorJson("ability_required", "Your role doesn't allow this. Ask an admin."),
+          403,
+        );
       case "manage": {
         const id = match?.params[requirement.param] ?? "";
         const right = await layerRight(user, id);
@@ -213,7 +218,7 @@ export const guardApi = (
           const { code, message } = manageRequired();
           return c.json(errorJson(code, message), 403);
         }
-        return c.json(errorJson("layer_not_found", `No layer with id ${id}.`), 404);
+        return c.json(errorJson("layer_not_found", notThereMessage("layer"), { id }), 404);
       }
       case "admin":
         return c.json(errorJson("admin_required", "Only admins can do this."), 403);

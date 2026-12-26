@@ -16,6 +16,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import DropUploadedTableJob
+from karta_worker import messages
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.waiting import WAIT_LIMIT
@@ -62,8 +63,8 @@ def run(
         job.fail(str(e))
         raise
     except Exception as e:
-        log.exception("drop_uploaded_table %s failed", payload.job_id)
-        job.fail(f"Dropping {schema}.{table} failed; see the worker log.")
+        log.exception("drop_uploaded_table %s failed for %s.%s", payload.job_id, schema, table)
+        job.fail(messages.internal_error("The deleted layer's data could not be removed."))
         raise DropError("internal error") from e
     log.info("job %s: dropped %s.%s (existed: %s)", payload.job_id, schema, table, existed)
     return result

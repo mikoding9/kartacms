@@ -3,7 +3,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { WEBHOOK_EVENTS, type WebhookEvent } from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoice, notThere } from "../errors.js";
 import type { SafePoster } from "../net/safe-post.js";
 import { OutboundError } from "../net/types.js";
 import { SECRETS_KEY_MISSING, type SecretBox } from "../secrets.js";
@@ -83,8 +83,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** PostgreSQL's text of a timestamp in UTC, to the microsecond. */
 const PG_TIME = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,6})?\+00$/;
 
-const notFound = (id: string) =>
-  new ApiError(404, "webhook_not_found", `No webhook with id ${id}.`);
+const notFound = (id: string) => notThere("webhook", id);
 
 type Row = typeof schema.webhooks.$inferSelect;
 type Last = { status: DeliveryStatus; at: string | Date };
@@ -187,7 +186,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
       .where(inArray(schema.layers.id, [...ids]));
     const there = new Set(rows.map((r) => r.id));
     const missing = ids.find((id) => !there.has(id));
-    if (missing) throw new ApiError(422, "layer_not_found", `No layer with id ${missing}.`);
+    if (missing) throw notAChoice("layer", missing);
   }
 
   function sealed(): { secret: string; secretCiphertext: Buffer } {
@@ -314,8 +313,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
 
     async resend(id, deliveryId) {
       const webhook = await get(id);
-      const missing = () =>
-        new ApiError(404, "delivery_not_found", `No delivery with id ${deliveryId}.`);
+      const missing = () => notThere("delivery", deliveryId);
       if (!UUID.test(deliveryId)) throw missing();
       if (!webhook.enabled) {
         throw new ApiError(409, "webhook_off", "This webhook is off. Turn it on first.");

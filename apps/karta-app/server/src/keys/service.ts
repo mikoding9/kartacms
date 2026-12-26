@@ -13,7 +13,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import { generateKey, type KeyStatus, keyStatus, parseKey } from "./key.js";
 import type { KeyAccess } from "./use.js";
 
@@ -96,7 +96,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const keyNotFound = (id: string) =>
   new ApiError(404, "api_key_not_found", `No API key with id ${id}.`);
-const mapNotFound = (id: string) => new ApiError(404, "map_not_found", `No map with id ${id}.`);
+const mapNotFound = (id: string) => notThere("map", id);
 
 export function createApiKeyService(
   db: Db,

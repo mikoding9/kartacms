@@ -66,7 +66,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoice, notAChoiceMessage, notThere } from "../errors.js";
 import { keyNotAllowed, type RequestKey, refuseKey } from "../keys/use.js";
 import { canonicalJson } from "../permissions/canonical.js";
 import { isAdminNow } from "../permissions/manage.js";
@@ -490,20 +490,20 @@ export interface MapService {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const mapNotFound = (id: string) => new ApiError(404, "map_not_found", `No map with id ${id}.`);
+const mapNotFound = (id: string) => notThere("map", id);
 const adminRequired = () =>
   new ApiError(403, "admin_required", "Only its owner or an admin can change this map.");
 const keyedMap = () =>
   new ApiError(
     403,
     "admin_required",
-    "Only admins change this map: an admin made a map key for this map.",
+    "An admin made a key for this map, so only admins can change it. Ask one, or work on a copy.",
   );
 const adminShared = () =>
   new ApiError(
     403,
     "admin_required",
-    "Only admins change this map: an admin shared it with a team.",
+    "An admin shared this map with a team, so only admins can change it. Ask one, or work on a copy.",
   );
 export const versionNotFound = (id: string) =>
   new ApiError(404, "version_not_found", `This map has no version with id ${id}.`);
@@ -522,7 +522,11 @@ export const versionUnreadable = () =>
     "This version was saved by an older Karta and can't be read any more.",
   );
 const slugTaken = (slug: string) =>
-  new ApiError(409, "map_slug_taken", `Another map already uses the slug "${slug}".`);
+  new ApiError(
+    409,
+    "map_slug_taken",
+    `Another map already uses the slug “${slug}”. Choose another.`,
+  );
 
 /** "<title> (copy)", shortened so it stays within the title limit. */
 export function copyTitle(title: string): string {
@@ -538,7 +542,12 @@ export function checkLayerList(layerIds: readonly string[]): void {
   const seen = new Set<string>();
   for (const id of layerIds) {
     if (seen.has(id)) {
-      throw new ApiError(400, "duplicate_layer", `The layer ${id} is listed twice.`);
+      throw new ApiError(
+        400,
+        "duplicate_layer",
+        "A layer is in this map twice. Remove one of them.",
+        { id },
+      );
     }
     seen.add(id);
   }
@@ -568,17 +577,33 @@ function foreignKeyError(e: unknown): never {
   const err = pgError(e);
   if (err?.code === "23503") {
     if (err.constraint === "map_layers_layer_id_layers_id_fk") {
-      throw new ApiError(422, "layer_not_found", "A layer of the map no longer exists.");
+      throw new ApiError(
+        422,
+        "layer_not_found",
+        "A layer of this map was deleted. Reload the page, then save again.",
+      );
     }
     if (err.constraint === "map_layers_style_id_styles_id_fk") {
-      throw new ApiError(422, "style_not_found", "A style of the map no longer exists.");
+      throw new ApiError(
+        422,
+        "style_not_found",
+        "A style this map uses was deleted. Reload the page and choose another.",
+      );
     }
     if (err.constraint === "maps_basemap_id_basemaps_id_fk") {
-      throw new ApiError(422, "basemap_not_found", "The basemap no longer exists.");
+      throw new ApiError(
+        422,
+        "basemap_not_found",
+        "This basemap was deleted. Reload the page and choose another.",
+      );
     }
   }
   if (err?.code === "23505" && err.constraint === "maps_slug_key") {
-    throw new ApiError(409, "map_slug_taken", "Another map already uses this slug.");
+    throw new ApiError(
+      409,
+      "map_slug_taken",
+      "Another map already uses this slug. Choose another.",
+    );
   }
   throw e;
 }
@@ -888,7 +913,7 @@ export function createMapService(
     if (!actor || actor.isAdmin || layerIds.length === 0) return;
     const [unreadable] = await actor.unreadable(layerIds);
     if (unreadable !== undefined) {
-      throw new ApiError(422, "layer_not_found", `No layer with id ${unreadable}.`);
+      throw notAChoice("layer", unreadable);
     }
   }
 
@@ -1007,7 +1032,7 @@ export function createMapService(
     checkLayerList(layers.map((l) => l.layerId));
     const ids = layers.map((l) => l.layerId);
     const bad = ids.find((id) => !UUID.test(id));
-    if (bad) throw new ApiError(422, "layer_not_found", `No layer with id ${bad}.`);
+    if (bad) throw notAChoice("layer", bad);
     if (ids.length > 0) {
       // A layer deleted after this check is caught by the foreign key.
       const found = await tx
@@ -1016,13 +1041,13 @@ export function createMapService(
         .where(inArray(schema.layers.id, ids));
       const known = new Set(found.map((f) => f.id));
       const missing = ids.find((id) => !known.has(id));
-      if (missing) throw new ApiError(422, "layer_not_found", `No layer with id ${missing}.`);
+      if (missing) throw notAChoice("layer", missing);
     }
     const withStyle = layers.filter((l) => l.styleId !== null);
     if (withStyle.length === 0) return;
     const badStyle = withStyle.find((l) => !UUID.test(l.styleId ?? ""));
     if (badStyle) {
-      throw new ApiError(422, "style_not_found", `No style with id ${badStyle.styleId}.`);
+      throw notAChoice("style", badStyle.styleId);
     }
     const styles = await tx
       .select({ id: schema.styles.id, layerId: schema.styles.layerId })
@@ -1036,11 +1061,10 @@ export function createMapService(
     const layerOf = new Map(styles.map((s) => [s.id, s.layerId]));
     for (const l of withStyle) {
       if (layerOf.get(l.styleId ?? "") !== l.layerId) {
-        throw new ApiError(
-          422,
-          "style_not_found",
-          `The layer ${l.layerId} has no style with id ${l.styleId}.`,
-        );
+        throw new ApiError(422, "style_not_found", notAChoiceMessage("style"), {
+          id: l.styleId,
+          layerId: l.layerId,
+        });
       }
     }
   }
@@ -1053,7 +1077,7 @@ export function createMapService(
           .from(schema.basemaps)
           .where(eq(schema.basemaps.id, basemapId))
       : [];
-    if (!found) throw new ApiError(422, "basemap_not_found", `No basemap with id ${basemapId}.`);
+    if (!found) throw notAChoice("basemap", basemapId);
   }
 
   /**
@@ -1759,7 +1783,7 @@ export function createMapService(
         // Locked, so the team can't be deleted, nor given a permission, before the share is stored.
         const [team] = UUID.test(teamId) ? await lockTeams(tx, [teamId]) : [];
         if (!team || !(await maySeeTeam(tx, team.id, by))) {
-          throw new ApiError(404, "team_not_found", `No team with id ${teamId}.`);
+          throw notThere("team", teamId);
         }
         const layers = await namedLayers(tx, id, by);
         const unreadable = new Set(
@@ -1964,7 +1988,7 @@ export function createMapService(
               ),
             )
         : [];
-      if (!layer) throw new ApiError(404, "layer_not_found", `No layer with id ${layerId}.`);
+      if (!layer) throw notThere("layer", layerId);
       const using = await db
         .select({
           id: schema.maps.id,

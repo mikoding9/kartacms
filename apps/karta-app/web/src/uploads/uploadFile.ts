@@ -172,7 +172,12 @@ export function put(
         onProgress(body.size);
         resolve(xhr.getResponseHeader("ETag"));
       } else {
-        reject(new StorageError(xhr.status, `The storage refused the upload (${xhr.status}).`));
+        reject(
+          new StorageError(
+            xhr.status,
+            `The server's file storage did not accept the file (${xhr.status}). Try again. If it goes on, tell whoever runs this server.`,
+          ),
+        );
       }
     };
     xhr.onerror = () => {
@@ -180,7 +185,7 @@ export function put(
       reject(
         new StorageError(
           0,
-          "The storage could not be reached. Check your connection and the bucket's CORS settings.",
+          "The file could not be sent. Check your connection and try again. If other pages work, tell whoever runs this server: its file storage can't be reached from here, or doesn't accept files from this address (CORS).",
         ),
       );
     };
@@ -375,7 +380,7 @@ async function uploadParts(
         if (!etag) {
           throw new StorageError(
             0,
-            "The storage did not expose the ETag header. Its CORS settings must list ETag in ExposeHeaders.",
+            "This server isn't set up for large files yet. Tell whoever runs it: the CORS settings of its file storage must list ETag in ExposeHeaders.",
             false,
           );
         }
