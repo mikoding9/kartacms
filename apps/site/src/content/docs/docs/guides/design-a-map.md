@@ -12,7 +12,13 @@ Visitors see a map on Karta's usual page until you design your own. Everything h
 3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools and more.
 4. Click a part on the page to change it, or drag it to another place. You can also move everything with the buttons in the list.
 
+![The Layout drawer with the ready-made page Story: the list of panels and blocks, and the page beside it.](../../../../assets/screens/screen-map-layout.webp)
+
 A panel stands in a corner, at the middle of a side, or fills a whole edge. For each panel and block you choose if it shows on wide screens, on phones, and where the map is part of another web page. On phones the panels become one sheet from below.
+
+This is the same page as visitors see it:
+
+![The map as visitors see it, with a wide column of text and the legend beside the map.](../../../../assets/screens/screen-map-page.webp)
 
 ## Choose a look
 
