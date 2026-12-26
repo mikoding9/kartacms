@@ -8985,7 +8985,7 @@
           "Exports"
         ],
         "summary": "Estimate an export's size",
-        "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "The planner's estimate of the rows an export with this filter and area would hold; with `exact=true`, the exact count too, under the caller's row rule. A caller under a row rule gets no estimate, as it comes from statistics of every row (D-223). Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-stability-level": "internal",
         "parameters": [
           {
@@ -9128,7 +9128,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Null when there is none."
+                      "description": "Null when there is none, and for a caller under a row rule."
                     },
                     "exact": {
                       "description": "With `exact=true`.",

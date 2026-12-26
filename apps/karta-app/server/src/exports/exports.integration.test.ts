@@ -6,6 +6,7 @@
  */
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
+import { DatabaseError } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { loadCatalog } from "../catalog/cache.js";
@@ -54,6 +55,8 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
   let app: Hono;
   let queue: FakeQueue;
   let storage: FakeStorage;
+  /** Every exact count runs into the statement timeout. */
+  let slowCounts = false;
   const users: Record<string, CurrentUser> = {};
   const ids: Record<string, string> = {};
   let viewers: TestTeam;
@@ -88,7 +91,15 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       db,
       jobs,
       storage,
-      data,
+      data: {
+        ...data,
+        count: (q) =>
+          slowCounts
+            ? Promise.reject(
+                Object.assign(new DatabaseError("timeout", 7, "error"), { code: "57014" }),
+              )
+            : data.count(q),
+      },
       catalog,
       permissions,
       settings: { ttlHours: 168, maxFeatures: 1000, signedUrlTtlSeconds: 300 },
@@ -247,11 +258,30 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       const body = await json(res);
       expectDocumented("estimateExport", 200, body);
       expect(body.exact).toBe(1);
-      expect(typeof body.estimated).toBe("number");
       const ruled = await json(
         await api("POST", `/layers/${ids.places}/exports/estimate?exact=true`, {}, "vic"),
       );
       expect(ruled.exact).toBe(2);
+    });
+
+    it("gives no estimate under a row rule: it comes from every row's statistics (D-223)", async () => {
+      const body = { filter: { attr: "region", op: "eq", value: "East" } };
+      const url = `/layers/${ids.places}/exports/estimate`;
+      expect(await json(await api("POST", url, body, "vic"))).toMatchObject({ estimated: null });
+      expect((await json(await api("POST", url, body))).estimated).toEqual(expect.any(Number));
+
+      slowCounts = true;
+      try {
+        const late = await api("POST", `${url}?exact=true`, body, "vic");
+        expect(late.status).toBe(503);
+        const answer = await json(late);
+        expect(answer).toMatchObject({ error: "count_timed_out", estimated: null, limit: 1000 });
+        expect(answer.message).not.toContain("estimate");
+        const whole = await json(await api("POST", `${url}?exact=true`, body));
+        expect(whole).toMatchObject({ error: "count_timed_out", estimated: expect.any(Number) });
+      } finally {
+        slowCounts = false;
+      }
     });
 
     it("refuses what the caller cannot read or export", async () => {

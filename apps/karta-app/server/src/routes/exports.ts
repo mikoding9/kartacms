@@ -253,7 +253,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Estimate an export's size",
     description:
-      "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.",
+      "The planner's estimate of the rows an export with this filter and area would hold; with `exact=true`, the exact count too, under the caller's row rule. A caller under a row rule gets no estimate, as it comes from statistics of every row (D-223). Only the filter fields of the body count; it may be empty.",
     bodyOptional: true,
     lenientQuery: true,
     auth: "user",
@@ -265,7 +265,9 @@ export const exportDocs: RouteDoc[] = [
       200: {
         description: "The estimate, the limit, and the systems offered.",
         schema: z.strictObject({
-          estimated: z.number().int().nullable().meta({ description: "Null when there is none." }),
+          estimated: z.number().int().nullable().meta({
+            description: "Null when there is none, and for a caller under a row rule.",
+          }),
           exact: z.number().int().optional().meta({ description: "With `exact=true`." }),
           limit: z.number().int().meta({ description: "The most features an export may hold." }),
           extraCrs: z
