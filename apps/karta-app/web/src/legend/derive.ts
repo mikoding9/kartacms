@@ -951,6 +951,8 @@ function build(input: LegendInput): Legend | null {
   let plain: LegendRow[] | null = null;
   /** The rows of each size rule, which a circle and a line may share. */
   const sized = new Map<string, LegendRow[]>();
+  /** The block that explains the colours by an attribute. */
+  const coloured = new Map<string, LegendBlock>();
   for (const { lead, shapes } of groups) {
     if (lead.kind === "classes") {
       const field = fieldOf(lead.input.attribute);
@@ -963,18 +965,22 @@ function build(input: LegendInput): Legend | null {
         );
       });
       if (rows.length > 0) {
-        blocks.push({ kind: "rows", heading: headingOf(lead.input.attribute), rows });
+        const block: LegendBlock = { kind: "rows", heading: headingOf(lead.input.attribute), rows };
+        blocks.push(block);
+        if (lead.input.attribute !== null) coloured.set(lead.input.attribute, block);
       }
     } else if (lead.kind === "gradient") {
       if (!place()) continue;
       const heatmap = shapes[0]?.kind === "heatmap";
       const field = fieldOf(lead.attribute);
       const text = (value: number) => formatField(value, withoutLabels(field), format).text;
-      blocks.push({
+      const block: LegendBlock = {
         kind: "gradient",
         heading: headingOf(lead.attribute),
         gradient: gradientOf(lead, shapes[0], opacity, heatmap ? null : text),
-      });
+      };
+      blocks.push(block);
+      if (lead.attribute !== null) coloured.set(lead.attribute, block);
       if (lead.noData !== null) {
         const rows = row("nodata", () => "No data", symbolsAt(shapes, 0, opacity));
         if (rows.length > 0) blocks.push({ kind: "rows", heading: null, rows });
@@ -1027,7 +1033,11 @@ function build(input: LegendInput): Legend | null {
       });
       if (rows.length === 0) continue;
       sized.set(size.signature, rows);
-      blocks.push({ kind: "rows", heading: headingOf(size.attribute), rows });
+      const heading = headingOf(size.attribute);
+      // One field for colour and size: two lists under one name would read as a mistake.
+      const colour = coloured.get(size.attribute);
+      if (colour) colour.heading = `${heading}, by colour`;
+      blocks.push({ kind: "rows", heading: colour ? `${heading}, by size` : heading, rows });
     }
   }
 

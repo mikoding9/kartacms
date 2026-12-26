@@ -341,6 +341,21 @@ export function sizeAttributes(layer: Layer) {
   );
 }
 
+/** What grows with zoom in a layer of this geometry: "Outlines are", "Circles and lines are"… */
+export function grows(family: GeometryFamily, icon: boolean): string {
+  const points = icon ? "Icons" : "Circles";
+  switch (family) {
+    case "point":
+      return `${points} are`;
+    case "line":
+      return "Lines are";
+    case "polygon":
+      return "Outlines are";
+    case "geometry":
+      return `${points}, lines and outlines are`;
+  }
+}
+
 /** Any number a value in the data can be. */
 const ANY = 1e15;
 
@@ -526,16 +541,16 @@ function SizeEditor({
       )}
       <Checkbox
         label="Grow when zooming in"
-        description="Circles, lines, outlines and icons are drawn larger on a map that is zoomed in."
+        description={`${grows(family, usesIcon(model))} drawn larger on a map that is zoomed in.`}
         checked={zoom !== null}
         disabled={disabled}
         onCheckedChange={(checked) => set({ zoom: checked ? DEFAULT_ZOOM : null })}
       />
       {zoom && (
         <>
-          <div className="grid gap-4 @sm:grid-cols-3">
+          <div className="grid items-end gap-4 @sm:grid-cols-3">
             <NumberField
-              label="Start growing at zoom"
+              label="From zoom"
               value={zoom.from}
               min={0}
               max={24}
@@ -543,7 +558,7 @@ function SizeEditor({
               onChange={(from) => set({ zoom: { ...zoom, from } })}
             />
             <NumberField
-              label="Largest from zoom"
+              label="To zoom"
               value={zoom.to}
               min={0}
               max={24}
@@ -551,7 +566,7 @@ function SizeEditor({
               onChange={(to) => set({ zoom: { ...zoom, to } })}
             />
             <NumberField
-              label="Times as large there"
+              label="Times as large"
               value={zoom.factor}
               min={1}
               max={20}

@@ -6,7 +6,7 @@ import type { Layer } from "../api/types.ts";
 import { makeLayer, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { defaultModel, type EditorModel, type GeometryFamily } from "./model.ts";
-import { sizeAttributes, VisualEditor } from "./VisualEditor.tsx";
+import { grows, sizeAttributes, VisualEditor } from "./VisualEditor.tsx";
 
 const quakes = makeLayer({
   geometryType: "Point",
@@ -153,6 +153,18 @@ describe("size from a field", () => {
 });
 
 describe("growing with zoom", () => {
+  it("names only what the layer's geometry draws", () => {
+    expect(grows("polygon", false)).toBe("Outlines are");
+    expect(grows("line", false)).toBe("Lines are");
+    expect(grows("point", false)).toBe("Circles are");
+    expect(grows("point", true)).toBe("Icons are");
+    expect(grows("geometry", false)).toBe("Circles, lines and outlines are");
+    open("polygon");
+    expect(
+      screen.getByText("Outlines are drawn larger on a map that is zoomed in."),
+    ).toBeInTheDocument();
+  });
+
   it("starts with two zooms and a factor, and explains them", async () => {
     const held = open("line");
     await userEvent.click(screen.getByRole("checkbox", { name: "Grow when zooming in" }));
@@ -163,12 +175,12 @@ describe("growing with zoom", () => {
       ),
     ).toBeInTheDocument();
 
-    const factor = screen.getByLabelText("Times as large there");
+    const factor = screen.getByLabelText("Times as large");
     await userEvent.clear(factor);
     await userEvent.type(factor, "2");
     await waitFor(() => expect(held.model.zoom?.factor).toBe(2));
 
-    const from = screen.getByLabelText("Start growing at zoom");
+    const from = screen.getByLabelText("From zoom");
     await userEvent.clear(from);
     await userEvent.type(from, "16");
     expect(

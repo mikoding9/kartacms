@@ -664,6 +664,30 @@ describe("sizes that follow a number", () => {
     expect(symbols(legend)?.[3]?.[0]).toMatchObject({ kind: "circle", color: "#6b7280" });
   });
 
+  it("tells colour from size when both follow the same field", () => {
+    const graduated = {
+      attribute: "mag",
+      method: "quantile" as const,
+      classes: 2,
+      ramp: "blues" as const,
+      breaks: [6],
+      colors: ["#111111", "#222222"],
+      noDataColor: "#cccccc",
+    };
+    const layers = sized("point", { kind: "graduated", graduated });
+    const fields: FieldView[] = [{ name: "mag", label: "Magnitude" } as FieldView];
+    expect(derive(layers, { fields })?.blocks.map((block) => block.heading)).toEqual([
+      "Magnitude, by colour",
+      "Magnitude, by size",
+    ]);
+    // A size block shared by a line and a circle renames the colours once.
+    const both = sized("geometry", { kind: "graduated", graduated });
+    expect(derive(both)?.blocks.map((block) => block.heading)).toEqual([
+      "mag, by colour",
+      "mag, by size",
+    ]);
+  });
+
   it("shares the rows between the circles and the lines of a mixed layer", () => {
     const legend = derive(sized("geometry"));
     const [areas, sizes] = legend?.blocks ?? [];
