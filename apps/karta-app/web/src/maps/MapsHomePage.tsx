@@ -7,10 +7,12 @@
  * D-152: each map shows its picture, through the panel's own URL whatever the
  * visibility; search, a "show" filter and the sort live in the URL; grid or
  * list (kept per browser), the list with bulk delete; actions in a ⋯ menu.
+ *
+ * D-226: the list comes in pages. The server searches, filters and sorts it.
  */
 
 import { Toggle } from "@base-ui/react/toggle";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LuCopy,
   LuExternalLink,
@@ -49,19 +51,22 @@ import {
   FormDialog,
   PageHeader,
   type PageMenuItem,
+  Pager,
   SearchBox,
   Spinner,
   type TableColumn,
   TableSkeleton,
+  type TableView,
   type TableViewHandle,
   TextField,
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { MAPS, type MapList, type MapsQuery, mapsKey } from "./list.ts";
 import { mapMessage } from "./messages.ts";
 import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
-const LIST = "/api/maps";
+const LIST = MAPS;
 
 const LINK_BUTTON =
   "inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary " +
@@ -107,14 +112,28 @@ export function MapsHomePage() {
   const canAdminister = can(user, "administer");
   const canAdd = canAddData(user);
   const [, navigate] = useLocation();
-  const { data, error, isLoading, mutate } = useSWR<{ maps: MapSummary[] }, ApiError>(LIST);
-  const empty = data !== undefined && data.maps.length === 0;
-  const { data: layersData } = useSWR<{ layers: Layer[] }, ApiError>(empty ? "/api/layers" : null);
+  const table = useTableView({ sort: DEFAULT_SORT, filters: ["show"] });
+  const { view, update } = table;
+  const { data, error, isLoading, mutate } = useSWR<MapList, ApiError>(mapsKey(listQuery(view)), {
+    keepPreviousData: true,
+  });
+  /** No map at all, whatever is searched for. */
+  const empty = data !== undefined && data.total === 0 && !table.narrowed;
+  // Whether there is a layer to make a map of: one is enough to know.
+  const { data: layersData } = useSWR<{ layers: Layer[] }, ApiError>(
+    empty ? "/api/layers?limit=1" : null,
+  );
+  const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / view.size));
+  // A page past the end (maps deleted) moves to the last page.
+  const pastEnd = data !== undefined && view.page > pageCount;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `update` is new at each render.
+  useEffect(() => {
+    if (pastEnd) update({ page: pageCount });
+  }, [pastEnd, pageCount]);
   const [titleAction, setTitleAction] = useState<TitleAction | null>(null);
   const [toDelete, setToDelete] = useState<MapSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const table = useTableView({ sort: "-updatedAt", filters: ["show"] });
   const [layout, setLayout] = useMapsLayout();
 
   const newButton = (
@@ -130,11 +149,8 @@ export function MapsHomePage() {
     setDeleteError(null);
     try {
       await api<void>(`${LIST}/${toDelete.id}`, { method: "DELETE" });
-      await mutate(
-        (current) =>
-          current ? { maps: current.maps.filter((item) => item.id !== toDelete.id) } : current,
-        { revalidate: false },
-      );
+      // The page fills up again from the next one.
+      await mutate();
       toast.success(`“${toDelete.title}” was deleted.`);
       setToDelete(null);
     } catch (caught) {
@@ -182,7 +198,7 @@ export function MapsHomePage() {
       );
   } else if (error || !data) {
     content = <Alert title="The maps could not be loaded">{error?.message ?? NO_DATA}</Alert>;
-  } else if (data.maps.length === 0) {
+  } else if (empty) {
     content =
       layersData === undefined ? (
         <div className="flex justify-center py-12">
@@ -218,10 +234,7 @@ export function MapsHomePage() {
         </EmptyState>
       );
   } else {
-    const shown = sortMaps(
-      filterMaps(data.maps, table.view.q, table.view.filters.show ?? "", user.id),
-      table.view.sort,
-    );
+    const shown = data.maps;
     const nothing = (
       <EmptyState
         title="No maps match"
@@ -236,23 +249,36 @@ export function MapsHomePage() {
     );
     content = (
       <div className="space-y-4">
-        <MapsToolbar table={table} layout={layout} onLayout={setLayout} count={shown.length} />
+        <MapsToolbar table={table} layout={layout} onLayout={setLayout} count={data.total} />
         {layout === "grid" ? (
           shown.length === 0 ? (
             nothing
           ) : (
-            <ul
-              aria-label="Maps"
-              className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-5"
-            >
-              {shown.map((map) => (
-                <MapCard key={map.id} map={map} actions={actions} />
-              ))}
-            </ul>
+            <>
+              <ul
+                aria-label="Maps"
+                className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-5"
+              >
+                {shown.map((map) => (
+                  <MapCard key={map.id} map={map} actions={actions} />
+                ))}
+              </ul>
+              <Pager
+                unit="Maps"
+                page={view.page}
+                pageCount={pageCount}
+                size={view.size}
+                matches={data.total}
+                shown={shown.length}
+                onPage={(page) => update({ page })}
+                onSize={(size) => update({ size })}
+              />
+            </>
           )
         ) : (
           <MapsTable
             maps={shown}
+            total={data.total}
             table={table}
             actions={actions}
             empty={nothing}
@@ -272,7 +298,7 @@ export function MapsHomePage() {
             ? "Maps arrange your layers over a basemap. Share one from its editor: make it public, or give out keys."
             : "Your maps, maps shared with your teams, and public maps. Yours are private until you share them with a team."
         }
-        actions={data && data.maps.length > 0 ? newButton : undefined}
+        actions={data && !empty ? newButton : undefined}
       />
       {content}
       {titleAction && (
@@ -361,42 +387,34 @@ const SHOW_OPTIONS = [
   { value: "unlisted", label: "Public, not listed" },
 ];
 
+const DEFAULT_SORT = "-updated";
+
 const SORT_OPTIONS = [
-  { value: "-updatedAt", label: "Recently updated" },
+  { value: DEFAULT_SORT, label: "Recently updated" },
   { value: "title", label: "Title (A to Z)" },
-  { value: "-createdAt", label: "Newest" },
+  { value: "-created", label: "Newest" },
 ];
 
-/** The maps that match the search (title, description, keywords) and the "show" filter. */
-export function filterMaps(
-  maps: MapSummary[],
-  q: string,
-  show: string,
-  userId: string,
-): MapSummary[] {
-  const text = q.trim().toLowerCase();
-  return maps.filter((map) => {
-    if (show === "mine" && mapOwnerId(map) !== userId) return false;
-    if (show === "others" && mapOwnerId(map) === userId) return false;
-    if (show === "public" && map.visibility !== "public") return false;
-    if (show === "unlisted" && (map.visibility !== "public" || map.listed !== false)) return false;
-    if (!text) return true;
-    return [map.title, map.description ?? "", ...(map.keywords ?? [])].some((value) =>
-      value.toLowerCase().includes(text),
-    );
-  });
-}
+/** What the list sorts by: the ids of the table's columns, and the API's names. */
+const SORTS = new Set(["title", "updated", "created", "layers", "owner"]);
 
-/** Sorted by `sort` ("title", "updatedAt", "createdAt", "-" for descending). */
-export function sortMaps(maps: MapSummary[], sort: string): MapSummary[] {
-  const descending = sort.startsWith("-");
-  const key = descending ? sort.slice(1) : sort;
-  const value = (map: MapSummary) =>
-    key === "title" ? map.title.toLowerCase() : key === "createdAt" ? map.createdAt : map.updatedAt;
-  return [...maps].sort((a, b) => {
-    const order = value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0;
-    return descending ? -order : order;
-  });
+/** What each choice of "show" asks the server for. */
+const SHOW_QUERY: Record<string, Partial<MapsQuery>> = {
+  mine: { owner: "me" },
+  others: { owner: "others" },
+  public: { visibility: "public" },
+  unlisted: { visibility: "public", listed: false },
+};
+
+/** The page of the list that the view shows. A sort or a choice the list doesn't know counts as none. */
+export function listQuery(view: TableView): MapsQuery {
+  return {
+    q: view.q.trim() || undefined,
+    ...SHOW_QUERY[view.filters.show ?? ""],
+    sort: SORTS.has(view.sort.replace(/^-/, "")) ? view.sort : DEFAULT_SORT,
+    limit: view.size,
+    offset: (view.page - 1) * view.size,
+  };
 }
 
 function MapsToolbar({
@@ -434,7 +452,7 @@ function MapsToolbar({
         <Select
           aria-label="Sort by"
           className="!w-auto min-w-44"
-          value={SORT_OPTIONS.some((o) => o.value === view.sort) ? view.sort : "-updatedAt"}
+          value={SORT_OPTIONS.some((o) => o.value === view.sort) ? view.sort : DEFAULT_SORT}
           onValueChange={(sort) => update({ sort })}
           options={SORT_OPTIONS}
         />
@@ -696,12 +714,16 @@ const mapCount = (count: number) => (count === 1 ? "1 map" : `${count} maps`);
 
 function MapsTable({
   maps,
+  total,
   table,
   actions,
   empty,
   onChanged,
 }: {
+  /** The maps of the page. */
   maps: MapSummary[];
+  /** The maps that match, on every page. */
+  total: number;
   table: TableViewHandle;
   actions: MapActions;
   empty: React.ReactNode;
@@ -766,7 +788,7 @@ function MapsTable({
         mapOwnerId(row.original) === user.id ? "You" : (mapOwnerName(row.original) ?? "—"),
     },
     {
-      id: "updatedAt",
+      id: "updated",
       header: "Updated",
       accessorFn: (map) => map.updatedAt,
       enableSorting: true,
@@ -777,7 +799,7 @@ function MapsTable({
       ),
     },
     {
-      id: "createdAt",
+      id: "created",
       header: "Created",
       accessorFn: (map) => map.createdAt,
       enableSorting: true,
@@ -799,13 +821,14 @@ function MapsTable({
     <DataTable
       id="maps"
       label="Maps"
-      mode="client"
+      mode="server"
       table={table}
       columns={columns}
       rows={maps}
+      total={total}
       getRowId={(map) => map.id}
       rowLabel={(map) => map.title}
-      defaultHidden={["createdAt"]}
+      defaultHidden={["created"]}
       selectable
       canSelect={(map) => canWithdrawMap(map, user)}
       bulkActions={(selected, clear) => (

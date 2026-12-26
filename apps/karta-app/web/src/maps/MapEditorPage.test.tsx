@@ -3,7 +3,14 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basemap, KartaMap, MapLayer, MapSaveBody, Style } from "../api/types.ts";
-import { findToast, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import {
+  findToast,
+  makeLayer,
+  renderAt,
+  type StubRequest,
+  type StubRoutes,
+  stubFetch,
+} from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
 
@@ -161,19 +168,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderEditor(routes: StubRoutes = {}, map = makeMap()) {
-  const styleRoutes = Object.fromEntries(
-    Object.entries(STYLES).map(([id, styles]) => [
-      `GET /api/layers/${id}/styles`,
-      { body: { styles } },
-    ]),
-  );
-  const stub = stubFetch({
+/** The requests for styles: one for all of a map's layers (D-226). */
+const styleCalls = (calls: StubRequest[]) =>
+  calls.filter((call) => call.path === "/api/layers" && call.url.includes("include=styles"));
+
+function renderEditor(routes: StubRoutes = {}, map = makeMap(), styles = STYLES) {
+  const all: StubRoutes = {
     "GET /api/maps/m1": { body: { map } },
     "GET /api/layers": { body: { layers: [parks, roads, lakes, dem] } },
     "GET /api/basemaps": { body: { basemaps: BASEMAPS } },
-    ...styleRoutes,
     ...routes,
+  };
+  const listed = all["GET /api/layers"];
+  const stub = stubFetch({
+    ...all,
+    // With `include=styles`: the layers asked for that the person reads, each with its styles.
+    "GET /api/layers": (request) => {
+      const reply = typeof listed === "function" ? listed(request) : listed;
+      const query = new URL(request.url, "http://localhost").searchParams;
+      if (!reply || reply === "network" || query.get("include") !== "styles") {
+        return reply ?? { status: 599 };
+      }
+      const ids = new Set(query.get("id")?.split(","));
+      const layers = (reply.body as { layers: { id: string }[] }).layers
+        .filter((layer) => ids.has(layer.id))
+        .map((layer) => ({ ...layer, styles: styles[layer.id] ?? [] }));
+      return { ...reply, body: { layers, total: layers.length } };
+    },
   });
   const rendered = renderAt("/maps/m1", <MapEditorPage id="m1" />);
   return { ...stub, ...rendered };
@@ -365,6 +386,37 @@ describe("MapEditorPage", () => {
     } finally {
       Reflect.deleteProperty(window, "matchMedia");
     }
+  });
+
+  it("asks for the styles of all its layers in one request (D-226)", async () => {
+    const { calls } = renderEditor();
+    await ready();
+    expect(styleCalls(calls).map((call) => call.url)).toEqual([
+      "/api/layers?id=l-parks,l-roads&include=styles",
+    ]);
+    expect(calls.some((call) => call.path.endsWith("/styles"))).toBe(false);
+
+    // A layer that is added: one request again, for the layers the map has now.
+    await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add layers" });
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Lakes/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add 1 layer" }));
+    await waitFor(() => expect(styleCalls(calls)).toHaveLength(2));
+    expect(styleCalls(calls)[1]?.url).toBe("/api/layers?id=l-lakes,l-parks,l-roads&include=styles");
+    await waitFor(() =>
+      expect(canvas.props?.layers.map((layer) => layer.styles?.length)).toEqual([1, 2, 1]),
+    );
+  });
+
+  it("draws a layer without styles when the answer leaves it out", async () => {
+    renderEditor({
+      "GET /api/layers": (request) =>
+        request.url.includes("include=styles")
+          ? { body: { layers: [roads], total: 1 } }
+          : { body: { layers: [parks, roads, lakes, dem] } },
+    });
+    await ready();
+    expect(canvas.props?.layers.map((layer) => layer.styles?.length)).toEqual([0, 2]);
   });
 
   it("undoes and redoes, and Discard can be undone (D-202)", async () => {
@@ -1252,7 +1304,7 @@ describe("MapEditorPage", () => {
       await waitFor(() => expect(overlaySlugs()).toEqual(["roads", "lakes"]));
       expect(rows()).toEqual(["Lakes", "Roads", "a layer you can't see"]);
       expect(screen.getAllByText("Visitors no longer see this layer.")).toHaveLength(2);
-      expect(calls.some((call) => call.path === `/api/layers/${parks.id}/styles`)).toBe(false);
+      expect(styleCalls(calls).some((call) => call.url.includes(parks.id))).toBe(false);
 
       await fromMenu("a layer you can't see", "Remove from map");
       expect(screen.getByText("Visitors no longer see “Roads”; remove it to save.")).toBeVisible();
@@ -1334,10 +1386,9 @@ describe("MapEditorPage", () => {
         metadata: { "karta:legend": { labels: { "value:a": "Primary road" } } },
       },
     };
-    renderEditor({
-      "GET /api/layers/l-roads/styles": {
-        body: { styles: [style("s-roads", "l-roads", "Grey", true), classes] },
-      },
+    renderEditor({}, makeMap(), {
+      ...STYLES,
+      "l-roads": [style("s-roads", "l-roads", "Grey", true), classes],
     });
     await ready();
     const row = () => screen.getByRole("listitem", { name: "Roads" });

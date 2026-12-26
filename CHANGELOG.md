@@ -68,15 +68,21 @@ Error codes and statuses:
 - **Webhooks of someone who stops being an admin** (D-224). When you take the admin role from a person, disable or delete them, Karta lists the webhooks they set up and offers to turn them off with the same click. Otherwise they keep sending, as before. The webhooks page shows who set up each one, and marks those whose person is no active admin any more. In the API: `turnOffWebhooks` on `PATCH` and `DELETE /api/users/{id}`, and `createdBy` and `createdByActiveAdmin` on a webhook.
 - `GET /api/health` and `/pub/health` say under `storage` whether karta-app's key may do what it needs, and what is missing. The worker says it in its log.
 - `?page` at the end of a map's address in the panel opens the editor with the visitor's page shown.
+- **Size from a field** in the style form: a circle's radius and a line's width can follow a number, from a smallest to a largest size. Karta takes the range from the data, and you can change both ends. Circles are sized by area, lines in proportion. Small circles are drawn over large ones. The legend shows three graded circles or lines with their values, in the panel and for visitors.
+- **Grow when zooming in** in the style form: circles, lines, outlines and icons are drawn larger from one zoom to another, by a factor you choose. It works together with size from a field and with every colouring. Both are stored as plain MapLibre expressions.
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 - **You can check a release before you run it** (D-222). The images and the deploy bundle are signed by the workflow that built them, and each image has a signed list of what is in it. [How to check them](docs/operations.md#check-a-release-before-running-it), and what that proves.
 - **A weekly look for known vulnerabilities** in Karta's dependencies, in the images of the latest release and in the other images of the Compose files (D-222). The result is in one public issue.
 - **Upgrades are tested.** CI takes a database as 0.6.0 left it, with content of every kind, runs this version's migrations on it and asks the API for all of it again: every layer, map, key, permission and person.
 - **The size of the visitor's page is watched.** `pnpm size` measures what a browser downloads to show a map at `/m/…`: 552 kB after gzip now, most of it MapLibre, and 42 kB more that comes only when a map needs it. CI warns when a change adds more than 5%.
+- `GET /api/layers` takes `id`, one or up to 100 ids, and `include=styles`, which adds each layer's styles to it (D-226). You get only the layers you read, as before.
+- `GET /api/maps` pages, searches, filters and sorts (D-226): `limit` and `offset`, `q`, `sort`, and `owner`, `visibility`, `listed` and `editable`. The answer has `total`, the maps that match. Without `limit` you get every map, as before.
 
 ### Changed
 
 - **A row rule on a layer that public maps show** (D-225). A row rule is for one team, and a public map goes on showing every row to everyone. The panel now names those maps before it saves the rule, and you choose: make them private with the same click, leave them public, or cancel. Before, it named them only after the rule was saved. Karta never makes a map private by itself. In the API: `publicMaps: "makePrivate"` on `PUT /api/layers/{id}/permissions/{teamId}`, with `madePrivate` in the answer; a request without it works as before. `GET /api/layers/{id}/maps` is promised now.
+- **The map editor asks for the styles of all its layers in one request,** not in one for each (D-226). A map with 100 layers made 100 requests when it opened.
+- **The Maps page shows 50 maps at a time,** as grid or list, and the server searches, filters and sorts them (D-226). The dashboard, the command palette and the sample data's offer ask for the few maps they show; before, each took the whole list. The command palette now finds a map by its description and keywords too. In the address of the Maps page the sort is `-updated` or `-created`; an address with the old `-updatedAt` shows the usual order.
 - **A map opens about a second sooner on a slow phone.** Its page now asks for the viewer's files at once, not only after the first script has run. Measured with a slowed processor on slow 4G: something to see after 3.8 s instead of 4.7 s. All the numbers, and what is not fast enough yet, are in [`docs/speed.md`](docs/speed.md).
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
@@ -94,6 +100,7 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- **The browser's Back and Forward buttons ask before unsaved changes are lost**, in the same dialog as a link does: in the style editor, the fields, the data table, the catalogue settings, the map editor and the photo import. Staying keeps the page as it was, with its own address; "Leave" goes where you wanted, however far. Before, the change was gone without a question.
 
 ### Security
 

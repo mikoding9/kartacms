@@ -1,15 +1,18 @@
 /**
  * Guards unsaved changes while `dirty`:
  * - closing or reloading the tab asks the browser's own question (beforeunload);
- * - a click on an in-app link is held and a dialog asks before leaving.
+ * - a click on an in-app link is held and a dialog asks before leaving;
+ * - the browser's Back and Forward buttons ask the same, once the browser is back
+ *   on the page's own entry (historyTraversal.ts). A step that keeps the path, to
+ *   another query string or fragment, doesn't ask.
  *
  * Wouter has no navigation blocker, so links are caught in the capture phase on
  * the document, before React's handlers see the click. What leaves without a link
- * (the command palette, Sign out) asks through `askToLeave`. The browser's back
- * button is not caught.
+ * (the command palette, Sign out) asks through `askToLeave`.
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import { watchHistory } from "./historyTraversal.ts";
 import { ConfirmDialog } from "./index.tsx";
 
 /** The guards that have something to lose now; each holds what would leave, and asks. */
@@ -24,6 +27,8 @@ export function askToLeave(leave: () => void, to?: string): void {
   if (!hold || to === here()) leave();
   else hold(leave);
 }
+
+watchHistory(() => guards.values().next().value);
 
 const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
