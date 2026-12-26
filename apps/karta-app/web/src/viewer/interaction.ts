@@ -3,6 +3,7 @@ import type { GeoJSONSource, MapGeoJSONFeature, Map as MapLibreMap, Point } from
 import { Popup } from "maplibre-gl";
 import { fillText } from "../fields/fillText.ts";
 import { popupHeading } from "../fields/popup.ts";
+import { featuresAt } from "../map/featuresAt.ts";
 import { KARTA_PREFIX, layerOfStyleLayer, type ViewerLayer } from "./style.ts";
 
 interface Piece {
@@ -57,7 +58,16 @@ export function hitAt(
   layers: readonly ViewerLayer[],
   answers: (layer: ViewerLayer | undefined) => boolean,
 ): Hit | null {
-  for (const feature of map.queryRenderedFeatures(point)) {
+  return hitAmong(featuresAt(map, point), layers, answers);
+}
+
+/** The same among what was found at a point, topmost first: to ask twice and look once. */
+function hitAmong(
+  found: readonly MapGeoJSONFeature[],
+  layers: readonly ViewerLayer[],
+  answers: (layer: ViewerLayer | undefined) => boolean,
+): Hit | null {
+  for (const feature of found) {
     if (!feature.layer?.id?.startsWith(KARTA_PREFIX)) continue;
     const layer = layerOfStyleLayer(layers, feature.layer.id);
     if (answers(layer)) return { feature, layer };
@@ -119,8 +129,9 @@ export function followPointer(
       clear();
       return;
     }
-    map.getCanvas().style.cursor = hitAt(map, point, now, clickable) ? "pointer" : "";
-    const hit = now.some(hovers) ? hitAt(map, point, now, hovers) : null;
+    const found = featuresAt(map, point);
+    map.getCanvas().style.cursor = hitAmong(found, now, clickable) ? "pointer" : "";
+    const hit = now.some(hovers) ? hitAmong(found, now, hovers) : null;
     if (!hit) {
       clear();
       return;

@@ -20,6 +20,7 @@ vi.mock("maplibre-gl", () => {
       getNorth: () => 53,
     });
     queryRenderedFeatures = vi.fn((): unknown[] => []);
+    getProjection = vi.fn(() => ({ type: "mercator" }));
     easeTo = vi.fn();
     fitBounds = vi.fn();
     addControl = vi.fn();

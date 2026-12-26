@@ -2,7 +2,15 @@
  * The viewer's tools (D-134 to D-136): one search box for a map's features and
  * for places, the measure and PNG buttons, and the measurement readout.
  */
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { LuImageDown, LuMapPin, LuRuler, LuSearch, LuSquareDashed, LuX } from "react-icons/lu";
 import { formatLine } from "../fields/format.ts";
 import type { MeasureMode } from "./measure.ts";
@@ -22,6 +30,54 @@ export const SEARCH_DEBOUNCE_MS = 300;
 const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
 type Status = "idle" | "searching" | "done" | "failed";
+
+const LIST_HEIGHT = 240;
+const LIST_GAP = 4;
+
+/**
+ * Keeps the results at the search box, over the page: in the browser's top layer, as the
+ * panels cut off what stands out of them. Above the box where there is more room.
+ */
+function useFloating(anchor: RefObject<HTMLElement | null>, shown: boolean) {
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!shown || !element) return;
+    // Set here, not in the markup: a browser that can't show it would hide it.
+    if (element.showPopover) {
+      element.popover = "manual";
+      element.showPopover();
+    }
+    const place = () => {
+      const box = anchor.current?.getBoundingClientRect();
+      if (!box) return;
+      // The keyboard of a phone takes a part of the window.
+      const view = window.visualViewport;
+      const top = view?.offsetTop ?? 0;
+      const bottom = top + (view?.height ?? window.innerHeight);
+      const below = bottom - box.bottom - 2 * LIST_GAP;
+      const above = box.top - top - 2 * LIST_GAP;
+      const up = below < Math.min(LIST_HEIGHT, above);
+      Object.assign(element.style, {
+        left: `${box.left}px`,
+        width: `${box.width}px`,
+        maxHeight: `${Math.max(0, Math.min(LIST_HEIGHT, up ? above : below))}px`,
+        top: up ? "auto" : `${box.bottom + LIST_GAP}px`,
+        bottom: up ? `${window.innerHeight - box.top + LIST_GAP}px` : "auto",
+      });
+    };
+    place();
+    const stop = new AbortController();
+    const { signal } = stop;
+    window.addEventListener("resize", place, { signal });
+    // What the box stands in may scroll.
+    window.addEventListener("scroll", place, { signal, capture: true, passive: true });
+    window.visualViewport?.addEventListener("resize", place, { signal });
+    window.visualViewport?.addEventListener("scroll", place, { signal });
+    return () => stop.abort();
+  }, [anchor, shown]);
+  return list;
+}
 
 /** The found attribute's settings on the map (D-158). */
 const fieldOf = (meta: Pick<ViewerMeta, "layers">, hit: FeatureHit) =>
@@ -55,6 +111,7 @@ export function SearchBox({
   const [active, setActive] = useState(-1);
   const request = useRef(0);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   /** What a pick wrote: shown as people read it, which a search might not find. */
   const picked = useRef<string | null>(null);
   const latest = useRef({ getToken, fetchImpl, meta });
@@ -139,10 +196,14 @@ export function SearchBox({
         : "Search features");
   const showList = open && q.trim().length >= MIN_QUERY && status !== "idle";
   const listId = `${id}-results`;
+  const list = useFloating(box, showList);
 
   return (
     <div className="mt-2 flex min-h-[calc(2rem+2px)] flex-col">
-      <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-1 has-[input:focus]:outline-primary-600">
+      <div
+        ref={box}
+        className="flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-1 has-[input:focus]:outline-primary-600"
+      >
         <LuSearch className="size-4 shrink-0 text-neutral-500" aria-hidden />
         <input
           ref={input}
@@ -184,7 +245,10 @@ export function SearchBox({
         )}
       </div>
       {showList && (
-        <div className="mt-1 max-h-60 min-h-0 overflow-y-auto rounded-md border border-neutral-200 bg-surface">
+        <div
+          ref={list}
+          className="fixed inset-auto m-0 overflow-y-auto rounded-md border border-neutral-200 bg-surface p-0 text-neutral-900 shadow-lg"
+        >
           {status === "searching" && hits.length === 0 ? (
             <p role="status" className="px-3 py-2 text-sm text-neutral-600">
               Searching…

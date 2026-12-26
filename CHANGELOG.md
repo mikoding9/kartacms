@@ -99,6 +99,8 @@ Error codes and statuses:
 
 ### Fixed
 
+- **Search results lie over the map** and no longer push it down, for example on the ready-made page Dashboard. On a phone they open above the search box.
+- **On the globe, a circle answers exactly where it is drawn.** A large circle can be clicked everywhere, also near the globe's edge; only a flat part in the middle answered there. And the space beside the globe no longer shows the hand or opens the popup of a circle that is drawn far away, or behind the globe.
 - **A view whose key repeats is refused when you register it** (`422 key_not_unique`), with the number of rows. It was registered, and popups and selections showed the wrong feature. A refresh warns when the key repeats by then, and goes on. When counting takes more than 3 seconds, the view is registered and Karta says that it wasn't checked. `POST /api/layers` and `POST /api/layers/{id}/refresh` answer with a new field, `keyCheck`. Your tables are only read.
 - **Files › Exports says why a finished export has no Download:** the layer is deleted or closed to you, you may no longer export it, your access changed after it was made, or who asked for it is gone. An export has the reason in a new field, `downloadBlocked`. It doesn't tell a deleted layer from one you can't read any more.
 - **A CSV file that is not UTF-8 loads.** One that Excel saved as UTF-16 is read as it is. Any other is read as Windows-1252, the western default of Excel and of the web, and the job says so: if letters look wrong, save the file as UTF-8 and upload it again. Before, the job failed.
