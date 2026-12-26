@@ -92,6 +92,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
 const ENTITY_TYPES: Record<string, string> = {
   layer: "Layer",
   map: "Map",
+  map_version: "Map version",
   field: "Field",
   style: "Style",
   user: "User",
@@ -112,7 +113,11 @@ const ENTITY_TYPES: Record<string, string> = {
   feature: "Feature",
 };
 
-export const actionLabel = (action: string) => ACTIONS[action]?.label ?? action.replace(/_/g, " ");
+/** Where an action means something of its own for one type: only a version's name can change (D-217). */
+const TYPE_ACTIONS: Record<string, string> = { "map_version update": "Changed the name" };
+
+export const actionLabel = (action: string, entityType = "") =>
+  TYPE_ACTIONS[`${entityType} ${action}`] ?? ACTIONS[action]?.label ?? action.replace(/_/g, " ");
 export const entityTypeLabel = (type: string) => ENTITY_TYPES[type] ?? type.replace(/_/g, " ");
 
 /** The page an item has, when it has one; never for a deletion, whose item is gone. */
@@ -195,8 +200,10 @@ const COLUMNS: TableColumn<AuditEvent>[] = [
     id: "action",
     header: "Action",
     cell: ({ row }) => {
-      const known = ACTIONS[row.original.action];
-      return <Badge tone={known?.tone ?? "gray"}>{actionLabel(row.original.action)}</Badge>;
+      const { action, entityType } = row.original;
+      return (
+        <Badge tone={ACTIONS[action]?.tone ?? "gray"}>{actionLabel(action, entityType)}</Badge>
+      );
     },
   },
   {
@@ -306,7 +313,7 @@ function DetailsButton({ event }: { event: AuditEvent }) {
   return (
     <Popover.Root>
       <Popover.Trigger
-        aria-label={`Details: ${actionLabel(event.action)} ${what}`}
+        aria-label={`Details: ${actionLabel(event.action, event.entityType)} ${what}`}
         className="rounded text-xs font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         Details
