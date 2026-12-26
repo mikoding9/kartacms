@@ -4,6 +4,9 @@ Any Compose combination may start the worker before its services, and a
 managed database may be away for a moment. The worker waits up to two minutes
 for each, logging what it waits for, then starts. Errors that waiting cannot
 fix (a refused password, a missing database) stop it at once.
+
+It also asks once whether its storage key may do its work (D-221). That never
+stops the start: work that needs no storage goes on, and the log says what is missing.
 """
 
 from __future__ import annotations
@@ -18,8 +21,9 @@ from urllib.parse import urlsplit
 import psycopg
 
 from karta_worker.db import Database
+from karta_worker.storage import Storage, StorageConfigError, StorageError
 
-__all__ = ["WAIT_SECONDS", "ServiceUnavailable", "wait_for", "wait_for_services"]
+__all__ = ["WAIT_SECONDS", "ServiceUnavailable", "check_storage", "wait_for", "wait_for_services"]
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +105,50 @@ def _url_host_port(url: str) -> tuple[str, int] | None:
     if not parts.hostname:
         return None
     return parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+
+
+def check_storage(
+    storage: Storage | None = None,
+    *,
+    reach: Callable[[], None] | None = None,
+    tries: int = 4,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Logs what the storage key may not do, as an error; True when nothing is missing.
+
+    Tried again for a few seconds: at a first start the key may still be in the making.
+    """
+    try:
+        storage = storage or Storage.from_env()
+    except StorageConfigError as e:
+        log.error("storage can't be used: %s", e)
+        return False
+    where = _url_host_port(storage.settings.endpoint)
+    if reach is None and where is not None:
+        # Asked first, because the storage client itself tries for minutes.
+        reach = _tcp_check(*where)
+    problem = ""
+    for attempt in range(tries):
+        if attempt:
+            sleep(5)
+        try:
+            if reach is not None:
+                reach()
+            refused = storage.refusals()
+        except (OSError, StorageError) as e:
+            problem = f"storage can't be used: {e}"
+            continue
+        if not refused:
+            log.info("the storage key may do what the worker needs")
+            return True
+        problem = (
+            f"storage refuses the worker's key. It may not: {', '.join(refused)}. The key is "
+            "KARTA_WORKER_STORAGE_ACCESS_KEY, or KARTA_STORAGE_ACCESS_KEY where that isn't set. "
+            "It may be unknown to storage, have a wrong secret, or lack rights: see "
+            'docs/operations.md, "Storage keys"'
+        )
+    log.error("%s", problem)
+    return False
 
 
 def wait_for_services(

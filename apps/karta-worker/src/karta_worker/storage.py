@@ -14,15 +14,19 @@ settings.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator, Mapping
+import re
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
 import obstore
 from obstore.exceptions import BaseError as StorageError
+from obstore.exceptions import PermissionDeniedError, UnauthenticatedError
 from obstore.store import S3Store
 
 if TYPE_CHECKING:
@@ -36,6 +40,7 @@ __all__ = [
     "StorageConfigError",
     "StorageError",
     "StorageKeyError",
+    "StorageRefused",
     "StorageSettings",
     "StoredObject",
 ]
@@ -53,6 +58,46 @@ class StorageConfigError(ValueError):
 
 class StorageKeyError(ValueError):
     """An object key is not a valid key relative to the storage prefix."""
+
+
+class StorageRefused(StorageError):
+    """Storage refused the worker's key (D-221).
+
+    Says what was refused and which setting to look at, never the key: S3's own answer to
+    an unknown key repeats it, so that answer is left out, also of the traceback.
+    """
+
+    def __init__(self, what: str, *, unknown: bool = False) -> None:
+        why = (
+            "it doesn't know the worker's key, or the secret is wrong. Check"
+            if unknown
+            else "the worker's key has no right to. The rights it needs are in "
+            'docs/operations.md, "Storage keys". The key is'
+        )
+        super().__init__(
+            f"Storage refused to {what}: {why} KARTA_WORKER_STORAGE_ACCESS_KEY, or "
+            "KARTA_STORAGE_ACCESS_KEY where that isn't set."
+        )
+
+
+# obstore has a class of its own only for some refusals: for a list, and for a file in a
+# DeleteObjects request, it raises its general error with S3's answer in the text.
+_REFUSED = re.compile(r"status code: 40[13]\b|\(code: AccessDenied\)")
+_UNKNOWN_KEY = re.compile("InvalidAccessKeyId|SignatureDoesNotMatch")
+
+
+@contextmanager
+def _asking(what: str) -> Iterator[None]:
+    """Turns a refusal of one request into a StorageRefused."""
+    try:
+        yield
+    except StorageError as e:
+        said = str(e)
+        if not isinstance(e, PermissionDeniedError | UnauthenticatedError) and not (
+            _REFUSED.search(said)
+        ):
+            raise
+        raise StorageRefused(what, unknown=bool(_UNKNOWN_KEY.search(said))) from None
 
 
 def _http_url(name: str, value: str, *, allow_path: bool) -> str:
@@ -110,6 +155,15 @@ class StorageSettings:
                 raise StorageConfigError(f"{name} is not set")
             return value
 
+        # The worker's own key, or the one that karta-app has too (D-221).
+        own = [f"KARTA_WORKER_STORAGE_{part}_KEY" for part in ("ACCESS", "SECRET")]
+        has_own = [bool(env.get(name, "").strip()) for name in own]
+        if any(has_own) and not all(has_own):
+            raise StorageConfigError(f"set both {own[0]} and {own[1]}, or neither")
+        access, secret = (
+            own if all(has_own) else ["KARTA_STORAGE_ACCESS_KEY", "KARTA_STORAGE_SECRET_KEY"]
+        )
+
         bucket = required("KARTA_STORAGE_BUCKET")
         if len(bucket) < 3 or "/" in bucket:
             raise StorageConfigError(
@@ -123,8 +177,8 @@ class StorageSettings:
             bucket=bucket,
             prefix=_prefix(env.get("KARTA_STORAGE_PREFIX", "").strip()),
             region=env.get("KARTA_STORAGE_REGION", "").strip() or "us-east-1",
-            access_key=required("KARTA_STORAGE_ACCESS_KEY"),
-            secret_key=required("KARTA_STORAGE_SECRET_KEY"),
+            access_key=required(access),
+            secret_key=required(secret),
             public_url=_http_url(
                 "KARTA_PUBLIC_STORAGE_URL", required("KARTA_PUBLIC_STORAGE_URL"), allow_path=True
             ),
@@ -178,6 +232,29 @@ def _make_store(settings: StorageSettings, endpoint: str) -> S3Store:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Area:
+    """What the worker does in one part of the prefix (deploy/storage/karta-worker.json)."""
+
+    name: str
+    probe: str = "karta-check"
+    writes: bool = False
+    reads: str | None = None
+    """A part of the names it reads; None where it reads nothing."""
+
+
+_AREAS = (
+    _Area("uploads", reads="/"),
+    _Area("builds", writes=True, reads="/"),
+    _Area("exports", writes=True, reads="/"),
+    _Area("attachments", writes=True, reads="/"),
+    _Area("sprites", "karta-check/builds/karta-check", writes=True, reads="/icons/"),
+    _Area("fonts", "karta-check/builds/karta-check", writes=True, reads="/source."),
+    _Area("thumbnails"),
+    _Area("catalogue"),
+)
+
+
 class Storage:
     """The worker's object store. Keys are relative to the configured prefix."""
 
@@ -201,9 +278,9 @@ class Storage:
     def put(self, key: str, data: bytes, content_type: str | None = None) -> None:
         """Store ``data`` at ``key`` in one PUT."""
         attributes = {"Content-Type": content_type} if content_type else None
-        obstore.put(
-            self._store, self.full_key(key), data, attributes=attributes, use_multipart=False
-        )
+        full = self.full_key(key)
+        with _asking(f"write {full}"):
+            obstore.put(self._store, full, data, attributes=attributes, use_multipart=False)
 
     def put_file(
         self,
@@ -222,27 +299,63 @@ class Storage:
         if part_size < MIN_PART_SIZE:
             raise ValueError(f"part_size must be at least {MIN_PART_SIZE} bytes (S3 minimum)")
         attributes = {"Content-Type": content_type} if content_type else None
-        obstore.put(
-            self._store,
-            self.full_key(key),
-            Path(path),
-            attributes=attributes,
-            chunk_size=part_size,
-            max_concurrency=max_concurrency,
-        )
+        full = self.full_key(key)
+        with _asking(f"write {full}"):
+            obstore.put(
+                self._store,
+                full,
+                Path(path),
+                attributes=attributes,
+                chunk_size=part_size,
+                max_concurrency=max_concurrency,
+            )
 
     def get(self, key: str) -> bytes:
-        return obstore.get(self._store, self.full_key(key)).bytes().to_bytes()
+        full = self.full_key(key)
+        with self._reading(full):
+            return obstore.get(self._store, full).bytes().to_bytes()
 
     def get_range(self, key: str, start: int, end: int) -> bytes:
         """Bytes ``start`` up to but not including ``end`` (like ``data[start:end]``)."""
         if start < 0 or end <= start:
             raise ValueError("range must satisfy 0 <= start < end")
-        return obstore.get_range(self._store, self.full_key(key), start=start, end=end).to_bytes()
+        full = self.full_key(key)
+        with self._reading(full):
+            return obstore.get_range(self._store, full, start=start, end=end).to_bytes()
 
     def head(self, key: str) -> ObjectMeta:
         """Size, ETag and last-modified time. Raises ``FileNotFoundError`` if absent."""
-        return obstore.head(self._store, self.full_key(key))
+        full = self.full_key(key)
+        with self._reading(full):
+            return obstore.head(self._store, full)
+
+    @contextmanager
+    def _reading(self, full: str) -> Iterator[None]:
+        """Tells a missing file from a refused one.
+
+        S3 answers 403 and not 404 for a missing object to a key that may not list the
+        whole bucket. The list of exactly this name, which the worker's key may ask for,
+        says which it is (D-221).
+        """
+        try:
+            with _asking(f"read {full}"):
+                yield
+        except StorageRefused:
+            if self._is_missing(full):
+                raise FileNotFoundError(f"no object {full}") from None
+            raise
+
+    def _is_missing(self, full: str) -> bool:
+        try:
+            # The "directory" of the file: object_store lists by whole path segments.
+            folder = full.rsplit("/", 1)[0]
+            return not any(
+                str(meta["path"]) == full
+                for chunk in obstore.list(self._store, prefix=folder, chunk_size=1000)
+                for meta in chunk
+            )
+        except StorageError:
+            return False
 
     def exists(self, key: str) -> bool:
         try:
@@ -253,7 +366,9 @@ class Storage:
 
     def delete(self, key: str) -> None:
         """Delete ``key``. Deleting a missing key is not an error."""
-        obstore.delete(self._store, self.full_key(key))
+        full = self.full_key(key)
+        with _asking(f"delete {full}"):
+            obstore.delete(self._store, full)
 
     def list(self, prefix: str) -> Iterator[StoredObject]:
         """The objects whose key starts with ``prefix`` (relative to the storage prefix).
@@ -265,7 +380,12 @@ class Storage:
             raise StorageKeyError(f'list prefix must end with "/": {prefix!r}')
         full = self.full_key(prefix[:-1]) + "/"
         strip = len(self.settings.prefix)
-        for chunk in obstore.list(self._store, prefix=full, chunk_size=1000):
+        chunks = iter(obstore.list(self._store, prefix=full, chunk_size=1000))
+        while True:
+            with _asking(f"list {full}"):
+                chunk = next(chunks, None)
+            if chunk is None:
+                return
             for meta in chunk:
                 path = str(meta["path"])
                 if not path.startswith(full):  # pragma: no cover (the store filtered)
@@ -273,6 +393,45 @@ class Storage:
                 yield StoredObject(
                     key=path[strip:], size=int(meta["size"]), last_modified=meta["last_modified"]
                 )
+
+    # --- What the key may do (D-221) --------------------------------------------
+
+    def refusals(self) -> list[str]:
+        """What the worker's key may not do though the worker needs it, as "write builds/".
+
+        Empty when it may do everything that can be told; reading only where there is a
+        file. Writing is tried with a file of one byte that is deleted at once.
+        """
+        refused: list[str] = []
+
+        def may(what: str, ask: Callable[[], object]) -> bool:
+            try:
+                ask()
+            except StorageRefused:
+                refused.append(what)
+                return False
+            return True
+
+        for area in _AREAS:
+            probe = f"{area.name}/{area.probe}"
+            if area.writes:
+                may(f"write {area.name}/", lambda probe=probe: self.put(probe, b"x"))
+            may(f"delete {area.name}/", lambda probe=probe: self.delete(probe))
+            files: list[str] = []
+            may(
+                f"list {area.name}/",
+                lambda name=area.name, files=files: files.extend(
+                    o.key for o in islice(self.list(f"{name}/"), 1000)
+                ),
+            )
+            file = next((f for f in files if area.reads and area.reads in f), None)
+            if file is not None:
+                may(f"read {area.name}/", lambda file=file: self._look(file))
+        return refused
+
+    def _look(self, key: str) -> None:
+        with suppress(FileNotFoundError):  # deleted since it was listed
+            self.head(key)
 
     # --- Pre-signed URLs ------------------------------------------------------
 

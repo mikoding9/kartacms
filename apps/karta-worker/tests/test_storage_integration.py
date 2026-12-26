@@ -2,7 +2,9 @@
 
 Runs only when KARTA_TEST_STORAGE=true, with the KARTA_STORAGE_* settings and
 KARTA_PUBLIC_STORAGE_URL in the environment. Every object goes under a unique
-``smoke/<random>/`` key and is deleted afterwards.
+``attachments/smoke-<random>/`` key, where the worker's limited key may do all of this
+(D-221), and is deleted afterwards. With KARTA_TEST_STORAGE_LIMITED=true the key must
+also be refused elsewhere.
 
 Pre-signed URLs are fetched with plain HTTP (urllib) on the public storage URL.
 Where that URL is not reachable from the test (inside a container, where
@@ -28,7 +30,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
-from karta_worker.storage import MIN_PART_SIZE, Storage
+from karta_worker.storage import MIN_PART_SIZE, Storage, StorageRefused
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("KARTA_TEST_STORAGE", "").lower() != "true",
@@ -43,7 +45,7 @@ class Smoke:
 
     def __init__(self, storage: Storage) -> None:
         self.storage = storage
-        self.base = f"smoke/{secrets.token_hex(8)}/"
+        self.base = f"attachments/smoke-{secrets.token_hex(8)}/"
         self.keys: set[str] = set()
 
     def key(self, name: str) -> str:
@@ -91,6 +93,29 @@ def pattern(size: int) -> bytes:
     """Deterministic bytes where every offset is distinguishable."""
     block = bytes(range(251))  # prime length: parts never line up with it
     return (block * (size // len(block) + 1))[:size]
+
+
+# --- What the key may do (D-221) ---------------------------------------------------
+
+
+def test_the_key_may_do_what_the_worker_needs(smoke: Smoke) -> None:
+    smoke.storage.put(smoke.key("to-read.txt"), b"x")
+    assert smoke.storage.refusals() == []
+    assert smoke.storage.exists("attachments/karta-check") is False
+
+
+@pytest.mark.skipif(
+    os.environ.get("KARTA_TEST_STORAGE_LIMITED", "").lower() != "true",
+    reason="set KARTA_TEST_STORAGE_LIMITED=true where the worker has a limited key",
+)
+def test_a_limited_key_cannot_change_an_upload(smoke: Smoke) -> None:
+    for key in ("uploads/smoke/smoke.zip", "map-images/smoke.png", "smoke.txt"):
+        with pytest.raises(StorageRefused):
+            smoke.storage.put(key, b"x")
+    status, _, _ = http("PUT", smoke.storage.presign_put("uploads/smoke/smoke.zip", 300), data=b"x")
+    assert status == 403
+    with pytest.raises(StorageRefused):
+        list(smoke.storage.list("map-images/"))
 
 
 # --- Basic objects --------------------------------------------------------------
