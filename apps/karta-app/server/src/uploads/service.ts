@@ -31,6 +31,7 @@ import {
   outer,
   readsLayerSql,
 } from "../permissions/managed.js";
+import { reason } from "../reason.js";
 import { refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { createSemaphore } from "../semaphore.js";
@@ -840,7 +841,7 @@ export function createUploadService(
       });
     } catch (e) {
       // Still pending: the abandoned-upload pass takes it (D-155).
-      log(`Could not give up upload ${id}; it is tried again later: ${String(e)}`);
+      log(`Could not give up upload ${id}; it is tried again later: ${reason(e)}`);
     }
   }
 
@@ -956,7 +957,7 @@ export function createUploadService(
         await deleteUpload(id, null);
         count++;
       } catch (e) {
-        log(`Could not delete upload ${id} of a schedule; it is tried again later: ${String(e)}`);
+        log(`Could not delete upload ${id} of a schedule; it is tried again later: ${reason(e)}`);
       }
     }
     return count;
@@ -976,7 +977,7 @@ export function createUploadService(
         if (head && head.size !== upload.size) await storage.delete(upload.storageKey);
       });
     } catch (e) {
-      log(`Could not delete the file of upload ${id}, which has another size: ${String(e)}`);
+      log(`Could not delete the file of upload ${id}, which has another size: ${reason(e)}`);
     }
   }
 
@@ -1018,7 +1019,7 @@ export function createUploadService(
         // it could say so here. Nothing else puts a file under this key.
         const joined = await storage.head(upload.storageKey).catch(() => null);
         if (joined?.size !== upload.size) {
-          log(`Completing multipart upload ${upload.id} failed: ${String(e)}`);
+          log(`Completing multipart upload ${upload.id} failed: ${reason(e)}`);
           throw new ApiError(409, "upload_incomplete", NOT_WHOLE);
         }
       }
@@ -1033,7 +1034,7 @@ export function createUploadService(
         const gone = await storage.delete(upload.storageKey).then(
           () => true,
           (e: unknown) => {
-            log(`Could not delete the file of upload ${upload.id}: ${String(e)}`);
+            log(`Could not delete the file of upload ${upload.id}: ${reason(e)}`);
             return false;
           },
         );
@@ -1071,7 +1072,7 @@ export function createUploadService(
       const [now] = await db.select().from(schema.uploads).where(eq(schema.uploads.id, upload.id));
       if (!now || now.status === "aborted") {
         await storage.delete(upload.storageKey).catch((e: unknown) => {
-          log(`Could not delete the file of upload ${upload.id}, aborted meanwhile: ${String(e)}`);
+          log(`Could not delete the file of upload ${upload.id}, aborted meanwhile: ${reason(e)}`);
         });
       }
       throw now ? notPending(now) : uploadNotFound(upload.id);
@@ -1326,7 +1327,7 @@ export function createUploadService(
       } catch (e) {
         // The worker deletes it too, when an import it was at work on ends.
         if (e instanceof ApiError && e.code === "upload_not_found") return;
-        log(`Could not delete the zip of upload ${id}; the clean-up will: ${String(e)}`);
+        log(`Could not delete the zip of upload ${id}; the clean-up will: ${reason(e)}`);
       }
     },
 
@@ -1531,7 +1532,7 @@ export function createUploadService(
             log(`Aborted abandoned upload ${id}.`);
           }
         } catch (e) {
-          log(`Could not abort abandoned upload ${id}; it is tried again later: ${String(e)}`);
+          log(`Could not abort abandoned upload ${id}; it is tried again later: ${reason(e)}`);
         }
       }
       return count;
@@ -1573,7 +1574,7 @@ export function createUploadService(
           lateDeletes.set(id, done + 1);
           count++;
         } catch (e) {
-          log(`Could not delete late files of upload ${id}; it is tried again later: ${String(e)}`);
+          log(`Could not delete late files of upload ${id}; it is tried again later: ${reason(e)}`);
         }
       }
       return count;
@@ -1601,7 +1602,7 @@ export function createUploadService(
         await deleteUpload(id, user);
         return true;
       } catch (e) {
-        log(`Could not delete upload ${id} with its layer; the file is kept: ${String(e)}`);
+        log(`Could not delete upload ${id} with its layer; the file is kept: ${reason(e)}`);
         return false;
       }
     },

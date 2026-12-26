@@ -9,6 +9,7 @@ import { and, eq, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import type { DbOrTx } from "../jobs/service.js";
+import { reason } from "../reason.js";
 import type { Storage } from "../storage/types.js";
 
 const s = schema.sendAddresses;
@@ -104,7 +105,7 @@ export async function cleanAddresses(
       else await db.update(s).set({ cleanedAt: sql`now()` }).where(eq(s.storageKey, key));
       count++;
     } catch (e) {
-      log(`Could not delete the late file ${key}; it is tried again later: ${String(e)}`);
+      log(`Could not delete the late file ${key}; it is tried again later: ${reason(e)}`);
     }
   }
   return count;

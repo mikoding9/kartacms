@@ -19,6 +19,7 @@ import type { AuditService } from "../audit/service.js";
 import type { Db } from "../db/client.js";
 import type { SafePoster } from "../net/safe-post.js";
 import { OutboundError } from "../net/types.js";
+import { reason } from "../reason.js";
 import type { SecretBox } from "../secrets.js";
 import { signedHeaders } from "./sign.js";
 
@@ -375,10 +376,4 @@ export function createWebhookSender(db: Db, options: WebhookSenderOptions): Webh
       return id;
     },
   };
-}
-
-/** The driver's own message: drizzle's holds the query and its values. */
-function reason(error: unknown): string {
-  const cause = error instanceof Error && error.cause ? error.cause : error;
-  return cause instanceof Error ? cause.message : "unknown error";
 }

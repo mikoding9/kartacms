@@ -25,6 +25,7 @@ import {
   type RemoteProtocol,
   SECRET_PLACEHOLDER,
 } from "./options.js";
+import { REMOTE_DIRECTORY_MAX_BYTES } from "./pmtiles-source.js";
 import { tileBbox3857 as bbox3857, UpstreamRequestError, upstreamFileRequest } from "./upstream.js";
 
 /** What the guard is asked for: a fresh request each, small limits for documents (D-091). */
@@ -110,6 +111,9 @@ export const VECTOR_TYPES = [
 const MAX_METADATA_BYTES = 1024 * 1024;
 const MAX_XML_ELEMENTS = 200_000;
 const MAX_XML_DEPTH = 64;
+/** Of a WMS: its layers and their styles, each layer's inherited ones counted again (D-223). */
+const MAX_WMS_ENTRIES = 50_000;
+const MAX_WMS_NAME = 200;
 
 const mediaType = (ct: string | null | undefined) =>
   (ct ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
@@ -416,37 +420,44 @@ export function parseWmsCapabilities(text: string): WmsCapabilities {
 
   const layers: WmsLayer[] = [];
   const crsTag = v130 ? "CRS" : "SRS";
+  const nameOf = (node: XmlNode) => {
+    const name = textOf(child(node, "Name"));
+    return name.length <= MAX_WMS_NAME ? name : "";
+  };
+  const titleOf = (node: XmlNode, name: string) =>
+    (textOf(child(node, "Title")) || name).slice(0, MAX_WMS_NAME);
+  let entries = 0;
   const walk = (
     node: XmlNode,
-    inherited: { crs: Set<string>; bounds: WmsLayer["bounds"]; styles: WmsStyle[] },
+    inherited: { supports3857: boolean; bounds: WmsLayer["bounds"]; styles: WmsStyle[] },
   ) => {
-    const crs = new Set(inherited.crs);
-    for (const c of children(node, crsTag)) {
-      // 1.1.1 may list several, separated by spaces, in one element.
-      for (const code of textOf(c).split(/\s+/)) if (code) crs.add(code.toUpperCase());
-    }
+    // 1.1.1 may list several, separated by spaces, in one element.
+    const supports3857 =
+      inherited.supports3857 ||
+      children(node, crsTag).some((c) =>
+        textOf(c)
+          .split(/\s+/)
+          .some((code) => WEB_MERCATOR.has(code.toUpperCase())),
+      );
     const bounds = wgs84Box(node, v130) ?? inherited.bounds;
-    const styles = [
-      ...inherited.styles,
-      ...children(node, "Style").flatMap((s) => {
-        const name = textOf(child(s, "Name"));
-        return name ? [{ name, title: textOf(child(s, "Title")) || name }] : [];
-      }),
-    ];
-    const name = textOf(child(node, "Name"));
-    if (name) {
-      layers.push({
-        name,
-        title: textOf(child(node, "Title")) || name,
-        styles,
-        supports3857: [...crs].some((c) => WEB_MERCATOR.has(c)),
-        bounds,
-      });
+    const own = children(node, "Style").flatMap((s) => {
+      const name = nameOf(s);
+      return name ? [{ name, title: titleOf(s, name) }] : [];
+    });
+    // Before the list is made: a short document can mean a very long one.
+    entries += 1 + inherited.styles.length + own.length;
+    if (entries > MAX_WMS_ENTRIES) {
+      throw new ProbeFailure(
+        `This service lists too many layers and styles (over ${MAX_WMS_ENTRIES.toLocaleString("en")}).`,
+      );
     }
-    for (const sub of children(node, "Layer")) walk(sub, { crs, bounds, styles });
+    const styles = own.length > 0 ? [...inherited.styles, ...own] : inherited.styles;
+    const name = nameOf(node);
+    if (name) layers.push({ name, title: titleOf(node, name), styles, supports3857, bounds });
+    for (const sub of children(node, "Layer")) walk(sub, { supports3857, bounds, styles });
   };
   for (const top of children(capability, "Layer")) {
-    walk(top, { crs: new Set(), bounds: null, styles: [] });
+    walk(top, { supports3857: false, bounds: null, styles: [] });
   }
   return { version, layers, formats, title };
 }
@@ -755,6 +766,11 @@ export async function probePmtiles(
     const tileType = TILE_TYPES[header.tileType];
     if (!tileType) {
       throw new ProbeFailure(`The PMTiles file holds tiles of a type ${APP_NAME} cannot serve.`);
+    }
+    if (header.rootDirectoryLength > REMOTE_DIRECTORY_MAX_BYTES) {
+      throw new ProbeFailure(
+        `The PMTiles file's directory is too large (over ${REMOTE_DIRECTORY_MAX_BYTES / 1024 ** 2} MB).`,
+      );
     }
     let metadata: Record<string, unknown> = {};
     if (header.metadataLength > 0) {

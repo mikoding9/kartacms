@@ -158,8 +158,23 @@ const sourceErrors = [
     when: "More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.",
   },
 ] as const;
+const secretNeeded = {
+  status: 400,
+  code: "secret_needed",
+  when: "The address, or its tiles, are on another server than the one the stored secret was entered for, and a rule uses it: send the secret again (D-223).",
+} as const;
 const layerErrors = [
   ...sourceErrors,
+  {
+    status: 400,
+    code: "secret_host_unconfirmed",
+    when: "A rule uses the secret, and the TileJSON's tiles are on another server, named in `origin`. Send that as `options.secretOrigin` if it may get the secret (D-223).",
+  },
+  {
+    status: 400,
+    code: "secret_over_http",
+    when: "A rule uses the secret, the TileJSON is https and its tiles are http.",
+  },
   {
     status: 400,
     code: "probe_failed",
@@ -196,7 +211,7 @@ export const remoteDocs: RouteDoc[] = [
     tag: "Remote sources",
     summary: "Test a remote source",
     description:
-      "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.",
+      "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used, for an address on the same server.",
     auth: "admin",
     stability: "internal",
     body: ProbeBody,
@@ -208,6 +223,7 @@ export const remoteDocs: RouteDoc[] = [
     },
     errors: [
       ...sourceErrors,
+      secretNeeded,
       { ...notRemote, when: "`layerId` is not a remote layer." },
       { status: 422, code: "layer_not_found", when: "No layer with the id in `layerId`." },
       {
@@ -229,7 +245,7 @@ export const remoteDocs: RouteDoc[] = [
       "",
       `- With \`proxy: true\`, tiles go through ${APP_NAME}, which adds the header and query rules and the secret (D-092). The test must pass.`,
       "- With the proxy off, browsers read the source directly; a failed test is only a warning.",
-      "- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.",
+      "- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`. It goes to the server of `url`, and to another one only if `options.secretOrigin` names it.",
     ].join("\n"),
     auth: "admin",
     stability: "stable",
@@ -266,7 +282,7 @@ export const remoteDocs: RouteDoc[] = [
     tag: "Remote sources",
     summary: "Change a remote layer's source",
     description:
-      "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.",
+      "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret, and an address on another server removes the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.",
     auth: "admin",
     stability: "stable",
     params: { id: "The layer's id." },
@@ -284,6 +300,7 @@ export const remoteDocs: RouteDoc[] = [
     },
     errors: [
       ...layerErrors,
+      secretNeeded,
       notRemote,
       {
         status: 400,

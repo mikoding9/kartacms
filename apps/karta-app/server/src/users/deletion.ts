@@ -34,6 +34,7 @@ import { ApiError } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import type { MapActor, MapService } from "../maps/service.js";
 import { isAdminNow } from "../permissions/manage.js";
+import { reason } from "../reason.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { UUID } from "../teams/members.js";
 import type { TeamService } from "../teams/service.js";
@@ -658,8 +659,7 @@ export function createPersonDataService(db: Db, options: PersonDataOptions): Per
       } catch (e) {
         const mine = ["data_changed", "deletion_ended", "user_not_found", "admin_required"];
         if (e instanceof ApiError && mine.includes(e.code)) throw e;
-        const why = e instanceof Error ? e.message : String(e);
-        log(`Deleting person ${id} with their data stopped while ${step}: ${why}`);
+        log(`Deleting person ${id} with their data stopped while ${step}: ${reason(e)}`);
         throw new ApiError(
           503,
           "deletion_stopped",

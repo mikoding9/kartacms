@@ -8,6 +8,11 @@ export const RUN_TASK = "app_schedule_run";
 /** The metadata key of what a run's host is known by in Hatchet: a hash, never its name. */
 export const HOST_KEY = "host";
 
+/** The metadata key of who set a run's schedule: an id, or NOBODY. */
+export const PERSON_KEY = "person";
+/** For schedules whose person was deleted. */
+export const NOBODY = "nobody";
+
 export interface TaskContext {
   /** Hatchet's id of the run; the same when it is tried again. */
   runId: string;

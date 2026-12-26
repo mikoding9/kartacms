@@ -34,6 +34,7 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobService } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
+import { reason } from "../reason.js";
 import type { Storage } from "../storage/types.js";
 import { assertRoom, giveAddress, type StorageLimit } from "../uploads/limit.js";
 import {
@@ -249,7 +250,7 @@ export function createAttachmentService(
       if (key === null) continue;
       await storage
         .delete(key)
-        .catch((e) => log(`Could not delete ${key}; the clean-up will: ${String(e)}`));
+        .catch((e) => log(`Could not delete ${key}; the clean-up will: ${reason(e)}`));
     }
   }
 

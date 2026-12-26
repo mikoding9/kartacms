@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { matchedRoutes } from "hono/route";
 import type { AuthEnv } from "../auth/guard.js";
+import { reason } from "../reason.js";
 import type { AuditService } from "./service.js";
 
 /**
@@ -274,7 +275,7 @@ export function auditTrail(audit: AuditService, log: (message: string) => void) 
         key: c.get("key"),
       });
     } catch (error) {
-      log(`audit: could not record ${method} ${c.req.path}: ${(error as Error).message}`);
+      log(`audit: could not record ${method} ${c.req.path}: ${reason(error)}`);
     }
   });
 }

@@ -189,6 +189,14 @@ describe("the PMTiles reader on archives with leaf directories", () => {
   }
 });
 
+describe("decodeDirectory", () => {
+  it("refuses a count that its bytes cannot hold (D-223)", () => {
+    const bytes = new Uint8Array(100);
+    bytes[0] = 26; // Four bytes an entry: 99 bytes hold 24.
+    expect(() => decodeDirectory(bytes)).toThrow("PMTiles directory is corrupt");
+  });
+});
+
 describe("ByteLru and the reader's cache bound", () => {
   it("evicts the least recently used to stay within its bytes", () => {
     const lru = new ByteLru<string>(100);

@@ -6,6 +6,7 @@ import type { Metrics } from "./metrics/metrics.js";
 import { rememberAsker } from "./net/asker.js";
 import { type ClientAddress, connectionAddress } from "./net/client-address.js";
 import { overloaded } from "./net/overload.js";
+import { errorForLog } from "./reason.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
@@ -85,7 +86,7 @@ export function createApp(options: AppOptions): Hono {
         ? c.json(errorJson(busy.code, busy.message), 503)
         : c.text(busy.message, 503);
     }
-    console.error(error);
+    console.error(`[karta-app] ${errorForLog(error)}`);
     return /^\/(api|pub)(\/|$)/.test(c.req.path)
       ? c.json(errorJson("internal_error", INTERNAL_ERROR), 500)
       : c.text("Internal Server Error", 500);

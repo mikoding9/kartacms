@@ -105,6 +105,11 @@ export function titleFromUrl(url: string): string {
   }
 }
 
+/** The server of an address, as `https://tiles.example.com`; null when it can't be told. */
+export function serverOf(url: string | undefined): string | null {
+  return url !== undefined && URL.canParse(url) ? new URL(url).origin : null;
+}
+
 export type RemoteField =
   "title" | "url" | "options" | "proxy" | "headerRules" | "queryRules" | "secret";
 
@@ -126,12 +131,15 @@ export function errorField(error: ApiError): RemoteField | null {
     case "invalid_title":
       return "title";
     case "probe_failed":
+    case "secret_host_unconfirmed":
+    case "secret_over_http":
     case "invalid_url":
     case "invalid_template":
       return "url";
     case "proxy_required":
     case "invalid_rules":
       return "proxy";
+    case "secret_needed":
     case "secrets_key_missing":
     case "invalid_secret":
       return "secret";

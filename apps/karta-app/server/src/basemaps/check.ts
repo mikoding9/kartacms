@@ -9,7 +9,7 @@
  */
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { OutboundError, type SafeFetcher } from "../net/types.js";
-import { checkStyle } from "../styles/basemap-cache.js";
+import { checkStyle } from "../styles/style-check.js";
 
 export type BasemapType = "vector_style" | "raster_tiles";
 
@@ -93,7 +93,7 @@ export async function checkBasemap(
     } catch (e) {
       return outboundFailure(e, "style");
     }
-    const problem = checkStyle(json);
+    const problem = await checkStyle(json);
     if (problem) {
       return {
         ok: false,

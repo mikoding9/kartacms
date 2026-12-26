@@ -12,7 +12,8 @@ import { BlockList, isIP } from "node:net";
  * 169.254.169.254, with neighbours for DNS, time and container credentials in
  * 169.254.169.0/24 and 169.254.170.0/24 (ECS, EKS pod identity); AWS also
  * fd00:ec2::254 and fd00:ec2::23 over IPv6; Alibaba 100.100.100.200; Oracle
- * 192.0.0.192.
+ * 192.0.0.192; GCP fd20:ce::254 over IPv6. Azure's 168.63.129.16, its virtual
+ * machines' way to the platform, is a public address by its number (D-223).
  */
 const METADATA = new BlockList();
 METADATA.addSubnet("169.254.169.0", 24, "ipv4");
@@ -21,6 +22,8 @@ METADATA.addAddress("100.100.100.200", "ipv4");
 METADATA.addAddress("192.0.0.192", "ipv4");
 METADATA.addAddress("fd00:ec2::254", "ipv6");
 METADATA.addAddress("fd00:ec2::23", "ipv6");
+METADATA.addAddress("168.63.129.16", "ipv4");
+METADATA.addAddress("fd20:ce::254", "ipv6");
 
 const PRIVATE_V4 = new BlockList();
 for (const [net, prefix] of [
@@ -171,6 +174,8 @@ export function isAllowedAddress(address: string, allowPrivate: boolean): boolea
 export interface AllowPrivate {
   /** The entries as configured, normalised. */
   readonly entries: readonly string[];
+  /** Whether the host itself is listed, by its name. */
+  names(hostname: string): boolean;
   /**
    * Whether a private address may be reached, given the host name the
    * request named (the address itself, for a literal-IP URL).
@@ -239,6 +244,7 @@ export function parseAllowPrivate(text: string | undefined): AllowPrivate {
 
   return {
     entries,
+    names: (hostname) => hosts.has(normaliseHost(hostname)),
     allows(hostname, address) {
       if (isMetadataAddress(address) || normalise(address).family === 0) return false;
       return hosts.has(normaliseHost(hostname)) || inRanges(address);

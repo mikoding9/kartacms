@@ -44,6 +44,7 @@ import {
   zoomRange,
 } from "../ogc/tileset.js";
 import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/tms.js";
+import { errorForLog } from "../reason.js";
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import { mapTilesUrl, rasterSource } from "../styles/raster.js";
@@ -221,7 +222,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       const code = busy.code === "server_busy" ? "ServerBusy" : "QueryTimedOut";
       return exception(c, 503, code, busy.message);
     }
-    console.error(e);
+    console.error(`[karta-app] ${errorForLog(e)}`);
     return exception(c, 500, "ServerError", "The server failed to answer the request.");
   });
 

@@ -2307,3 +2307,21 @@ Reason: a rule hides rows, so nothing made from the hidden rows may reach its re
 - **An empty tile outside the layer's extent is drawn, not kept.** Refines [D-074](#d-074). The extent may be out of date, so it never decides what a tile shows, only whether an empty one is worth its place in the cache. A tile with anything in it is always kept.
 - **Totals wait fairly too.** Refines [D-212](#d-212). Their places are shared between addresses in the same way, and one address takes at most half of the places to wait in.
 - **An error on `/ogc` and `/pub` is `no-store`,** so no cache goes on saying "not found" after someone was let in. An address with a NUL is refused at the door with 400, as PostgreSQL has no such text.
+
+Requests to other servers:
+- **A name that a person typed is looked up without the system's resolver,** which has only a few threads and shares them with the database's connections. The guard reads the hosts file, then asks the name servers itself, search domains included, for four seconds at most. The socket still gets exactly the addresses that were checked.
+- **Only hosts that the operator listed by name go to the system's resolver,** so that a name known in some other way goes on working.
+- **One person can have two new addresses of schedules looked up at once;** a third is refused with 429 `too_many_checks`. Webhooks, basemaps and remote layers are for admins only and have no such limit.
+- **At most two of the four reloads at once are of schedules that one person set.** The rest of theirs waits, and the others' go on. Schedules whose person was deleted count together as one person's.
+- **A remote layer's secret goes to the server of the address it was entered for.** When a TileJSON says that the tiles are on another server, that one gets it only after an admin confirmed it: `options.secretOrigin` names it, and the panel asks. An address on https never leads to sending the secret over http, confirmed or not.
+- **The stored secret is forgotten when the address moves to another server,** as with schedules, and a test of another server never uses it. A secret has to be sent again before a further server can be confirmed.
+- **Layers from before this** go on when their tiles are on another https server: that server has had the secret since an admin added the layer, and the stored address can't change by itself. The Proxy section names it, and the next save asks. A layer whose tiles are http under an https address stops loading, and its Proxy section says why.
+- **Two more platform addresses are always refused,** whatever the operator allows: Azure's 168.63.129.16 and Google Cloud's fd20:ce::254.
+- **What another server sends has limits of its own.** A remote PMTiles file's directory may take 4 MB decompressed (published builds keep 64 MB), and a WMS may list 50,000 layers and styles, inherited ones counted for each layer. Names over 200 characters are left out. Test connection says which limit was passed; for a layer that exists, the log does.
+- **A basemap's style is checked in a thread of its own,** for five seconds at most. MapLibre's check can take minutes on a document within the size limit, and held up every request meanwhile.
+
+Logs:
+- **No log holds a query or its values.** An error of the database is logged by the driver's reason, its code and the constraint or column; a value that PostgreSQL repeats in its message is left out. An unexpected error is logged as its message and its place in the code, not as the whole object. The same holds for better-auth, whose own log printed whole errors, and for an error that ends the process.
+- A basemap's address is logged without its query, which may hold a key.
+
+Reason: comparing domains instead of asking would need a list of who owns which domain, and would still trust neighbours on shared ones.

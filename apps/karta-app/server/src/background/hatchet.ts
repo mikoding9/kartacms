@@ -10,7 +10,7 @@ import {
 } from "@hatchet-dev/typescript-sdk/v1";
 import { APP_NAME } from "../brand.js";
 import type { HatchetSettings } from "../config.js";
-import { reason } from "../maintenance.js";
+import { reason } from "../reason.js";
 import { type BackgroundTask, type BackgroundWorker, TaskFailed, TaskTryAgain } from "./tasks.js";
 
 const FIRST_PAUSE_MS = 1_000;

@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { DatabaseError } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
@@ -210,14 +211,17 @@ describe("createApp: unexpected errors", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.json()).toEqual(answer);
     expect(logged).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ message: expect.stringContaining("10.0.0.5") }),
+      expect.stringMatching(/^\[karta-app\] Error: connect .*10\.0\.0\.5[^\n]*\n\s+at /),
     );
     logged.mockRestore();
   });
 
   it("does the same on /pub, and leaves /ogc its own shape", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = make({ serverRole: parseServerRoles("all") }, {}, broken);
+    const app = make({ serverRole: parseServerRoles("all") }, {}, () => {
+      // Its message repeats the query and its values, which the log leaves out (D-223).
+      throw new DrizzleQueryError("select $1", ["s3cr3t"], new Error("no such column"));
+    });
     const pub = await app.request("/pub/maps/parks/style.json");
     expect(pub.status).toBe(500);
     expect(await pub.json()).toEqual(answer);
@@ -225,6 +229,10 @@ describe("createApp: unexpected errors", () => {
     expect(ogc.status).toBe(500);
     expect(await ogc.json()).toEqual({ code: "ServerError", description: expect.any(String) });
     expect(logged).toHaveBeenCalledTimes(2);
+    for (const [line, ...rest] of logged.mock.calls) {
+      expect(line).toMatch(/^\[karta-app\] Error: no such column\n/);
+      expect([line, ...rest].join()).not.toMatch(/s3cr3t|select/);
+    }
     logged.mockRestore();
   });
 });

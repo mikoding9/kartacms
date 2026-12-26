@@ -7,6 +7,8 @@ import { and, eq } from "drizzle-orm";
 import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { reason } from "../reason.js";
+import { authLogger } from "./log.js";
 import { endAccess } from "../users/password.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
@@ -90,7 +92,7 @@ export function createAuth({
     ? ssoHooks(settings, claims, authDb.hooks, warn, async (userId, change) => {
         await onSignOnChange?.(userId, change).catch((error) =>
           (log ?? console.warn)(
-            `audit: could not record a change by single sign-on: ${(error as Error).message}`,
+            `audit: could not record a change by single sign-on: ${reason(error)}`,
           ),
         );
       })
@@ -101,6 +103,7 @@ export function createAuth({
     basePath: "/api/auth",
     secret,
     trustedOrigins: [publicAppUrl],
+    ...authLogger(warn),
     // Off: Karta limits /api/auth/* itself, keyed on its own client-address rule
     // (D-121). better-auth's limiter trusts X-Forwarded-For whatever the deployment.
     rateLimit: { enabled: false },
@@ -257,9 +260,7 @@ export function createAuth({
               return;
             }
             await onSignIn?.(session.userId, path).catch((error) =>
-              (log ?? console.warn)(
-                `audit: could not record a sign-in: ${(error as Error).message}`,
-              ),
+              (log ?? console.warn)(`audit: could not record a sign-in: ${reason(error)}`),
             );
           },
         },

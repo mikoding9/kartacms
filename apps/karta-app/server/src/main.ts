@@ -51,6 +51,7 @@ import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
+import { errorForLog, reason, reasons } from "./reason.js";
 import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createTableEditingService } from "./registry/table-editing.js";
@@ -507,7 +508,7 @@ async function main(): Promise<void> {
   const { hatchet } = config;
   if (role.background) {
     await recordStart(db).catch((e: unknown) =>
-      log(`Background: could not record the start: ${describe(e)}`),
+      log(`Background: could not record the start: ${reason(e)}`),
     );
   }
   if (role.background && hatchet) {
@@ -577,16 +578,13 @@ async function main(): Promise<void> {
   process.once("SIGTERM", shutdown);
 }
 
-/** The message of an error and of each cause behind it (drizzle wraps driver errors). */
-function describe(error: unknown): string {
-  const parts: string[] = [];
-  for (let e: unknown = error; e; e = e instanceof Error ? e.cause : undefined) {
-    parts.push(e instanceof Error ? e.message.trim() : String(e));
-  }
-  return parts.join("\n  caused by: ");
-}
+// As Node does, but without the values of a query (D-223).
+process.on("uncaughtException", (error) => {
+  console.error(`[karta-app] ${errorForLog(error)}`);
+  process.exit(1);
+});
 
 main().catch((error: unknown) => {
-  console.error(`[karta-app] ${describe(error)}`);
+  console.error(`[karta-app] ${reasons(error).join("\n  caused by: ")}`);
   process.exit(1);
 });

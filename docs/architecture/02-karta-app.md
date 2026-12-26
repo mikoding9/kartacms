@@ -22,14 +22,14 @@ At least one replica must have `background` or `all`. Replicas without it hold n
 | Work | Where | When | What |
 |---|---|---|---|
 | A round | Timer | Every 15 seconds, after "Reload now", and when a schedule's job ends | Settles the runs whose jobs have ended, and gives those that are due to Hatchet. After a round that failed, the next comes a minute later |
-| `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, or refreshes a registered table. At most four at once over all replicas, and one per host |
+| `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, or refreshes a registered table. At most four at once over all replicas, two for the schedules of one person (D-223), and one per host |
 | Maps of sample data | Timer | After each round, and when the load of an upload ends | Makes the map of sample data whose load has succeeded (D-219) |
 | The clean-up of uploads | Timer | Every 10 minutes | Abandoned uploads, files that arrived late, and files of old schedules. One replica at a time, under a lock of its own |
 
 - **Rounds take no lock**: each replica does its own, and a run is claimed in its row, so two rounds at once share what is due and settle a run once. "Reload now" and the end of a job begin a round at once on a replica that does them. Where another replica answers the request, the run starts within 15 seconds.
 
 - **Not in Hatchet**: sending webhook messages, and the checks for lost jobs and lost runs, which must notice when Hatchet loses one. The checks run on the replicas with `background` and on those with `api`, one at a time, so that a lost job is noticed also when nothing runs in the background.
-- **What Hatchet shows** holds no address and no host name: a run's input is two ids, and the limit per host uses a keyed hash.
+- **What Hatchet shows** holds no address and no host name: a run's input is two ids, the limit per host uses a keyed hash, and the limit per person their id.
 - **When a replica stops**, it gives up its downloads and hands the runs back, so that another replica's next round starts them again. It doesn't wait for them.
 - **Every replica stops by itself within 8 seconds** (`src/shutdown.ts`), before Compose would kill it. Event streams end at once, other requests have 5 seconds, and a database or Hatchet that doesn't answer is not waited for.
 - **A run that is lost is noticed.** One that was claimed but never reached Hatchet is given back by a round after 2 minutes. One without a job that nobody has spoken for in 15 minutes, and that Hatchet has ended or doesn't know, is failed; or cancelled, when it was cancelled in Hatchet while it waited. One that never started, and that Hatchet doesn't know, is given back instead. Neither check decides anything while Hatchet can't be asked.

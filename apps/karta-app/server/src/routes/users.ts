@@ -10,6 +10,7 @@ import { type ClientAddress, connectionAddress } from "../net/client-address.js"
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { reason } from "../reason.js";
 import type { DeletedJson, PersonDataService } from "../users/deletion.js";
 import type { UserService } from "../users/service.js";
 
@@ -257,8 +258,7 @@ export function passwordResetRoutes(users: UserService, options: PasswordResetOp
             }
           },
           (error: unknown) => {
-            const reason = error instanceof Error ? error.message : String(error);
-            log(`Forgot password for ${maskEmail(email)} failed: ${reason}`);
+            log(`Forgot password for ${maskEmail(email)} failed: ${reason(error)}`);
           },
         );
       });

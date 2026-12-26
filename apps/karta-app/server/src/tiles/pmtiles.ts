@@ -139,7 +139,7 @@ export function decodeDirectory(bytes: Uint8Array): Directory {
   const r = new VarintReader(bytes);
   const n = r.next();
   // Each entry takes at least 4 bytes; a larger count is corrupt.
-  if (n > bytes.byteLength) throw new Error("PMTiles directory is corrupt");
+  if (n * 4 > bytes.byteLength) throw new Error("PMTiles directory is corrupt");
   const dir: Directory = {
     tileIds: new Float64Array(n),
     offsets: new Float64Array(n),
@@ -207,6 +207,14 @@ export function zxyToTileId(z: number, x: number, y: number): number {
     }
   }
   return acc + d;
+}
+
+/** A directory over its archive's limit. */
+export class DirectoryTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super("PMTiles directory is too large");
+    this.name = "DirectoryTooLargeError";
+  }
 }
 
 /** Decoded directories larger than this are refused: a bound on decompression bombs. */
@@ -302,6 +310,8 @@ export interface RangeSource {
 export interface ArchiveRef {
   key: string;
   etagKey: string;
+  /** For a file from elsewhere: no directory over this is read or decompressed (D-223). */
+  maxDirectoryBytes?: number;
 }
 
 /** Reads any PMTiles archive from any range source, with one shared cache. */
@@ -380,14 +390,18 @@ export function createArchiveReader(options: { cacheBytes: number }): ArchiveRea
     length: number,
     first?: Uint8Array,
   ): Promise<Directory> {
+    const max = archive.maxDirectoryBytes ?? MAX_DIRECTORY_BYTES;
     return cached(`${archive.etagKey}:${offset}`, async () => {
+      if (length > max) throw new DirectoryTooLargeError(max);
       const raw =
         first && offset + length <= first.byteLength
           ? first.subarray(offset, offset + length)
           : await read(source, archive, offset, length);
-      const dir = decodeDirectory(
-        await decompress(raw, header.internalCompression, MAX_DIRECTORY_BYTES),
-      );
+      const plain = await decompress(raw, header.internalCompression, max).catch((e: unknown) => {
+        const tooLarge = (e as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE";
+        throw tooLarge ? new DirectoryTooLargeError(max) : e;
+      });
+      const dir = decodeDirectory(plain);
       return { value: dir, size: directoryBytes(dir) };
     });
   }

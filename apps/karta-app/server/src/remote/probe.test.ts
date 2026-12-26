@@ -112,6 +112,37 @@ describe("WMS capabilities", () => {
     expect(() => parseWmsCapabilities(fixture("undeclared-entity.xml"))).toThrow(/not well-formed/);
   });
 
+  const capabilities = (layers: string) =>
+    `<WMS_Capabilities version="1.3.0"><Capability>${layers}</Capability></WMS_Capabilities>`;
+
+  it("refuses a small document that means a great many styles (D-223)", () => {
+    const styles = Array.from({ length: 1000 }, (_, i) => `<Style><Name>s${i}</Name></Style>`);
+    const layers = Array.from({ length: 1000 }, (_, i) => `<Layer><Name>l${i}</Name></Layer>`);
+    const start = Date.now();
+    expect(() =>
+      parseWmsCapabilities(capabilities(`<Layer>${styles.join("")}${layers.join("")}</Layer>`)),
+    ).toThrow(/too many layers and styles/);
+    expect(Date.now() - start).toBeLessThan(1000);
+    const some = parseWmsCapabilities(
+      capabilities(`<Layer>${styles.slice(0, 20).join("")}${layers.join("")}</Layer>`),
+    );
+    expect(some.layers).toHaveLength(1000);
+    expect(some.layers[999]?.styles).toHaveLength(20);
+  });
+
+  it("leaves out names too long to be one, and cuts titles (D-223)", () => {
+    const long = "x".repeat(201);
+    const { layers } = parseWmsCapabilities(
+      capabilities(
+        `<Layer><Name>a</Name><Title>${long}</Title><Style><Name>${long}</Name></Style>` +
+          `<Layer><Name>${long}</Name></Layer></Layer>`,
+      ),
+    );
+    expect(layers.map((l) => l.name)).toEqual(["a"]);
+    expect(layers[0]?.title).toHaveLength(200);
+    expect(layers[0]?.styles).toEqual([]);
+  });
+
   it("refuses what is not a capabilities document", () => {
     expect(() => parseWmsCapabilities("<html><body>Hi</body></html>")).toThrow(
       /Not a WMS capabilities document/,
@@ -486,6 +517,16 @@ describe("PMTiles probe", () => {
     expect(derived.kind).toBe("raster");
     expect(derived.options.tileType).toBe("png");
     expect(derived.urlTemplate).toBe("https://t.test/a.pmtiles");
+  });
+
+  it("refuses a file whose directory is too large to serve (D-223)", async () => {
+    const file = pmtilesFile(1, {});
+    new DataView(file.buffer).setBigUint64(16, 5n * 1024n * 1024n, true);
+    const { probe } = await probePmtiles(rangeFetcher(file), "https://t.test/a.pmtiles");
+    expect(probe).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^The PMTiles file's directory is too large/),
+    });
   });
 
   it("refuses what is not PMTiles", async () => {

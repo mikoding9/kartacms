@@ -13345,7 +13345,7 @@
           "Remote sources"
         ],
         "summary": "Change a remote layer's source",
-        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret, and an address on another server removes the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -13481,6 +13481,11 @@
                           "jpeg",
                           "webp"
                         ]
+                      },
+                      "secretOrigin": {
+                        "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                        "type": "string",
+                        "maxLength": 300
                       }
                     },
                     "additionalProperties": false
@@ -13627,7 +13632,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.\n\n`kind_changed`: The source now gives vector tiles for a raster layer, or the reverse.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`secret_host_unconfirmed`: A rule uses the secret, and the TileJSON's tiles are on another server, named in `origin`. Send that as `options.secretOrigin` if it may get the secret (D-223).\n\n`secret_over_http`: A rule uses the secret, the TileJSON is https and its tiles are http.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.\n\n`secret_needed`: The address, or its tiles, are on another server than the one the stored secret was entered for, and a rule uses it: send the secret again (D-223).\n\n`kind_changed`: The source now gives vector tiles for a raster layer, or the reverse.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14219,6 +14224,16 @@
           },
           "422": {
             "description": "`url_not_allowed`: A new address is not http(s), holds a user name or password, can't be found, or is a private one: only an admin may set those, and only on hosts in `KARTA_PROXY_ALLOW_PRIVATE`. Or the layer is a registered table, which has no address.\n\n`url_required`: An uploaded layer, and no address.\n\n`schedule_not_supported`: A remote layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_checks`: Two other new addresses of the caller are still being looked up.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15518,7 +15533,7 @@
           "Remote sources"
         ],
         "summary": "Add a remote layer",
-        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`. It goes to the server of `url`, and to another one only if `options.secretOrigin` names it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "requestBody": {
           "required": true,
@@ -15659,6 +15674,11 @@
                           "jpeg",
                           "webp"
                         ]
+                      },
+                      "secretOrigin": {
+                        "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                        "type": "string",
+                        "maxLength": 300
                       }
                     },
                     "additionalProperties": false
@@ -15825,7 +15845,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The title is empty.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The title is empty.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`secret_host_unconfirmed`: A rule uses the secret, and the TileJSON's tiles are on another server, named in `origin`. Send that as `options.secretOrigin` if it may get the secret (D-223).\n\n`secret_over_http`: A rule uses the secret, the TileJSON is https and its tiles are http.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32336,7 +32356,7 @@
           "Remote sources"
         ],
         "summary": "Test a remote source",
-        "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used, for an address on the same server.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "internal",
         "requestBody": {
           "required": true,
@@ -32471,6 +32491,11 @@
                           "jpeg",
                           "webp"
                         ]
+                      },
+                      "secretOrigin": {
+                        "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                        "type": "string",
+                        "maxLength": 300
                       }
                     },
                     "additionalProperties": false
@@ -32709,6 +32734,11 @@
                                 "jpeg",
                                 "webp"
                               ]
+                            },
+                            "secretOrigin": {
+                              "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                              "type": "string",
+                              "maxLength": 300
                             }
                           }
                         },
@@ -32814,7 +32844,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`secret_needed`: The address, or its tiles, are on another server than the one the stored secret was entered for, and a rule uses it: send the secret again (D-223).",
             "content": {
               "application/json": {
                 "schema": {
@@ -46865,6 +46895,11 @@
                   "jpeg",
                   "webp"
                 ]
+              },
+              "secretOrigin": {
+                "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                "type": "string",
+                "maxLength": 300
               }
             }
           },

@@ -97,6 +97,16 @@ From our own review before 1.0 (D-223). Nothing to set.
 - **A page of features ends at 10 MiB** (D-223), with a `next` link for the rest, as at `limit`. A client that follows `next` links notices nothing.
 - **The tile cache no longer keeps empty tiles outside a layer's extent** (D-223), so it can't be filled with them. Errors of `/ogc` and `/pub` are never kept by caches, and an address with `%00` is a 400.
 - **A cached layer never shows replaced data again** (D-223). A tile that someone asked for in the moment its data was replaced, or a field was changed, could stay in the tile cache until its maximum age. "Refresh" on a cached layer removes one that is there already.
+- **Slow name servers no longer hold up the server** (D-223). The names of other servers, for example of a schedule's file, are now looked up apart from everything else and for a few seconds only. Names from the hosts file and from Docker work as before. If Karta reaches an internal host by a name that only the system knows in another way, such as mDNS, list that name in `KARTA_PROXY_ALLOW_PRIVATE`: an address range alone is no longer enough for it.
+- One person can have two new schedule addresses checked at once. More answer `429 too_many_checks`.
+- **One person's schedules no longer keep the others' waiting:** at most two of the four reloads at once are of schedules that the same person set.
+- **The secret of a remote layer goes only where an admin said.** If a TileJSON names tiles on another server, Karta asks before that server gets the secret (`options.secretOrigin` in the API). The secret is forgotten when the layer's address moves to another server, so enter it again then.
+  - Layers you have already keep working; their Proxy section says if the secret goes to another server.
+  - **One kind stops:** a TileJSON on https whose tiles are http, with a secret. Karta no longer sends the secret unencrypted. Its Proxy section says so.
+- **Logs no longer hold the values of database queries.** When a query failed, `karta-app` could log it with its values, among them session tokens and email addresses. If you keep or pass on logs of earlier versions, treat them as confidential.
+- Azure's and Google Cloud's platform addresses `168.63.129.16` and `fd20:ce::254` are refused for outgoing requests, also when `KARTA_PROXY_ALLOW_PRIVATE` covers them.
+- Remote PMTiles files with a directory over 4 MB and WMS services with more than 50,000 layers and styles are refused, with a message that says so.
+- A basemap whose style takes longer than five seconds to check is refused. Before, such a style could hold up the server.
 
 ## [0.8.1] - 2026-12-26
 
