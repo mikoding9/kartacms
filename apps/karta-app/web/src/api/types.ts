@@ -662,7 +662,7 @@ export interface Job {
   /** In lists: its layer's title, or else its file's name. */
   subject?: string | null;
   /**
-   * For a finished vector ingest: `{ tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
+   * For a finished vector ingest: `{ tables }`, plus `skipped_features` and maybe `read_as` for a CSV. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
    * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
    */
@@ -685,6 +685,8 @@ export interface Job {
     bytes?: number;
     /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
     skipped_features?: number;
+    /** A CSV ingest: the encoding guessed for a file that is not UTF-8 (`windows-1252`). */
+    read_as?: string;
     /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
     team_gone?: boolean;
     [key: string]: unknown;
@@ -772,6 +774,8 @@ export interface ReingestResult {
   rebuild_job_id?: string | null;
   /** A CSV: the rows left out because they had no coordinates (D-119). */
   skipped_features?: number;
+  /** A CSV: the encoding guessed for a file that is not UTF-8 (`windows-1252`). */
+  read_as?: string;
   /** A raster replace: where the processing settings came from. */
   settings_source?: "given" | "kept" | "proposed";
 }

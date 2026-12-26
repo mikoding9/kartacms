@@ -6,6 +6,16 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.8.2
+
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations 0060 to 0063. They add what map versions and the sample data need, rename `job_type` to `type` in the `job.failed` webhook messages that are still kept, and shorten names of people over 100 characters.
+- **Take this version's files in `deploy/` too,** as every upgrade does: the worker's container has a new volume and limits, and the bundled Caddy changed.
+- **Upgrade `karta-app` and the worker together.**
+- **Before the start,** look for values that begin with `change-me` in `.env` (`grep change-me .env`): on a public address Karta no longer starts with them. Read the points on `KARTA_WORKER_MEMORY` and `KARTA_HSTS_SECONDS` under [Security](#security).
+- **Renew Hatchet's token:** `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+- **Go through the table below with your scripts.**
+- Coming from 0.6.0 or later, read the steps of each version between, and go straight to this one. CI upgrades a database of 0.6.0 this way for every change (`scripts/upgrade-test/run.sh`).
+
 ### Breaking changes for scripts
 
 The last changes of this kind before 1.0 (D-220). Old names are gone, not kept beside the new ones. Go through the table with your scripts; the panel, the viewer and the worker need nothing.
@@ -61,11 +71,13 @@ Error codes and statuses:
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 - **You can check a release before you run it** (D-222). The images and the deploy bundle are signed by the workflow that built them, and each image has a signed list of what is in it. [How to check them](docs/operations.md#check-a-release-before-running-it), and what that proves.
 - **A weekly look for known vulnerabilities** in Karta's dependencies, in the images of the latest release and in the other images of the Compose files (D-222). The result is in one public issue.
+- **Upgrades are tested.** CI takes a database as 0.6.0 left it, with content of every kind, runs this version's migrations on it and asks the API for all of it again: every layer, map, key, permission and person.
 - **The size of the visitor's page is watched.** `pnpm size` measures what a browser downloads to show a map at `/m/…`: 552 kB after gzip now, most of it MapLibre, and 42 kB more that comes only when a map needs it. CI warns when a change adds more than 5%.
 
 ### Changed
 
 - **A new installation has a `KARTA_SECRETS_KEY`.** `.env.example` has it as a `change-me` value, and `scripts/fill-secrets.sh` makes the key with the other secrets, so the first webhook, remote layer with a secret or schedule with a header no longer answers `409 secrets_key_missing`. On a public address Karta doesn't start with the example, as with the other secrets. An installation that has no key works as before, and one that has a key keeps it.
+- **A map opens about a second sooner on a slow phone.** Its page now asks for the viewer's files at once, not only after the first script has run. Measured with a slowed processor on slow 4G: something to see after 3.8 s instead of 4.7 s. All the numbers, and what is not fast enough yet, are in [`docs/speed.md`](docs/speed.md).
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
 - `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.
@@ -80,6 +92,7 @@ Error codes and statuses:
 
 - **A view whose key repeats is refused when you register it** (`422 key_not_unique`), with the number of rows. It was registered, and popups and selections showed the wrong feature. A refresh warns when the key repeats by then, and goes on. When counting takes more than 3 seconds, the view is registered and Karta says that it wasn't checked. `POST /api/layers` and `POST /api/layers/{id}/refresh` answer with a new field, `keyCheck`. Your tables are only read.
 - **Files › Exports says why a finished export has no Download:** the layer is deleted or closed to you, you may no longer export it, your access changed after it was made, or who asked for it is gone. An export has the reason in a new field, `downloadBlocked`. It doesn't tell a deleted layer from one you can't read any more.
+- **A CSV file that is not UTF-8 loads.** One that Excel saved as UTF-16 is read as it is. Any other is read as Windows-1252, the western default of Excel and of the web, and the job says so: if letters look wrong, save the file as UTF-8 and upload it again. Before, the job failed.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
