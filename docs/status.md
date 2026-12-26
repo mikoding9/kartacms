@@ -283,6 +283,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 
 **Milestone 46, under way: earlier versions of a map** (D-217)
 - Each save of a map keeps a version. Whoever may edit the map can look at one, name it and restore it.
+- They can also delete one for good, but not the map as it is now (D-228). A picture that only that version used is deleted a day later.
 - A restore leaves sharing and the address as they are. It leaves out layers that are gone, or that it may not open, and says how many. It asks before it opens a private layer to others.
 
 **Milestone 46, under way: sample data** (D-219)
@@ -320,7 +321,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A map filter with "contains" can miss text holding the Turkish "İ", which the database reads as "i" and the browser does not. In published layers it also misses rows whose number is NaN or infinite, because the build leaves such values out. [D-175]
 - In a large published point layer, a low zoom's tiles hold only some of the points, and a map filter picks from those. Zoom in to see all that match. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
-- For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
+- For a view, kartaCMS checks that the chosen key column is unique at registration and at refresh only, and for at most 3 seconds: a large view is registered unchecked (`keyCheck: "not_checked"`), and values that start to repeat between refreshes are not noticed until the next one. A non-unique key gives wrong feature ids. [`server/registry/key-check.ts`]
 - In a registered table, features can be changed, not added or deleted. Shapes with heights, with measures, of mixed types or without a coordinate system in the column's type stay as they are; their fields can change. A changed shape goes through WGS84 and back, so its other corners can move by a tiny amount. [D-192]
 - Karta can't see what a trigger does in other tables, and a restore doesn't undo that. The database sees every change as made by `karta_app`: who it was is in Karta's history, which holds only Karta's changes, with copies of the old and new state of each changed row. [D-193]
 - While another program holds rows of a registered table, saves of them each wait up to 2 seconds with a database connection, so many at once slow other requests of that replica. [D-193]
@@ -328,7 +329,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
 - Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. An edit from before the data was replaced can't be restored, because its feature belongs to the old file. [D-126, D-128, D-181]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
-- A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
+- A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. What doesn't depend on the file's contents is refused before the file is sent (another replace or build running, photos that would be lost, a layer that isn't from an upload) and again when it has arrived; nothing looks into the file before the upload, so a replace refused for its contents fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
 - A CSV upload that is not UTF-8 and has no byte order mark is read as Windows-1252, and the job says so; there is no encoding option, so a file in another code page (Windows-1250, Shift JIS…) loads with wrong letters until it is saved as UTF-8. UTF-16 without a byte order mark is not recognised. The worker writes a UTF-8 copy of such a file to its temporary disk for the time of the load. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
 - KML uploads keep only each placemark's name and description: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
 - In PMTiles builds only non-negative integer keys become feature ids, and ids above 2^53 lose precision. [`worker/tasks/vector_tile_build.py:28, 192`]
@@ -359,7 +360,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - Unexpected errors (500) are Hono's plain text, not the JSON `{error, message}` body. [`server/errors.ts:22` rethrows]
 - An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. Whoever is signed in gets 404 (D-220). [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
-- A row rule that an admin adds to a layer doesn't close the public maps that open it: they still read the layer whole, for everyone, until they are made private or the layer is taken off. Storing the rule names those maps. [D-071, D-170]
+- A row rule that an admin adds to a layer doesn't close the public maps that open it: they still read the layer whole, for everyone, until they are made private or the layer is taken off. The panel names those maps before it stores the rule and offers to make them private in the same step; a script does that with `publicMaps: "makePrivate"`, and without it the maps stay public and the answer names them. A map key on a private map reads the layer whole too, as before. [D-071, D-170, D-225]
 - When a publisher loses the right to make a layer on their public map public, the map stays public and still opens the layer. They can no longer change it, only make it private or delete it. [D-170]
 - When a team makes its public layer private, a publisher's public map leaves the layer out, and its picture is hidden from others while the layer is on it. The map's layer count still counts it, and its owner must take it off before changing anything else. An admin's public map keeps showing the layer. [D-170]
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
@@ -376,7 +377,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A map has a globe or 3D terrain, not both. The parts of a basemap are told apart by the names of its layers, as in OpenMapTiles, Protomaps, Shortbread and Mapbox Streets; a part of another basemap may not change. Road signs keep their colours. Hiding a picture of the ground is all a colour can do to it. [D-205]
 - Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. It loads nothing but `data:` addresses and pictures of the page, and a browser without `@scope` shows the page without it (D-223). Panels stand in nine places and at the edges, not at free positions. Several people can't edit one draft together. [D-203, D-204, D-207]
 - Numbers and charts are added up from the table at each new view, within 3 seconds by default: on layers of many millions of rows the larger charts are refused. Those of a published layer come from its table, which can be newer than the map. A whole number too large for a browser can't be chosen in a filter. There is no time slider yet, and no chart of two fields against each other. [D-211, D-212, D-213]
-- An earlier version of a map can't be deleted by hand: a text or a picture saved by mistake stays visible to those who may edit the map until the version goes by age, and its pictures count in their sender's storage. There is no limit to versions with a name. [D-217]
+- Earlier versions of a map are deleted one at a time, not all at once. A picture that only a deleted version used can be read for about a day more by those who may edit the map and know its name. Someone else's unsaved changes may still hold what a deleted version held. Until a version goes, its pictures count in their sender's storage. There is no limit to versions with a name. [D-217, D-228]
 - While another map uses a layer of the sample data, also a copy of its own map, that part stays and new sample data can't be loaded. Only what the sample came with is told from what the person changed by times and revisions, so a style that was changed and put back counts as changed. The map's texts are in English. [D-219]
 - A renamed field isn't renamed in earlier versions of maps. A restored filter that names it shows nothing of its layer, and the panel says why; a style, a popup text or a chart that names it must be changed by hand. [D-178, D-217]
 - The map builder was checked in Chrome only, in windows as narrow as a phone's. [D-202]
@@ -385,20 +386,20 @@ Each item says what is missing and where to look. None is a known security hole;
 - A row rule's description in words uses column names, not labels, and a field's description in a popup shows only on hover. [D-158]
 - An address template has only the field's own value, and a whole number beyond ±(2^53 − 1) that arrives as a number gets no address. A map popup doesn't show a whole-number primary key, because tiles hold it as the feature id, so an address on that field shows only on the Data tab. [D-188]
 - A Markdown text stays plain when it is over 20,000 characters, or holds more marks, lines or nested quotes than the parser takes without a pause (for example over 1,000 links, 300 pictures or 650 pieces of code). Bold text directly before a line to sign on, with no space between (`**Signed:**_______`), shows its asterisks. In a word of 2,000 characters or more, a bare address is not a link. [D-189; `web/fields/markdownNodes.ts`]
-- The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
+- The browser's Back and Forward buttons ask before unsaved changes are lost, as links do, when the step stays inside the panel. A step that loads another page (another site, the viewer, or an entry from before the address was typed) gets the browser's own question instead, and a step that changes only the query string or the fragment doesn't ask. [`web/ui/historyTraversal.ts`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]
-- Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
+- A row rule's time on a column with a time zone is typed and shown in the browser's zone and stored as the moment (`…Z`); a rule stored without a zone, through the API or before 0.9.0, means UTC, and the builder shows it so. The rule's sentence in words shows the stored value, in UTC. [`web/permissions/ruleDraft.ts`]
 - A person can be in at most 20 teams, only admins manage teams (there are no team leads), and the four roles are fixed: there are no custom roles. [D-165]
 - A publisher cannot give another team access to a layer they manage; an admin does. They can share a map of it with teams that already read it. [D-169]
 - An upload's team can't be changed afterwards. Files uploaded before 0.4.0, or by an admin without a team, are for admins only, even when a team manages the layer made from them. [D-169]
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
-- Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
+- A non-admin can't duplicate a map that shows a layer none of their teams reads (a public map with a private layer, or one an admin shared): the panel offers Duplicate and says why it was refused. [D-085]
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
 - "Last used" of an API key is up to 10 minutes behind, and counts from the upgrade to 0.6.0 on. The last uses before a replica is killed can be lost. [D-198]
 - Maps draw Chinese, Japanese, Korean, and scripts from Devanagari to Khmer in the reader's own font, whatever font the label has. [D-198]
 - The viewer's new look was checked in Chrome only, in windows as narrow as a phone's, and not yet on a phone, in Safari or in Firefox. [D-198]
-- Files › Exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
+- Files › Exports says in one line why a finished export has no Download (`downloadBlocked`). A deleted layer and one that is closed to the person read the same, on purpose (D-223). An expired export is not listed at all.
 
 ### Operations and deployment
 
@@ -406,7 +407,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - Several instances can share a PostgreSQL server and a storage server: each needs its own Hatchet tenant, and its own bucket or its own prefix and keys (D-221), and nothing here creates, upgrades or backs up instances as a group. How many fit on a machine is not measured yet, and the defaults of the limits are not tuned. [D-209, D-210]
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools (D-144). [`scripts/backup-lib.sh`]
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only (D-144).
-- Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
+- The secrets of remote layers, schedules and webhooks need `KARTA_SECRETS_KEY`. `scripts/fill-secrets.sh` makes it on a new installation; an installation from before 1.0 has it only if its operator set it, and answers 409 `secrets_key_missing` until then. With the example value on `localhost`, Karta starts as without a key. [`.env.example`, `server/config.ts`]
 - Images and deploy bundles before 0.9.0 are not signed, and carry no SBOM. From 0.9.0 they are (D-222), but the SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. [`.github/workflows/release.yml`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`docs/operations.md`](operations.md#restore)).
 - Backups are scripted for the Compose deployment only: a database outside Compose is dumped by hand, the scripts do not upload, rotate or encrypt backups, and there is no point-in-time recovery. [`scripts/backup.sh`, D-130]

@@ -398,6 +398,8 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         featureCount: null,
         stale: false,
         downloadable: false,
+        // Not built yet: the status says so, and nothing blocks a download.
+        downloadBlocked: null,
         requestedBy: { id: users.vic?.id, name: "Vic" },
       });
       expect(created.filtersText).toContain("region");
@@ -558,7 +560,12 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       const read = await json(await api("GET", `/exports/${exportId}`, undefined, "vic"));
       expectDocumented("getExport", 200, read);
       const got = read.export;
-      expect(got).toMatchObject({ status: "succeeded", progress: 1, downloadable: true });
+      expect(got).toMatchObject({
+        status: "succeeded",
+        progress: 1,
+        downloadable: true,
+        downloadBlocked: null,
+      });
       const res = await api("GET", `/exports/${exportId}/download`, undefined, "vic");
       expect(res.status).toBe(302);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -584,7 +591,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         "403 export_not_allowed",
       );
       const got = (await json(await api("GET", `/exports/${exportId}`, undefined, "vic"))).export;
-      expect(got.downloadable).toBe(false);
+      expect(got).toMatchObject({ downloadable: false, downloadBlocked: "not_allowed" });
       await put("places", WEST, true);
       expect((await api("GET", `/exports/${exportId}/download`, undefined, "vic")).status).toBe(
         302,
@@ -616,7 +623,13 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         const res = await json(await api("GET", `/exports/${exportId}`, undefined, "vic"));
         expectDocumented("getExport", 200, res);
         const got = res.export;
-        expect(got).toMatchObject({ layer: null, stale: false, downloadable: false });
+        expect(got).toMatchObject({
+          layer: null,
+          stale: false,
+          downloadable: false,
+          // The same as for a deleted layer: which of the two it is stays untold.
+          downloadBlocked: "layer_unavailable",
+        });
         expect(got.filename).toMatch(/^export-\d{8}\.gpkg$/);
         const listed = await json(await api("GET", "/exports?limit=200", undefined, "vic"));
         expect(listed.exports.find((e: { id: string }) => e.id === exportId)).toEqual(got);
@@ -651,8 +664,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         return created.id as string;
       };
       const download = (id: string) => api("GET", `/exports/${id}/download`, undefined, "vic");
-      const downloadable = async (id: string) =>
-        (await json(await api("GET", `/exports/${id}`, undefined, "vic"))).export.downloadable;
+      const got = async (id: string) =>
+        (await json(await api("GET", `/exports/${id}`, undefined, "vic"))).export;
+      const downloadable = async (id: string) => (await got(id)).downloadable;
 
       // Rules need live mode; an earlier test left the layer cached.
       expect((await api("PATCH", `/layers/${ids.ruled}`, { mode: "live" })).status).toBe(200);
@@ -677,7 +691,10 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         error: "export_rights_changed",
         message: expect.stringContaining("Export it again"),
       });
-      expect(await downloadable(underWest)).toBe(false);
+      expect(await got(underWest)).toMatchObject({
+        downloadable: false,
+        downloadBlocked: "access_changed",
+      });
       // An admin reads the layer whole, so the narrower file is still theirs to fetch.
       expect((await api("GET", `/exports/${underWest}/download`)).status).toBe(302);
 
@@ -841,6 +858,23 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       );
     });
 
+    it("says that who asked is gone, to the admin who still sees the export", async () => {
+      await finishAll();
+      const created = (
+        await json(await api("POST", `/layers/${ids.open}/exports`, { format: "csv" }, "vic"))
+      ).export;
+      await finishAll();
+      await sqlAs("update karta.exports set requested_by = null where id = $1", [created.id]);
+      const res = await json(await api("GET", `/exports/${created.id}`));
+      expectDocumented("getExport", 200, res);
+      expect(res.export).toMatchObject({
+        status: "succeeded",
+        requestedBy: null,
+        downloadable: false,
+        downloadBlocked: "requester_gone",
+      });
+    });
+
     it("ends downloads when the layer is deleted", async () => {
       await finishAll();
       const created = (
@@ -852,7 +886,11 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       );
       await sqlAs("update karta.exports set layer_id = null where id = $1", [created.id]);
       const got = (await json(await api("GET", `/exports/${created.id}`, undefined, "vic"))).export;
-      expect(got).toMatchObject({ layer: null, downloadable: false });
+      expect(got).toMatchObject({
+        layer: null,
+        downloadable: false,
+        downloadBlocked: "layer_unavailable",
+      });
       expect((await api("GET", `/exports/${created.id}/download`, undefined, "vic")).status).toBe(
         404,
       );

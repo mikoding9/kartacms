@@ -26,7 +26,7 @@ const RestoreBody = z.strictObject({
 });
 
 /**
- * Earlier versions of a map (D-217), under /api. For whoever may edit the map, by
+ * Earlier versions of a map (D-217, D-228), under /api. For whoever may edit the map, by
  * a session only. Mounted after the map routes, whose body limit covers these.
  */
 export function mapVersionRoutes(
@@ -55,6 +55,14 @@ export function mapVersionRoutes(
     const { id, versionId } = c.req.param();
     const version = await service().rename(id, versionId, body.data.name, actorOf(c.var.user));
     return c.json({ version });
+  });
+
+  routes.delete("/maps/:id/versions/:versionId", async (c) => {
+    const { id, versionId } = c.req.param();
+    const { createdAt } = await service().remove(id, versionId, actorOf(c.var.user));
+    // Which one it was, by its time; nothing of what it held (D-228).
+    c.set("audit", { details: { createdAt: createdAt.toISOString() } });
+    return c.body(null, 204);
   });
 
   routes.post("/maps/:id/versions/:versionId/restore", async (c) => {
@@ -99,7 +107,7 @@ const mapNotFound: ErrorDoc = {
 const versionNotFound: ErrorDoc = {
   status: 404,
   code: "version_not_found",
-  when: "The map has no such version; it may be another map's, or deleted by age.",
+  when: "The map has no such version; it may be another map's, or deleted, by age or by hand.",
 };
 const notEditable: ErrorDoc = {
   status: 403,
@@ -153,6 +161,29 @@ export const mapVersionDocs: RouteDoc[] = [
       200: { description: "The version.", schema: z.strictObject({ version: MapVersion }) },
     },
     errors: [invalidBody, mapNotFound, versionNotFound, notEditable],
+  },
+  {
+    method: "delete",
+    path: "/maps/:id/versions/:versionId",
+    params: { id: "The map's id.", versionId: "The version's id." },
+    operationId: "deleteMapVersion",
+    tag: "Maps",
+    summary: "Delete a version of a map",
+    description:
+      "Takes one earlier version away for good, with or without a name (D-228): for a text or a picture that was saved by mistake. For whoever may edit the map; not for API keys. The map itself stays as it is, so the version that is `current` can't be deleted: change the map and save it first. A picture that only this version named can be read for about a day more by those who may edit the map and know its name, and is then deleted; one that the map, a draft or another version names stays.",
+    auth: "user",
+    stability: "internal",
+    responses: { 204: { description: "Deleted." } },
+    errors: [
+      notEditable,
+      mapNotFound,
+      versionNotFound,
+      {
+        status: 409,
+        code: "version_current",
+        when: "The version is the map as it is now.",
+      },
+    ],
   },
   {
     method: "post",

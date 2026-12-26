@@ -19,10 +19,11 @@ import {
   usePolledSWR,
 } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
-import type { ExportJson, Job, Layer, MapSummary, Upload } from "../api/types.ts";
+import type { ExportJson, Job, Layer, Upload } from "../api/types.ts";
 import { can, canAddData } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate } from "../layers/shared.tsx";
+import { type MapList, mapsKey } from "../maps/list.ts";
 import { startTour, useFirstVisitTour } from "../onboarding/tour.ts";
 import { SampleCard } from "../sample/SampleOffer.tsx";
 import { Button, PageHeader } from "../ui/index.tsx";
@@ -39,7 +40,7 @@ export const FAILED_JOBS_KEY = `/api/jobs?status=failed&limit=${LIMIT}`;
 export const RUNNING_JOBS_KEY = `/api/jobs?status=queued%2Crunning&limit=${LIMIT}`;
 export const RECENT_UPLOADS_KEY = `/api/uploads?limit=${LIMIT}`;
 export const RECENT_LAYERS_KEY = `/api/layers?sort=-updated&limit=${LIMIT}`;
-export const MAPS_KEY = "/api/maps";
+export const MAPS_KEY = mapsKey({ sort: "-updated", limit: LIMIT });
 export const MY_EXPORTS_KEY = `/api/exports?limit=${LIMIT}`;
 
 const LINK = "font-medium text-link hover:underline";
@@ -55,7 +56,7 @@ export function DashboardPage() {
   const stats = usePolledSWR<Stats>(STATS_KEY, () => 0, {
     matchEvent: (event) => event.status !== "running",
   });
-  const maps = useSWR<{ maps: MapSummary[] }, ApiError>(MAPS_KEY);
+  const maps = useSWR<MapList, ApiError>(MAPS_KEY);
   const uploads = useSWR<{ uploads: Upload[]; total: number }, ApiError>(
     publishes ? RECENT_UPLOADS_KEY : null,
   );
@@ -64,9 +65,8 @@ export function DashboardPage() {
 
   const canAdd = canAddData(user);
 
-  const recentMaps = maps.data
-    ? [...maps.data.maps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, LIMIT)
-    : undefined;
+  // The server sorts and cuts the list (D-226).
+  const recentMaps = maps.data?.maps;
 
   return (
     <div className="flex flex-col gap-6">

@@ -681,7 +681,8 @@ export function ColumnMenu({
 
 const NUMBER = new Intl.NumberFormat("en");
 
-function Pager({
+/** "1–50 of 1,234", the page size and the page buttons. Also under a list that is no table. */
+export function Pager({
   page,
   pageCount,
   size,
@@ -689,7 +690,10 @@ function Pager({
   shown,
   onPage,
   onSize,
+  unit = "Rows",
 }: {
+  /** What a page holds, e.g. "Maps": "Maps per page". */
+  unit?: string | undefined;
   page: number;
   pageCount: number;
   size: number;
@@ -710,9 +714,9 @@ function Pager({
       </p>
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
-          <span aria-hidden>Rows per page</span>
+          <span aria-hidden>{unit} per page</span>
           <Select
-            aria-label="Rows per page"
+            aria-label={`${unit} per page`}
             className="!w-20"
             value={String(size)}
             onValueChange={(value) => onSize(Number(value))}

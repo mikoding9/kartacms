@@ -4006,6 +4006,24 @@
             }
           },
           {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "Only the layers with these ids: one, or up to 100 separated by commas. One the caller doesn't read, or that doesn't exist, is left out.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to add to each layer: `styles`, its styles as `GET /api/layers/{id}/styles` gives them (D-226).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -4193,7 +4211,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new layer.",
+            "description": "The new layer. `keyCheck` says whether the `primaryKey` of a view was found unique.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4201,10 +4219,26 @@
                   "properties": {
                     "layer": {
                       "$ref": "#/components/schemas/Layer"
+                    },
+                    "keyCheck": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unique",
+                            "not_checked"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "For a view, materialized view or foreign table: `unique` when no value of `primaryKey` repeats, `not_checked` when counting took too long, so that it may still repeat. Null for a table, whose primary key says so."
                     }
                   },
                   "required": [
-                    "layer"
+                    "layer",
+                    "keyCheck"
                   ]
                 }
               }
@@ -4261,7 +4295,7 @@
             }
           },
           "422": {
-            "description": "`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
+            "description": "`key_not_unique`: The `primaryKey` named for a view, materialized view or foreign table repeats a value or is empty in a row; `message` says in how many.\n\n`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12524,8 +12558,8 @@
           "Maps"
         ],
         "summary": "List the maps a layer is in",
-        "description": "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-stability-level": "internal",
+        "description": "The maps the layer is on: those it is removed from when it is deleted, and with `opensLayer` the public ones that show it whole to everyone, whatever its row rules (D-170, D-225). Maps the caller can't read are only counted.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12778,7 +12812,7 @@
           "Layers"
         ],
         "summary": "Let a team read a layer",
-        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nA row rule is for that team only. A public map that shows the layer goes on showing every row to everyone (D-170). `GET /layers/{id}/maps` names those maps beforehand (`opensLayer`), and `publicMaps: \"makePrivate\"` makes them private in the same step (D-225). Karta never does that by itself.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -12816,6 +12850,14 @@
                   },
                   "manage": {
                     "type": "boolean"
+                  },
+                  "publicMaps": {
+                    "description": "With a row rule: what to do with the public maps that show the layer whole to everyone (D-225), as `GET /layers/{id}/maps` names them with `opensLayer`. `makePrivate` makes them private together with the rule or not at all, and the answer lists them in `madePrivate`. `keep`, or nothing, leaves them public: everyone still sees every row there, and the answer lists them in `publicMaps`. With `rowFilter: null` it changes nothing.",
+                    "type": "string",
+                    "enum": [
+                      "keep",
+                      "makePrivate"
+                    ]
                   }
                 },
                 "required": [
@@ -12860,11 +12902,36 @@
                         ]
                       },
                       "description": "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule."
+                    },
+                    "madePrivate": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title"
+                        ]
+                      },
+                      "description": "The maps that `publicMaps: \"makePrivate\"` made private with the rule (D-225). Empty otherwise."
                     }
                   },
                   "required": [
                     "permission",
-                    "publicMaps"
+                    "publicMaps",
+                    "madePrivate"
                   ]
                 }
               }
@@ -13326,11 +13393,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "keyCheck": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unique",
+                            "repeats",
+                            "not_checked"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "For a layer read from a view, materialized view or foreign table: whether its key still tells the rows apart. `repeats` is a warning: popups and selections can show the wrong feature until the view is corrected. `not_checked`: counting took too long. Null for other layers."
                     }
                   },
                   "required": [
                     "layer",
-                    "columns"
+                    "columns",
+                    "keyCheck"
                   ]
                 }
               }
@@ -16468,16 +16552,126 @@
           "Maps"
         ],
         "summary": "List maps",
-        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs. Most recently changed first by default; one page with `limit`, every match without it (D-226). Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
         "x-stability-level": "stable",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the title, description or keywords, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "description": "`me`: only the caller's own maps; `others`: only those of other people.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "me",
+                "others"
+              ]
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "description": "Only maps with this visibility: one of `private`, `public`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "listed",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only maps that are in the catalogue when public (D-208); `false`: only those that are left out of it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "editable",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only maps the caller may change (`canEdit`); `false`: only those the caller may not.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `title`, `updated`, `created`, `layers`, `owner`, with `-` in front for descending; `-updated` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "title",
+                "-title",
+                "updated",
+                "-updated",
+                "created",
+                "-created",
+                "layers",
+                "-layers",
+                "owner",
+                "-owner"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200. Without it, every map that matches.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The maps, most recently changed first, without their layers.",
+            "description": "The maps (one page with `limit`), without their layers, and how many match.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
+                    },
                     "maps": {
                       "type": "array",
                       "items": {
@@ -16681,8 +16875,19 @@
                     }
                   },
                   "required": [
+                    "total",
                     "maps"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -31627,7 +31832,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted, by age or by hand.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31638,6 +31843,95 @@
           },
           "413": {
             "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteMapVersion",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Delete a version of a map",
+        "description": "Takes one earlier version away for good, with or without a name (D-228): for a text or a picture that was saved by mistake. For whoever may edit the map; not for API keys. The map itself stays as it is, so the version that is `current` can't be deleted: change the map and save it first. A picture that only this version named can be read for about a day more by those who may edit the map and know its name, and is then deleted; one that the map, a draft or another version names stays.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-stability-level": "internal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "description": "The version's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted, by age or by hand.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_current`: The version is the map as it is now.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31801,7 +32095,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted, by age or by hand.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37241,7 +37535,7 @@
           "Uploads"
         ],
         "summary": "Start an upload",
-        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\nWith `replaceLayerId`, the request is refused for what would stop the replace at `/complete`, before the file is sent. A .zip's kind is known only there. What changes in between is caught there.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "requestBody": {
           "required": true,
@@ -37275,6 +37569,15 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "replaceLayerId": {
+                    "description": "The layer whose data this file is to replace (D-116). Only a check, so that a large file isn't sent for nothing: the request is refused for what `POST /api/uploads/{id}/complete` would refuse now, and nothing of it is kept. Send it there again; it is checked again.",
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "dropAttachments": {
+                    "description": "With `replaceLayerId`, vector only: don't refuse because the photos and PDFs on the layer's features would be lost (D-186). Only `dropAttachments` at `/complete` removes them.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -37290,6 +37593,14 @@
                     "filename": "parcels.gpkg",
                     "size": 48213504,
                     "contentType": "application/geopackage+sqlite3"
+                  }
+                },
+                "A file to replace a layer's data, checked before it is sent": {
+                  "value": {
+                    "filename": "parcels-2027.gpkg",
+                    "size": 2147483648,
+                    "contentType": "application/geopackage+sqlite3",
+                    "replaceLayerId": "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10"
                   }
                 }
               }
@@ -37371,7 +37682,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`empty_file`: `size` is 0.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `dropAttachments: true` is given without `replaceLayerId`, or for a raster.\n\n`empty_file`: `size` is 0.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37391,7 +37702,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.\n\n`manage_required`: A non-admin replaces the data of a layer none of their teams manages, but they can read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37401,7 +37712,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37431,7 +37742,7 @@
             }
           },
           "422": {
-            "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.",
+            "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.\n\n`layer_not_found`: No layer with the `replaceLayerId` id, or one the caller can't read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -41363,6 +41674,24 @@
           "downloadable": {
             "type": "boolean",
             "description": "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read."
+          },
+          "downloadBlocked": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "requester_gone",
+                  "layer_unavailable",
+                  "not_allowed",
+                  "access_changed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a built export can't be downloaded; null when it can, and while it is not built. `expired`: past `expiresAt` (an expired export is not listed, so this is seldom seen); `requester_gone`: who asked for it is deleted; `layer_unavailable`: the layer is deleted or closed to the caller, without saying which; `not_allowed`: the caller may no longer export the layer; `access_changed`: the caller's access rule no longer covers what the export was made under."
           }
         },
         "required": [
@@ -41384,7 +41713,8 @@
           "createdAt",
           "expiresAt",
           "stale",
-          "downloadable"
+          "downloadable",
+          "downloadBlocked"
         ],
         "description": "A layer written to a file by a job (D-097 to D-100). It expires after a while; the file is then deleted."
       },
@@ -42109,6 +42439,46 @@
           "canDownloadOriginal": {
             "type": "boolean",
             "description": "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded."
+          },
+          "styles": {
+            "description": "The layer's styles, the default first: only in the list, and only with `include=styles` (D-226).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Style"
+            }
+          },
+          "dataSize": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "features": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Rows of the table, so features."
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "What the rows take on disk, without the table's indexes."
+                  }
+                },
+                "required": [
+                  "features",
+                  "bytes"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How large the table of a vector layer is, as PostgreSQL last estimated it (the figures of ANALYZE, never a count). A large layer in `live` mode is slow or empty when seen whole; publishing it makes it fast. Null for raster and remote layers, for a table that was never analysed, a view or a foreign table, and for a caller whom row rules limit."
+          },
+          "hasRowRules": {
+            "type": "boolean",
+            "description": "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else."
           }
         },
         "required": [
@@ -42159,7 +42529,9 @@
           "canManage",
           "canMakePublic",
           "managedBy",
-          "canDownloadOriginal"
+          "canDownloadOriginal",
+          "dataSize",
+          "hasRowRules"
         ],
         "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
       },

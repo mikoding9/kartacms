@@ -736,6 +736,12 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       const refused = await complete(id, {});
       expect(code(refused)).toBe("409 attachments_lost");
       expect(refused.body.count).toBe(1);
+      // Said when an upload starts, too, so that the file isn't sent for nothing.
+      const file = { filename: "b.geojson", size: 10, contentType: "", replaceLayerId: layer.id };
+      const early = await post("/uploads", file, ada);
+      expect(code(early)).toBe("409 attachments_lost");
+      expect(early.body.count).toBe(1);
+      expect((await post("/uploads", { ...file, dropAttachments: true }, ada)).status).toBe(201);
       const done = await complete(id, { dropAttachments: true });
       expect(done.status, JSON.stringify(done.body)).toBe(200);
       const [job] = await sql("select payload from karta.jobs where id = $1", [done.body.job.id]);
