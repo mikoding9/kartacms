@@ -5,6 +5,19 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.8.2
+
+26 December 2026. Security fixes. Upgrade soon if strangers can reach your Karta.
+
+- Many or slow requests from outside no longer keep people from signing in, and made-up invite links or slow name servers no longer hold up the server.
+- An uploaded zip can no longer fill the worker's memory.
+- The server of a vector basemap gives only the basemap: it can't add words or links to your map, and gets no token.
+- A map's picture and an export's estimate no longer tell people under a row rule about rows that they can't see.
+- A cached layer never shows replaced data again.
+- The bundled PostgreSQL no longer restarts by itself.
+
+Read the upgrade notes in the full changelog first, above all if you have a proxy of your own.
+
 ## 0.8.1
 
 26 December 2026. Fixes.

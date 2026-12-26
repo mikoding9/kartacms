@@ -2252,6 +2252,48 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
 
+## Decisions on storage keys (2026-12-26)
+
+<a id="d-221"></a>
+**D-221. karta-app, karta-worker and the backup each have a storage key with the least rights they need. One key for everything goes on working.**
+
+- **Three optional pairs beside `KARTA_STORAGE_*`,** which is karta-app's: `KARTA_WORKER_STORAGE_*`, `KARTA_BACKUP_STORAGE_*` and `KARTA_STORAGE_ADMIN_*`. Each falls back to karta-app's, so an `.env` from before works unchanged. Half a pair is an error.
+- **The admin key is RustFS's root key and stays with the set-up:** the `rustfs` service, `rustfs-init` and `scripts/storage-setup.sh`. The Compose blocks of karta-app and karta-worker pass on only their own key, and CI checks that.
+- **The rights are JSON policies in `deploy/storage/`,** one set for the bundled RustFS and for AWS-style storage. They follow the folders under the prefix: karta-app writes what people send, the worker what jobs make. Published builds can't be changed by karta-app, nor uploads by the worker, which only deletes them.
+- **karta-app may list its prefix,** though it never needs a list: without that right S3 answers 403 for a missing file, and a missing file must not look like a wrong key.
+- **The backup's key can't delete.** Backup and restore only copy. It never falls back to the admin key by itself.
+- **`rustfs-init` makes the keys through RustFS's admin interface,** signed by curl in the AWS CLI's image, and again at each start, so a changed secret or policy takes effect. It never removes a key. Where karta-app's key is the root key it leaves everything as it is and says so.
+- **A key that lacks a right doesn't stop the start.** The log and the health routes name the missing rights, without the key. Health stays 200: live tiles don't need storage, and a restart wouldn't help.
+- **Caddy passes on only the bucket's path** on the storage site. RustFS has its admin interface, internal calls and health check on the same port, and nobody outside needs them.
+- **Several instances can share a bucket** with a prefix and keys each. The CORS rules stay common to the bucket.
+- **Not enforced:** RustFS answers `accountinfo` to every key, about that key alone. Cloudflare R2 limits a token to a bucket, not to a prefix or an action.
+
+Reason: both sides held the storage server's root key, so a hole in either gave away every file, of every bucket, and the server's users. The worker reads files that strangers made with large C libraries, so it is the side to expect one in.
+
+## Decisions on trusting a release (2026-12-26)
+
+<a id="d-222"></a>
+**D-222. Releases are signed with GitHub's attestations, and a scan notices known vulnerabilities without stopping other work. Refines [D-147](#d-147).**
+
+**Signing.**
+- **GitHub's attestations, without cosign beside them.** They are Sigstore signatures by the identity of the release workflow at the tag, so there is no key to keep or lose. They are pushed to the registry too, and cosign 3 can check them there without a GitHub account. A second signature would add nothing.
+- **For each platform's image and for the index** that a tag names: one statement of where it was built, and the list of contents (SPDX, by Syft). The index has the lists of both platforms, so that nobody has to look up a digest first.
+- **BuildKit's own provenance is off.** It was unsigned, and it makes each platform's digest that of another index.
+- **The jobs that build images can't sign,** and those that sign build nothing. Building runs the code of many others.
+- **What is published stays.** A repeated release doesn't move an image tag to other images, and doesn't replace the bundle.
+- **A release is built without a cache** and on pinned parts: the Dockerfile syntax and the base images by digest, tippecanoe by commit, rustup by hash. Ubuntu's packages in the worker are updated at each build: the GDAL image is rebuilt too rarely. So the same commit can give other bytes on another day; the list of contents says which.
+- **By hand on a branch, the workflow is a dry run.** It signs nothing, because a signature goes into a public log for good.
+
+**The scan** (`scripts/vulnerability-scan.py`, `.github/workflows/scan.yml`).
+- **Grype,** as a container pinned by digest in `.github/tools/Dockerfile`, where Dependabot moves it. It needs no account. Its database is downloaded first and the scan then runs without a network, so nothing about us can leave.
+- Not Trivy, which does the same: its releases and its action were taken over in March 2026 ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). Not OSV-Scanner: by default it sends package names and versions to osv.dev and deps.dev, and we would have to sort out severity and fixes ourselves.
+- **It fails on critical and high ones that have a fix,** in pull requests that change a lockfile, a Dockerfile or the scan itself. Others don't run it, and it must not become a required check: a hole found today is no reason to stop them.
+- **Once a week** it looks at `main`, at the latest release and at the images that the Compose blocks pin. One issue holds the result. Its text is replaced each week; a comment comes only when the list for our own parts changed, or when the scan didn't work.
+- **The images of others are only listed.** All we can do is move the digest, which Dependabot proposes anyway.
+- **An exception has a reason and an end date.** One that has ended fails the scan, also when its vulnerability is gone, so that the file stays short.
+
+Reason: Karta asks people to run its images beside their data. They should be able to check that these come from this repository, and we should hear of a hole before they tell us.
+
 ## Decisions from the security review before 1.0 (2026-12-26)
 
 <a id="d-223"></a>
@@ -2336,29 +2378,6 @@ Reason: comparing domains instead of asking would need a list of who owns which 
 - **The worker's container has the fewest rights Compose can give it,** and 3 GB of memory unless `KARTA_WORKER_MEMORY` says otherwise: on the recommended 4 GB server that leaves room for the rest. D-210 had no limit. A job that needs more fails, and the worker goes on.
 - **This isn't a wall between the worker and the rest.** The worker still has the login that writes the catalog. A login of its own for loads would be that wall; it isn't decided.
 
-## Decisions on storage keys (2026-12-26)
-
-<a id="d-221"></a>
-**D-221. karta-app, karta-worker and the backup each have a storage key with the least rights they need. One key for everything goes on working.**
-
-- **Three optional pairs beside `KARTA_STORAGE_*`,** which is karta-app's: `KARTA_WORKER_STORAGE_*`, `KARTA_BACKUP_STORAGE_*` and `KARTA_STORAGE_ADMIN_*`. Each falls back to karta-app's, so an `.env` from before works unchanged. Half a pair is an error.
-- **The admin key is RustFS's root key and stays with the set-up:** the `rustfs` service, `rustfs-init` and `scripts/storage-setup.sh`. The Compose blocks of karta-app and karta-worker pass on only their own key, and CI checks that.
-- **The rights are JSON policies in `deploy/storage/`,** one set for the bundled RustFS and for AWS-style storage. They follow the folders under the prefix: karta-app writes what people send, the worker what jobs make. Published builds can't be changed by karta-app, nor uploads by the worker, which only deletes them.
-- **karta-app may list its prefix,** though it never needs a list: without that right S3 answers 403 for a missing file, and a missing file must not look like a wrong key.
-- **The backup's key can't delete.** Backup and restore only copy. It never falls back to the admin key by itself.
-- **`rustfs-init` makes the keys through RustFS's admin interface,** signed by curl in the AWS CLI's image, and again at each start, so a changed secret or policy takes effect. It never removes a key. Where karta-app's key is the root key it leaves everything as it is and says so.
-- **A key that lacks a right doesn't stop the start.** The log and the health routes name the missing rights, without the key. Health stays 200: live tiles don't need storage, and a restart wouldn't help.
-- **Caddy passes on only the bucket's path** on the storage site. RustFS has its admin interface, internal calls and health check on the same port, and nobody outside needs them.
-- **Several instances can share a bucket** with a prefix and keys each. The CORS rules stay common to the bucket.
-- **Not enforced:** RustFS answers `accountinfo` to every key, about that key alone. Cloudflare R2 limits a token to a bucket, not to a prefix or an action.
-
-Reason: both sides held the storage server's root key, so a hole in either gave away every file, of every bucket, and the server's users. The worker reads files that strangers made with large C libraries, so it is the side to expect one in.
-
-## Decisions from the security review before 1.0 (2026-12-26)
-
-<a id="d-223"></a>
-**D-223. What Karta's own security review before 1.0 changed.**
-
 **Running it.**
 - **PostgreSQL's container starts with a small init process** (`init: true`), not with PostgreSQL. The first process of a container inherits every program that lost its parent. PostgreSQL takes one that ends with an error for a crash of its own, closes all connections and recovers. The other services only keep a finished entry in the process list, so they stay as they are. Tried with `imresamu/postgis` and `postgis/postgis`: `docker stop` still is a fast shutdown, without recovery at the next start.
 - **karta-app and karta-worker don't start with the secrets of `.env.example`** unless the public app URL is an address of this machine. A warning would be read by few, and with these values anyone can sign what Karta trusts. Every setting that begins with `change-me` counts, and so does such a password in a database's address. The message names settings, never values. The worker gets `KARTA_PUBLIC_APP_URL` for this alone; without it, it goes by the public storage URL.
@@ -2370,27 +2389,3 @@ Reason: both sides held the storage server's root key, so a hole in either gave 
 - **The bundled Caddy sends HSTS,** for a year, on `https://` addresses only and never for `localhost`. No `includeSubDomains` and no `preload`: the other names of the domain aren't Karta's to decide on, and a preload can hardly be taken back. `KARTA_HSTS_SECONDS=0` turns it off. karta-app doesn't send it itself, because only the proxy knows about HTTPS.
 
 Reason: a check at the start reaches every operator, and a page of instructions only those who look for it. Where Karta can't know, it changes nothing and says so.
-
-## Decisions on trusting a release (2026-12-26)
-
-<a id="d-222"></a>
-**D-222. Releases are signed with GitHub's attestations, and a scan notices known vulnerabilities without stopping other work. Refines [D-147](#d-147).**
-
-**Signing.**
-- **GitHub's attestations, without cosign beside them.** They are Sigstore signatures by the identity of the release workflow at the tag, so there is no key to keep or lose. They are pushed to the registry too, and cosign 3 can check them there without a GitHub account. A second signature would add nothing.
-- **For each platform's image and for the index** that a tag names: one statement of where it was built, and the list of contents (SPDX, by Syft). The index has the lists of both platforms, so that nobody has to look up a digest first.
-- **BuildKit's own provenance is off.** It was unsigned, and it makes each platform's digest that of another index.
-- **The jobs that build images can't sign,** and those that sign build nothing. Building runs the code of many others.
-- **What is published stays.** A repeated release doesn't move an image tag to other images, and doesn't replace the bundle.
-- **A release is built without a cache** and on pinned parts: the Dockerfile syntax and the base images by digest, tippecanoe by commit, rustup by hash. Ubuntu's packages in the worker are updated at each build: the GDAL image is rebuilt too rarely. So the same commit can give other bytes on another day; the list of contents says which.
-- **By hand on a branch, the workflow is a dry run.** It signs nothing, because a signature goes into a public log for good.
-
-**The scan** (`scripts/vulnerability-scan.py`, `.github/workflows/scan.yml`).
-- **Grype,** as a container pinned by digest in `.github/tools/Dockerfile`, where Dependabot moves it. It needs no account. Its database is downloaded first and the scan then runs without a network, so nothing about us can leave.
-- Not Trivy, which does the same: its releases and its action were taken over in March 2026 ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). Not OSV-Scanner: by default it sends package names and versions to osv.dev and deps.dev, and we would have to sort out severity and fixes ourselves.
-- **It fails on critical and high ones that have a fix,** in pull requests that change a lockfile, a Dockerfile or the scan itself. Others don't run it, and it must not become a required check: a hole found today is no reason to stop them.
-- **Once a week** it looks at `main`, at the latest release and at the images that the Compose blocks pin. One issue holds the result. Its text is replaced each week; a comment comes only when the list for our own parts changed, or when the scan didn't work.
-- **The images of others are only listed.** All we can do is move the digest, which Dependabot proposes anyway.
-- **An exception has a reason and an end date.** One that has ended fails the scan, also when its vulnerability is gone, so that the file stays short.
-
-Reason: Karta asks people to run its images beside their data. They should be able to check that these come from this repository, and we should hear of a hole before they tell us.
