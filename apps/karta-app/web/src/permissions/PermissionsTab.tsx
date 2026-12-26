@@ -4,7 +4,9 @@
  * matches (D-083, D-084), with the rule builder, and a preview of the layer
  * as a team. Row rules are offered only while the server allows them (live,
  * private, vector, no build running: D-086). Export (D-099), edit (D-125) and
- * manage (D-169) are saved per team beside read.
+ * manage (D-169) are saved per team beside read. Before a row rule is stored,
+ * the public maps that show the layer whole to everyone are named, with the
+ * offer to make them private in the same step (D-225).
  */
 import { attributeKind, describeRowRule, type RowRule } from "@karta/job-types/row-rule";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -20,7 +22,14 @@ import {
   useTeams,
 } from "../api/access.ts";
 import { ApiError, api, NO_DATA } from "../api/client.ts";
-import type { Layer, MapRef, PermissionJson, RowRulesReason, TeamJson } from "../api/types.ts";
+import type {
+  Layer,
+  LayerMaps,
+  MapRef,
+  PermissionJson,
+  RowRulesReason,
+  TeamJson,
+} from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
@@ -33,6 +42,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  ConfirmDialog,
   Radio,
   RadioGroup,
   Saving,
@@ -40,6 +50,7 @@ import {
   TableSkeleton,
   Tooltip,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { RuleBuilder } from "./RuleBuilder.tsx";
 import {
   checkDraft,
@@ -384,6 +395,45 @@ function ruleOption(layer: Layer, attribute: { name: string; type: string }): st
     : fieldOption(layer, attribute.name);
 }
 
+/** The public maps that show the layer whole to everyone, whatever its row rules (D-170). */
+interface ShownWhole {
+  maps: MapRef[];
+  /** More of them, which the person can't open. */
+  others: number;
+}
+
+/** What the request says about those maps (D-225); nothing leaves them public too. */
+type PublicMapsChoice = "keep" | "makePrivate";
+
+const mapsWord = (count: number) => (count === 1 ? "1 map" : `${count} maps`);
+
+function ShownWholeText({ shown, team }: { shown: ShownWhole | "unknown"; team: string }) {
+  if (shown === "unknown") {
+    return (
+      <p>
+        The rule hides rows from {team} only. The public maps that show this layer could not be
+        looked up. If there are any, they show every row to everyone.
+      </p>
+    );
+  }
+  const { maps, others } = shown;
+  const several = maps.length + others !== 1;
+  return (
+    <p>
+      The rule hides rows from {team} only.{" "}
+      {maps.length === 0 ? (
+        `${others === 1 ? "1 public map" : `${others} public maps`} you can't open ${several ? "show" : "shows"} every row of this layer to everyone.`
+      ) : (
+        <>
+          {several ? "These public maps show" : "This public map shows"} every row of this layer to
+          everyone: <MapLinks maps={maps} />
+          {others > 0 && ` and ${mapsWord(others)} you can't open`}.
+        </>
+      )}
+    </p>
+  );
+}
+
 function AccessEditor({
   layer,
   team,
@@ -413,8 +463,47 @@ function AccessEditor({
   const checked = useMemo(() => checkDraft(draft, attributes), [draft, attributes]);
   const errors = serverErrors ?? checked.errors;
   const ruleDisabled = rulesReason !== null && initialChoice !== "rule";
+  /** Asked before a rule is stored: the public maps it doesn't reach (D-225). */
+  const [asking, setAsking] = useState<ShownWhole | "unknown" | null>(null);
+  const [sending, setSending] = useState<PublicMapsChoice | null>(null);
+
+  /** "unknown" when they could not be asked for. */
+  async function mapsShowingWhole(): Promise<ShownWhole | "unknown"> {
+    try {
+      const { maps, otherOpening } = await api<LayerMaps>(
+        `/api/layers/${encodeURIComponent(layer.id)}/maps`,
+      );
+      return { maps: maps.filter((map) => map.opensLayer), others: otherOpening };
+    } catch {
+      return "unknown";
+    }
+  }
 
   async function save() {
+    if (choice === "rule") {
+      setBusy(true);
+      setError(null);
+      const shown = await mapsShowingWhole();
+      setBusy(false);
+      if (shown === "unknown" || shown.maps.length + shown.others > 0) {
+        setAsking(shown);
+        return;
+      }
+    }
+    await send();
+  }
+
+  async function answer(publicMaps: PublicMapsChoice) {
+    setSending(publicMaps);
+    try {
+      await send(publicMaps);
+    } finally {
+      setSending(null);
+      setAsking(null);
+    }
+  }
+
+  async function send(publicMapsChoice?: PublicMapsChoice) {
     setBusy(true);
     setError(null);
     setServerErrors(null);
@@ -426,7 +515,11 @@ function AccessEditor({
       if (choice === "none") {
         if (permission) await api<void>(url, { method: "DELETE" });
       } else {
-        const saved = await api<{ permission: PermissionJson; publicMaps?: MapRef[] }>(url, {
+        const saved = await api<{
+          permission: PermissionJson;
+          publicMaps?: MapRef[];
+          madePrivate?: MapRef[];
+        }>(url, {
           method: "PUT",
           // The rest is kept as it was; it needs read, so "none" removes it too
           // (D-099, D-125). A rule takes away manage, which needs the whole layer (D-169).
@@ -435,9 +528,16 @@ function AccessEditor({
             export: permission?.export === true,
             write: writeOf(permission),
             manage: sent === null && permission?.manage === true,
+            ...(sent && publicMapsChoice ? { publicMaps: publicMapsChoice } : {}),
           },
         });
         if (sent) publicMaps = saved.publicMaps ?? [];
+        const madePrivate = saved.madePrivate ?? [];
+        if (madePrivate.length > 0) {
+          toast.success(
+            `The rule is saved. Private now: ${madePrivate.map((map) => map.title).join(", ")}.`,
+          );
+        }
       }
       await Promise.all([
         mutate(layerPermissionsKey(layer.id)),
@@ -565,6 +665,31 @@ function AccessEditor({
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        open={asking !== null}
+        onOpenChange={(next) => !next && sending === null && setAsking(null)}
+        title="Everyone still sees every row on public maps"
+        confirmLabel={
+          asking === "unknown" || asking === null
+            ? "Make them private and save"
+            : asking.maps.length + asking.others === 1
+              ? "Make the map private and save"
+              : `Make ${mapsWord(asking.maps.length + asking.others)} private and save`
+        }
+        busy={sending === "makePrivate"}
+        onConfirm={() => void answer("makePrivate")}
+        alternative={{
+          label: "Save and leave public",
+          busy: sending === "keep",
+          onClick: () => void answer("keep"),
+        }}
+      >
+        {asking !== null && <ShownWholeText shown={asking} team={team.name} />}
+        <p className="mt-3">
+          If you leave them public, everyone still sees all rows there, people in {team.name} too. A
+          private map no longer opens for visitors. An admin can make it public again.
+        </p>
+      </ConfirmDialog>
     </Card>
   );
 }

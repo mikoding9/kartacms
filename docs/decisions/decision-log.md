@@ -1597,6 +1597,7 @@ Reason: the people who know the data should publish it without asking an admin, 
 - **Withdrawing is always allowed:** the owner can make their own map private, or delete it, whatever happened to its layers since, unless a map key or an admin's share holds it.
 - **Taking a closed layer off is allowed too:** the owner can save the map without it, as long as nothing else stands in the way. Until then the layer is hidden from visitors, its name from everyone who can't read it (the owner included), and the map's picture from anyone it might show it to.
 - **A row rule added later** doesn't close the public maps an admin or a managing team opened the layer on. The answer that stores the rule names those maps, and the panel shows them.
+  *Extended by [D-225](#d-225): the panel asks before the rule is stored, and offers to make those maps private with it.*
 
 Reason: publishing to the world is a bigger step than publishing to colleagues, so an organisation turns it on where it trusts it.
 
@@ -2401,3 +2402,17 @@ Reason: a check at the start reaches every operator, and a page of instructions 
 - **The webhooks page shows who set up each one,** and marks it when that person is no active admin any more or was deleted. It looks at how things are now, so it also holds for a role that single sign-on, the command line or the clean-up script changed. The name of a deleted person isn't kept.
 
 Reason: a webhook tells an address outside what happens in Karta, and the person who chose that address may have left. But others may rely on it, and only people know which it is.
+
+## Decisions on row rules and public maps (2026-12-26)
+
+<a id="d-225"></a>
+**D-225. Before a row rule is stored, Karta names the public maps that show the layer whole, and offers to make them private with it. It never does so by itself. Extends [D-170](#d-170).**
+- **What "public" means here: a public map that opens the layer** (`maps.opened_layer_ids`, D-170). Everyone reads the layer whole through it, in the viewer, the catalogue and `/ogc` with `?map=`. A public map that doesn't open the layer shows nothing of it. A public layer never has a row rule: the rule is refused, and making the layer public removes its rules after a confirmation ([D-086](#d-086)). So there is nothing more to ask about.
+- **The panel asks when a row rule is saved and such maps exist,** also when the rule is only changed. The dialog names the maps and has three ways out: make them private and save the rule, save the rule and leave them public, or cancel. It says that everyone still sees all rows on a map that stays public. When the maps can't be looked up it asks too, and says so.
+- **It happens together with the rule or not at all:** `publicMaps: "makePrivate"` is a field of the request that stores the permission, and works in its transaction. A request without it, or with `"keep"`, does what it did before: the rule is stored and the answer names the maps in `publicMaps`. Nothing is refused that was taken before ([D-220](#d-220)).
+- **It means all such maps at that moment,** not a list of ids: one that is made public while the dialog is open is meant too. The answer lists them in `madePrivate`.
+- **A map made private this way is as one an admin made private by hand:** it opens no layer, leaves the catalogue, and someone else's stays private until an admin makes it public again ([D-208](#d-208)). Each is in the audit log as a change of visibility by that admin, with the layer and the team of the rule.
+- **Only admins give a row rule, and an admin may make any map private,** so there is no map the person in the dialog sees and can't change. The dialog still counts maps it is told of without a name.
+- **`GET /api/layers/{id}/maps` is promised now** (`stable`): it is how a script learns of those maps beforehand (`opensLayer`).
+
+Reason: a row rule says that a team must not see some rows, and a public map shows them to everyone, that team included. Telling the admin afterwards leaves the rows open until they act. But a public map may be public on purpose, with a rule that is about editing or exports, and closing it breaks links and embeds: only people know which it is.

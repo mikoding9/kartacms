@@ -211,6 +211,10 @@ const PermissionBody = z.strictObject({
   write: z.boolean().optional(),
   // The manage permission (D-169); needs the whole layer. Absent as for write.
   manage: z.boolean().optional(),
+  publicMaps: z.enum(["keep", "makePrivate"]).optional().meta({
+    description:
+      "With a row rule: what to do with the public maps that show the layer whole to everyone (D-225), as `GET /layers/{id}/maps` names them with `opensLayer`. `makePrivate` makes them private together with the rule or not at all, and the answer lists them in `madePrivate`. `keep`, or nothing, leaves them public: everyone still sees every row there, and the answer lists them in `publicMaps`. With `rowFilter: null` it changes nothing.",
+  }),
 });
 
 /** Stands in when no permission service is given: nothing readable, nothing to change. */
@@ -723,18 +727,21 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const permission = await permissions.put(
+    const { permission, madePrivate } = await permissions.put(
       c.req.param("id"),
       c.req.param("teamId"),
       body.data.rowFilter,
       body.data.export,
       body.data.write,
       body.data.manage,
+      body.data.publicMaps === "makePrivate"
+        ? { id: c.var.user.id, email: c.var.user.email }
+        : undefined,
     );
     // Read after the rule is stored: a map made public since had to be an admin's to open it.
     const publicMaps =
       permission.rowFilter === null ? [] : await permissions.publicMapsOpening(c.req.param("id"));
-    return c.json({ permission, publicMaps });
+    return c.json({ permission, publicMaps, madePrivate });
   });
 
   routes.delete("/layers/:id/permissions/:teamId", async (c) => {
@@ -1651,7 +1658,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Let a team read a layer",
     description:
-      "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
+      'Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nA row rule is for that team only. A public map that shows the layer goes on showing every row to everyone (D-170). `GET /layers/{id}/maps` names those maps beforehand (`opensLayer`), and `publicMaps: "makePrivate"` makes them private in the same step (D-225). Karta never does that by itself.',
     auth: "admin",
     stability: "stable",
     params: { ...LAYER_ID, teamId: "The team's id." },
@@ -1666,6 +1673,12 @@ export const layerDocs: RouteDoc[] = [
             .meta({
               description:
                 "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule.",
+            }),
+          madePrivate: z
+            .array(z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }))
+            .meta({
+              description:
+                'The maps that `publicMaps: "makePrivate"` made private with the rule (D-225). Empty otherwise.',
             }),
         }),
       },

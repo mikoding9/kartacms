@@ -495,12 +495,15 @@ export function ConfirmDialog({
   confirmDisabled = false,
   finalFocus,
   onConfirm,
+  alternative,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   children?: ReactNode;
   confirmLabel: string;
+  /** A second way to go on, between Cancel and the confirm button. */
+  alternative?: { label: string; busy?: boolean; onClick: () => void } | undefined;
   cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
@@ -526,11 +529,28 @@ export function ConfirmDialog({
               {children}
             </AlertDialog.Description>
           )}
-          <div className="mt-5 flex justify-end gap-2">
-            <AlertDialog.Close render={<Button variant="secondary" />}>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <AlertDialog.Close
+              render={<Button variant="secondary" disabled={busy || alternative?.busy === true} />}
+            >
               {cancelLabel}
             </AlertDialog.Close>
-            <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={onConfirm}>
+            {alternative && (
+              <Button
+                variant="secondary"
+                busy={alternative.busy === true}
+                disabled={busy}
+                onClick={alternative.onClick}
+              >
+                {alternative.label}
+              </Button>
+            )}
+            <Button
+              variant={tone}
+              busy={busy}
+              disabled={confirmDisabled || alternative?.busy === true}
+              onClick={onConfirm}
+            >
               {confirmLabel}
             </Button>
           </div>

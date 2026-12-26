@@ -101,7 +101,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const audit = createAuditService(db);
   const data = createDataService(db);
   const totals = createTotalsService(db);
-  const permissions = createPermissionService(db, { dataSchema: "karta_data" });
+  const permissions = createPermissionService(db, { dataSchema: "karta_data", audit });
   const edits = createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} });
   const registry = createLayerRegistry(db, {
     dataSchema: "karta_data",

@@ -344,7 +344,7 @@ export function mapRoutes(
     return c.body(null, 204);
   });
 
-  // For the layer's delete dialog: the maps it will be removed from.
+  // The maps a layer is on: for its delete dialog, and for what a row rule doesn't reach (D-225).
   routes.get("/layers/:id/maps", async (c) =>
     c.json(await maps.usingLayer(c.req.param("id"), actorOf(c.var.user))),
   );
@@ -883,9 +883,9 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "List the maps a layer is in",
     description:
-      "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.",
+      "The maps the layer is on: those it is removed from when it is deleted, and with `opensLayer` the public ones that show it whole to everyone, whatever its row rules (D-170, D-225). Maps the caller can't read are only counted.",
     auth: "manage",
-    stability: "internal",
+    stability: "stable",
     params: { id: "The layer's id." },
     responses: {
       200: {
