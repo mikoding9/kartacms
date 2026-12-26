@@ -144,49 +144,93 @@ export class Api {
 export function sql(text) {
   return execFileSync(
     "docker",
-    ["compose", "exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-qAt", "-U", "postgres", "-d", "karta"],
+    [
+      "compose",
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-qAt",
+      "-U",
+      "postgres",
+      "-d",
+      "karta",
+    ],
     { cwd: STACK, input: text, encoding: "utf8", maxBuffer: 1e8 },
   ).trim();
 }
 
 /**
- * Reads the memory of the stack's containers once a second until `stop()`, which gives
- * the most each one used, in MB. It is what `docker stats` shows: without the page cache.
+ * Reads the stack's containers about once a second until `stop()`, which gives the most
+ * memory (MB) and processor (%, 100 is one core) each one used, as `docker stats` shows
+ * them, and the most connections karta-app had to PostgreSQL, busy ones and all.
  */
-export function watchMemory() {
-  const most = {};
+export function watch() {
+  const memory = {};
+  const cpu = {};
+  const connections = { busy: 0, open: 0 };
   let on = true;
   const toMb = (text) => {
     const [, n, unit] = /^([\d.]+)([KMG])iB/.exec(text) ?? [];
     return Number(n) * { K: 1 / 1024, M: 1, G: 1024 }[unit];
   };
-  const loop = (async () => {
+  const run = (command, args, options = {}) =>
+    new Promise((resolve) => execFile(command, args, options, (_, out) => resolve(out ?? "")));
+  const stats = (async () => {
     while (on) {
-      const out = await new Promise((resolve) =>
-        execFile(
-          "docker",
-          ["stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}"],
-          (_, stdout) => resolve(stdout ?? ""),
-        ),
-      );
+      const format = "{{.Name}} {{.MemUsage}} {{.CPUPerc}}";
+      const out = await run("docker", ["stats", "--no-stream", "--format", format]);
       for (const line of out.split("\n")) {
-        const [name, used] = line.split(" ");
+        const [name, used, , , percent] = line.split(" ");
         if (!name?.startsWith(`${PROJECT}-`)) continue;
         const service = name.slice(PROJECT.length + 1).replace(/-\d+$/, "");
-        most[service] = Math.max(most[service] ?? 0, Math.round(toMb(used)));
+        memory[service] = Math.max(memory[service] ?? 0, Math.round(toMb(used)));
+        cpu[service] = Math.max(cpu[service] ?? 0, Math.round(Number.parseFloat(percent)));
       }
-      await wait(1000);
+      await wait(500);
+    }
+  })();
+  const query =
+    "SELECT count(*) FILTER (WHERE state <> 'idle'), count(*) FROM pg_stat_activity WHERE usename = 'karta_app'";
+  const psql = [
+    "compose",
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-qAt",
+    "-F",
+    " ",
+    "-U",
+    "postgres",
+    "-d",
+    "karta",
+    "-c",
+    query,
+  ];
+  const database = (async () => {
+    while (on) {
+      const [busy, open] = (await run("docker", psql, { cwd: STACK }))
+        .trim()
+        .split(" ")
+        .map(Number);
+      connections.busy = Math.max(connections.busy, busy || 0);
+      connections.open = Math.max(connections.open, open || 0);
+      await wait(500);
     }
   })();
   return async () => {
     on = false;
-    await loop;
-    return most;
+    await Promise.all([stats, database]);
+    return { memory, cpu, connections };
   };
 }
 
 /** The value below which `part` of the sorted numbers lie. */
-export const at = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
+export const at = (sorted, part) =>
+  sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
 
 /** One row of a Markdown table. */
 export const row = (...cells) => `| ${cells.join(" | ")} |`;
