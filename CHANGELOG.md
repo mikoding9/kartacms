@@ -14,6 +14,8 @@ Security fixes from a review of our own code, before 1.0 (D-223). **Upgrade soon
 - If Karta reaches an internal host by a name that only the system knows, such as one of mDNS, list that name in `KARTA_PROXY_ALLOW_PRIVATE`. Names from DNS, the hosts file and Docker work as before.
 - A tile or a page of features of a live or cached layer may take 15 seconds, no longer 30. Publish a layer that needs longer, or set `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; with Docker Compose that takes this version's files in `deploy/` too.
 - "Refresh" on a cached layer removes a tile of replaced data that is still kept.
+- With the bundled PostgreSQL, take this version's files in `deploy/` for the last fix below. `docker compose up -d` makes its container anew, with the same data. If you run PostgreSQL in a container of your own, start it with `--init`.
+- Look in your `.env` for values that still begin with `change-me`, and replace them: anyone can read them in our repository. From 0.9.0, Karta doesn't start with them on a public address.
 
 ### Security
 
@@ -26,6 +28,7 @@ Security fixes from a review of our own code, before 1.0 (D-223). **Upgrade soon
 - **An export's estimated number of features is no longer shown to people under a row rule.** It was about the whole table.
 - **A cached layer never shows replaced data again.** A tile that someone asked for in the moment its data was replaced, or a field was changed, could stay until its maximum age.
 - **Routes of the sign-in library that Karta doesn't use are closed.** Through one, a person's name could be of any length.
+- **The bundled PostgreSQL no longer restarts by itself** when a stray program in its container ends with an error, which closed all connections for a moment.
 
 ## [0.8.1] - 2026-12-26
 
