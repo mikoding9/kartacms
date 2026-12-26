@@ -19,6 +19,12 @@ Start with **live**. It is the default, and always right. Move to **cached** whe
 
 A map can mix layers of all three modes.
 
+### Large layers
+
+A large live layer is slow when you see it whole, because each tile then holds a large part of its features. A very large one, such as millions of polygons, shows nothing until you zoom in: the tile takes longer than Karta allows. Zoomed in, it is fast.
+
+Karta tells you when a live layer's table is larger than about 32 MB, which is some 100,000 polygons or several times as many points. The layer's page, the job of its upload and the map editor then offer **Publish this layer**. This starts the build described under [Published](#published) with the usual maximum zoom, and the layer is served as before until the build is done. A build of a very large layer takes some minutes. If the layer has [row rules](#row-rules), Karta sends you to the **Publishing** tab instead, because publishing removes them.
+
 ![The Publishing tab, with the modes Live, Cached and Published, and the zoom range.](../../../../assets/screens/screen-publishing.webp)
 
 ## Cached

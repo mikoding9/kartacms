@@ -32,6 +32,8 @@ import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { Layer, MapGroup, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
 import { conditionCount } from "../layers/filters.ts";
+import { LargeLayerHint } from "../layers/LargeLayerHint.tsx";
+import { isLargeLive } from "../layers/largeLayer.ts";
 import { cx } from "../layers/shared.tsx";
 import { inlineSymbols } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
@@ -102,6 +104,11 @@ export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "
   primaryKey?: Layer["primaryKey"];
   /** A data raster's encoding, which tells its classes from a ramp. */
   build?: Layer["build"];
+  /** Only from GET /api/layers: a large live layer gets a line that says so (LargeLayerHint). */
+  mode?: Layer["mode"];
+  canManage?: Layer["canManage"];
+  dataSize?: Layer["dataSize"];
+  hasRowRules?: Layer["hasRowRules"];
 };
 
 export function MapLayersPanel({
@@ -694,6 +701,7 @@ function LayerRow({
           {saveOpens && " Saving the map shows it to them again."}
         </p>
       )}
+      {info && !disabled && isLargeLive(info) && <LargeLayerHint layer={info} variant="line" />}
       {styleError && <p className="mb-1 pl-7 text-xs text-red-700">{styleError}</p>}
       {filterNote && (
         <p id={`${id}-filter`} className="mb-1 pl-7 text-xs text-red-700">

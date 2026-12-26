@@ -42085,6 +42085,39 @@
           "canDownloadOriginal": {
             "type": "boolean",
             "description": "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded."
+          },
+          "dataSize": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "features": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Rows of the table, so features."
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "What the rows take on disk, without the table's indexes."
+                  }
+                },
+                "required": [
+                  "features",
+                  "bytes"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How large the table of a vector layer is, as PostgreSQL last estimated it (the figures of ANALYZE, never a count). A large layer in `live` mode is slow or empty when seen whole; publishing it makes it fast. Null for raster and remote layers, for a table that was never analysed, a view or a foreign table, and for a caller whom row rules limit."
+          },
+          "hasRowRules": {
+            "type": "boolean",
+            "description": "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else."
           }
         },
         "required": [
@@ -42135,7 +42168,9 @@
           "canManage",
           "canMakePublic",
           "managedBy",
-          "canDownloadOriginal"
+          "canDownloadOriginal",
+          "dataSize",
+          "hasRowRules"
         ],
         "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
       },

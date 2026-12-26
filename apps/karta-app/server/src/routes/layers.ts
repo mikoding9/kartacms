@@ -34,6 +34,7 @@ import {
 import type { Editing, Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
+import { hasSizedTable, type TableSize } from "../registry/table-size.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
 import type { UploadService } from "../uploads/service.js";
@@ -300,6 +301,10 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   /** The teams with `manage`: all of them for admins, their own for others. */
   managedBy: { id: string; name: string }[];
   canDownloadOriginal: boolean;
+  /** The table's size by the planner's figures; null where there is none or it is unknown. */
+  dataSize: TableSize | null;
+  /** A team has a row rule on it: said only to who manages it. */
+  hasRowRules: boolean;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -328,7 +333,7 @@ const NO_SOURCE = {
  * manage the layer (D-220).
  */
 export function layerPresenter(
-  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates">,
+  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates" | "tableSizes" | "rowRuled">,
   permissions: Pick<
     PermissionService,
     "access" | "managers" | "openUploads" | "downloadableOriginals"
@@ -357,6 +362,16 @@ export function layerPresenter(
       user,
       readable.filter((l) => l.uploadId).map((l) => l.id),
     );
+    // One look at the catalogs for all of them, and none without such a layer.
+    const sized = readable.filter(hasSizedTable);
+    const sizes =
+      sized.length > 0 ? await registry.tableSizes(sized) : new Map<string, TableSize>();
+    // Row rules exist in live mode only (D-043), and are for who manages the layer to know of.
+    const ruleCandidates = sized
+      .filter((l) => l.mode === "live" && (access?.get(l.id)?.manage ?? user.isAdmin))
+      .map((l) => l.id);
+    const ruled =
+      ruleCandidates.length > 0 ? await registry.rowRuled(ruleCandidates) : new Set<string>();
     return readable.map((l) => {
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
@@ -382,6 +397,9 @@ export function layerPresenter(
         canMakePublic: mine ? mine.makePublic : user.isAdmin,
         managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
         canDownloadOriginal: originals.has(l.id),
+        // Like the extent, it covers every row: not for a caller under a row rule (D-113).
+        dataSize: mine?.read === "rows" ? null : (sizes.get(l.id) ?? null),
+        hasRowRules: ruled.has(l.id),
       };
     });
   }
@@ -990,6 +1008,22 @@ export const LayerSchema = named(
     canDownloadOriginal: z.boolean().meta({
       description:
         "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded.",
+    }),
+    dataSize: z
+      .strictObject({
+        features: z.number().int().meta({ description: "Rows of the table, so features." }),
+        bytes: z.number().int().meta({
+          description: "What the rows take on disk, without the table's indexes.",
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          "How large the table of a vector layer is, as PostgreSQL last estimated it (the figures of ANALYZE, never a count). A large layer in `live` mode is slow or empty when seen whole; publishing it makes it fast. Null for raster and remote layers, for a table that was never analysed, a view or a foreign table, and for a caller whom row rules limit.",
+      }),
+    hasRowRules: z.boolean().meta({
+      description:
+        "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else.",
     }),
   }),
 );
