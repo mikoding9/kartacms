@@ -393,7 +393,7 @@ const mapSummaryFields = {
   }),
   panelThumbnailUrl: z.string().nullable().meta({
     description:
-      "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+      "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
   }),
   basemapId: Uuid.nullable().meta({
     description: "The chosen basemap; null for the instance default (or none, see `noBasemap`).",

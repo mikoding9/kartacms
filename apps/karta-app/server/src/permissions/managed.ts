@@ -84,10 +84,37 @@ export const hiddenOnMapSql = (userId: string): SQL<boolean> => sql<boolean>`(${
       and ${schema.layers}.id = any(hmt.granted_layer_ids)))`;
 
 /**
- * Whether the map's picture is kept from the person, who is not an admin: it may
- * show a layer hidden from them, or one that a public map doesn't open (D-170),
- * which its owner may still see if they can read it. For a query that selects
- * from the maps.
+ * Whether a team of the person's gives them all of the layer on the map: by a read
+ * without a row rule, or by an admin's share that grants it, where the team has no
+ * permission of its own (D-168). As `throughTeams` in tiles/access.ts.
+ */
+const readsWholeOnMapSql = (userId: string): SQL<boolean> => sql<boolean>`exists (
+  select 1 from ${schema.teamMembers} wtm
+  left join ${schema.permissions} wp on wp.team_id = wtm.team_id
+    and wp.layer_id = ${schema.layers}.id and wp.action = 'read'
+  left join ${schema.mapTeams} wmt on wmt.team_id = wtm.team_id
+    and wmt.map_id = ${schema.maps}.id and wmt.grants
+  where wtm.user_id = ${userId}::uuid
+    and case when wp.team_id is null then ${schema.layers}.id = any(wmt.granted_layer_ids)
+      else wp.row_filter is null end)`;
+
+/**
+ * Whether the person sent the very picture the map has now, as the audit log says.
+ * Only an owner or an admin can; an entry that is missing or has expired reads as no.
+ */
+const sentPictureSql = (userId: string): SQL<boolean> => sql<boolean>`exists (
+  select 1 from ${schema.auditEvents} pae
+  where pae.actor_id = ${userId}::uuid and pae.entity_type = 'map' and pae.action = 'set_thumbnail'
+    and pae.details ->> 'thumbnail' = ${schema.maps}.thumbnail_id::text)`;
+
+/**
+ * Whether the map's picture is kept from the person, who is not an admin. It was
+ * drawn with the rights of whoever saved the map, so it may show:
+ * - a layer hidden from them, or one that a public map doesn't open (D-170),
+ *   which its owner may still see if they can read it;
+ * - rows of a layer that they read only under a row rule (D-223), unless they sent
+ *   the picture themselves.
+ * For a query that selects from the maps.
  */
 export const mapPictureHiddenSql = (userId: string): SQL<boolean> => sql<boolean>`(
   exists (select 1 from ${schema.mapLayers} hml
@@ -95,7 +122,8 @@ export const mapPictureHiddenSql = (userId: string): SQL<boolean> => sql<boolean
     where hml.map_id = ${schema.maps}.id and ${notOpenedSql}
       and ((${schema.maps}.visibility = 'public'
           and ${schema.maps}.owner_id is distinct from ${userId}::uuid)
-        or ${hiddenOnMapSql(userId)})))`;
+        or ${hiddenOnMapSql(userId)}
+        or (not ${readsWholeOnMapSql(userId)} and not ${sentPictureSql(userId)}))))`;
 
 /**
  * Which layers of a public map count: all of them, or, with `opened`, only

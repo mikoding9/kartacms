@@ -529,6 +529,81 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       expect(await maps.thumbnailOf(map.id, actor(pat))).not.toBeNull();
     });
 
+    it("show the picture only to who reads them whole, or sent it themselves (D-223)", async () => {
+      const ruled = await layer();
+      const map = await mapOf(pat, ruled);
+      const picture = "aaaaaaaa-0000-4000-8000-0000000000f4";
+      await sql(
+        "update karta.maps set thumbnail_id = $2, thumbnail_type = 'image/png' where id = $1",
+        [map.id, picture],
+      );
+      const share = (team: TestTeam, granted: string[] | null) =>
+        sql(
+          `insert into karta.map_teams (map_id, team_id, grants, granted_layer_ids)
+           values ($1, $2, $3, $4)
+           on conflict (map_id, team_id) do update set grants = $3, granted_layer_ids = $4`,
+          [map.id, team.id, granted !== null, granted ?? []],
+        );
+      const forget = () => sql("delete from karta.permissions where layer_id = $1", [ruled]);
+      /** As the map itself, the list and the picture's own address say it: always the same. */
+      const shown = async (who: CurrentUser) => {
+        const listed = (await maps.list(actor(who))).find((m) => m.id === map.id);
+        const one = await maps.get(map.id, actor(who));
+        const answers = [
+          (await maps.thumbnailOf(map.id, actor(who))) !== null,
+          ...[one, listed].flatMap((m) => [m?.thumbnailUrl != null, m?.panelThumbnailUrl != null]),
+        ];
+        expect(new Set(answers).size).toBe(1);
+        return answers[0];
+      };
+      await share(town, null);
+      await allow(town, ruled, ["read"], RULE);
+      expect(await shown(eddy)).toBe(false);
+      expect(await shown(boss)).toBe(true);
+
+      // An admin's share grants nothing to a team that has a rule of its own (D-168).
+      await share(town, [ruled]);
+      expect(await shown(eddy)).toBe(false);
+      await forget();
+      expect(await shown(eddy)).toBe(true);
+
+      // Of several teams, one that reads it whole is enough.
+      await share(town, null);
+      await allow(town, ruled, ["read"], RULE);
+      await allow(quiet, ruled, ["read"]);
+      expect(await shown(pat)).toBe(true);
+      expect(await shown(eddy)).toBe(false);
+
+      // The owner under a rule: only the very picture they sent.
+      await sql("delete from karta.permissions where layer_id = $1 and team_id = $2", [
+        ruled,
+        quiet.id,
+      ]);
+      const sent = (by: CurrentUser, thumbnail: string) =>
+        sql(
+          `insert into karta.audit_events
+             (actor_id, action, entity_type, entity_id, method, route, status, details)
+           values ($1, 'set_thumbnail', 'map', $2, 'PUT', '/api/maps/:id/thumbnail', 200, $3)`,
+          [by.id, map.id, JSON.stringify({ thumbnail })],
+        );
+      expect(await shown(pat)).toBe(false);
+      await sent(pat, "aaaaaaaa-0000-4000-8000-0000000000f5");
+      await sent(boss, picture);
+      expect(await shown(pat)).toBe(false);
+      await sent(pat, picture);
+      expect(await shown(pat)).toBe(true);
+      expect(await shown(eddy)).toBe(false);
+      // Not once they read nothing of a layer.
+      await forget();
+      expect(await shown(pat)).toBe(false);
+
+      // An admin makes the map public: everyone reads the layer whole through it.
+      await allow(town, ruled, ["read"], RULE);
+      await maps.setVisibility(map.id, "public", actor(boss));
+      expect(await shown(eddy)).toBe(true);
+      expect(await createCatalogueService(db).thumbnailType(picture)).toBe("image/png");
+    });
+
     it("let the owner take off one that closed, and nothing more than before", async () => {
       const [mine, theirs] = [await managed(), await layer("public")];
       const map = await mapOf(pat, mine, theirs);

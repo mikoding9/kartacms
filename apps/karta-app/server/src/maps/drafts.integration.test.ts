@@ -126,6 +126,33 @@ describe.skipIf(!adminUrl)("map drafts (integration, D-207)", () => {
     expect(rows.map((r: { action: string }) => r.action)).toEqual(["create"]);
   });
 
+  it("shows an owner under a row rule the picture they sent, not an admin's (D-223)", async () => {
+    const { id: ruled } = await addUploadLayer(testDb);
+    await testDb.query(
+      "superuser",
+      `insert into karta.permissions (team_id, layer_id, action, row_filter)
+       values ($1, $2, 'read', '{"attr":"region","op":"eq","value":"West"}')`,
+      [team.id, ruled],
+    );
+    const map = await newMap(ed, [ruled]);
+    const url = `/api/maps/${map.id}/thumbnail`;
+    const send = (person: string) =>
+      api.app.request(url, {
+        method: "PUT",
+        headers: { origin: TEST_APP_URL, "x-test-user": person, "content-type": "image/png" },
+        body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]),
+      });
+    const see = async (person: string) =>
+      (await api.app.request(url, { headers: { "x-test-user": person } })).status;
+    expect((await send(ed)).status).toBe(200);
+    expect(await see(ed)).toBe(200);
+    expect((await send(ada)).status).toBe(200);
+    expect(await see(ed)).toBe(404);
+    expect(await see(ada)).toBe(200);
+    expect((await send(ed)).status).toBe(200);
+    expect(await see(ed)).toBe(200);
+  });
+
   it("refuses what isn't a map, and one that is too large", async () => {
     const map = await newMap(ed, []);
     const url = `/api/maps/${map.id}/draft`;
