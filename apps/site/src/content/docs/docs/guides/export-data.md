@@ -14,7 +14,7 @@ Admins can export every layer. Others need a team that **can export** the layer.
 1. Open the layer and choose **Export**.
 2. Choose the format and the coordinate system.
 3. Narrow it if you want: an area on the map, some rows, or some attributes.
-4. Start it. Karta shows an estimate first.
+4. Start it. Karta shows an estimate first. If you see only some of the layer's rows, there is none; use **Count exactly**.
 
 On the **Data** tab, **Export these rows** starts with your filters already filled in.
 

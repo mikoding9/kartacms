@@ -280,6 +280,20 @@ describe("ExportDialog", () => {
     expect(exportButton(d)).toBeEnabled();
   });
 
+  it("has no estimate for someone under a row rule, and still counts exactly (D-223)", async () => {
+    renderDialog({
+      estimate: (request) =>
+        request.url.includes("exact=true")
+          ? { estimated: null, exact: 900, limit: 1000 }
+          : { estimated: null, limit: 1000 },
+    });
+    const d = await dialog();
+    expect(await d.findByText("Feature count not known.")).toBeInTheDocument();
+    expect(exportButton(d)).toBeEnabled();
+    await userEvent.click(d.getByRole("button", { name: "Count exactly" }));
+    expect(await d.findByText("900 features")).toBeInTheDocument();
+  });
+
   it("explains a refusal", async () => {
     renderDialog({
       routes: {

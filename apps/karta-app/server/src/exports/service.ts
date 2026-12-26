@@ -106,7 +106,7 @@ export interface ExportJson {
 }
 
 export interface ExportEstimate {
-  /** The planner's estimate of the rows; null when it has none. */
+  /** The planner's estimate of the rows; null when it has none, and under a row rule. */
   estimated: number | null;
   /** With `exact`: the count, under the statement timeout. */
   exact?: number;
@@ -446,10 +446,13 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const q = query(layer, rule, filters);
       const limit = deps.settings.maxFeatures;
       const extraCrs = (deps.settings.extraCrs ?? []).map((code) => `EPSG:${code}`);
-      // Without rules the table's own statistics are the better estimate.
+      // Both come from statistics of every row: not for a caller under a row rule (D-223).
+      // Without filters the table's own are the better estimate.
       const estimated =
-        (rule === null && filters === null ? await deps.data.estimateCount(layer) : null) ??
-        (await deps.data.estimateRows(q));
+        rule !== null
+          ? null
+          : ((filters === null ? await deps.data.estimateCount(layer) : null) ??
+            (await deps.data.estimateRows(q)));
       if (!exact) return { estimated, limit, extraCrs };
       try {
         return { estimated, exact: await deps.data.count(q), limit, extraCrs };
@@ -458,7 +461,9 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           throw new ApiError(
             503,
             "count_timed_out",
-            "Counting took too long; the estimate stands.",
+            estimated === null
+              ? "Counting took too long. Narrow the area or the filters."
+              : "Counting took too long; the estimate stands.",
             { estimated, limit },
           );
         }
