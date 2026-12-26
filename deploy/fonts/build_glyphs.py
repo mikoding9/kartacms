@@ -18,18 +18,23 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 FONTS_JSON = Path(__file__).with_name("fonts.json")
 RANGES = [f"{start}-{start + 255}" for start in range(0, 65536, 256)]
 MAX_FONT_BYTES = 20 * 1024 * 1024
+# Seconds before each new try, when the server is busy or the connection breaks.
+WAITS = (2, 5, 15, 30, 60)
 SAFE_NAME = re.compile(r"^[A-Za-z0-9 ]{1,100}$")
 SAFE_FILE = re.compile(r"^[A-Za-z0-9._-]{1,100}\.ttf$")
 
@@ -39,6 +44,21 @@ def sha256(path: Path) -> str:
 
 
 def fetch(url: str, dest: Path, expected: str) -> None:
+    for wait in (*WAITS, None):
+        try:
+            return fetch_once(url, dest, expected)
+        except (OSError, http.client.HTTPException) as error:
+            # An answer such as 404 stays the same; 429 and 5xx pass.
+            final = isinstance(error, urllib.error.HTTPError) and not (
+                error.code == 429 or error.code >= 500
+            )
+            if final or wait is None:
+                sys.exit(f"could not download {url}: {error}")
+            print(f"{error}; trying again in {wait} s", flush=True)
+            time.sleep(wait)
+
+
+def fetch_once(url: str, dest: Path, expected: str) -> None:
     if not url.startswith("https://"):
         sys.exit(f"refusing a non-https font URL: {url}")
     tmp = dest.with_suffix(".part")
