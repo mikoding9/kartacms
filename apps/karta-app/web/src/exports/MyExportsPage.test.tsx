@@ -140,7 +140,7 @@ describe("MyExportsPage", () => {
     expect(running.getByRole("button", { name: "Cancel roads-run.fgb" })).toBeInTheDocument();
 
     const failed = within(row("gone.kml"));
-    expect(failed.getByText("Deleted layer")).toBeInTheDocument();
+    expect(failed.getByText("Deleted, or closed to you")).toBeInTheDocument();
     expect(failed.getByText("Failed")).toBeInTheDocument();
     expect(failed.getByText("ogr2ogr failed")).toBeInTheDocument();
 

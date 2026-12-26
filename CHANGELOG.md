@@ -83,6 +83,10 @@ From our own review before 1.0 (D-223). Nothing to set.
 - The audit log shows when someone set a password through a link or changed it.
 - Limits count an IPv6 network (/64) as one client. After many wrong passwords for one person, each client has fewer tries for them; nobody is locked out.
 - Requests to sign in, to open a link or for a forgotten password can be at most 16 KB.
+- **An export's estimated number of features is no longer shown to people under a row rule.** It was about the whole table.
+- **A map's picture is only for people who read all of its layers whole.** It could show rows that a row rule hides. A map's owner who is under a rule doesn't see an older picture until they save the map again.
+- **A map's page design no longer names layers that the reader can't see.** The map's owner sees "Hidden block" in place of a block about one, and saving keeps it.
+- **"My exports" no longer tells the title of a layer that the person can't read any more,** or whether it changed.
 
 ## [0.8.1] - 2026-12-26
 

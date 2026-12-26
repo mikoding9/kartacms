@@ -379,7 +379,7 @@ const mapSummaryFields = {
   }),
   panelThumbnailUrl: z.string().nullable().meta({
     description:
-      "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+      "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
   }),
   basemapId: Uuid.nullable().meta({
     description: "The chosen basemap; null for the instance default (or none, see `noBasemap`).",
@@ -509,7 +509,8 @@ export const MapSchema = named(
       description: "The groups that hold one of `layers` (D-174), bottom first.",
     }),
     design: MapDesignSchema.nullable().meta({
-      description: "How its page looks (D-202); null: as a map without a design.",
+      description:
+        "How its page looks (D-202); null: as a map without a design. It names no layer that is closed to the caller; for the map's owner a `closed` block stands for one about such a layer, and goes back with a save (D-223).",
     }),
   }),
 );

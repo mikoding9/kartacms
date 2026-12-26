@@ -1,4 +1,5 @@
 /** The Basemap drawer of the map editor (D-205): which basemap, how it looks, and the scene. */
+import { CLOSED } from "@karta/job-types/map-data";
 import type { BasemapLook, MapScene } from "@karta/job-types/map-page";
 import { BASEMAP_GROUPS, type BasemapGroup } from "@karta/job-types/map-scene";
 import { type ReactNode, useId } from "react";
@@ -258,6 +259,8 @@ function SceneFields({
     onChange(changed(scene, change), what);
   // One that was taken off the map since.
   const gone = terrain && !elevation.some((layer) => layer.id === terrain.layer);
+  // One that the server names to nobody who can't read it (D-223).
+  const unseen = terrain?.layer === CLOSED;
   return (
     <Part title="Scene" note="Sky, light and terrain show when the map is tilted.">
       <Checkbox
@@ -349,7 +352,16 @@ function SceneFields({
         options={[
           { value: "", label: "Flat ground" },
           ...elevation.map(({ id, title }) => ({ value: id, label: `Heights of ${title}` })),
-          ...(gone ? [{ value: terrain.layer, label: "A layer that is not on the map" }] : []),
+          ...(gone
+            ? [
+                {
+                  value: terrain.layer,
+                  label: unseen
+                    ? "Heights of a layer you can't see"
+                    : "A layer that is not on the map",
+                },
+              ]
+            : []),
         ]}
         onChange={(event) =>
           set({
@@ -357,7 +369,7 @@ function SceneFields({
           })
         }
       />
-      {terrain && (
+      {terrain && !unseen && (
         <Range
           label="Heights times"
           value={terrain.exaggeration ?? 1}

@@ -26,7 +26,7 @@ import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import type { JobService, JobStatus } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
-import { managesWholeUploadSql } from "../permissions/managed.js";
+import { managesWholeUploadSql, readsLayerSql } from "../permissions/managed.js";
 import type { PermissionService } from "../permissions/service.js";
 import { layerBusy, refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
@@ -83,6 +83,7 @@ export interface ExportRequest extends ExportFilterInput {
 
 export interface ExportJson {
   id: string;
+  /** Null once it is deleted, or closed to the caller (D-223). */
   layer: { id: string; slug: string; title: string } | null;
   format: ExportFormat;
   crs: string;
@@ -106,7 +107,7 @@ export interface ExportJson {
 }
 
 export interface ExportEstimate {
-  /** The planner's estimate of the rows; null when it has none. */
+  /** The planner's estimate of the rows; null when it has none, and under a row rule. */
   estimated: number | null;
   /** With `exact`: the count, under the statement timeout. */
   exact?: number;
@@ -340,14 +341,36 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
 
   const columns = getTableColumns(schema.exports);
 
+  /**
+   * Whether the export's layer is closed to the person by now: all that is left of
+   * it is what they asked for and got, not what the layer is called today, nor
+   * whether it changed (D-223).
+   */
+  const closedTo = (user: User): SQL<boolean> =>
+    user.isAdmin
+      ? sql<boolean>`false`
+      : sql<boolean>`(${schema.exports.layerId} is not null
+          and not ${readsLayerSql(schema.exports.layerId, user.id)})`;
+
+  /** The file's name, which starts with the layer's slug: `export-<date>.<ext>` for a closed one. */
+  const shownFilename = (user: User): SQL<string> =>
+    user.isAdmin
+      ? sql<string>`${schema.exports.filename}`
+      : sql<string>`case when ${closedTo(user)}
+          then 'export' || coalesce(substring(${schema.exports.filename} from '-[0-9]{8}[.].*$'), '')
+          else ${schema.exports.filename} end`;
+
   /** Rows with their layer, job and requester, newest first. */
   async function rows(
+    user: User,
     where: SQL | undefined,
     page: { order?: SQL[]; limit?: number; offset?: number } = {},
   ) {
     return db
       .select({
         ...columns,
+        shownFilename: shownFilename(user),
+        closed: closedTo(user),
         layerSlug: schema.layers.slug,
         layerTitle: schema.layers.title,
         currentRevision: schema.layers.revision,
@@ -392,7 +415,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       return {
         id: r.id,
         layer:
-          r.layerId && r.layerSlug && r.layerTitle !== null
+          !r.closed && r.layerId && r.layerSlug && r.layerTitle !== null
             ? { id: r.layerId, slug: r.layerSlug, title: r.layerTitle }
             : null,
         format: r.format,
@@ -400,7 +423,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         filters: (r.filters ?? null) as RowRule | null,
         filtersText: ruleText(r.filters),
         attributes: r.attributes ?? null,
-        filename: r.filename,
+        filename: r.shownFilename,
         size: r.sizeBytes ?? null,
         featureCount: r.featureCount ?? null,
         status,
@@ -411,7 +434,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           r.requestedBy !== null ? { id: r.requestedBy, name: r.requesterName ?? "" } : null,
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
-        stale: r.currentRevision !== null && r.currentRevision > r.layerRevision,
+        stale: !r.closed && r.currentRevision !== null && r.currentRevision > r.layerRevision,
         downloadable,
       };
     });
@@ -421,6 +444,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
   async function own(user: User, id: string, options: { expired?: boolean } = {}) {
     if (!UUID.test(id)) throw exportNotFound(id);
     const [row] = await rows(
+      user,
       and(
         eq(schema.exports.id, id),
         user.isAdmin ? undefined : eq(schema.exports.requestedBy, user.id),
@@ -444,10 +468,13 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const q = query(layer, rule, filters);
       const limit = deps.settings.maxFeatures;
       const extraCrs = (deps.settings.extraCrs ?? []).map((code) => `EPSG:${code}`);
-      // Without rules the table's own statistics are the better estimate.
+      // Both come from statistics of every row: not for a caller under a row rule (D-223).
+      // Without filters the table's own are the better estimate.
       const estimated =
-        (rule === null && filters === null ? await deps.data.estimateCount(layer) : null) ??
-        (await deps.data.estimateRows(q));
+        rule !== null
+          ? null
+          : ((filters === null ? await deps.data.estimateCount(layer) : null) ??
+            (await deps.data.estimateRows(q)));
       if (!exact) return { estimated, limit, extraCrs };
       try {
         return { estimated, exact: await deps.data.count(q), limit, extraCrs };
@@ -456,7 +483,9 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           throw new ApiError(
             503,
             "count_timed_out",
-            "Counting took too long; the estimate stands.",
+            estimated === null
+              ? "Counting took too long. Narrow the area or the filters."
+              : "Counting took too long; the estimate stands.",
             { estimated, limit },
           );
         }
@@ -563,8 +592,8 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         const pattern = containsPattern(filter.q);
         where.push(
           or(
-            sql`${schema.exports.filename} ilike ${pattern}`,
-            sql`${schema.layers.title} ilike ${pattern}`,
+            sql`${shownFilename(user)} ilike ${pattern}`,
+            and(sql`${schema.layers.title} ilike ${pattern}`, sql`not ${closedTo(user)}`),
           ),
         );
       }
@@ -572,14 +601,14 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const sort = filter.sort ?? { field: "created", descending: true };
       const column = {
         created: schema.exports.createdAt,
-        filename: schema.exports.filename,
+        filename: shownFilename(user),
         size: schema.exports.sizeBytes,
         expires: schema.exports.expiresAt,
         format: schema.exports.format,
       }[sort.field];
       const direction = sort.descending ? sql`desc nulls last` : sql`asc nulls last`;
       const [list, [counted]] = await Promise.all([
-        rows(condition, {
+        rows(user, condition, {
           order: [
             sql`${column} ${direction}`,
             sort.descending ? desc(schema.exports.id) : sql`${schema.exports.id}`,

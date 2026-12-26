@@ -2269,3 +2269,15 @@ Reason: after 1.0 each of these would need a new version of the API or years wit
 - **What a stranger sends to sign in, to a link or to forgot password is at most 16 KB.**
 
 Reason: these routes answer anyone, so they must cost little, give nothing away and leave nothing open behind a new password.
+
+**Permissions and row rules.** Refines [D-113](#d-113), [D-168](#d-168), [D-170](#d-170) and [D-217](#d-217).
+- **Someone under a row rule gets no estimate for an export.** PostgreSQL's statistics are about every row, whatever the filter. `estimated` is null for them, also when counting takes too long; the exact count is of their own rows.
+- **A map's picture is for those who read every layer on it whole,** by their own rights or by an admin's share. It was drawn with the rights of whoever saved the map, so it may show rows that a rule hides. The map's owner is no exception, unless the audit log says that they sent this very picture. For a picture from before this, or one whose entry has been deleted since, it can't tell, so such an owner sees none until their next save. Admins see all.
+- **A map's design names no layer that is closed to the reader.** Others get it without the blocks, ids and terrain that are about one. The map's owner gets a marker, a block of the type `closed` with nothing but its id, and a save turns it back into the block the map has. So nothing is lost by saving, and nothing told. A block that is also about open layers is hidden as a whole: shown in part, it could not be saved whole. The same holds for the owner's draft. A copy leaves such blocks out, and versions keep them.
+- **An export of a layer that has closed since tells what the person asked for, not what the layer is now:** no title or slug, not in the file's name either, and not whether the data changed. The search doesn't find it by them. After access is given back, all of it is there again.
+- **What a reader under a rule may still learn, and we accept:**
+  - From a unique column, that a value is taken, when they may edit and enter it. The table's owner made that promise about all rows, and PostgreSQL keeps it; saving anyway is impossible.
+  - From a style, the classes, limits and values that whoever manages the layer drew it with. They come from all rows and are the same for every reader: a style is one document. Whoever sets a rule on a layer should look at its styles, and write limits by hand where they would tell too much.
+  - Whether a table is too large to sort by a column without an index ([D-164](#d-164)). It says that a limit is passed, never how many rows there are.
+
+Reason: a rule hides rows, so nothing made from the hidden rows may reach its reader by another way. Where that can't be had, it should be written down rather than found out.

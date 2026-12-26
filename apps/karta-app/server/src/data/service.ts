@@ -76,11 +76,12 @@ export interface DataService {
   items(q: FeatureQuery): Promise<ItemsPage>;
   /** Which columns `items` can sort by now (D-164); remembered for a minute. */
   sorting(layer: CachedLayer): Promise<Sorting>;
-  /** PostgreSQL's estimate; null when the table was never analysed. */
+  /** PostgreSQL's estimate of every row, so never for a caller under a row rule (D-113); null when the table was never analysed. */
   estimateCount(layer: CachedLayer): Promise<number | null>;
   /**
    * The planner's estimate of the rows under the rule, filters and bbox
-   * (`explain`, which reads no rows); null when there is no plan.
+   * (`explain`, which reads no rows); null when there is no plan. It comes from
+   * statistics of every row, so never for a caller under a row rule (D-223).
    */
   estimateRows(q: FeatureQuery): Promise<number | null>;
   /** Exact, under the same rule, filters and bbox. */

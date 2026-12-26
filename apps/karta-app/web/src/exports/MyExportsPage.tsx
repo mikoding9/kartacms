@@ -123,7 +123,7 @@ export function MyExportsPage() {
               {item.layer.title}
             </Link>
           ) : (
-            <span className="text-neutral-500">Deleted layer</span>
+            <span className="text-neutral-500">Deleted, or closed to you</span>
           )}
           {item.stale && (
             <div className="mt-1">

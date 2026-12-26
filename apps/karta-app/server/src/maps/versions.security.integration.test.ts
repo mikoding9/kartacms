@@ -463,6 +463,183 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
     }
   });
 
+  describe("a design about a layer that closed (D-223)", () => {
+    const chart = (id: string, layer: string) => ({
+      id,
+      type: "chart",
+      form: "bars",
+      heading: "Pay by grade",
+      layer,
+      field: "secret_grade",
+    });
+    const filter = (id: string, layer: string, also: string) => ({
+      id,
+      type: "filter",
+      form: "values",
+      layer,
+      field: "region",
+      also: [{ layer: also, field: "secret_grade" }],
+    });
+    const designOf = (mine: string, theirs: string) => ({
+      version: 1,
+      panels: [
+        {
+          id: "p",
+          place: "left",
+          blocks: [
+            chart("c1", mine),
+            chart("c2", theirs),
+            filter("f1", mine, theirs),
+            { id: "l", type: "layers", only: [mine, theirs] },
+          ],
+        },
+      ],
+      views: [{ id: "v", name: "Start", center: [0, 0], zoom: 1, layers: [mine, theirs] }],
+      scene: { globe: true, terrain: { layer: theirs, exaggeration: 3 } },
+    });
+    const closed = (id: string) => ({ id, type: "closed" });
+    const stored = async (id: string) =>
+      (await sql("select design from karta.maps where id = $1", [id])).rows[0].design;
+    const close = (layerId: string) =>
+      sql("delete from karta.permissions where layer_id = $1", [layerId]);
+    const share = (mapId: string, team: TestTeam) =>
+      sql("insert into karta.map_teams (map_id, team_id, grants) values ($1, $2, false)", [
+        mapId,
+        team.id,
+      ]);
+    /** Pat's map with a design about both layers, of which the second has closed. */
+    async function halfClosed() {
+      const [mine, theirs] = [await managed(), await managed()];
+      const { body } = await ask("POST", "/api/maps", pat, {
+        title: "City",
+        layerIds: [mine, theirs],
+      });
+      const id: string = body.map.id;
+      const design = designOf(mine, theirs);
+      const map = await save(id, [mine, theirs], pat, { design });
+      expect(map.design).toEqual(design);
+      return { id, slug: map.slug as string, mine, theirs, design };
+    }
+
+    it("has a marker for the owner, which a save turns back into what it was", async () => {
+      const { id, mine, theirs, design } = await halfClosed();
+      await close(theirs);
+      const { map } = (await ask("GET", `/api/maps/${id}`, pat)).body;
+      expect(map.design.panels[0].blocks).toEqual([
+        design.panels[0]?.blocks[0],
+        closed("c2"),
+        // Its other layer is open, but it can't be shown in part and kept whole.
+        closed("f1"),
+        { id: "l", type: "layers", only: [mine, theirs] },
+      ]);
+      expect(map.design.scene).toEqual({ globe: true, terrain: { layer: "closed" } });
+      // An admin sees it all.
+      expect((await mapNow(id)).design).toEqual(design);
+
+      // Sent back as it is, moved to another panel, or beside a block that changed.
+      const back = await ask("PUT", `/api/maps/${id}`, pat, map);
+      expect(back.status, JSON.stringify(back.body)).toBe(200);
+      expect(back.body.map.design).toEqual(map.design);
+      expect(await stored(id)).toEqual(design);
+      const moved = structuredClone(back.body.map);
+      const [first, c2, f1, list] = moved.design.panels[0].blocks;
+      moved.design.panels = [
+        { id: "p", place: "left", blocks: [{ ...first, heading: "Mine" }, f1, list] },
+        { id: "q", place: "right", blocks: [c2, closed("nothing")] },
+      ];
+      expect((await ask("PUT", `/api/maps/${id}`, pat, moved)).status).toBe(200);
+      const after = await stored(id);
+      expect(after.panels[0].blocks[0].heading).toBe("Mine");
+      expect(after.panels[0].blocks[1]).toEqual(design.panels[0]?.blocks[2]);
+      expect(after.panels[1].blocks).toEqual([design.panels[0]?.blocks[1]]);
+      expect(after.scene).toEqual(design.scene);
+
+      // Taken off is taken off.
+      const less = (await ask("GET", `/api/maps/${id}`, pat)).body.map;
+      less.design.panels.pop();
+      less.design.scene = { globe: true };
+      expect((await ask("PUT", `/api/maps/${id}`, pat, less)).status).toBe(200);
+      expect(JSON.stringify(await stored(id))).not.toContain('"c2"');
+      expect((await stored(id)).scene).toEqual({ globe: true });
+    });
+
+    it("says nothing of it to other readers, on the page neither", async () => {
+      const { id, slug, mine, theirs, design } = await halfClosed();
+      await close(theirs);
+      await share(id, town);
+      const seen = await ask("GET", `/api/maps/${id}`, vic);
+      expect(seen.status).toBe(200);
+      expect(seen.body.map.design.panels[0].blocks).toEqual([
+        design.panels[0]?.blocks[0],
+        { ...design.panels[0]?.blocks[2], also: [] },
+        { id: "l", type: "layers", only: [mine] },
+      ]);
+      expect(seen.body.map.design.views[0].layers).toEqual([mine]);
+      expect(seen.body.map.design.scene).toEqual({ globe: true });
+      expect(JSON.stringify(seen.body)).not.toContain(theirs);
+
+      await sql(
+        "update karta.maps set visibility = 'public', no_basemap = true, opened_layer_ids = array[$2::uuid] where id = $1",
+        [id, mine],
+      );
+      const page = await visitorsGet(slug);
+      expect(page).toContain(mine);
+      for (const hidden of [theirs, '"c2"', '"terrain"']) expect(page).not.toContain(hidden);
+    });
+
+    it("leaves it out of a copy, and keeps it in the versions", async () => {
+      const { id, theirs, design } = await halfClosed();
+      await close(theirs);
+      const copy = await ask("POST", `/api/maps/${id}/duplicate`, pat, {});
+      expect(copy.status, JSON.stringify(copy.body)).toBe(201);
+      const text = JSON.stringify(await stored(copy.body.map.id));
+      for (const hidden of [theirs, '"closed"', '"c2"']) expect(text).not.toContain(hidden);
+
+      const [version] = (await ask("GET", `/api/maps/${id}/versions`, pat)).body.versions;
+      const { map } = (await ask("GET", `/api/maps/${id}`, pat)).body;
+      expect((await ask("PUT", `/api/maps/${id}`, pat, { ...map, design: null })).status).toBe(200);
+      const { status, body } = await restore({ id, version: version.id }, pat);
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect(body.map.design.panels[0].blocks[1]).toEqual(closed("c2"));
+      expect(await stored(id)).toEqual(design);
+    });
+
+    it("holds for the owner's own draft, and its preview draws what the markers stand for", async () => {
+      const { id, mine, theirs, design } = await halfClosed();
+      const url = `/api/maps/${id}/draft`;
+      const { map } = (await ask("GET", `/api/maps/${id}`, pat)).body;
+      const { slug, title, description, keywords, basemapId, noBasemap, view, groups } = map;
+      const kept = { slug, title, description, keywords, basemapId, noBasemap, view, groups };
+      const layers = [
+        mine,
+        { ...item(theirs), filter: RULE, interaction: { text: "{secret_grade}" } },
+      ].map((l) => (typeof l === "string" ? item(l) : l));
+      const doc = { ...kept, layers, design };
+      const put = await ask("PUT", url, pat, { version: null, baseRevision: map.revision, doc });
+      expect(put.status, JSON.stringify(put.body)).toBe(200);
+      await close(theirs);
+      const { draft } = (await ask("GET", url, pat)).body;
+      expect(draft.doc.design.panels[0].blocks[1]).toEqual(closed("c2"));
+      expect(draft.doc.layers[1]).toMatchObject({ layerId: theirs, filter: null });
+      expect(JSON.stringify(draft.doc.layers)).not.toContain("secret_grade");
+
+      const again = await ask("PUT", url, pat, {
+        version: draft.version,
+        baseRevision: map.revision,
+        doc: draft.doc,
+      });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      const preview = async (person: string) =>
+        JSON.stringify((await ask("GET", `/api/map-drafts/${draft.id}/style.json`, person)).body);
+      expect(await preview(ada)).toContain('"c2"');
+      const own = await preview(pat);
+      expect(own).toContain(mine);
+      for (const hidden of [theirs, '"c2"', '"closed"', "terrain"]) {
+        expect(own.replace('"closed":[]', "")).not.toContain(hidden);
+      }
+    });
+  });
+
   it("doesn't show the picture of the layers it had before", async () => {
     const [mine, open] = [await managed(), await managed()];
     const map = await mapThen([mine], [mine, open]);

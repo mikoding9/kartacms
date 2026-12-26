@@ -3,7 +3,7 @@
  * for visitors, and /api for the preview of a draft (D-207). There is one, so
  * that a draft looks as the map will once it is saved.
  */
-import { dataBlocks, filterTargets, keepDataBlocks } from "@karta/job-types/map-data";
+import { dataBlocks, designForReader, filterTargets } from "@karta/job-types/map-data";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import { HIDE_ALL } from "@karta/job-types/map-filter";
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
@@ -256,9 +256,9 @@ export function createMapStyles(deps: MapStyleDeps) {
       });
     }
 
-    // Nothing tells of a layer this caller doesn't get, not even a chart's heading (D-170).
+    // Nothing tells of a layer this caller doesn't get, not even a chart's heading (D-170) or its id (D-223).
     const design =
-      map.design && keepDataBlocks(map.design, (id) => layers.some((l) => l.layer.id === id));
+      map.design && designForReader(map.design, (id) => layers.some((l) => l.layer.id === id));
 
     // The map's changes are to its own basemap, not to one a visitor chose instead (D-205).
     const own = basemap !== undefined && basemap.id === basemapOf(map, snapshot)?.id;

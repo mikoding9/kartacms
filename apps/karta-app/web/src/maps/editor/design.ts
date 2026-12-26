@@ -7,6 +7,7 @@ import type {
   PagePanel,
   PanelPlace,
 } from "@karta/job-types/map-page";
+import { UNSEEN_LAYER } from "../layerNames.ts";
 import { type DataSource, refit } from "./dataSource.ts";
 
 export const MAX_PANELS = 20;
@@ -18,8 +19,11 @@ export const newId = (kind: "p" | "b" | "v") =>
 /** The blocks that need a layer with rows. */
 type DataType = "number" | "chart" | "filter";
 
+/** Those that can be added as they are; a `closed` one only ever comes from the server. */
+type PlainType = Exclude<BlockType, DataType | "closed">;
+
 /** What a new block starts with. */
-const NEW_BLOCKS: Record<Exclude<BlockType, DataType>, () => PageBlock> = {
+const NEW_BLOCKS: Record<PlainType, () => PageBlock> = {
   title: () => ({ id: newId("b"), type: "title", size: "l" }),
   text: () => ({ id: newId("b"), type: "text", text: "Write something about this map." }),
   picture: () => ({ id: newId("b"), type: "picture", image: null }),
@@ -56,11 +60,12 @@ export function newDataBlock(type: DataType, sources: readonly DataSource[]) {
   return null;
 }
 
-/** Null for a number, a chart or a filter that no layer has a field for. */
+/** Null for a number, a chart or a filter that no layer has a field for, and for a marker. */
 export function newBlock(type: DataType, sources: readonly DataSource[]): PageBlock | null;
-export function newBlock(type: Exclude<BlockType, DataType>): PageBlock;
+export function newBlock(type: PlainType): PageBlock;
 export function newBlock(type: BlockType, sources: readonly DataSource[]): PageBlock | null;
 export function newBlock(type: BlockType, sources: readonly DataSource[] = []): PageBlock | null {
+  if (type === "closed") return null;
   return isData(type) ? newDataBlock(type, sources) : NEW_BLOCKS[type]();
 }
 
@@ -80,6 +85,7 @@ export const BLOCK_NAMES: Record<BlockType, string> = {
   tools: "Map tools",
   scale: "Scale",
   divider: "Divider",
+  closed: "Hidden block",
 };
 
 export const PLACE_NAMES: Record<PanelPlace, string> = {
@@ -169,6 +175,8 @@ export function blockHint(block: PageBlock): string | null {
     case "chart":
     case "filter":
       return block.heading || block.field;
+    case "closed":
+      return `About ${UNSEEN_LAYER}`;
     default:
       return null;
   }
@@ -259,7 +267,10 @@ export function copyPanel(design: PageDesign, id: string): { design: PageDesign;
   const copy: PagePanel = {
     ...panel,
     id: newId("p"),
-    blocks: panel.blocks.map((block) => ({ ...block, id: newId("b") })),
+    // A marker stands for one block of the saved map, by its id (D-223).
+    blocks: panel.blocks.flatMap((block) =>
+      block.type === "closed" ? [] : [{ ...block, id: newId("b") }],
+    ),
   };
   return {
     design: {
