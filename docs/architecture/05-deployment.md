@@ -11,7 +11,7 @@ Each part of the system is a **block** in `deploy/compose/`, which can run on it
 | Block | Services | Published ports |
 |---|---|---|
 | `postgres.yaml` | PostgreSQL + PostGIS; creates kartaCMS's roles and the `karta` and `hatchet` databases on first start | 5432 on `KARTA_BIND_ADDRESS` |
-| `storage.yaml` | RustFS, and `rustfs-init`, which creates the bucket and sets its CORS rules (deployment-side, rule 5) | 9000 and 9001 on `KARTA_BIND_ADDRESS` |
+| `storage.yaml` | RustFS, and `rustfs-init`, which creates the bucket, sets its CORS rules and makes the limited keys of karta-app, karta-worker and the backup (deployment-side, rule 5; D-221) | 9000 and 9001 on `KARTA_BIND_ADDRESS` |
 | `hatchet.yaml` | Hatchet Lite | 8888 and 7077 on `KARTA_BIND_ADDRESS` |
 | `worker.yaml` | `karta-worker`, the published image | None |
 | `app.yaml` | `karta-app`, the published image: SPA, API and tiles | 3000 (`KARTA_APP_PORT`) on `KARTA_BIND_ADDRESS` |
@@ -79,7 +79,7 @@ docker compose up -d              # the rest
   - An `https://` URL gets a certificate automatically. That needs public DNS for both hostnames and ports 80 and 443 reachable. `KARTA_ACME_EMAIL` is optional.
   - An `http://` URL is served as plain HTTP: the production-like check uses `http://app.localhost` and `http://storage.localhost`, which browsers and curl resolve to the loopback address.
 - Caddy publishes on `KARTA_PUBLIC_BIND_ADDRESS` (`0.0.0.0` by default; `127.0.0.1` for the local check). PostgreSQL, RustFS, Hatchet and `karta-app` still publish only on `KARTA_BIND_ADDRESS`, `127.0.0.1` by default.
-- Caddy serves the storage site only with `KARTA_CADDY_STORAGE=on`, which `deploy/compose.yaml` sets: it imports `deploy/caddy/storage-on.caddy`, which proxies to `KARTA_CADDY_STORAGE_UPSTREAM` (`rustfs:9000`). With a provider's S3, leave it off: the public storage URL is the provider's, and Caddy must not ask for its certificate.
+- Caddy serves the storage site only with `KARTA_CADDY_STORAGE=on`, which `deploy/compose.yaml` sets: it imports `deploy/caddy/storage-on.caddy`, which proxies to `KARTA_CADDY_STORAGE_UPSTREAM` (`rustfs:9000`). Only `/<bucket>` and what is under it goes through: RustFS serves its admin interface, internal calls and health check on the same port, and those answer 404 here (D-221). With a provider's S3, leave it off: the public storage URL is the provider's, and Caddy must not ask for its certificate.
 - `KARTA_STORAGE_CORS_ORIGINS` must include the public app URL: `rustfs-init` sets the bucket's CORS rules from it.
 - **App site**: text responses and JSON are compressed; vector tiles come gzipped from `karta-app` (D-218). Caddy marks the ETag of a compressed response and removes the mark from `If-None-Match` before passing it on, so tile revalidation still ends in 304. Responses carry `X-Content-Type-Options: nosniff` and a referrer policy, and no `Server` header. The Content Security Policy comes from `karta-app` itself (D-182), so it is there behind any proxy.
 - **Storage site**: no compression (it would break range requests and object ETags), no body size limit and no buffering, for multipart uploads. The `Host` header passes through unchanged, because a signed URL includes the host in its signature.
@@ -139,14 +139,14 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - It makes the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker`. Set the three URLs to them. `karta_app` and `karta_worker` become groups that hold the rights and can't log in.
 - **Never grant CONNECT on a database to `karta_app` or `karta_worker`:** that would open it to every instance. On your own server, repeat the separation in `pg_hba.conf`, one line for each database and its logins.
 - PostgreSQL lets every login connect to databases such as `postgres` unless you `REVOKE CONNECT ... FROM PUBLIC`, and see the names of all databases and roles. Use neutral names, not your clients'.
-- Give each instance its own bucket and Hatchet tenant: they are not separated inside one.
+- Give each instance its own Hatchet tenant: they are not separated inside one. For storage, give each its own bucket, or its own prefix and [its own keys](../operations.md#keys-at-a-provider) in a shared one (D-221). `two-instances.sh` checks the databases, `storage-keys.sh` the keys.
 - Not on a server with a single install; the script refuses.
 - Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, and some for each running task of the worker. PostgreSQL allows 100 in all by default (`max_connections`). In a replica that serves tiles, up to seven in ten of the pool are for what visitors ask for, with a queue in front, and the rest is for sign-in, the panel and the jobs (D-223). `--connection-limit N` holds the app and the worker to N each, `KARTA_WORKER_SLOTS` limits the tasks, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
 - `scripts/backup.sh` doesn't know instances: dump each database with `pg_dump`. To restore one on another server, run `db-setup.sh --instance` there first, for the roles.
 
 `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler.
 
-**A provider's S3:** `KARTA_STORAGE_ENDPOINT`, the bucket, region and keys, and `KARTA_PUBLIC_STORAGE_URL` set to the address browsers use (for AWS, `https://<bucket>.s3.<region>.amazonaws.com`, or the provider's CDN). The bucket needs CORS rules for the public app URL: set them in the provider's console, or run `scripts/storage-setup.sh`, which does `rustfs-init`'s work against `KARTA_STORAGE_ENDPOINT` (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment replace `.env`'s key for this one run).
+**A provider's S3:** `KARTA_STORAGE_ENDPOINT`, the bucket, region and keys, and `KARTA_PUBLIC_STORAGE_URL` set to the address browsers use (for AWS, `https://<bucket>.s3.<region>.amazonaws.com`, or the provider's CDN). The bucket needs CORS rules for the public app URL: set them in the provider's console, or run `scripts/storage-setup.sh`, which does `rustfs-init`'s work against `KARTA_STORAGE_ENDPOINT` (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment replace `.env`'s key for this one run). [Storage keys](../operations.md#storage-keys) has the policies for a key for each part, and what R2 can do.
 
 **Hatchet elsewhere:** `HATCHET_CLIENT_TOKEN` from its dashboard, `HATCHET_CLIENT_HOST_PORT` and `HATCHET_CLIENT_SERVER_URL` as its token names them, and `HATCHET_CLIENT_TLS_STRATEGY=tls`. For Hatchet Lite on another machine, `create-token.sh` runs there, and the token goes into each `.env`.
 

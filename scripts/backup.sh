@@ -61,6 +61,8 @@ say "  $(du -h "$dir/karta.dump" | cut -f1) with $entries entries, $migrations m
 
 # --- Storage -------------------------------------------------------------------------
 say "copying storage from $(storage_path | sed 's/^karta://')"
+rclone_run "$dir/storage" lsf --max-depth 1 "$(storage_path)" >/dev/null ||
+  storage_refused "list the files, or storage does not answer (see above)"
 rclone_run "$dir/storage" copy "$(storage_path)" /data --checksum -q
 objects="$(find "$dir/storage" -type f | wc -l | tr -d ' ')"
 bytes="$(du -sk "$dir/storage" | cut -f1)"

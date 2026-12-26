@@ -11,6 +11,7 @@ import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
 import { mountSpa } from "./spa.js";
+import type { StorageHealth } from "./storage/health.js";
 import { VERSION } from "./version.js";
 
 export interface AppOptions {
@@ -28,6 +29,8 @@ export interface AppOptions {
   pages?: PageDeps | undefined;
   /** For the queue of the public queries (D-223); the connection's address by default. */
   clientAddress?: ClientAddress | undefined;
+  /** What the storage key may do (D-221), for the health routes of every role. */
+  storageHealth?: (() => StorageHealth) | undefined;
   /** `GET /api/metrics` (D-183), in every role; without it nothing is counted. */
   metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
@@ -98,15 +101,18 @@ export function createApp(options: AppOptions): Hono {
     app.get("/api/metrics", options.metrics.handler);
   }
   const { api: servesApi, tiles: servesTiles, background } = options.serverRole;
+  const { storageHealth } = options;
   if (background && !servesApi) {
-    app.get("/api/health", (c) => c.json({ status: "ok", version: VERSION }));
+    app.get("/api/health", (c) =>
+      c.json({ status: "ok", version: VERSION, storage: storageHealth?.() }),
+    );
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: route groups differ only in their Env type.
   const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
-    ["/api", apiRoutes(options.api), servesApi],
+    ["/api", apiRoutes({ ...options.api, storageHealth }), servesApi],
     ["/ogc", ogcRoutes(options.ogc), servesTiles],
-    ["/pub", pubRoutes(options.pub), servesTiles],
+    ["/pub", pubRoutes({ ...options.pub, storageHealth }), servesTiles],
   ];
   for (const [prefix, routes, served] of groups) {
     if (served) app.route(prefix, routes);

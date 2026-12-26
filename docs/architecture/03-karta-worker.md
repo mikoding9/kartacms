@@ -14,7 +14,7 @@ Geospatial work runs as subprocesses (`ogr2ogr`, the GDAL raster tools) that str
 
 ## Object storage
 
-Two clients, both configured from the same storage settings: endpoint, bucket, prefix and credentials (D-056).
+Two clients, both configured from the same storage settings: endpoint, bucket, prefix and credentials (D-056). The credentials are `KARTA_WORKER_STORAGE_*`, or `KARTA_STORAGE_*` without them; the Compose block passes on only the pair that counts, as `KARTA_STORAGE_*` ([D-221](../decisions/decision-log.md#d-221)).
 
 - **GDAL** reads and writes datasets itself through `/vsis3/`. The worker passes the storage settings to it as GDAL configuration options, and every path is under the prefix.
 - **obstore** handles everything else: tool output such as PMTiles, sprites and glyphs, exports, and deleting files. It sits behind one storage module, `karta_worker/storage.py`; nothing else imports it.
@@ -22,6 +22,7 @@ Two clients, both configured from the same storage settings: endpoint, bucket, p
   - Pre-signed URLs are signed by a second store configured with the public storage URL.
   - The module passes its credentials to obstore explicitly, so stray `AWS_*` variables in the environment cannot change them.
   - `gdal_config()` turns the same settings into GDAL configuration options for `/vsis3/`. They are passed to each tool, never set in the worker's own environment. The ingest task passes the credentials in the tool's process environment and everything else with `--config`, so no secret appears on a command line. FlatGeobuf written to `/vsis3/` needs `-lco TEMPORARY_DIR=<local directory>`, so its spatial-index temporary file stays out of the bucket.
+  - A refusal is a `StorageRefused` that names the action and never the key. At the start, `check_storage` (`startup.py`) tries what the worker needs and logs what it may not do; the worker starts all the same.
 
 ## Task runner
 

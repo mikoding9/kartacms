@@ -9,7 +9,7 @@ from hatchet_sdk import Hatchet
 from karta_worker import attachment_files, grants, loads, raster, temp_files, tools
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.slots import slots_from_env
-from karta_worker.startup import ServiceUnavailable, wait_for_services
+from karta_worker.startup import ServiceUnavailable, check_storage, wait_for_services
 from karta_worker.tasks import (
     attachment_import,
     attachment_import_read,
@@ -60,6 +60,9 @@ def main(argv: list[str] | None = None) -> None:
         wait_for_services()
     except ServiceUnavailable as e:
         sys.exit(f"karta-worker cannot start: {e}")
+
+    # Says in the log what the storage key may not do (D-221); it stops nothing.
+    check_storage()
 
     # Tables loaded before D-127 get the editing grants too; never fatal.
     grants.sweep_at_start()

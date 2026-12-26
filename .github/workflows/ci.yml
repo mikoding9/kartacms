@@ -548,25 +548,37 @@ jobs:
       KARTA_STORAGE_BUCKET: karta
       KARTA_STORAGE_PREFIX: ci/
       KARTA_STORAGE_REGION: us-east-1
-      KARTA_STORAGE_ACCESS_KEY: karta-ci
-      KARTA_STORAGE_SECRET_KEY: ci-storage-secret-not-a-real-one
+      # Three limited keys, as a fresh install has (D-221). The tests of each side run
+      # with its own, and check that it is refused where it should be.
+      KARTA_TEST_STORAGE_LIMITED: "true"
+      KARTA_STORAGE_ACCESS_KEY: karta-ci-app
+      KARTA_STORAGE_SECRET_KEY: ci-app-secret-not-a-real-one
+      KARTA_WORKER_STORAGE_ACCESS_KEY: karta-ci-worker
+      KARTA_WORKER_STORAGE_SECRET_KEY: ci-worker-secret-not-a-real-one
+      KARTA_BACKUP_STORAGE_ACCESS_KEY: karta-ci-backup
+      KARTA_BACKUP_STORAGE_SECRET_KEY: ci-backup-secret-not-a-real-one
+      KARTA_STORAGE_ADMIN_ACCESS_KEY: karta-ci-admin
+      KARTA_STORAGE_ADMIN_SECRET_KEY: ci-admin-secret-not-a-real-one
       KARTA_STORAGE_CORS_ORIGINS: http://localhost:5173
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The same RustFS image and bucket setup as the Compose file.
-      - name: Start RustFS and create the bucket
+      - name: Start RustFS, create the bucket and make the keys
         run: |
           docker run -d --name rustfs -p 127.0.0.1:9000:9000 \
-            -e RUSTFS_ACCESS_KEY="$KARTA_STORAGE_ACCESS_KEY" -e RUSTFS_SECRET_KEY="$KARTA_STORAGE_SECRET_KEY" \
+            -e RUSTFS_ACCESS_KEY="$KARTA_STORAGE_ADMIN_ACCESS_KEY" -e RUSTFS_SECRET_KEY="$KARTA_STORAGE_ADMIN_SECRET_KEY" \
             -e RUSTFS_VOLUMES=/data -e RUSTFS_ADDRESS=":9000" -e RUSTFS_REGION="$KARTA_STORAGE_REGION" \
             rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
           for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:9000/health >/dev/null && break; sleep 1; done
           docker run --rm --network host \
             -e S3_ENDPOINT=http://127.0.0.1:9000 \
-            -e AWS_ACCESS_KEY_ID="$KARTA_STORAGE_ACCESS_KEY" -e AWS_SECRET_ACCESS_KEY="$KARTA_STORAGE_SECRET_KEY" \
+            -e AWS_ACCESS_KEY_ID="$KARTA_STORAGE_ADMIN_ACCESS_KEY" -e AWS_SECRET_ACCESS_KEY="$KARTA_STORAGE_ADMIN_SECRET_KEY" \
             -e AWS_DEFAULT_REGION="$KARTA_STORAGE_REGION" \
-            -e KARTA_STORAGE_BUCKET -e KARTA_STORAGE_CORS_ORIGINS \
-            -v "$PWD/deploy/rustfs/init.sh:/init.sh:ro" --entrypoint /bin/sh \
+            -e KARTA_STORAGE_BUCKET -e KARTA_STORAGE_PREFIX -e KARTA_STORAGE_CORS_ORIGINS \
+            -e RUSTFS_KEYS=true -e KARTA_STORAGE_ACCESS_KEY -e KARTA_STORAGE_SECRET_KEY \
+            -e KARTA_WORKER_STORAGE_ACCESS_KEY -e KARTA_WORKER_STORAGE_SECRET_KEY \
+            -e KARTA_BACKUP_STORAGE_ACCESS_KEY -e KARTA_BACKUP_STORAGE_SECRET_KEY \
+            -v "$PWD/deploy/rustfs/init.sh:/init.sh:ro" -v "$PWD/deploy/storage:/policies:ro" --entrypoint /bin/sh \
             amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835 /init.sh
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -580,6 +592,8 @@ jobs:
       - run: uv sync --locked
       - name: karta-worker (obstore)
         run: uv run pytest apps/karta-worker/tests -k storage
+      - name: What each key may and may not do, two instances, and Caddy in front (D-221)
+        run: scripts/smoke/storage-keys.sh
 
   # M2: vector ingest needs GDAL, PostgreSQL and RustFS, so its tests run inside
   # the worker's dev image against the Compose dependencies (no Hatchet: the
@@ -599,7 +613,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Write .env from .env.example with CI values
-        run: python3 -I scripts/ci-env.py --export KARTA_POSTGRES_SUPERUSER_PASSWORD
+        # One storage key for everything, as installs from before D-221 have: these tests
+        # also store what karta-app stores.
+        run: >-
+          python3 -I scripts/ci-env.py --export KARTA_POSTGRES_SUPERUSER_PASSWORD
+          KARTA_WORKER_STORAGE_ACCESS_KEY= KARTA_WORKER_STORAGE_SECRET_KEY=
+          KARTA_BACKUP_STORAGE_ACCESS_KEY= KARTA_BACKUP_STORAGE_SECRET_KEY=
+          KARTA_STORAGE_ADMIN_ACCESS_KEY= KARTA_STORAGE_ADMIN_SECRET_KEY=
       - name: Build the worker's dev image
         run: docker compose build karta-worker-dev
       - name: Start PostgreSQL and RustFS

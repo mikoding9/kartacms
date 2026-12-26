@@ -94,7 +94,9 @@ else
 fi
 
 target="$(storage_path | sed 's/^karta://')"
-if [[ "$force" != true ]] && [[ -n "$(rclone_run "$backup/storage" lsf --max-depth 1 "$(storage_path)" 2>/dev/null | head -n 1)" ]]; then
+present="$(rclone_run "$backup/storage" lsf --max-depth 1 "$(storage_path)")" ||
+  storage_refused "list the files, or storage does not answer (see above)"
+if [[ "$force" != true && -n "$present" ]]; then
   die "the storage prefix $target already holds objects; restore into an empty one, or --force"
 fi
 
@@ -103,6 +105,14 @@ if [[ "$yes" != true ]]; then
   echo "$(manifest 'm["storage"]["objects"]') objects into $target."
   read -r -p "Type restore to go on: " answer
   [[ "$answer" == restore ]] || die "not restored"
+fi
+
+# One of the files first: a key that may not write must stop this before the database goes.
+# With `copy`, which looks through the list: a limited key gets no 404 for a missing file.
+first="$(cd "$backup/storage" && find . -type f | sed 's#^\./##' | grep -E '^[A-Za-z0-9._/-]+$' | sed -n 1p)" || true
+if [[ -n "$first" ]]; then
+  rclone_run "$backup/storage" copy /data "$(storage_path)" --include "/$first" --checksum -q ||
+    storage_refused "write files (see above)"
 fi
 
 # --- Database ------------------------------------------------------------------------

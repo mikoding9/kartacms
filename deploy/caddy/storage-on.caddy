@@ -1,13 +1,19 @@
 # The storage site (KARTA_CADDY_STORAGE=on): RustFS, for pre-signed downloads
 # and multipart uploads. KARTA_CADDY_STORAGE_UPSTREAM names it when it runs
 # outside this Compose project (default rustfs:9000).
+# - Only the bucket: RustFS answers its admin interface, its internal calls and
+#   its health check at the same address, and none of them belong here (D-221).
 # - The Host header is passed through unchanged (Caddy's default for an HTTP
 #   upstream): pre-signed URLs include the public host in their signature.
 # - No `encode`: compressing would break range GETs and object ETags.
 # - No request body limit and no buffering (Caddy's defaults), so large
 #   multipart parts stream straight through.
 {$KARTA_PUBLIC_STORAGE_URL} {
-	reverse_proxy {$KARTA_CADDY_STORAGE_UPSTREAM:rustfs:9000} {
-		flush_interval -1
+	@bucket path /{$KARTA_STORAGE_BUCKET} /{$KARTA_STORAGE_BUCKET}/*
+	handle @bucket {
+		reverse_proxy {$KARTA_CADDY_STORAGE_UPSTREAM:rustfs:9000} {
+			flush_interval -1
+		}
 	}
+	respond 404
 }

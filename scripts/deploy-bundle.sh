@@ -27,7 +27,7 @@ files=(
   deploy/compose/postgres.yaml deploy/compose/storage.yaml deploy/compose/hatchet.yaml
   deploy/compose/worker.yaml deploy/compose/app.yaml deploy/compose/background.yaml
   deploy/compose/caddy.yaml
-  deploy/caddy deploy/postgres deploy/rustfs deploy/hatchet
+  deploy/caddy deploy/postgres deploy/rustfs deploy/storage deploy/hatchet
   scripts/backup.sh scripts/restore.sh scripts/backup-lib.sh
   scripts/db-setup.sh scripts/storage-setup.sh
 )

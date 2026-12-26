@@ -6,11 +6,11 @@
 import { S3mini, S3ServiceError, sanitizeETag } from "s3mini";
 import type {
   ByteRange,
+  CheckedStorage,
   GetResult,
   HeadResult,
   MultipartOptions,
   PutBody,
-  Storage,
   StorageOptions,
   StorageSettings,
 } from "./types.js";
@@ -64,6 +64,41 @@ function contentLength(size: number): string {
   return String(size);
 }
 
+/**
+ * Storage refused the app's key (D-221). The message says what was refused and which
+ * setting to look at, never the key: S3's own answer to an unknown key repeats it, so
+ * that answer is left out here and not kept as the cause.
+ */
+export class StorageRefusedError extends Error {
+  constructor(what: string, code: string) {
+    super(
+      /InvalidAccessKeyId|SignatureDoesNotMatch|Unauthorized/.test(code)
+        ? `Storage refused to ${what}: it doesn't know karta-app's key, or the secret is wrong (${code}). Check KARTA_STORAGE_ACCESS_KEY and KARTA_STORAGE_SECRET_KEY.`
+        : `Storage refused to ${what}: karta-app's key (KARTA_STORAGE_ACCESS_KEY) has no right to. The rights it needs are in docs/operations.md, "Storage keys".`,
+    );
+    this.name = "StorageRefusedError";
+  }
+}
+
+/** The answer of S3 in an error, which s3mini sometimes wraps in another. */
+function serviceError(error: unknown): S3ServiceError | undefined {
+  if (error instanceof S3ServiceError) return error;
+  return error instanceof Error && error.cause instanceof S3ServiceError ? error.cause : undefined;
+}
+
+/** Runs one request to storage; a refusal becomes a StorageRefusedError. */
+async function asked<T>(what: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const answer = serviceError(error);
+    if (answer && (answer.status === 403 || answer.status === 401)) {
+      throw new StorageRefusedError(what, String(answer.serviceCode ?? ""));
+    }
+    throw error;
+  }
+}
+
 /** Path-style endpoint for s3mini: the bucket is the first path segment. */
 function bucketUrl(base: string, bucket: string): string {
   return `${base.replace(/\/+$/, "")}/${encodeURIComponent(bucket)}`;
@@ -87,7 +122,7 @@ export function createStorage(
   settings: StorageSettings,
   publicStorageUrl: string,
   options: StorageOptions = {},
-): Storage {
+): CheckedStorage {
   const prefix = settings.prefix;
   if (prefix !== "" && (!prefix.endsWith("/") || prefix.startsWith("/"))) {
     throw new TypeError('Storage prefix must be empty or end with "/" and not start with "/"');
@@ -116,6 +151,17 @@ export function createStorage(
   });
 
   const fullKey = (key: string) => prefix + validateKey(key);
+
+  /**
+   * True when the key names no object. S3 answers 403 and not 404 for a missing object
+   * to a key that may not list the whole bucket, so a refusal is checked with the list
+   * of exactly this name, which the app's key may ask for (D-221).
+   */
+  async function isMissing(k: string): Promise<boolean> {
+    const found = await client.listObjects("/", k, 1).catch(() => undefined);
+    // The name itself sorts before every longer one.
+    return found !== undefined && !found?.some((o) => o.Key === k);
+  }
 
   async function uploadParts(
     key: string,
@@ -150,10 +196,9 @@ export function createStorage(
 
   return {
     async put(key, body: PutBody, opts = {}) {
-      const res = await client.putObject(
-        fullKey(key),
-        body,
-        opts.contentType ?? "application/octet-stream",
+      const k = fullKey(key);
+      const res = await asked(`write ${k}`, () =>
+        client.putObject(k, body, opts.contentType ?? "application/octet-stream"),
       );
       return { etag: sanitizeETag(res.headers.get("etag") ?? "") };
     },
@@ -172,11 +217,14 @@ export function createStorage(
       let res: Response;
       try {
         // s3mini's rangeTo is exclusive; ByteRange.end is inclusive.
-        res = range
-          ? await client.getObjectRaw(k, false, range.start, range.end + 1)
-          : await client.getObjectRaw(k, true);
+        res = await asked(`read ${k}`, () =>
+          range
+            ? client.getObjectRaw(k, false, range.start, range.end + 1)
+            : client.getObjectRaw(k, true),
+        );
       } catch (error) {
         if (error instanceof S3ServiceError && error.status === 404) return null;
+        if (error instanceof StorageRefusedError && (await isMissing(k))) return null;
         throw error;
       }
       const expected = range ? 206 : 200;
@@ -202,17 +250,25 @@ export function createStorage(
       // s3mini has no public HEAD that returns all headers: getEtag is a HEAD
       // that resolves to null on 404, getContentLength a second HEAD.
       const k = fullKey(key);
-      const etag = await client.getEtag(k);
-      if (etag === null) return null;
-      return { etag, size: await client.getContentLength(k) };
+      try {
+        return await asked(`read ${k}`, async () => {
+          const etag = await client.getEtag(k);
+          return etag === null ? null : { etag, size: await client.getContentLength(k) };
+        });
+      } catch (error) {
+        if (error instanceof StorageRefusedError && (await isMissing(k))) return null;
+        throw error;
+      }
     },
 
     async delete(key) {
-      await client.deleteObject(fullKey(key));
+      const k = fullKey(key);
+      await asked(`delete ${k}`, () => client.deleteObject(k));
     },
 
     async multipartUpload(key, source, opts) {
-      return uploadParts(fullKey(key), source, opts);
+      const k = fullKey(key);
+      return asked(`write ${k}`, () => uploadParts(k, source, opts));
     },
 
     async presignGet(key, { expiresIn, filename }) {
@@ -237,9 +293,9 @@ export function createStorage(
     },
 
     async createMultipartUpload(key, opts = {}) {
-      return client.getMultipartUploadId(
-        fullKey(key),
-        opts.contentType ?? "application/octet-stream",
+      const k = fullKey(key);
+      return asked(`write ${k}`, () =>
+        client.getMultipartUploadId(k, opts.contentType ?? "application/octet-stream"),
       );
     },
 
@@ -258,7 +314,10 @@ export function createStorage(
     },
 
     async uploadPart(key, uploadId, partNumber, body) {
-      const part = await client.uploadPart(fullKey(key), uploadId, body, partNumber);
+      const k = fullKey(key);
+      const part = await asked(`write ${k}`, () =>
+        client.uploadPart(k, uploadId, body, partNumber),
+      );
       return { partNumber: part.partNumber, etag: part.etag };
     },
 
@@ -267,20 +326,89 @@ export function createStorage(
       const sorted = [...parts]
         .sort((a, b) => a.partNumber - b.partNumber)
         .map((p) => ({ partNumber: p.partNumber, etag: sanitizeETag(p.etag) }));
-      const result = await client.completeMultipartUpload(fullKey(key), uploadId, sorted);
+      const k = fullKey(key);
+      const result = await asked(`write ${k}`, () =>
+        client.completeMultipartUpload(k, uploadId, sorted),
+      );
       return { etag: sanitizeETag(result.etag ?? "") };
     },
 
     async abortMultipartUpload(key, uploadId) {
+      const k = fullKey(key);
       try {
-        await client.abortMultipartUpload(fullKey(key), uploadId);
+        await asked(`end an upload in parts to ${k}`, () =>
+          client.abortMultipartUpload(k, uploadId),
+        );
       } catch (error) {
         if (error instanceof S3ServiceError && error.status === 404) return;
         throw error;
       }
     },
+
+    async refusals() {
+      const refused: string[] = [];
+      /** Any answer but a refusal says that the key may; no answer at all is thrown. */
+      const may = async (what: string, run: () => Promise<unknown>): Promise<boolean> => {
+        try {
+          await asked(what, run);
+          return true;
+        } catch (error) {
+          if (error instanceof StorageRefusedError) {
+            refused.push(what);
+            return false;
+          }
+          if (serviceError(error)) return true;
+          throw error;
+        }
+      };
+      for (const area of AREAS) {
+        const root = `${prefix}${area.name}/`;
+        // Nothing is stored for this. A part of an upload that doesn't exist needs the
+        // right to write, and deleting a file that doesn't exist the right to delete.
+        const probe = `${root}${area.writes ?? ""}`;
+        if (area.writes) {
+          await may(`write ${area.name}/`, () => client.uploadPart(probe, "karta-check", "x", 1));
+        }
+        if (area.deletes) {
+          await may(`delete ${area.name}/`, () => client.deleteObject(probe));
+        }
+        if (area.parts) {
+          await may(`end uploads in parts to ${area.name}/`, () =>
+            client.abortMultipartUpload(probe, "karta-check"),
+          );
+        }
+        // Reading shows only with a file that is there.
+        let first: string | undefined;
+        const listed = await may(`list ${area.name}/`, async () => {
+          const found = await client.listObjects("/", root, 1);
+          if (found === null) throw new Error(`the bucket ${settings.bucket} doesn't exist`);
+          first = found[0]?.Key;
+        });
+        const file = first;
+        if (listed && file) {
+          await may(`read ${area.name}/`, () => client.getEtag(file));
+        }
+      }
+      return refused;
+    },
   };
 }
+
+/**
+ * What karta-app does in each part of the prefix, as in deploy/storage/karta-app.json.
+ * `writes` names a file it could write there; `parts` are uploads in parts.
+ */
+const AREAS: { name: string; writes?: string; deletes?: true; parts?: true }[] = [
+  { name: "uploads", writes: "karta-check", deletes: true, parts: true },
+  { name: "attachments", writes: "karta-check/original", deletes: true },
+  { name: "sprites", writes: "karta-check/icons/karta-check.svg", deletes: true },
+  { name: "fonts", writes: "karta-check/source.ttf", deletes: true },
+  { name: "thumbnails", writes: "karta-check", deletes: true },
+  { name: "map-images", writes: "karta-check", deletes: true },
+  { name: "catalogue", writes: "karta-check" },
+  { name: "builds" },
+  { name: "exports" },
+];
 
 /** Re-cuts any source into parts of exactly `size` bytes (the last may be smaller). */
 export async function* chunked(

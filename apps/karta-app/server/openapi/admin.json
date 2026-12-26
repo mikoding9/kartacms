@@ -2963,7 +2963,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).\n\n**Stable:** part of the API promise.",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221).\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -3037,6 +3037,32 @@
                         }
                       ],
                       "description": "The public catalogue at /explore, with its title; null when off."
+                    },
+                    "storage": {
+                      "description": "The rights of the server's storage key (D-221), checked at the start, more often while something is wrong, and every hour. The rest of the server works without them, so `status` stays `ok`.",
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "checking",
+                            "ok",
+                            "refused",
+                            "unreachable"
+                          ]
+                        },
+                        "refused": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "What the key may not do though Karta needs it, such as `write uploads/`."
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "refused"
+                      ]
                     }
                   },
                   "required": [

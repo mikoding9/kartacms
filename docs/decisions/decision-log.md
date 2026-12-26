@@ -2335,3 +2335,21 @@ Reason: comparing domains instead of asking would need a list of who owns which 
 - **`karta_data` holds plain tables only.** `karta-app` works on them with its own rights, so nothing in them may run code: no views, triggers, rules, policies, checks or inheritance, and no default, index or type with a function of its own. The worker checks a table before it becomes a layer, `karta-app` when it reads the catalog and before each edit, never for a tile. Such a layer isn't served, and the log says why. A registered table is its owner's and isn't asked.
 - **The worker's container has the fewest rights Compose can give it,** and 3 GB of memory unless `KARTA_WORKER_MEMORY` says otherwise: on the recommended 4 GB server that leaves room for the rest. D-210 had no limit. A job that needs more fails, and the worker goes on.
 - **This isn't a wall between the worker and the rest.** The worker still has the login that writes the catalog. A login of its own for loads would be that wall; it isn't decided.
+
+## Decisions on storage keys (2026-12-26)
+
+<a id="d-221"></a>
+**D-221. karta-app, karta-worker and the backup each have a storage key with the least rights they need. One key for everything goes on working.**
+
+- **Three optional pairs beside `KARTA_STORAGE_*`,** which is karta-app's: `KARTA_WORKER_STORAGE_*`, `KARTA_BACKUP_STORAGE_*` and `KARTA_STORAGE_ADMIN_*`. Each falls back to karta-app's, so an `.env` from before works unchanged. Half a pair is an error.
+- **The admin key is RustFS's root key and stays with the set-up:** the `rustfs` service, `rustfs-init` and `scripts/storage-setup.sh`. The Compose blocks of karta-app and karta-worker pass on only their own key, and CI checks that.
+- **The rights are JSON policies in `deploy/storage/`,** one set for the bundled RustFS and for AWS-style storage. They follow the folders under the prefix: karta-app writes what people send, the worker what jobs make. Published builds can't be changed by karta-app, nor uploads by the worker, which only deletes them.
+- **karta-app may list its prefix,** though it never needs a list: without that right S3 answers 403 for a missing file, and a missing file must not look like a wrong key.
+- **The backup's key can't delete.** Backup and restore only copy. It never falls back to the admin key by itself.
+- **`rustfs-init` makes the keys through RustFS's admin interface,** signed by curl in the AWS CLI's image, and again at each start, so a changed secret or policy takes effect. It never removes a key. Where karta-app's key is the root key it leaves everything as it is and says so.
+- **A key that lacks a right doesn't stop the start.** The log and the health routes name the missing rights, without the key. Health stays 200: live tiles don't need storage, and a restart wouldn't help.
+- **Caddy passes on only the bucket's path** on the storage site. RustFS has its admin interface, internal calls and health check on the same port, and nobody outside needs them.
+- **Several instances can share a bucket** with a prefix and keys each. The CORS rules stay common to the bucket.
+- **Not enforced:** RustFS answers `accountinfo` to every key, about that key alone. Cloudflare R2 limits a token to a bucket, not to a prefix or an action.
+
+Reason: both sides held the storage server's root key, so a hole in either gave away every file, of every bucket, and the server's users. The worker reads files that strangers made with large C libraries, so it is the side to expect one in.

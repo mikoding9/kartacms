@@ -916,7 +916,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.\n\n**Stable:** part of the API promise.",
+        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies. `storage` says whether the storage key may do what Karta needs (D-221).\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -935,6 +935,32 @@
                       "enum": [
                         "listening",
                         "reconnecting"
+                      ]
+                    },
+                    "storage": {
+                      "description": "The rights of the server's storage key (D-221), checked at the start, more often while something is wrong, and every hour. The rest of the server works without them, so `status` stays `ok`.",
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "checking",
+                            "ok",
+                            "refused",
+                            "unreachable"
+                          ]
+                        },
+                        "refused": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "What the key may not do though Karta needs it, such as `write uploads/`."
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "refused"
                       ]
                     }
                   },

@@ -48,6 +48,7 @@ import type { RemoteService } from "../remote/service.js";
 import type { SampleService } from "../sample/service.js";
 import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
+import type { StorageHealth } from "../storage/health.js";
 import type { Storage } from "../storage/types.js";
 import type { MapStyles } from "../styles/map-style.js";
 import type { StyleService } from "../styles/service.js";
@@ -161,6 +162,8 @@ export interface ApiDeps {
   people?: NamePeople | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
+  /** What the storage key may do (D-221), for health. app.ts passes it. */
+  storageHealth?: (() => StorageHealth) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
   email?: boolean | undefined;
   /** Single sign-on (D-137): health names the provider for the sign-in button. */
@@ -208,6 +211,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       email: deps.email === true,
       sso: deps.sso ?? null,
       catalogue: await publicCatalogue(deps.settings),
+      storage: deps.storageHealth?.(),
     }),
   );
   // The admin API's OpenAPI document is public (D-108).
