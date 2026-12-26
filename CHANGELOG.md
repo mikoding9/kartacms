@@ -13,8 +13,8 @@ A release candidate: what 0.9.0 will be, for trying out. It is a pre-release, so
 ### Upgrading from 0.8.2
 
 - **Back up first** (`scripts/backup.sh`). The first start runs migrations 0060 to 0063. They add what map versions and the sample data need, rename `job_type` to `type` in the `job.failed` webhook messages that are still kept, and shorten names of people over 100 characters.
-- **Take this version's files in `deploy/` too,** as every upgrade does: the worker's container has a new volume and limits, and the bundled Caddy changed.
-- **Upgrade `karta-app` and the worker together.**
+- **Take this version's files in `deploy/` and `scripts/` too,** as every upgrade does (the deploy bundle has both): the worker's container has a new volume and limits, the bundled Caddy changed, and the backup, restore and storage scripts changed.
+- **Upgrade `karta-app` and the worker together:** set `KARTA_VERSION` to this version for both.
 - **Before the start,** look for values that begin with `change-me` in `.env` (`grep change-me .env`): on a public address Karta no longer starts with them. Read the points on `KARTA_WORKER_MEMORY` and `KARTA_HSTS_SECONDS` under [Security](#security).
 - **Renew Hatchet's token:** `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
 - **Look at your row rules on times.** A rule that compares a column with a time zone was always applied in UTC, whatever the panel suggested. The rule is unchanged; the panel now shows its time in your own time zone, so the number you see may differ from the one you typed.
