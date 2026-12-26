@@ -92,7 +92,7 @@ Error codes and statuses:
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
-- A long list with a search box, such as the field that heads a popup, selects the name in it when you go to it: what you type takes its place, where it was added to it and found "No matches".
+- A long list with a search box, such as the field that heads a popup, selects the name in it when you go to it: what you type takes its place, where it was added to it and found "No matches". A second Escape in it no longer empties it.
 - A new chart or filter, and the ready-made page "Dashboard", start with a field that suits them: one with few values by its name and type (`status`, `magType`, a yes or no) for a chart's parts and a filter's list, and a number that isn't a coordinate, a time or an identifier for a histogram or a sum. An address, a link or a long text comes only when the layer has nothing else. Karta judges by the fields' names and types, not by their values.
 - A chart whose heading is its field's name, as on the ready-made page "Dashboard", is named after its new field when you change the field, the kind of chart or the layer. A heading that you wrote stays.
 - The settings of a panel or a block open at their top, where they opened as far down as the list before them was scrolled.

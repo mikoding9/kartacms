@@ -193,8 +193,7 @@ function SearchSelect<V extends string>({
   ...aria
 }: SelectProps<V>) {
   const selected = options.find((option) => option.value === value) ?? null;
-  /** The pointer puts its caret after the focus: the click selects then. */
-  const entering = useRef(false);
+  const open = useRef(false);
   return (
     <Combobox.Root
       items={options}
@@ -205,6 +204,9 @@ function SearchSelect<V extends string>({
       itemToStringLabel={(option: SelectOption<V>) => option.label}
       isItemEqualToValue={(a: SelectOption<V>, b: SelectOption<V>) => a.value === b.value}
       disabled={disabled}
+      onOpenChange={(next) => {
+        open.current = next;
+      }}
     >
       <Combobox.InputGroup className={cx("relative", className)}>
         <Combobox.Input
@@ -212,18 +214,19 @@ function SearchSelect<V extends string>({
           aria-invalid={invalid || undefined}
           placeholder={placeholder ?? "Search…"}
           className={cx(CONTROL, "pr-8")}
-          // The name of the choice is there to be typed over, not added to.
-          onFocus={(event) => {
-            entering.current = true;
-            event.currentTarget.select();
+          // The name of the choice is there to be typed over, not added to. The press that
+          // brings the focus would put a caret in it after the focus, and WebKit after the
+          // click too: it only focuses. A press in the focused box places the caret.
+          onFocus={(event) => event.currentTarget.select()}
+          onMouseDown={(event) => {
+            if (event.button !== 0 || document.activeElement === event.currentTarget) return;
+            event.preventDefault();
+            event.currentTarget.focus();
           }}
-          onBlur={() => {
-            entering.current = false;
-          }}
-          onClick={(event) => {
-            const input = event.currentTarget;
-            if (entering.current && input.selectionStart === input.selectionEnd) input.select();
-            entering.current = false;
+          // Base UI empties a closed list at Escape. This one always has a choice, so the
+          // box would stay empty beside a value that is still set.
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !open.current) event.preventBaseUIHandler();
           }}
         />
         <Combobox.Trigger
