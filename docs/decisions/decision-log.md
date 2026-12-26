@@ -2167,9 +2167,21 @@ Reason: the viewer stays small, and six kinds of chart are less code than fittin
 
 Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task says otherwise. Found in the measurements for Milestone 44: with one slot, the third of three large rasters never ran, and stayed "queued". The same happens to every job sent while the worker is away for longer than that.
 
+<a id="d-218"></a>
 **D-218. karta-app gzips vector tiles itself. Refines [D-014](#d-014) and [D-079](#d-079).**
 - Live and cached tiles, and those of a remote server, are gzipped at level 4 when they are 1 KB or more and the client accepts it. Published tiles already were, as built.
 - The tile cache keeps the plain bytes, and the ETag stays their hash. A gzipped answer carries it as a weak one, since other bytes are sent; `If-None-Match` compares weakly, so it still ends in 304.
 - JSON and the panel's files are left to the proxy in front, as before.
 
 Reason: only the bundled Caddy compressed tiles. Behind Cloudflare, which leaves this content type alone, or a proxy without the setting, they went out plain: on the demo, one tile of a world map was 1.4 MB instead of 0.6 MB. Level 4 took 15 ms for that tile; the default, 6, takes 27 ms and saves another 2%.
+
+## Decisions on quality before 1.0 (2026-12-26)
+
+<a id="d-216"></a>
+**D-216. About twelve journeys run in three browsers against the whole stack.**
+- Playwright, in Chromium, Firefox and WebKit, in CI for every change to the product (`apps/karta-app/browser-tests`). The pages that visitors open also run at a phone's size, and are checked for accessibility with axe.
+- **What only a browser can tell:** that a file reaches the storage, that a map draws, that a page works in a frame of another site. Details stay in the unit and integration tests, which are faster and say more exactly what broke.
+- **A map is checked by its pixels:** each test gives its layer a colour of its own and looks for it. No pictures to compare, because every browser draws text and lines a little differently.
+- WebKit isn't Safari. Safari, an iPhone and an Android phone are tried by hand before 1.0.
+
+Reason: all of it was only ever tried by hand, in Chrome.

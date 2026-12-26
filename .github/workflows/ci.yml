@@ -476,6 +476,48 @@ jobs:
   # on them: range GET, multipart upload, pre-signed GET and PUT URLs signed for
   # the public storage URL. The app talks to 127.0.0.1 and signs for localhost,
   # so the test proves the signature follows the public URL, not the endpoint.
+  # The journeys of apps/karta-app/browser-tests against the whole stack (D-216).
+  browser-tests:
+    name: Browser tests (Chromium, Firefox, WebKit)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    # The worker image builds GDAL tools from source.
+    timeout-minutes: 60
+    env:
+      KARTA_APP_IMAGE: kartacms/karta-app:local
+      KARTA_WORKER_IMAGE: kartacms/karta-worker:local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build karta-app and karta-worker from this commit
+        run: docker compose -f deploy/compose.build.yaml build
+      - name: Install the browsers
+        run: pnpm --filter @karta/browser-tests exec playwright install --with-deps
+      - name: Start the stack
+        run: scripts/browser-tests-stack.sh up
+      # Without a display, Firefox on Linux has no WebGL, so no map would draw.
+      - run: xvfb-run -a pnpm test:browsers
+      # Traces and pictures of what failed. The stack and its secrets are gone after the run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-tests-report
+          path: .browser-tests/results/report
+          include-hidden-files: true
+          retention-days: 7
+      - name: Logs
+        if: failure()
+        run: scripts/browser-tests-stack.sh logs
+      - name: Stop and remove the stack
+        if: always()
+        run: scripts/browser-tests-stack.sh down
+
   storage-smoke:
     name: Storage smoke test (s3mini and obstore against RustFS)
     needs: changes

@@ -17,6 +17,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Fixed
 
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
+- On a phone, the text below a map can be scrolled with a keyboard.
+- The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
 ## [0.8.1] - 2026-12-26
 
