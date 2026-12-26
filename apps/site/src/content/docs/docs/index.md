@@ -34,6 +34,8 @@ These are outside version 1:
 - Read or write SLD styles.
 - Install through a Helm chart.
 
+Another tool may suit you better: [Which one fits you?](/docs/project/which-one-fits-you/) compares Karta with GeoServer, GeoNode and Martin.
+
 ## How finished it is
 
 Karta is before version 1.0.0. Everything planned for version 1 is built, but the API can still change between releases. The [changelog](/docs/project/changelog/) lists what changed, and the [roadmap](/docs/project/roadmap/) says what comes next.

@@ -129,6 +129,7 @@ export default defineConfig({
           label: "Project",
           items: [
             "docs/project/why-karta",
+            "docs/project/which-one-fits-you",
             "docs/project/roadmap",
             "docs/project/changelog",
             "docs/project/contributing",
