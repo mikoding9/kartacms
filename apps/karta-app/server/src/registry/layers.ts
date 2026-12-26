@@ -10,6 +10,7 @@ import {
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, featureEditBlock, structuralEditBlock } from "../data/editable.js";
+import { hasPlainTable, NOT_PLAIN_MESSAGE } from "../data/plain-tables.js";
 import { featureIdOf } from "../data/query.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
@@ -1164,6 +1165,9 @@ export function createLayerRegistry(
         let columns: RefreshedColumns | null = null;
         let set: Partial<typeof schema.layers.$inferInsert> = {};
         if (management.layer.kind === "vector") {
+          if (!(await hasPlainTable(tx, management.layer, options.dataSchema))) {
+            throw new RegistryError(409, "source_unreadable", NOT_PLAIN_MESSAGE);
+          }
           const { change, values } = await describeAgain(tx, management, refreshOptions);
           columns = change;
           set = values;

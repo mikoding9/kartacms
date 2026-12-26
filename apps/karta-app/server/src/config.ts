@@ -102,6 +102,8 @@ export interface Config {
   uploadMaxBytes: number;
   /** The most each person may store, in bytes (D-196); undefined: no limit. */
   userStorageMaxBytes: number | undefined;
+  /** How many files of one person can wait and be loaded at once (D-223). */
+  userUnfinishedLoads: number;
   /** Photos and PDFs on features (D-186): the largest file, in bytes, and how many a feature may have. */
   attachments: { maxBytes: number; perFeature: number };
   /** Longest a schedule may take to fetch its file, in milliseconds (D-176). */
@@ -519,6 +521,7 @@ const EnvSchema = z
         .max(2 ** 50)
         .optional(),
     ),
+    KARTA_USER_UNFINISHED_LOADS: z.coerce.number().int().min(1).max(100_000).default(100),
     // 20 MB and 20 files by default (D-186). The worker reads a file whole.
     KARTA_ATTACHMENT_MAX_BYTES: z.coerce
       .number()
@@ -879,6 +882,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
+    userUnfinishedLoads: e.KARTA_USER_UNFINISHED_LOADS,
     attachments: {
       maxBytes: e.KARTA_ATTACHMENT_MAX_BYTES,
       perFeature: e.KARTA_ATTACHMENTS_PER_FEATURE,

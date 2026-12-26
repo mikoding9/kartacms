@@ -109,6 +109,7 @@ function make(
       },
       jobs: {
         record: unused,
+        refuseMoreLoads: unused,
         enqueue: unused,
         start: unused,
         list: unused,

@@ -115,6 +115,7 @@ function make(
   };
   const jobs: JobService = {
     record: record("record", JOB),
+    refuseMoreLoads: record("refuseMoreLoads", undefined),
     enqueue: record("enqueue", JOB),
     start: record("start", JOB),
     list: record("listJobs", { jobs: [{ ...JOB, subject: null }], total: 1 }),

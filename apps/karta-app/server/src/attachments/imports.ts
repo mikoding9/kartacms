@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { hasPlainTable } from "../data/plain-tables.js";
 import { type FeatureIdKind, featureIdInfo, source } from "../data/query.js";
 import { type EditUser, layerNotFound, layerRights, type Tx, UUID } from "../data/write.js";
 import type { Db } from "../db/client.js";
@@ -244,6 +245,7 @@ export function createAttachmentImportService(
     jobs: Pick<JobService, "record" | "enqueue" | "cancel">;
     uploads: Pick<UploadService, "createZip" | "completeZip" | "dropZip">;
     perFeature: number;
+    dataSchema?: string | undefined;
     log?: ((message: string) => void) | undefined;
   } & StorageLimit,
 ): AttachmentImportService {
@@ -553,6 +555,9 @@ export function createAttachmentImportService(
     const key = featureIdInfo(layer);
     if (!key) throw dataReplaced(); // `waiting` has checked it
     if (chosen.field !== undefined) assertField(layer, chosen.field);
+    if (!(await hasPlainTable(db, layer, options.dataSchema ?? "karta_data", { log }))) {
+      throw layerNotFound(layerId);
+    }
     return looking(async () => {
       const field = chosen.field ?? (await suggest(layer, row.id))?.field;
       if (field === undefined) {

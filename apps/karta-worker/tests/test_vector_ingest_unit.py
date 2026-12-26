@@ -7,7 +7,9 @@ import zipfile
 from datetime import timedelta
 
 import pytest
+from zips import Member, make_zip
 
+from karta_worker import untrusted_zip
 from karta_worker.styles import FAMILIES, load_starting_styles
 from karta_worker.tasks import vector_ingest as vi
 from karta_worker.tasks.vector_ingest import IngestError, LayerPlan
@@ -268,6 +270,22 @@ def test_ogr2ogr_args_points_and_shapefiles() -> None:
     assert args[args.index("-a_srs") + 1] == "EPSG:4326"
 
 
+@pytest.mark.parametrize("name", ["-overwrite", "--config", "-", "-1", '-a"b', "-c\\d\\"])
+def test_a_layer_name_is_never_an_option(name: str) -> None:
+    args = vi.ogr2ogr_args(
+        plan(source_layer=name, name=name),
+        config={},
+        conninfo="dbname=karta",
+        schema="karta_data",
+        comment="c",
+    )
+    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
+    at = args.index("/vsis3/karta/dev/uploads/x.gpkg") + 1
+    assert name not in args[at:]
+    query = f'SELECT * FROM "{quoted}"'  # noqa: S608
+    assert args[at : at + 5] == ["-dialect", "OGRSQL", "-sql", query, "-nln"]
+
+
 def test_ogrinfo_args() -> None:
     args = vi.ogrinfo_args("/vsis3/b/k.fgb", "FlatGeobuf", {"X": "1"})
     assert args == [
@@ -310,26 +328,71 @@ def test_ingest_timeout_seconds() -> None:
     assert timedelta(seconds=vi.ingest_timeout_seconds({})) == timedelta(hours=2)
 
 
+class ZipStorage:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.read_bytes = 0
+
+    def head(self, _key: str) -> dict:
+        return {"size": len(self.data)}
+
+    def get_range(self, _key: str, start: int, end: int) -> bytes:
+        self.read_bytes += end - start
+        return self.data[start:end]
+
+
+def list_zip(data: bytes) -> list[tuple[str, int]]:
+    return [(m.filename, m.file_size) for m in vi.list_zip(ZipStorage(data), "k")]  # type: ignore[arg-type]
+
+
 def test_list_zip_reads_a_zip_through_ranges() -> None:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
-        z.writestr("roads.shp", b"x" * 100)
+        z.mkdir("Straße")
+        z.writestr("Straße/roads.shp", b"x" * 100)
         z.writestr("roads.dbf", b"y")
-    data = buffer.getvalue()
+        expected = [(m.filename, m.file_size) for m in z.infolist()]
+    assert list_zip(buffer.getvalue()) == expected
 
-    class FakeStorage:
-        def head(self, key: str) -> dict:
-            return {"size": len(data)}
+    with pytest.raises(IngestError, match="not a zip, or it is damaged"):
+        list_zip(b"not a zip at all" * 10)
 
-        def get_range(self, key: str, start: int, end: int) -> bytes:
-            return data[start:end]
 
-    names = [m.filename for m in vi.list_zip(FakeStorage(), "k")]  # type: ignore[arg-type]
-    assert names == ["roads.shp", "roads.dbf"]
+@pytest.mark.parametrize("zip64", [False, True])
+def test_list_zip_names_members_as_gdal_does(zip64: bool) -> None:
+    """The name becomes a path in the zip: nothing in it may be tidied up."""
+    members = [
+        Member("Straße.shp".encode(), b"abc", flags=0x800),
+        Member(b"stra\x81e.shp", b"abcd"),  # no UTF-8 flag: CP437
+        Member(b".hidden/../a.shp", b"", packing=12),
+        Member(b"locked.shp", b"12345", flags=0x1),
+    ]
+    data = make_zip(*members, zip64=zip64, before=b"#!/bin/sh\n", comment=b"hello")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        expected = [(m.filename, m.file_size) for m in z.infolist()]
+    assert list_zip(data) == expected
+    assert list_zip(data)[1] == ("straüe.shp", 4)
 
-    data = b"not a zip at all" * 10
-    with pytest.raises(IngestError, match="can't be opened as a zip"):
-        vi.list_zip(FakeStorage(), "k")  # type: ignore[arg-type]
+
+def test_list_zip_takes_a_zip_with_many_files() -> None:
+    names = [f"tiles/{i}.png" for i in range(30_000)]
+    assert [name for name, _ in list_zip(make_zip(*map(Member, names)))] == names
+
+
+def test_list_zip_refuses_too_many_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(untrusted_zip, "MAX_MEMBERS", 10)
+    assert len(list_zip(make_zip(*[Member("a")] * 10))) == 10
+    # The count that the zip gives itself is not believed.
+    with pytest.raises(IngestError, match=r"more than .* files and folders"):
+        list_zip(make_zip(*[Member("a")] * 11, count=1))
+
+
+def test_list_zip_refuses_a_large_directory_unread(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(untrusted_zip, "MAX_DIRECTORY", 1024**2)
+    storage = ZipStorage(make_zip(*[Member("a" * 60_000)] * 40))
+    with pytest.raises(IngestError, match="list of files in the zip is too large"):
+        vi.list_zip(storage, "k")  # type: ignore[arg-type]
+    assert storage.read_bytes < 200_000
 
 
 def test_starting_styles_load() -> None:

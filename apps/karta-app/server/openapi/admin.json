@@ -3850,7 +3850,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13869,7 +13869,7 @@
             }
           },
           "409": {
-            "description": "`layer_not_raster`: Not an uploaded raster layer.\n\n`no_upload`: The raster's upload is gone.\n\n`build_active`: A build of the raster is queued or running.",
+            "description": "`layer_not_raster`: Not an uploaded raster layer.\n\n`no_upload`: The raster's upload is gone.\n\n`build_active`: A build of the raster is queued or running.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33076,7 +33076,7 @@
             }
           },
           "409": {
-            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37322,7 +37322,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37849,7 +37849,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {

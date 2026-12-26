@@ -202,7 +202,10 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     });
     const payload = { job_id: body.job.id, upload_id: first, layer_id: vectorId };
     expect(await payloadOf(body.job.id)).toEqual(payload);
-    expect(queue.enqueued).toEqual([{ task: "vector_ingest", input: payload, runId: "run-1" }]);
+    expect(queue.enqueued).toMatchObject([
+      { task: "vector_ingest", input: payload, runId: "run-1" },
+    ]);
+    expect(queue.enqueued[0]?.input).toEqual(payload);
 
     // One replace per layer at a time; the second upload stays pending.
     const second = await upload("parcels.zip");

@@ -36,6 +36,9 @@ from karta_worker.storage import Storage
 MAX_ENTRIES = 20_000
 MAX_FILES = 10_000
 MAX_PATH = 1000
+# For list_members, which keeps little of each: data may come with many small files.
+MAX_MEMBERS = 100_000
+MAX_DIRECTORY = 32 * 1024**2
 
 NOT_A_ZIP = "The file is not a zip, or it is damaged. Make it again and upload that."
 SPLIT_ZIP = "The zip is one part of several. Make a single zip and upload that."
@@ -48,6 +51,13 @@ WRAPPED_ZIP = (
 TOO_MANY = f"The zip holds more than {MAX_FILES:,} files. Split it and upload the parts."
 TOO_MANY_ENTRIES = (
     f"The zip holds more than {MAX_ENTRIES:,} files and folders. Split it and upload the parts."
+)
+TOO_MANY_MEMBERS = (
+    f"The zip holds more than {MAX_MEMBERS:,} files and folders. Split it and upload the parts."
+)
+LARGE_DIRECTORY = (
+    "The list of files in the zip is too large. Zip fewer files, with shorter names, and "
+    "upload that."
 )
 
 DAMAGED = "The file is damaged in the zip."
@@ -71,6 +81,7 @@ _WRAP = 2**32
 _STORED, _DEFLATED = 0, 8
 # Encrypted; encrypted strongly; the directory's own values are masked.
 _ENCRYPTED_FLAGS = 0x1 | 0x40 | 0x2000
+_UTF8_FLAG = 0x800
 
 _CHUNK = 1024**2
 _CONTROL = {c: None for c in (*range(0x20), *range(0x7F, 0xA0))}
@@ -165,7 +176,7 @@ class UntrustedZip:
         """Reads the directory; ``beat`` is called now and then, and may raise."""
         self._file = ObjectReader(storage, key, ahead)
         self.entries: list[Entry] = []
-        start, end, self._shift, wrapped = self._directory()
+        start, end, self._shift, wrapped = _directory(self._file)
         before = -1  # where the entry before lies, in a wrapped zip
         offsets: list[tuple[int, Entry | None]] = []
         at, n = start, 0
@@ -219,83 +230,14 @@ class UntrustedZip:
                 raise ZipRefused(WRAPPED_ZIP)
         return found
 
-    def _directory(self) -> tuple[int, int, int, bool]:
-        """The directory's start and end, by how much all offsets are off, and whether they
-        are only known modulo 4 GB."""
-        size = self._file.size
-        tail_at = max(0, size - _END.size - _MAX_COMMENT)
-        tail = self._file.read(tail_at, size - tail_at)
-        found = len(tail)
-        while True:
-            found = tail.rfind(_END_MARK, 0, found)
-            if found < 0:
-                raise ZipRefused(NOT_A_ZIP)
-            if found + _END.size <= len(tail):
-                end = _END.unpack_from(tail, found)
-                if found + _END.size + end[7] <= len(tail):
-                    break
-            found += len(_END_MARK) - 1  # look before this one
-        at = tail_at + found
-        _, disk, first_disk, _, _, length, offset, _ = end
-        large = self._end64(at)
-        if large is not None:
-            at, disk, first_disk, length, offset = large
-        if disk not in (0, _FULL_16) or first_disk not in (0, _FULL_16):
-            raise ZipRefused(SPLIT_ZIP)
-        start = at - length
-        shift = start - offset  # what was put in front of the zip, usually nothing
-        if start < 0 or shift < 0:
-            raise ZipRefused(NOT_A_ZIP)
-        if large is None and shift >= _WRAP:
-            if shift % _WRAP:  # something in front of it as well: nobody's zip is like that
-                raise ZipRefused(WRAPPED_ZIP)
-            return start, at, 0, True
-        return start, at, shift, False
-
-    def _end64(self, end_at: int) -> tuple[int, int, int, int, int] | None:
-        """The same of a large zip: position, disk, first disk, length, offset."""
-        raw = self._file.read(end_at - _LOCATOR.size, _LOCATOR.size)
-        if len(raw) != _LOCATOR.size or not raw.startswith(_LOCATOR_MARK):
-            return None
-        _, _, said, _ = _LOCATOR.unpack(raw)
-        # Where it says, or right before when something was put in front of the zip.
-        for at in (said, end_at - _LOCATOR.size - _END64.size):
-            if not 0 <= at <= end_at - _LOCATOR.size - _END64.size:
-                continue
-            raw = self._file.read(at, _END64.size)
-            if raw.startswith(_END64_MARK):
-                _, _, _, _, disk, first_disk, _, _, length, offset = _END64.unpack(raw)
-                return at, disk, first_disk, length, offset
-        raise ZipRefused(NOT_A_ZIP)
-
     def _entry(self, n: int, at: int, end: int) -> tuple[Entry, bool, int, bytes]:
         """The entry at ``at``, whether it is a file to look at, where the next one is, and
         the name as it is written."""
-        raw = self._file.read(at, _ENTRY.size)
-        if len(raw) != _ENTRY.size or not raw.startswith(_ENTRY_MARK):
-            raise ZipRefused(NOT_A_ZIP)
-        fields = _ENTRY.unpack(raw)
-        flags, packing = fields[3], fields[4]
-        crc, packed, size, name_length, extra_length, comment_length = fields[7:13]
-        offset = fields[16]
-        name_at = at + _ENTRY.size
-        next_at = name_at + name_length + extra_length + comment_length
-        if next_at > end:
-            raise ZipRefused(NOT_A_ZIP)
-        both = self._file.read(name_at, name_length + extra_length)
-        name, extra = both[:name_length], _extra(both[name_length:])
-
+        head = _header(self._file, at, end)
+        flags, packing, crc = head.flags, head.packing, head.crc
+        size, packed, offset, name = head.size, head.packed, head.offset, head.name
         problem = None
-        # Large values are in the extra field, in this order, and only those that didn't fit.
-        large, used = extra.get(0x0001, b""), 0
-        values = []
-        for value in (size, packed, offset):
-            if value == _FULL_32 and used + 8 <= len(large):
-                value = int.from_bytes(large[used : used + 8], "little")
-                used += 8
-            values.append(value)
-        size, packed, offset = values
-        path = _path(_name(name, extra.get(0x7075, b"")))
+        path = _path(_name(name, head.unicode_path))
         kept = bool(name) and not name.endswith((b"/", b"\\")) and not ignored(path)
         if len(path) > MAX_PATH:
             path, problem = path[:MAX_PATH], LONG_PATH
@@ -306,7 +248,7 @@ class UntrustedZip:
         elif packing == _STORED and packed != size:
             problem = DAMAGED
         entry = Entry(n, path, size, problem, packing, packed, crc, offset + self._shift)
-        return entry, kept, next_at, name
+        return entry, kept, head.next_at, name
 
     def read(self, entry: Entry, limit: int) -> Iterator[bytes]:
         """The entry's bytes in pieces of at most 1 MB, never more than ``limit`` in all.
@@ -367,6 +309,126 @@ class UntrustedZip:
                 yield piece
 
 
+@dataclass(slots=True)
+class _Header:
+    """One entry of the directory, as it is written."""
+
+    flags: int
+    packing: int
+    crc: int
+    size: int
+    packed: int
+    offset: int
+    name: bytes
+    unicode_path: bytes
+    next_at: int
+
+
+def _header(file: ObjectReader, at: int, end: int) -> _Header:
+    raw = file.read(at, _ENTRY.size)
+    if len(raw) != _ENTRY.size or not raw.startswith(_ENTRY_MARK):
+        raise ZipRefused(NOT_A_ZIP)
+    fields = _ENTRY.unpack(raw)
+    flags, packing = fields[3], fields[4]
+    crc, packed, size, name_length, extra_length, comment_length = fields[7:13]
+    offset = fields[16]
+    name_at = at + _ENTRY.size
+    next_at = name_at + name_length + extra_length + comment_length
+    if next_at > end:
+        raise ZipRefused(NOT_A_ZIP)
+    both = file.read(name_at, name_length + extra_length)
+    name, extra = both[:name_length], _extra(both[name_length:])
+    # Large values are in the extra field, in this order, and only those that didn't fit.
+    large, used = extra.get(0x0001, b""), 0
+    values = []
+    for value in (size, packed, offset):
+        if value == _FULL_32 and used + 8 <= len(large):
+            value = int.from_bytes(large[used : used + 8], "little")
+            used += 8
+        values.append(value)
+    size, packed, offset = values
+    unicode_path = extra.get(0x7075, b"")
+    return _Header(flags, packing, crc, size, packed, offset, name, unicode_path, next_at)
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    filename: str
+    """The name as GDAL reads it, untouched: **check it before it becomes part of a path.**"""
+    file_size: int
+    """Unpacked, as the zip says."""
+
+
+def list_members(storage: Storage, key: str) -> list[Member]:
+    """Everything in a zip that GDAL is going to read: only names and sizes are looked at."""
+    file = ObjectReader(storage, key, 1024**2)
+    at, end, _, _ = _directory(file)
+    if end - at > MAX_DIRECTORY:
+        raise ZipRefused(LARGE_DIRECTORY)
+    members: list[Member] = []
+    while at < end:
+        if len(members) >= MAX_MEMBERS:
+            raise ZipRefused(TOO_MANY_MEMBERS)
+        head = _header(file, at, end)
+        name = _unicode_name(head.name, head.unicode_path)
+        if name is None:
+            name = head.name.decode("utf-8" if head.flags & _UTF8_FLAG else "cp437", "replace")
+        members.append(Member(name, head.size))
+        at = head.next_at
+    return members
+
+
+def _directory(file: ObjectReader) -> tuple[int, int, int, bool]:
+    """The directory's start and end, by how much all offsets are off, and whether they
+    are only known modulo 4 GB."""
+    size = file.size
+    tail_at = max(0, size - _END.size - _MAX_COMMENT)
+    tail = file.read(tail_at, size - tail_at)
+    found = len(tail)
+    while True:
+        found = tail.rfind(_END_MARK, 0, found)
+        if found < 0:
+            raise ZipRefused(NOT_A_ZIP)
+        if found + _END.size <= len(tail):
+            end = _END.unpack_from(tail, found)
+            if found + _END.size + end[7] <= len(tail):
+                break
+        found += len(_END_MARK) - 1  # look before this one
+    at = tail_at + found
+    _, disk, first_disk, _, _, length, offset, _ = end
+    large = _end64(file, at)
+    if large is not None:
+        at, disk, first_disk, length, offset = large
+    if disk not in (0, _FULL_16) or first_disk not in (0, _FULL_16):
+        raise ZipRefused(SPLIT_ZIP)
+    start = at - length
+    shift = start - offset  # what was put in front of the zip, usually nothing
+    if start < 0 or shift < 0:
+        raise ZipRefused(NOT_A_ZIP)
+    if large is None and shift >= _WRAP:
+        if shift % _WRAP:  # something in front of it as well: nobody's zip is like that
+            raise ZipRefused(WRAPPED_ZIP)
+        return start, at, 0, True
+    return start, at, shift, False
+
+
+def _end64(file: ObjectReader, end_at: int) -> tuple[int, int, int, int, int] | None:
+    """The same of a large zip: position, disk, first disk, length, offset."""
+    raw = file.read(end_at - _LOCATOR.size, _LOCATOR.size)
+    if len(raw) != _LOCATOR.size or not raw.startswith(_LOCATOR_MARK):
+        return None
+    _, _, said, _ = _LOCATOR.unpack(raw)
+    # Where it says, or right before when something was put in front of the zip.
+    for at in (said, end_at - _LOCATOR.size - _END64.size):
+        if not 0 <= at <= end_at - _LOCATOR.size - _END64.size:
+            continue
+        raw = file.read(at, _END64.size)
+        if raw.startswith(_END64_MARK):
+            _, _, _, _, disk, first_disk, _, _, length, offset = _END64.unpack(raw)
+            return at, disk, first_disk, length, offset
+    raise ZipRefused(NOT_A_ZIP)
+
+
 def _extra(data: bytes) -> dict[int, bytes]:
     """The extra field's parts by their id; the first of each, and what is broken left out."""
     parts: dict[int, bytes] = {}
@@ -381,8 +443,8 @@ def _extra(data: bytes) -> dict[int, bytes]:
     return parts
 
 
-def _name(raw: bytes, unicode_path: bytes) -> str:
-    """The name as text: UTF-8 if it is that, whatever the zip says, else CP437.
+def _unicode_name(raw: bytes, unicode_path: bytes) -> str | None:
+    """The name that stands beside the old one, if it does.
 
     Some programs write the name in an old encoding and the right one beside it, with the
     checksum of the first, so that it counts only while both belong together.
@@ -396,6 +458,14 @@ def _name(raw: bytes, unicode_path: bytes) -> str:
             return unicode_path[5:].decode("utf-8")
         except UnicodeDecodeError:
             pass
+    return None
+
+
+def _name(raw: bytes, unicode_path: bytes) -> str:
+    """The name as text: UTF-8 if it is that, whatever the zip says, else CP437."""
+    beside = _unicode_name(raw, unicode_path)
+    if beside is not None:
+        return beside
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -423,9 +493,11 @@ __all__ = [
     "ENCRYPTED",
     "Entry",
     "EntryRefused",
+    "Member",
     "ObjectReader",
     "TooLarge",
     "UntrustedZip",
     "ZipRefused",
     "ignored",
+    "list_members",
 ]

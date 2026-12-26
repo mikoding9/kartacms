@@ -129,6 +129,11 @@ describe("loadConfig", () => {
     expect(limit("200000000")).toBe(200_000_000);
     expect(() => limit("0")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
     expect(() => limit("200MB")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    expect(config.userUnfinishedLoads).toBe(100);
+    const loads = (value: string) =>
+      loadConfig({ ...base, KARTA_USER_UNFINISHED_LOADS: value }).userUnfinishedLoads;
+    expect(loads("5")).toBe(5);
+    expect(() => loads("0")).toThrow(/KARTA_USER_UNFINISHED_LOADS/);
     expect(config.attachments).toEqual({ maxBytes: 20 * 1024 ** 2, perFeature: 20 });
     expect(loadConfig({ ...base, KARTA_ATTACHMENTS_PER_FEATURE: "3" }).attachments.perFeature).toBe(
       3,

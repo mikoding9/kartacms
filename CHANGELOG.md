@@ -107,6 +107,12 @@ From our own review before 1.0 (D-223). Nothing to set.
 - Azure's and Google Cloud's platform addresses `168.63.129.16` and `fd20:ce::254` are refused for outgoing requests, also when `KARTA_PROXY_ALLOW_PRIVATE` covers them.
 - Remote PMTiles files with a directory over 4 MB and WMS services with more than 50,000 layers and styles are refused, with a message that says so.
 - A basemap whose style takes longer than five seconds to check is refused. Before, such a style could hold up the server.
+- **A zip can no longer fill the worker's memory** with its list of files. A zip may hold 100,000 files and folders.
+- **A layer in a file whose name starts with a dash** is loaded under that name; GDAL took it for an option.
+- **One person's uploads no longer hold up everyone else's.** The worker loads 4 files of one person at once (`KARTA_USER_LOAD_CONCURRENCY`), and the others wait. A person can have 100 unfinished loads (`KARTA_USER_UNFINISHED_LOADS`); more answer `409 too_many_loads`.
+- **Only plain tables become layers.** A table in `karta_data` with a trigger, a rule, a policy or anything else that runs code isn't loaded, served or changed. Tables that Karta made have none; the log names a layer that has. Your registered tables are not affected.
+- **The worker's container has fewer rights:** no capabilities, a read-only image, a new volume `worker-tmp` for temporary files, and at most 4096 processes.
+- **The worker may use 3 GB of memory** instead of all there is. If you process large rasters or layers on a larger server, set `KARTA_WORKER_MEMORY`; `0` is no limit, as before.
 
 ## [0.8.1] - 2026-12-26
 

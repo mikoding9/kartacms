@@ -149,7 +149,7 @@ async function main(): Promise<void> {
 
   // The catalog cache serves the tile path, so only replicas with /ogc and /pub keep one.
   const catalog = new CatalogCache({
-    load: (own) => loadCatalog(own ?? db),
+    load: (own) => loadCatalog(own ?? db, undefined, config.dataSchema),
     listenUrl: role.tiles ? config.listenDatabaseUrl : undefined,
     ttlMs: config.catalogTtlMs,
     log,
@@ -179,7 +179,10 @@ async function main(): Promise<void> {
 
   // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
   const queue = config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue;
-  const jobs = createJobService(db, queue, { log });
+  const jobs = createJobService(db, queue, {
+    log,
+    maxUnfinishedLoads: config.userUnfinishedLoads,
+  });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
@@ -313,7 +316,7 @@ async function main(): Promise<void> {
       jobs,
       events: jobEvents,
       tokens,
-      styles: createStyleService(db, { pubBaseUrl }),
+      styles: createStyleService(db, { pubBaseUrl, dataSchema: config.dataSchema }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
@@ -399,6 +402,7 @@ async function main(): Promise<void> {
         jobs,
         uploads,
         perFeature: config.attachments.perFeature,
+        dataSchema: config.dataSchema,
         userStorageMaxBytes,
         log,
       }),

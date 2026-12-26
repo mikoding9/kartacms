@@ -91,6 +91,8 @@ services:
       KARTA_UPLOAD_MAX_BYTES:
       # The most each person may store (D-196). Empty counts as unset: no limit.
       KARTA_USER_STORAGE_MAX_BYTES: ${KARTA_USER_STORAGE_MAX_BYTES:-}
+      # Files of one person that can wait or load at once (D-223).
+      KARTA_USER_UNFINISHED_LOADS: ${KARTA_USER_UNFINISHED_LOADS:-100}
       KARTA_ATTACHMENT_MAX_BYTES:
       KARTA_ATTACHMENTS_PER_FEATURE:
       KARTA_SCHEDULE_TIMEOUT_MS:

@@ -68,6 +68,7 @@ import {
   withDefaults,
 } from "./form-rules.js";
 import { createEditHistory, type EditHistory } from "./history.js";
+import { hasPlainTable, NOT_PLAIN_MESSAGE } from "./plain-tables.js";
 import {
   type EditScope,
   editableSql,
@@ -630,6 +631,9 @@ export function createFeatureEditService(
     }
     const id = featureIdInfo(layer);
     if (!id) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES.no_feature_id);
+    if (!(await hasPlainTable(tx, layer, options.dataSchema, { lock: use === "write", log }))) {
+      throw new ApiError(409, "not_editable", NOT_PLAIN_MESSAGE);
+    }
     const src = source(layer);
     const check = isRegistered ? await checkRegistered(tx, layer, src) : null;
     return {

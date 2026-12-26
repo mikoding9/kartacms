@@ -37,14 +37,12 @@ folder; a KMZ is read through ``/vsizip/`` on its ``doc.kml``.
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import logging
 import os
 import re
 import time
 import unicodedata
-import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -57,17 +55,19 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import attachment_imports, attachments, gdal, grants, messages, teams
+from karta_worker import attachment_imports, attachments, gdal, grants, loads, messages, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.plain_tables import why_not_plain
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
-from karta_worker.waiting import WAIT_LIMIT
+from karta_worker.untrusted_zip import Member, ZipRefused, list_members
+from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -266,38 +266,6 @@ def zip_shapefiles(names: list[str]) -> list[str]:
     return sorted(found)
 
 
-class _RangeFile(io.RawIOBase):
-    """A read-only, seekable file over one storage object, read with range GETs."""
-
-    def __init__(self, storage: Storage, key: str) -> None:
-        self._storage, self._key = storage, key
-        self._size = int(storage.head(key)["size"])
-        self._pos = 0
-
-    def readable(self) -> bool:
-        return True
-
-    def seekable(self) -> bool:
-        return True
-
-    def tell(self) -> int:
-        return self._pos
-
-    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        base = {io.SEEK_SET: 0, io.SEEK_CUR: self._pos, io.SEEK_END: self._size}[whence]
-        self._pos = max(0, base + offset)
-        return self._pos
-
-    def readinto(self, buffer: Any) -> int:
-        end = min(self._size, self._pos + len(buffer))
-        if end <= self._pos:
-            return 0
-        data = self._storage.get_range(self._key, self._pos, end)
-        buffer[: len(data)] = data
-        self._pos += len(data)
-        return len(data)
-
-
 def unreadable(driver: str) -> str:
     return (
         f"The file could not be read as {FORMAT_NAMES[driver]}. It may be damaged, or of "
@@ -305,17 +273,12 @@ def unreadable(driver: str) -> str:
     )
 
 
-def list_zip(storage: Storage, key: str) -> list[zipfile.ZipInfo]:
-    """The members of a zip in storage: reads only its central directory."""
-    with io.BufferedReader(_RangeFile(storage, key), buffer_size=64 * 1024) as f:
-        try:
-            with zipfile.ZipFile(f) as z:
-                return z.infolist()
-        except zipfile.BadZipFile as e:
-            raise IngestError(
-                "The file can't be opened as a zip. It may be damaged. Make it again and upload "
-                "that."
-            ) from e
+def list_zip(storage: Storage, key: str) -> list[Member]:
+    """The members of a zip in storage: reads only its directory, and not more than is sane."""
+    try:
+        return list_members(storage, key)
+    except ZipRefused as e:
+        raise IngestError(str(e)) from e
 
 
 # --- Layers ----------------------------------------------------------------------------
@@ -655,6 +618,19 @@ def ogrinfo_args(source: str, driver: str, config: dict[str, str]) -> list[str]:
     ]
 
 
+def source_layer_args(name: str) -> list[str]:
+    """What tells ogr2ogr to read one layer of the source.
+
+    The name comes from the file. ogr2ogr takes a word that starts with a dash as an
+    option, and has no ``--`` to end them, so such a layer is named inside a query, which
+    gives the same features, fields and geometry type.
+    """
+    if not name.startswith("-"):
+        return [name]
+    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
+    return ["-dialect", "OGRSQL", "-sql", f'SELECT * FROM "{quoted}"']  # noqa: S608
+
+
 def ogr2ogr_args(
     plan: LayerPlan,
     *,
@@ -680,7 +656,7 @@ def ogr2ogr_args(
         plan.source,
     ]
     if plan.source_layer is not None:
-        args.append(plan.source_layer)
+        args += source_layer_args(plan.source_layer)
     args += [
         "-nln",
         plan.table,
@@ -893,6 +869,7 @@ class _Ingest:
                 layer = self._check_layer(self._read_layer(conn, lock=True))
                 old_table = str(layer["source_table"])
                 self._hold_table(conn, table)
+                self._require_plain(conn, table)
                 # Adding or restoring one takes the layer's lock too, so none is missed.
                 attached = attachments.count_live(conn, layer_id)
                 if attached and not self.payload.drop_attachments:
@@ -1092,6 +1069,13 @@ class _Ingest:
         """Keep the table from being dropped until this transaction ends (_drop_table)."""
         table = sql.Identifier(self.schema, name)
         conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(table))
+
+    def _require_plain(self, conn: psycopg.Connection, name: str) -> None:
+        """karta_app uses a layer's table with its own rights: only a plain one (D-223)."""
+        reason = why_not_plain(conn, self.schema, name)
+        if reason is not None:
+            log.error("job %s: refused %s.%s: it %s", self.job_id, self.schema, name, reason)
+            raise IngestError(messages.internal_error("The file could not be loaded safely."))
 
     def _gdal_config(self, key: str) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, self.deps.storage.vsis3_path(key))
@@ -1308,6 +1292,7 @@ class _Ingest:
                 app_role = grants.app_role_exists(conn)
                 for plan in plans:
                     self._hold_table(conn, plan.table)
+                    self._require_plain(conn, plan.table)
                     if app_role:  # D-050, D-127: only if the role exists
                         grants.grant_table_for_editing(conn, self.schema, plan.table)
                     row = conn.execute(
@@ -1426,8 +1411,9 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=VectorIngestJob,
         execution_timeout=timedelta(seconds=ingest_timeout_seconds()),
-        schedule_timeout=WAIT_LIMIT,
+        schedule_timeout=LOAD_WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
+        concurrency=loads.per_person(),
     )
     def vector_ingest(payload: VectorIngestJob, ctx: Context) -> dict[str, Any]:
         deps = IngestDeps.from_env(run_task=runner)

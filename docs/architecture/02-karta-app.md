@@ -531,6 +531,10 @@ A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/la
 - **Failures** are counted in a row; after 10 the schedule stops, with an audit entry `schedule_stopped` by "Schedule". Saving it starts it again, and so does a run asked for that works. A new address or header, or saving a stopped schedule, also clears the last failure. `GET /api/schedules/failures` gives the bell the failing layers a person manages.
 - **It belongs to the layer**, not to who set it, and goes on when they leave. Its uploads and jobs have no person, though the files count for the [storage](#storage-per-person-d-196) of who set it; the upload stays with the team of the layer's current file while that team manages the layer, and is for admins only otherwise.
 
+### Loads per person (D-223)
+
+`src/jobs/loads.ts`. `record` refuses a load (`vector_ingest`, `raster_build`) with 409 `too_many_loads` when the person who starts it has `KARTA_USER_UNFINISHED_LOADS` that are queued or running, under a lock per person; so does a retry. `POST /api/uploads` refuses too, before the file is sent. Loads of schedules have no person and don't count. `enqueue` sends whose load it is as metadata: who started it, or for a schedule who set it. It isn't in the payload, so it doesn't stay in the job's row when the person is deleted.
+
 ### Storage per person (D-196)
 
 `src/uploads/limit.ts`. `KARTA_USER_STORAGE_MAX_BYTES` is the most each person may store; admins, by their role in the database at that moment, have no limit. Unset, only the number of open addresses is checked (see late files below).

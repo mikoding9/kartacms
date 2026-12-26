@@ -2325,3 +2325,13 @@ Logs:
 - A basemap's address is logged without its query, which may hold a key.
 
 Reason: comparing domains instead of asking would need a list of who owns which domain, and would still trust neighbours on shared ones.
+
+**Files and the worker. Refines [D-059](#d-059), [D-210](#d-210) and [D-215](#d-215).**
+- **The worker reads nothing into its own memory whose size a file decides.** The list of files in a zip is counted while it is read, up to 100,000 entries and 32 MB, as it is for photos ([D-190](#d-190)). What GDAL prints about a file is held to 16 MB. GDAL's own memory is held by the container's limit.
+- **A layer's name from a file is never a word of its own on a command line** when it starts with a dash. ogr2ogr can't be told where its options end, so such a layer is named inside a query. It loads like any other; refusing it would have been the alternative.
+- **Everyone has a fair share of the worker.** It loads 4 files of one person at once, vector files and rasters each, and the others wait in Hatchet. A person can have 100 unfinished loads; one more is refused before the file is sent. Both numbers are settings, and count for admins too: a script of theirs can fill the queue as well.
+- **Per person, not per team:** a file belongs to who sent it, and a team of ten shouldn't wait for one of them. What a schedule loads counts for who set it.
+- **A load may wait 72 hours, not 24,** as it now waits for the person's own earlier ones. With the defaults even 100 loads that each take the full 2 hours are through before that.
+- **`karta_data` holds plain tables only.** `karta-app` works on them with its own rights, so nothing in them may run code: no views, triggers, rules, policies, checks or inheritance, and no default, index or type with a function of its own. The worker checks a table before it becomes a layer, `karta-app` when it reads the catalog and before each edit, never for a tile. Such a layer isn't served, and the log says why. A registered table is its owner's and isn't asked.
+- **The worker's container has the fewest rights Compose can give it,** and 3 GB of memory unless `KARTA_WORKER_MEMORY` says otherwise: on the recommended 4 GB server that leaves room for the rest. D-210 had no limit. A job that needs more fails, and the worker goes on.
+- **This isn't a wall between the worker and the rest.** The worker still has the login that writes the catalog. A login of its own for loads would be that wall; it isn't decided.

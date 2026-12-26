@@ -53,3 +53,7 @@ services:
       PGPASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
     volumes:
       - ./deploy/sample-data/load.sh:/load.sh:ro
+
+volumes:
+  # Of the worker block: `extends` leaves it out.
+  worker-tmp:
