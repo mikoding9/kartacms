@@ -10,6 +10,7 @@ import { usePublicCatalogue } from "../api/health.ts";
 import { Logo } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { PARNASSUM_GROUND, Parnassum } from "../brand/Parnassum.tsx";
+import { VersionLabel } from "../layout/VersionLabel.tsx";
 
 export function AuthLayout({
   title,
@@ -71,6 +72,7 @@ export function AuthLayout({
               )}
             </div>
           )}
+          <VersionLabel className="mt-6 text-center text-xs text-neutral-500" />
         </div>
       </section>
     </main>

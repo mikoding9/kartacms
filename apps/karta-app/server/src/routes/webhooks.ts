@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { WEBHOOK_EVENTS } from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import type { WebhookService } from "../webhooks/service.js";
 
@@ -133,6 +133,13 @@ const WebhookSchema = named(
     }),
     lastDelivery: z.strictObject({ status: DeliveryStatus, at: Timestamp }).nullable(),
     createdAt: Timestamp,
+    createdBy: Person.nullable().meta({
+      description: "Who set it up; null when that person was deleted since.",
+    }),
+    createdByActiveAdmin: z.boolean().meta({
+      description:
+        "Whether that person is an active admin now. When false, they lost the role, were disabled or were deleted, and the webhook goes on all the same (D-224).",
+    }),
   }),
 );
 

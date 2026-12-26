@@ -50,6 +50,30 @@ describe("AppShell", () => {
     expect(screen.queryByText(ADMIN.email)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["/layers", true],
+    ["/access/users", true],
+    ["/", true],
+    ["/layers/42", false],
+    ["/maps/7", false],
+  ])("shows the version at %s: %s", async (path, shown) => {
+    stubFetch({
+      "GET /api/me": { status: 200, body: { user: ADMIN } },
+      "GET /api/health": { status: 200, body: { status: "ok", version: "1.2.3", email: false } },
+    });
+    renderAt(path, app, { toaster: false });
+    await screen.findByRole("navigation", { name: "Main" });
+    if (shown) {
+      expect(await screen.findByRole("link", { name: "Karta 1.2.3" })).toHaveAttribute(
+        "href",
+        "https://github.com/mikoding9/kartacms/releases/tag/v1.2.3",
+      );
+    } else {
+      await waitFor(() => expect(fetch).toHaveBeenCalled());
+      expect(screen.queryByText("Karta 1.2.3")).not.toBeInTheDocument();
+    }
+  });
+
   it("gives admins the whole sidebar in its order (D-141)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/jobs/j1", app, { toaster: false });

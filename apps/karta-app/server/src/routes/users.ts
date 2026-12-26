@@ -34,6 +34,10 @@ const PatchBody = z.strictObject({
   role: role.optional(),
   teamIds: teamIds.optional(),
   status: z.enum(["active", "disabled"]).optional(),
+  turnOffWebhooks: z.boolean().optional().meta({
+    description:
+      "`true`: also turn off the webhooks this person set up (D-224), together with the change or not at all. Only when they are no active admin after it. Otherwise the webhooks go on.",
+  }),
 });
 
 const MeBody = z.strictObject({ name });
@@ -68,6 +72,10 @@ const DataQuery = z.strictObject({
     description:
       "`true`: only go on with a deletion that has begun. Send it with each repeat, so that a repeat never begins again what an admin has ended.",
   }),
+  turnOffWebhooks: z.literal("true").optional().meta({
+    description:
+      "`true`: also turn off the webhooks this person set up (D-224). Otherwise they go on. Works without `data` too; with it, they are turned off as the account is disabled.",
+  }),
 });
 
 /** Users (D-082), admin only, reads included. */
@@ -90,8 +98,13 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
   });
 
   routes.patch("/users/:id", async (c) => {
-    const body = await parse(PatchBody, c);
-    const { user, changes } = await users.update(c.req.param("id"), body, c.var.user.id);
+    const { turnOffWebhooks, ...body } = await parse(PatchBody, c);
+    const { user, changes } = await users.update(
+      c.req.param("id"),
+      body,
+      c.var.user.id,
+      turnOffWebhooks ? c.var.user : undefined,
+    );
     c.set("audit", { details: { ...changes } });
     return c.json({ user });
   });
@@ -115,11 +128,20 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
       throw new ApiError(400, "invalid_query", z.prettifyError(query.error));
     }
     const { data: withData, fingerprint, othersMaps, continue: goOn } = query.data;
+    const turnOffWebhooks = query.data.turnOffWebhooks === "true";
     if (!withData) {
       if ([fingerprint, othersMaps, goOn].some((value) => value !== undefined)) {
-        throw new ApiError(400, "invalid_query", "The other parameters need `data=true`.");
+        throw new ApiError(
+          400,
+          "invalid_query",
+          "`fingerprint`, `othersMaps` and `continue` need `data=true`.",
+        );
       }
-      await users.remove(c.req.param("id"), c.var.user.id);
+      await users.remove(
+        c.req.param("id"),
+        c.var.user.id,
+        turnOffWebhooks ? c.var.user : undefined,
+      );
       const deleted: DeletedJson = { layers: 0, maps: 0, files: 0, fileBytes: 0 };
       return c.json({ status: "deleted", deleted });
     }
@@ -130,7 +152,7 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
     c.set("audit", false);
     const result = await data().remove(
       c.req.param("id"),
-      { fingerprint, othersMaps: othersMaps === "true", goOn: goOn === "true" },
+      { fingerprint, othersMaps: othersMaps === "true", goOn: goOn === "true", turnOffWebhooks },
       c.var.user,
     );
     return c.json(result, result.status === "deleted" ? 200 : 202);
@@ -486,6 +508,11 @@ const lastAdmin: ErrorDoc = {
   code: "last_admin",
   when: "The change would leave no active admin.",
 };
+const stillAdmin: ErrorDoc = {
+  status: 409,
+  code: "still_admin",
+  when: "`turnOffWebhooks` for someone who is still an active admin after the change. Nothing was changed.",
+};
 const teamErrors: ErrorDoc[] = [
   { status: 422, code: "team_not_found", when: "An id in `teamIds` names no team." },
   {
@@ -671,7 +698,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "Change a user",
     description:
-      "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.",
+      "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status. The webhooks they set up go on, unless `turnOffWebhooks` is sent (D-224).",
     auth: "admin",
     stability: "stable",
     params: { id: "The user's id." },
@@ -679,7 +706,7 @@ export const userDocs: RouteDoc[] = [
     responses: {
       200: { description: "The user.", schema: z.strictObject({ user: UserSchema }) },
     },
-    errors: [...teamErrors, userNotFound, cannotChangeSelf, lastAdmin],
+    errors: [...teamErrors, userNotFound, cannotChangeSelf, lastAdmin, stillAdmin],
   },
   {
     method: "post",
@@ -710,7 +737,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "Delete a user",
     description:
-      "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers.\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.",
+      "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers. The webhooks they set up go on, unless `turnOffWebhooks=true` is sent (D-224).\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.",
     auth: "admin",
     stability: "stable",
     params: { id: "The user's id." },

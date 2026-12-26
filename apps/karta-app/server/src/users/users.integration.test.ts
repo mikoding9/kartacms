@@ -76,6 +76,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
     });
     users = createUserService(db, {
       publicAppUrl: APP,
+      audit: createAuditService(db),
       hashPassword: async (password) => {
         hashes += 1;
         return (await auth.$context).password.hash(password);
@@ -704,6 +705,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       const teams = createTeamService(db);
       const users = createUserService(db, {
         publicAppUrl: APP,
+        audit: createAuditService(db),
         hashPassword: async (password) => password,
       });
       const crews = [await addTeam(testDb, "Race A"), await addTeam(testDb, "Race B")];
@@ -1139,6 +1141,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
     beforeAll(() => {
       mailing = createUserService(db, {
         publicAppUrl: APP,
+        audit: createAuditService(db),
         hashPassword: async (password) => (await auth.$context).password.hash(password),
         mailer,
       });

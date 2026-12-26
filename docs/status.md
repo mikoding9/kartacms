@@ -289,6 +289,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - One click loads a file that comes with the image and makes a finished map of it: a legend, a number, a chart, a filter, popups and what to try.
 - One click removes the map, the layers and the file. What another map uses stays, and the dialog says so before.
 
+**Milestone 46, under way: the size of the visitor's page**
+- `pnpm size` measures what a browser downloads to show a map, after gzip: the first load and what comes on demand.
+- CI warns, and does not fail, when the first load is more than 5% over the committed baseline. Fonts, images, tiles and the map's style are not counted.
+
 **Milestone 46, under way: the API before 1.0** (D-220)
 - The last breaking changes to names, answers and error codes, in one table in the changelog.
 - A layer's place in the database is shown only to those who manage it, and people's names only to those who see them elsewhere.

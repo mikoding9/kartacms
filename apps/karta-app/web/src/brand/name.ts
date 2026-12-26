@@ -8,3 +8,5 @@
  */
 export const APP_NAME = "Karta";
 export const PRODUCT_NAME = "kartaCMS";
+/** A release's notes are at this address, then `/v` and its number. */
+export const RELEASES = "https://github.com/mikoding9/kartacms/releases/tag";

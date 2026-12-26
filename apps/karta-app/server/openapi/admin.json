@@ -38577,7 +38577,7 @@
           "Users"
         ],
         "summary": "Change a user",
-        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status. The webhooks they set up go on, unless `turnOffWebhooks` is sent (D-224).\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -38626,6 +38626,10 @@
                       "active",
                       "disabled"
                     ]
+                  },
+                  "turnOffWebhooks": {
+                    "description": "`true`: also turn off the webhooks this person set up (D-224), together with the change or not at all. Only when they are no active admin after it. Otherwise the webhooks go on.",
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -38693,7 +38697,7 @@
             }
           },
           "409": {
-            "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active admin.",
+            "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active admin.\n\n`still_admin`: `turnOffWebhooks` for someone who is still an active admin after the change. Nothing was changed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -38745,7 +38749,7 @@
           "Users"
         ],
         "summary": "Delete a user",
-        "description": "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers.\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers. The webhooks they set up go on, unless `turnOffWebhooks=true` is sent (D-224).\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -38793,6 +38797,16 @@
             "in": "query",
             "required": false,
             "description": "`true`: only go on with a deletion that has begun. Send it with each repeat, so that a repeat never begins again what an admin has ended.",
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          },
+          {
+            "name": "turnOffWebhooks",
+            "in": "query",
+            "required": false,
+            "description": "`true`: also turn off the webhooks this person set up (D-224). Otherwise they go on. Works without `data` too; with it, they are turned off as the account is disabled.",
             "schema": {
               "type": "string",
               "const": "true"
@@ -48426,6 +48440,21 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who set it up; null when that person was deleted since."
+          },
+          "createdByActiveAdmin": {
+            "type": "boolean",
+            "description": "Whether that person is an active admin now. When false, they lost the role, were disabled or were deleted, and the webhook goes on all the same (D-224)."
           }
         },
         "required": [
@@ -48439,7 +48468,9 @@
           "stoppedAt",
           "failingSince",
           "lastDelivery",
-          "createdAt"
+          "createdAt",
+          "createdBy",
+          "createdByActiveAdmin"
         ],
         "description": "An address that is told what changed (D-177). The secret is never in it."
       },

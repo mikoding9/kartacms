@@ -104,6 +104,12 @@ describe("LoginPage", () => {
 describe("LoginPage, forgot password (D-120)", () => {
   const health = (email: boolean) => ({ body: { status: "ok", version: "0.1.0", email } });
 
+  it("says which version runs", async () => {
+    stubFetch({ "GET /api/me": { status: 401, body: {} }, "GET /api/health": health(false) });
+    renderAt("/login", app);
+    expect(await screen.findByText("Karta 0.1.0")).toBeVisible();
+  });
+
   it("has no forgot-password link when email is off", async () => {
     stubFetch({ "GET /api/me": { status: 401, body: {} }, "GET /api/health": health(false) });
     renderAt("/login", app);

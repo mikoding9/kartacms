@@ -297,6 +297,7 @@ export function accessChanges(details: unknown): { label: string; text: string }
     { label: "Members", text: namesIn(details.members).join(", ") },
     { label: "Schedule set by", text: namesIn([details.setBy]).join(", ") },
     { label: "Deleted with", text: namesIn([details.withUser]).join(", ") },
+    { label: "Set up by", text: namesIn([details.setUpBy]).join(", ") },
     { label: "Changed", text: wordsIn(details.changed).join(", ") },
     {
       label: "File",

@@ -76,6 +76,8 @@ function viewerPreload(): Plugin {
 export default defineConfig({
   plugins: [viewerRoutes(), appName(), viewerPreload(), react(), tailwindcss()],
   build: {
+    // What each page loads, for the page-size check (scripts/page-size.mjs).
+    manifest: true,
     // Two pages: the admin panel and the shared map viewer (D-073). React and
     // MapLibre (with PMTiles) go into named chunks that both pages share.
     rolldownOptions: {

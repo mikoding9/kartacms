@@ -39,6 +39,7 @@ import type { LayerRegistry } from "../registry/layers.js";
 import { UUID } from "../teams/members.js";
 import type { TeamService } from "../teams/service.js";
 import type { UploadService } from "../uploads/service.js";
+import { turnOffWebhooksOf } from "../webhooks/turn-off.js";
 import {
   type Approval,
   approvalKey,
@@ -88,6 +89,8 @@ export interface PersonDeletionInput {
   othersMaps: boolean;
   /** Only go on with a deletion that has begun, never begin one. */
   goOn: boolean;
+  /** Also turn off the webhooks they set up, as the account is disabled (D-224). */
+  turnOffWebhooks?: boolean | undefined;
 }
 
 export type DeletingAdmin = Pick<CurrentUser, "id" | "email" | "isAdmin" | "key">;
@@ -292,6 +295,7 @@ export function createPersonDataService(db: Db, options: PersonDataOptions): Per
           .set({ status: "disabled", updatedAt: new Date() })
           .where(eq(schema.users.id, id));
       }
+      if (input.turnOffWebhooks) await turnOffWebhooksOf(tx, audit, target, admin, "DELETE");
       await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
       const keys = await tx
         .delete(schema.apiKeys)

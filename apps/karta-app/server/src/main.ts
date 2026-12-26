@@ -349,6 +349,7 @@ async function main(): Promise<void> {
         hashPassword: async (password) => (await auth.$context).password.hash(password),
         mailer,
         userStorageMaxBytes,
+        audit,
       }),
       // Deleting a person with their data (D-197), through the services above.
       personData: createPersonDataService(db, { registry, maps, uploads, teams, jobs, audit, log }),
