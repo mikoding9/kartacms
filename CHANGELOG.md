@@ -78,6 +78,7 @@ Error codes and statuses:
 
 ### Fixed
 
+- **A view whose key repeats is refused when you register it** (`422 key_not_unique`), with the number of rows. It was registered, and popups and selections showed the wrong feature. A refresh warns when the key repeats by then, and goes on. When counting takes more than 3 seconds, the view is registered and Karta says that it wasn't checked. `POST /api/layers` and `POST /api/layers/{id}/refresh` answer with a new field, `keyCheck`. Your tables are only read.
 - **Files › Exports says why a finished export has no Download:** the layer is deleted or closed to you, you may no longer export it, your access changed after it was made, or who asked for it is gone. An export has the reason in a new field, `downloadBlocked`. It doesn't tell a deleted layer from one you can't read any more.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.

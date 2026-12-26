@@ -4169,7 +4169,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new layer.",
+            "description": "The new layer. `keyCheck` says whether the `primaryKey` of a view was found unique.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4177,10 +4177,26 @@
                   "properties": {
                     "layer": {
                       "$ref": "#/components/schemas/Layer"
+                    },
+                    "keyCheck": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unique",
+                            "not_checked"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "For a view, materialized view or foreign table: `unique` when no value of `primaryKey` repeats, `not_checked` when counting took too long, so that it may still repeat. Null for a table, whose primary key says so."
                     }
                   },
                   "required": [
-                    "layer"
+                    "layer",
+                    "keyCheck"
                   ]
                 }
               }
@@ -4237,7 +4253,7 @@
             }
           },
           "422": {
-            "description": "`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
+            "description": "`key_not_unique`: The `primaryKey` named for a view, materialized view or foreign table repeats a value or is empty in a row; `message` says in how many.\n\n`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13302,11 +13318,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "keyCheck": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unique",
+                            "repeats",
+                            "not_checked"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "For a layer read from a view, materialized view or foreign table: whether its key still tells the rows apart. `repeats` is a warning: popups and selections can show the wrong feature until the view is corrected. `not_checked`: counting took too long. Null for other layers."
                     }
                   },
                   "required": [
                     "layer",
-                    "columns"
+                    "columns",
+                    "keyCheck"
                   ]
                 }
               }

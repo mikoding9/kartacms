@@ -66,6 +66,7 @@ function make(
       registry: {
         listSources: unused,
         registerTable: unused,
+        registerTableChecked: unused,
         list: unused,
         get: unused,
         update: unused,

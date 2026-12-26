@@ -430,6 +430,20 @@ describe("LayerDetailPage", () => {
     expect(screen.getByText(/changed outside Karta/)).toBeInTheDocument();
   });
 
+  it("warns after a refresh that the key of a view repeats", async () => {
+    renderDetail({
+      [`POST ${PATH}/refresh`]: {
+        body: { layer: { ...layer, revision: 4, primaryKey: "zone_id" }, keyCheck: "repeats" },
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/now at revision 4/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/The key column “zone_id” no longer has a different value in every row/),
+    ).toBeInTheDocument();
+  });
+
   it("says which columns a refresh found (D-132)", async () => {
     const columns = {
       added: ["girth"],

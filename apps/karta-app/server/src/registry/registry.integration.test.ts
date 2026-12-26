@@ -403,7 +403,11 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     expect(created.status).toBe(201);
     expectDocumented("registerLayer", 201, created.body);
     const id = (created.body as { layer: { id: string } }).layer.id;
-    expect(created.body).toEqual((await api(`/layers/${id}`)).body);
+    // A table: its primary key says that the key is unique, so nothing was checked.
+    expect(created.body).toEqual({
+      ...((await api(`/layers/${id}`)).body as object),
+      keyCheck: null,
+    });
 
     const list = await api("/layers");
     expectDocumented("listLayers", 200, list.body);
@@ -427,8 +431,12 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     );
     const refreshed = await api(`/layers/${id}/refresh`, "POST");
     expectDocumented("refreshLayer", 200, refreshed.body);
-    const { columns, ...refreshedLayer } = refreshed.body as { columns: unknown };
+    const { columns, keyCheck, ...refreshedLayer } = refreshed.body as {
+      columns: unknown;
+      keyCheck: unknown;
+    };
     expect(refreshedLayer).toEqual((await api(`/layers/${id}`)).body);
+    expect(keyCheck).toBeNull();
     expect(columns).toMatchObject({ added: [], removed: [] });
 
     const emptied = await api(`/layers/${id}/cache`, "DELETE");

@@ -22,9 +22,11 @@ import {
   TextField,
   ToggleGroup,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { UploadPanel } from "../uploads/UploadPanel.tsx";
 import { AddEmptyLayer } from "./AddEmptyLayer.tsx";
 import { AddRemoteLayer } from "./AddRemoteLayer.tsx";
+import { KEY_NOT_CHECKED, type KeyCheck } from "./messages.ts";
 import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
 
 const GRANT_SQL =
@@ -463,7 +465,11 @@ function RegisterDialog({ table, onClose }: { table: SourceTable; onClose: () =>
     setBusy(true);
     setError(null);
     try {
-      const { layer } = await api<{ layer: Layer }>("/api/layers", { method: "POST", body });
+      const { layer, keyCheck } = await api<{ layer: Layer; keyCheck: KeyCheck | null }>(
+        "/api/layers",
+        { method: "POST", body },
+      );
+      if (keyCheck === "not_checked") toast.warning(KEY_NOT_CHECKED(layer.primaryKey ?? ""));
       await mutate(`/api/layers/${layer.id}`, { layer }, { revalidate: false });
       await mutate(
         "/api/layers",
@@ -481,7 +487,7 @@ function RegisterDialog({ table, onClose }: { table: SourceTable; onClose: () =>
       if (apiError.code === "geometry_column_required") {
         setAskGeometry(true);
         setFieldErrors({ geometry: apiError.message });
-      } else if (apiError.code === "primary_key_required") {
+      } else if (apiError.code === "primary_key_required" || apiError.code === "key_not_unique") {
         setAskKey(true);
         setFieldErrors({ key: apiError.message });
       } else if (apiError.code === "invalid_title") {

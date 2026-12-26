@@ -31,6 +31,7 @@ import {
   popupTitleProblem,
   readersFields,
 } from "../registry/fields.js";
+import { KEY_CHECKS } from "../registry/key-check.js";
 import type { Editing, Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
@@ -503,8 +504,8 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const layer = await registry.registerTable(body.data);
-    return c.json({ layer: await presentChanged(present, layer, c.var.user) }, 201);
+    const { layer, keyCheck } = await registry.registerTableChecked(body.data);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user), keyCheck }, 201);
   });
 
   routes.get("/layers/:id", async (c) => {
@@ -677,8 +678,12 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const { layer, columns } = await registry.refresh(c.req.param("id"), c.var.user, body.data);
-    return c.json({ layer: await presentChanged(present, layer, c.var.user), columns });
+    const { layer, columns, keyCheck } = await registry.refresh(
+      c.req.param("id"),
+      c.var.user,
+      body.data,
+    );
+    return c.json({ layer: await presentChanged(present, layer, c.var.user), columns, keyCheck });
   });
 
   // The tile cache (D-075, D-076).
@@ -1130,8 +1135,25 @@ export const layerDocs: RouteDoc[] = [
         primaryKey: "zone_id",
       },
     },
-    responses: { 201: { description: "The new layer.", schema: LayerBody } },
+    responses: {
+      201: {
+        description:
+          "The new layer. `keyCheck` says whether the `primaryKey` of a view was found unique.",
+        schema: z.strictObject({
+          layer: LayerSchema,
+          keyCheck: z.enum(["unique", "not_checked"]).nullable().meta({
+            description:
+              "For a view, materialized view or foreign table: `unique` when no value of `primaryKey` repeats, `not_checked` when counting took too long, so that it may still repeat. Null for a table, whose primary key says so.",
+          }),
+        }),
+      },
+    },
     errors: [
+      {
+        status: 422,
+        code: "key_not_unique",
+        when: "The `primaryKey` named for a view, materialized view or foreign table repeats a value or is empty in a row; `message` says in how many.",
+      },
       {
         status: 400,
         code: "geometry_column_required",
@@ -1404,7 +1426,14 @@ export const layerDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The layer, with its new revision, and what changed in its columns.",
-        schema: z.strictObject({ layer: LayerSchema, columns: RefreshedColumnsSchema }),
+        schema: z.strictObject({
+          layer: LayerSchema,
+          columns: RefreshedColumnsSchema,
+          keyCheck: z.enum(KEY_CHECKS).nullable().meta({
+            description:
+              "For a layer read from a view, materialized view or foreign table: whether its key still tells the rows apart. `repeats` is a warning: popups and selections can show the wrong feature until the view is corrected. `not_checked`: counting took too long. Null for other layers.",
+          }),
+        }),
       },
     },
     errors: [

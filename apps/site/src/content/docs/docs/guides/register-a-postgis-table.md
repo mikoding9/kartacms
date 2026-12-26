@@ -8,7 +8,7 @@ Show a table that is already in your PostGIS database, without copying it. Karta
 ## What the table needs
 
 - **A geometry column with a coordinate system.** The column's type must name its SRID, for example `geometry(Point, 4326)`.
-- **A primary key of one column.** Views have no primary key, so you name a column with unique values. Karta does not check that they are unique, and wrong ones give wrong features.
+- **A primary key of one column.** Views have no primary key, so you name a column with unique values. Karta counts them when you register and at each refresh. It refuses a column whose values repeat, and warns you when they repeat later. On a large view the count can take too long: Karta then registers the view and tells you that it did not check. Values that repeat show the wrong feature in popups and selections.
 - **To be in the database that Karta uses.** Karta connects to one database. Tables, partitioned tables, views, materialized views and foreign tables all work.
 
 ## 1. Give Karta read access

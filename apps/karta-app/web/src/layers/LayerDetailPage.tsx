@@ -89,7 +89,7 @@ import {
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
 import { UploadDeleteError } from "../uploads/uploadInUse.tsx";
-import { inUseText, layerMessage, layerRefusal } from "./messages.ts";
+import { inUseText, KEY_REPEATS, type KeyCheck, layerMessage, layerRefusal } from "./messages.ts";
 import {
   Card,
   cx,
@@ -388,9 +388,15 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
   );
 }
 
+/** A view's key that repeats shows the wrong feature: said after each refresh, which went on. */
+function warnOfKey({ layer, keyCheck }: RefreshAnswer) {
+  if (keyCheck === "repeats") toast.warning(KEY_REPEATS(layer.primaryKey ?? ""));
+}
+
 interface RefreshAnswer {
   layer: Layer;
   columns: RefreshedColumns | null;
+  keyCheck: KeyCheck | null;
 }
 
 function LayerHeader({
@@ -469,6 +475,7 @@ function LayerHeader({
           ? `Refreshed. The layer is now at revision ${result.layer.revision}; cached tiles are drawn again when they are next requested.`
           : `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`;
       toast.success(changed ? `${revisionText} ${changed}` : revisionText);
+      warnOfKey(result);
       // A cached layer's old tiles are purged: let the Publishing tab's cache section catch up.
       if (result.layer.mode === "cached") void mutate(`/api/layers/${layer.id}/cache`);
       if (result.columns?.removedPermissions.length) {
@@ -490,6 +497,7 @@ function LayerHeader({
       const refreshed = await postRefresh(allowDroppedColumns);
       await storeLayer(refreshed.layer);
       const changed = columnsSummary(refreshed.columns);
+      warnOfKey(refreshed);
       const builds = await api<LayerBuilds>(buildsKey(layer.id));
       const current = builds.builds.find((build) => build.id === builds.currentBuildId);
       const result = await api<{ job: Job }>(`/api/layers/${layer.id}/publish`, {
