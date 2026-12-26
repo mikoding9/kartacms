@@ -15,8 +15,21 @@
 	# (never published), so `caddy reload` works through `docker compose exec`.
 }
 
+# Browsers go on using HTTPS for this host alone (HSTS, D-223): no includeSubDomains and no
+# preload, because the other names of the domain are not Karta's to decide on. Never over
+# plain HTTP, nor for this machine, where it would hold for every port of localhost.
+# KARTA_HSTS_SECONDS=0 turns it off, also in browsers that have it.
+(hsts) {
+	@hsts {
+		protocol https
+		not host localhost *.localhost
+	}
+	header @hsts Strict-Transport-Security "max-age={$KARTA_HSTS_SECONDS:31536000}"
+}
+
 # karta-app: /api, /ogc, /pub and the admin SPA.
 {$KARTA_PUBLIC_APP_URL} {
+	import hsts
 	# Compress text and tiles only. Caddy suffixes the ETag with the encoding
 	# ("...-gzip") and strips the suffix from If-None-Match on the way back, so
 	# the byte-hash tile ETags (D-042) still revalidate to 304.

@@ -159,13 +159,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: node --test scripts/cla/cla.test.mjs
+      - run: node --test scripts/cla/cla.test.mjs scripts/fill-secrets.test.mjs
       - run: pnpm typecheck
       # The same PostgreSQL image and init script as the Compose setup.
       - name: Start PostgreSQL + PostGIS
         run: |
           image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
-          docker run -d --name pg -p 127.0.0.1:5432:5432 \
+          docker run -d --init --name pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
@@ -264,7 +264,7 @@ jobs:
       - name: Start PostgreSQL + PostGIS
         run: |
           image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
-          docker run -d --name pg -p 127.0.0.1:5432:5432 \
+          docker run -d --init --name pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
@@ -436,7 +436,7 @@ jobs:
           super="$(openssl rand -hex 24)"
           echo "::add-mask::$super"
           image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
-          docker run -d --name split-postgres --network karta-split-db -p 0.0.0.0:5432:5432 \
+          docker run -d --init --name split-postgres --network karta-split-db -p 0.0.0.0:5432:5432 \
             -e POSTGRES_PASSWORD="$super" "$image"
           for _ in $(seq 1 60); do docker exec split-postgres pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
           sleep 3

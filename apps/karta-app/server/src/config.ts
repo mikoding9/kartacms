@@ -311,9 +311,57 @@ const needsHatchet = (role: ServerRoles) => role.api || role.background;
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
-/** Only this machine may be spoken to without TLS: secrets and tokens travel there. */
+/**
+ * This machine, as URL.hostname has it. Only it may be spoken to without TLS (secrets and
+ * tokens travel there), or run with the secrets of .env.example.
+ */
 const isLocalhost = (host: string) =>
-  host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+  host === "localhost" ||
+  host.endsWith(".localhost") ||
+  /^127(\.\d{1,3}){3}$/.test(host) ||
+  host === "[::1]";
+
+const isExample = (value: string) => /^\s*change-me/i.test(value);
+
+/** Which password of `.env` Compose puts in each address of the bundled database. */
+const DATABASE_PASSWORDS: Record<string, string> = {
+  KARTA_DATABASE_URL: "KARTA_APP_DB_PASSWORD",
+  KARTA_LISTEN_DATABASE_URL: "KARTA_APP_DB_PASSWORD",
+  KARTA_MIGRATION_DATABASE_URL: "KARTA_OWNER_DB_PASSWORD",
+  KARTA_WORKER_DATABASE_URL: "KARTA_WORKER_DB_PASSWORD",
+};
+
+/** Whether the password in a database's address is one of the examples. */
+function hasExamplePassword(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  let password = url.password;
+  try {
+    password = decodeURIComponent(password);
+  } catch {
+    // Not encoded properly: taken as it is.
+  }
+  return isExample(password) || isExample(url.searchParams.get("password") ?? "");
+}
+
+/**
+ * Refuses the secrets of .env.example, which anyone can read, unless Karta is only for this
+ * machine (D-223). It names the settings, never a value.
+ */
+function refuseExampleSecrets(env: Record<string, string | undefined>, publicAppUrl: string): void {
+  if (isLocalhost(new URL(publicAppUrl).hostname)) return;
+  const found = Object.entries(env).flatMap(([name, value]) => {
+    if (!value || !/^(KARTA|HATCHET)_/.test(name)) return [];
+    if (isExample(value)) return [name];
+    if (!hasExamplePassword(value)) return [];
+    const from = DATABASE_PASSWORDS[name];
+    return [from ? `${name} (its password; with the bundled PostgreSQL, ${from})` : name];
+  });
+  if (found.length === 0) return;
+  throw new Error(
+    `karta-app does not start: these settings still have the value from .env.example, which anyone can read:\n${found.map((name) => `✖ ${name}`).join("\n")}\nThat is allowed only while KARTA_PUBLIC_APP_URL is an address of this machine, such as http://localhost. On a new installation, scripts/fill-secrets.sh sets them all. With data already: docs/operations.md, "Replace a secret" (D-223).`,
+  );
+}
 
 /** An address of the sign-in provider (D-194). */
 const ssoAddress = z
@@ -832,6 +880,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   }
   const e = parsed.data;
+  refuseExampleSecrets(env, e.KARTA_PUBLIC_APP_URL);
   return {
     serverRole: e.KARTA_SERVER_ROLE,
     host: e.KARTA_HOST,

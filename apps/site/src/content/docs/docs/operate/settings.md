@@ -15,6 +15,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage |
 | `KARTA_STORAGE_CORS_ORIGINS` | Which sites may read the storage from a browser. It must include the address of Karta |
 | `KARTA_ACME_EMAIL` | Where Let's Encrypt writes to about certificates. Optional |
+| `KARTA_HSTS_SECONDS` | How long browsers use only HTTPS for these addresses after a visit (HSTS). A year by default. `0` turns it off. Only for the included Caddy, and only with `https://` |
 
 ## Secrets
 
@@ -72,7 +73,8 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 
 | Setting | What it is |
 |---|---|
-| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite |
+| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
+| `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files

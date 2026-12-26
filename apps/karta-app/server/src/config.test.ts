@@ -95,6 +95,67 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, KARTA_AUTH_SECRET: "short" })).toThrow(/KARTA_AUTH_SECRET/);
   });
 
+  describe("the values of .env.example (D-223)", () => {
+    const examples = {
+      KARTA_AUTH_SECRET: "change-me-to-a-random-secret-of-32-chars-or-more",
+      KARTA_TILE_TOKEN_SECRET: "change-me-to-another-random-secret-of-32-chars",
+      KARTA_ADMIN_EMAIL: "admin@example.com",
+      KARTA_ADMIN_PASSWORD: "change-me-admin-password",
+      KARTA_STORAGE_SECRET_KEY: "change-me-storage-app",
+      KARTA_DATABASE_URL: "postgresql://karta_app:change-me-app@postgres:5432/karta",
+      KARTA_MIGRATION_DATABASE_URL: "postgresql://karta_owner:change-me-owner@postgres:5432/karta",
+    };
+    const at = (url: string, env: Record<string, string> = examples) =>
+      loadConfig({ ...base, ...env, KARTA_PUBLIC_APP_URL: url });
+
+    it.each([
+      "http://localhost:5173",
+      "http://app.localhost",
+      "http://127.0.0.1:3000",
+      "http://127.8.0.1",
+      "http://[::1]:3000",
+      "https://LOCALHOST",
+    ])("are fine at %s", (url) => {
+      expect(() => at(url)).not.toThrow();
+    });
+
+    it.each([
+      "https://maps.example.org",
+      "http://192.168.1.20:3000",
+      "http://0.0.0.0:3000",
+      "http://localhost.example.org",
+      "http://127.0.0.1.example.org",
+      "http://localhost@maps.example.org",
+      "http://host.docker.internal:8787",
+    ])("stop the start at %s, by name and never by value", (url) => {
+      let message = "";
+      try {
+        at(url);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      for (const name of Object.keys(examples)) {
+        if (name === "KARTA_ADMIN_EMAIL") expect(message).not.toContain(name);
+        else expect(message).toContain(name);
+      }
+      expect(message).toContain("KARTA_APP_DB_PASSWORD");
+      expect(message).not.toMatch(/change-me/i);
+    });
+
+    it("finds one alone, also with capitals, encoded, or as a previous secret", () => {
+      const url = "https://maps.example.org";
+      expect(() => at(url, {})).not.toThrow();
+      for (const [name, value] of [
+        ["KARTA_AUTH_SECRET", "Change-Me-to-a-random-secret-of-32-chars-or-more"],
+        ["KARTA_TILE_TOKEN_PREVIOUS_SECRET", examples.KARTA_TILE_TOKEN_SECRET],
+        ["KARTA_LISTEN_DATABASE_URL", "postgres://a:change%2Dme-app@db.example.org/karta"],
+        ["KARTA_LISTEN_DATABASE_URL", "postgres://db.example.org/karta?password=change-me-app"],
+      ] as const) {
+        expect(() => at(url, { [name]: value })).toThrow(name);
+      }
+    });
+  });
+
   it("takes a metrics token of 16 characters or more, and never quotes a refused one (D-183)", () => {
     expect(loadConfig(base).metricsToken).toBeUndefined();
     expect(loadConfig({ ...base, KARTA_METRICS_TOKEN: "" }).metricsToken).toBeUndefined();

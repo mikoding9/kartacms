@@ -34,6 +34,7 @@ import { createExportService } from "./exports/service.js";
 import { createGeocoder } from "./geocode/geocoder.js";
 import { JobEventHub } from "./jobs/events.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
+import { watchHatchetToken } from "./jobs/hatchet-token.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
@@ -180,6 +181,7 @@ async function main(): Promise<void> {
 
   // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
   const queue = config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue;
+  const hatchetToken = watchHatchetToken(config.hatchet?.token, log);
   const jobs = createJobService(db, queue, {
     log,
     maxUnfinishedLoads: config.userUnfinishedLoads,
@@ -306,6 +308,7 @@ async function main(): Promise<void> {
     metrics,
     clientAddress: clientAddress(config.trustProxy),
     storageHealth: storageWatch.current,
+    hatchetToken: hatchetToken.current,
     api: {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
@@ -570,6 +573,7 @@ async function main(): Promise<void> {
           return jobEvents.stop();
         },
         "storage check": async () => storageWatch.stop(),
+        "Hatchet token check": async () => hatchetToken.stop(),
         catalog: () => catalog.stop(),
         maintenance: () => maintenance?.stop(),
         "clean-up": () => cleanup?.stop(),

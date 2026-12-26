@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
 import type { ServerRoles } from "./config.js";
 import { errorJson, noSuchRoute } from "./errors.js";
+import type { HatchetTokenNotice } from "./jobs/hatchet-token.js";
 import type { Metrics } from "./metrics/metrics.js";
 import { rememberAsker } from "./net/asker.js";
 import { type ClientAddress, connectionAddress } from "./net/client-address.js";
@@ -31,6 +32,8 @@ export interface AppOptions {
   clientAddress?: ClientAddress | undefined;
   /** What the storage key may do (D-221), for the health routes of every role. */
   storageHealth?: (() => StorageHealth) | undefined;
+  /** That Hatchet's token ends (D-223), for `GET /api/health`. */
+  hatchetToken?: (() => HatchetTokenNotice | null) | undefined;
   /** `GET /api/metrics` (D-183), in every role; without it nothing is counted. */
   metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
@@ -101,16 +104,21 @@ export function createApp(options: AppOptions): Hono {
     app.get("/api/metrics", options.metrics.handler);
   }
   const { api: servesApi, tiles: servesTiles, background } = options.serverRole;
-  const { storageHealth } = options;
+  const { storageHealth, hatchetToken } = options;
   if (background && !servesApi) {
     app.get("/api/health", (c) =>
-      c.json({ status: "ok", version: VERSION, storage: storageHealth?.() }),
+      c.json({
+        status: "ok",
+        version: VERSION,
+        storage: storageHealth?.(),
+        hatchetToken: hatchetToken?.() ?? null,
+      }),
     );
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: route groups differ only in their Env type.
   const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
-    ["/api", apiRoutes({ ...options.api, storageHealth }), servesApi],
+    ["/api", apiRoutes({ ...options.api, storageHealth, hatchetToken }), servesApi],
     ["/ogc", ogcRoutes(options.ogc), servesTiles],
     ["/pub", pubRoutes({ ...options.pub, storageHealth }), servesTiles],
   ];

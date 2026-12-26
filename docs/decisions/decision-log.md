@@ -2353,3 +2353,20 @@ Reason: comparing domains instead of asking would need a list of who owns which 
 - **Not enforced:** RustFS answers `accountinfo` to every key, about that key alone. Cloudflare R2 limits a token to a bucket, not to a prefix or an action.
 
 Reason: both sides held the storage server's root key, so a hole in either gave away every file, of every bucket, and the server's users. The worker reads files that strangers made with large C libraries, so it is the side to expect one in.
+
+## Decisions from the security review before 1.0 (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What Karta's own security review before 1.0 changed.**
+
+**Running it.**
+- **PostgreSQL's container starts with a small init process** (`init: true`), not with PostgreSQL. The first process of a container inherits every program that lost its parent. PostgreSQL takes one that ends with an error for a crash of its own, closes all connections and recovers. The other services only keep a finished entry in the process list, so they stay as they are. Tried with `imresamu/postgis` and `postgis/postgis`: `docker stop` still is a fast shutdown, without recovery at the next start.
+- **karta-app and karta-worker don't start with the secrets of `.env.example`** unless the public app URL is an address of this machine. A warning would be read by few, and with these values anyone can sign what Karta trusts. Every setting that begins with `change-me` counts, and so does such a password in a database's address. The message names settings, never values. The worker gets `KARTA_PUBLIC_APP_URL` for this alone; without it, it goes by the public storage URL.
+- **`scripts/fill-secrets.sh` fills in random values, before the first start only.** It is a script of its own, because the operator edits `.env` in between and a start must not depend on it. PostgreSQL, storage and Hatchet keep their passwords, so with data a new one in `.env` alone would lock Karta out. Signs of data are a Hatchet token in `.env` and a data volume of the Compose project; when Docker doesn't answer, the script changes nothing either. What belongs to a database or storage elsewhere it names and leaves.
+- **The passwords that only Compose sees** (PostgreSQL's superuser, Hatchet's dashboard, the storage's root key) are checked by `create-token.sh`, which every installation with the bundled Hatchet runs before Karta can start. It refuses at the first set-up and only warns later, so that it never stops a restore.
+- **Hatchet's token lasts 5 years, and Karta says when it ends.** Hatchet's default is 90 days, without a word before or after, and then no job starts. Hatchet sets no upper limit. One without an end can't be made with its command, and would be forgotten. Karta reads the date from the token and doesn't check its signature: it only warns, and Hatchet decides. From 30 days before, the admins' dashboard, the log and `/api/health` say it. Karta doesn't renew the token itself, because that needs the rights of Hatchet's admin.
+- **What to do after a leak is written down and was tried,** secret by secret, in `docs/operations.md`. Two steps would be missed otherwise: open database connections outlive a new password, and Hatchet takes a revoked token until it restarts.
+- **Nobody signs up in the bundled Hatchet by themselves.** Its default is open to whoever reaches the port. `HATCHET_ALLOW_SIGNUP` opens it to add a person.
+- **The bundled Caddy sends HSTS,** for a year, on `https://` addresses only and never for `localhost`. No `includeSubDomains` and no `preload`: the other names of the domain aren't Karta's to decide on, and a preload can hardly be taken back. `KARTA_HSTS_SECONDS=0` turns it off. karta-app doesn't send it itself, because only the proxy knows about HTTPS.
+
+Reason: a check at the start reaches every operator, and a page of instructions only those who look for it. Where Karta can't know, it changes nothing and says so.

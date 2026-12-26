@@ -17,6 +17,8 @@ services:
       KARTA_CADDY_STORAGE_UPSTREAM: ${KARTA_CADDY_STORAGE_UPSTREAM:-rustfs:9000}
       # The storage site serves this bucket and nothing else of RustFS.
       KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET:?set KARTA_STORAGE_BUCKET}
+      # How long browsers use HTTPS alone (HSTS, D-223), in seconds; 0 turns it off.
+      KARTA_HSTS_SECONDS: ${KARTA_HSTS_SECONDS:-31536000}
     volumes:
       - ./deploy/caddy:/etc/caddy:ro
       - caddy-data:/data

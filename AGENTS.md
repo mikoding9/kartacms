@@ -42,6 +42,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
   - `python3 -I scripts/build-sample-data.py`: build the sample data again (D-219); see `apps/karta-app/server/sample/README.md`.
   - `scripts/smoke/two-instances.sh`: check two instances on one throwaway PostgreSQL server (D-209); run it after changing `deploy/postgres/setup.sql`, `scripts/db-setup.sh` or grants.
   - `scripts/smoke/storage-keys.sh`: check what each storage key may and may not do on a throwaway RustFS and Caddy (D-221); run it after changing `deploy/storage/`, `deploy/rustfs/init.sh`, `deploy/caddy/storage-on.caddy`, or which files a side reads or writes.
+  - `node --test scripts/fill-secrets.test.mjs`: the script that fills in `.env` (D-223). The examples in `.env.example` start with `change-me`; `karta-app` refuses that prefix on a public address, so give a new secret there such a value.
   - `scripts/build-glyphs.sh`: build the bundled fonts' glyphs once for the dev server (D-064), into the gitignored `apps/karta-app/server/glyphs`. It uses the worker's dev image; the `karta-app` image builds its own.
   - `pnpm openapi`: rewrite the committed OpenAPI documents (`apps/karta-app/server/openapi/`) after changing an `/api` or `/pub` route (D-109). A new route needs its description in its route file's `…Docs` list; the coverage test fails without it.
     Each route says its `stability` (D-220): `stable` is promised in `docs/api-stability.md`, `internal` serves the panel only. A guide may name stable operations only.

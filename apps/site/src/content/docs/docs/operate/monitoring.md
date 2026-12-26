@@ -11,6 +11,8 @@ Know that Karta is up, and see early when something is wrong.
 
 The same answer has `storage`. Its `status` is `ok` when the storage key of `karta-app` may do what Karta needs. With `refused`, the list beside it names what is missing. See [Storage keys](/docs/operate/docker-compose/#storage-keys).
 
+`hatchetToken` is null until 30 days before the access token of the job queue ends. Then it has the date, and admins see a warning on the dashboard. To renew the token, run `deploy/hatchet/create-token.sh --force` and then `docker compose up -d`. With Hatchet Cloud, make a new one in its dashboard and put it in `.env`.
+
 ## Metrics
 
 Karta reports numbers for [Prometheus](https://prometheus.io), once you set a token:
