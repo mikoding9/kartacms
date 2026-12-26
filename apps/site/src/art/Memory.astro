@@ -1,0 +1,23 @@
+---
+import { CLAY, MOSS, OCHRE, SAGE, WHEAT } from "./palette";
+
+// A 2 GB server as a mosaic of 16 squares of 128 MB. The coloured ones are what all of Karta
+// used just after its start: 583 to 651 MB (docs/benchmarks.md). Change both together.
+const used = [OCHRE, CLAY, MOSS, SAGE, WHEAT];
+const squares = Array.from({ length: 16 }, (_, i) => ({
+  x: (i % 8) * 50,
+  y: Math.floor(i / 8) * 50,
+  fill: used[i],
+}));
+---
+
+<svg viewBox="0 0 396 96" role="img" aria-label="16 squares, 5 of them coloured">
+  {
+    squares.map(({ x, y, fill }) => (
+      <g>
+        <rect x={x} y={y} width="46" height="46" rx="3" fill={fill ?? "#d8cbb4"} />
+        {fill && <rect x={x + 10} y={y + 10} width="26" height="26" rx="2" fill="#f6f0e5" opacity="0.28" />}
+      </g>
+    ))
+  }
+</svg>

@@ -1,9 +1,9 @@
 ---
 title: Why I built Karta
-description: Jatmiko Herjati on why Karta exists, what it refuses to compromise on, and why it is not written in Rust.
+description: Miko on why Karta exists, what it refuses to compromise on, and why it is not written in Rust.
 ---
 
-I come from Indonesia. Where I come from, a server is not a small line in a budget. Computing power is scarce and it is expensive, and people learn to ask what they can do without.
+I come from a place where efficiency is valued. There, a server is not a small line in a budget, and people learn to ask what they can do without.
 
 Karta is a content management system for maps that starts from that question.
 
@@ -63,4 +63,4 @@ Karta is open source, and it is not at version 1 yet. If you need to serve WMS o
 
 If this is the tool you were looking for as well, [try it](/docs/quick-start/), and tell me what is missing.
 
-Jatmiko Herjati
+Miko (@mikoding)
