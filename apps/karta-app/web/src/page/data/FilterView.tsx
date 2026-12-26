@@ -51,7 +51,7 @@ export function FilterView({ block }: { block: FilterBlock }) {
           data.kind === "parts" ? (
             <Values data={data} choice={choice} field={field} choose={choose} />
           ) : data.kind === "range" || data.kind === "dates" ? (
-            <Ends key={data.kind} data={data} choice={choice} choose={choose} />
+            <Ends key={data.kind} data={data} choice={choice} field={field} choose={choose} />
           ) : null
         }
       </Answer>
@@ -140,14 +140,29 @@ function Values({
 const INPUT = `w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-sm text-neutral-900 placeholder:text-neutral-500 ${FOCUS}`;
 const TYPING_MS = 500;
 
+/**
+ * The smallest or the largest there is, as the box could take it: a number with the
+ * decimals of its field's format, and without its unit and separators.
+ */
+export function endHint(value: number | string | null, field: FieldView | undefined) {
+  if (value === null) return undefined;
+  const decimals = field?.kind === "number" ? field.format?.decimals : undefined;
+  if (typeof value !== "number" || decimals === undefined) return String(value);
+  const text = value.toFixed(decimals);
+  // No "-0.0" for a small negative number.
+  return Number(text) === 0 ? text.replace("-", "") : text;
+}
+
 /** The two ends of a range of numbers or dates; an empty one is open. */
 function Ends({
   data,
   choice,
+  field,
   choose,
 }: {
   data: Extract<BlockData, { kind: "range" | "dates" }>;
   choice: Choice | undefined;
+  field: FieldView | undefined;
   choose: Choose;
 }) {
   const id = useId();
@@ -186,7 +201,7 @@ function Ends({
         id={`${id}-${which}`}
         type={dates ? "date" : "number"}
         step="any"
-        placeholder={hint === null ? undefined : String(hint)}
+        placeholder={endHint(hint, field)}
         {...(dates && data.min && data.max ? { min: data.min, max: data.max } : {})}
         value={ends[which]}
         onChange={(event) => change({ ...ends, [which]: event.target.value })}
