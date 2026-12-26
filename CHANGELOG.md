@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **A chart has the map's colour for every value,** also for one that the style only colours as "all others", and for each value of a class that has several. They were grey in the chart.
+
 ## [0.8.0] - 2026-12-26
 
 Numbers, charts and filters on a map's page: visitors see how many there are and of what, and narrow the map down for themselves.

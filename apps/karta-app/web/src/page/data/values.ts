@@ -92,33 +92,53 @@ const symbolColour = (symbol: LegendSymbol | undefined): string | null => {
   return symbol.kind === "line" ? (symbol.strokes.at(-1)?.color ?? null) : symbol.color;
 };
 
-/** The colours a legend gives to values, by the value as text. */
-export function legendColours(legend: Legend | null | undefined): Map<string, string> {
-  const found = new Map<string, string>();
+const textOf = (value: DataValue) => (value === null ? null : String(value));
+
+/** The colours a legend gives to values, as text; null is no value. */
+export interface LegendColours {
+  named: ReadonlyMap<string | null, string>;
+  /** For each rule with a colour for all other values: that colour, and the values it is not for. */
+  others: readonly { colour: string; except: ReadonlySet<string | null> }[];
+}
+
+export function legendColours(legend: Legend | null | undefined): LegendColours {
+  const named = new Map<string | null, string>();
+  const others: { colour: string; except: Set<string | null> }[] = [];
   for (const block of legend?.blocks ?? []) {
     if (block.kind !== "rows") continue;
-    for (const { key, symbols } of block.rows) {
+    for (const { key, symbols, values } of block.rows) {
       const colour = symbolColour(symbols[0]);
-      if (key.startsWith("value:") && colour) found.set(key.slice(6), colour);
+      if (!values || !colour) continue;
+      const texts = values.map(textOf);
+      if (key === "other") others.push({ colour, except: new Set(texts) });
+      else for (const text of texts) named.set(text, colour);
     }
   }
-  return found;
+  return { named, others };
 }
 
 /**
  * A colour for each part. The map's own where its legend knows most of the values,
- * as the chart then is about the same thing. Else the fixed order, by when a value
- * was first seen: `seen` keeps that, so that filtering repaints nothing.
+ * as the chart then is about the same thing; a value that the map draws in the colour
+ * for all others has that one here too. Else the fixed order, by when a value was
+ * first seen: `seen` keeps that, so that filtering repaints nothing.
  */
 export function partColours(
   parts: readonly Pick<DataPart, "value">[],
-  legend: ReadonlyMap<string, string>,
+  { named, others }: LegendColours,
   seen: Map<DataValue, number>,
 ): string[] {
   const values = parts.map((part) => part.value);
-  const known = values.filter((v) => v !== null && legend.has(String(v))).length;
-  if (known > 0 && known * 2 >= values.filter((v) => v !== null).length) {
-    return values.map((v) => (v !== null && legend.get(String(v))) || REST_COLOUR);
+  const texts = values.map(textOf);
+  const some = texts.filter((text) => text !== null);
+  const known = some.filter((text) => named.has(text)).length;
+  if (known > 0 && known * 2 >= some.length) {
+    // The rule that these values are about; with several, which one draws the rest is not known.
+    const about = others.filter(({ except }) => some.some((text) => except.has(text)));
+    const other = about.length === 1 ? about[0] : undefined;
+    return texts.map(
+      (text) => named.get(text) ?? (other && !other.except.has(text) ? other.colour : REST_COLOUR),
+    );
   }
   const taken = new Set(values.flatMap((v) => seen.get(v) ?? []));
   return values.map((value) => {

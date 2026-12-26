@@ -849,9 +849,12 @@ function build(input: LegendInput): Legend | null {
       const field = fieldOf(lead.input.attribute);
       const text = (value: string | number, bound?: boolean) =>
         formatLine(value, bound ? withoutLabels(field) : field, format);
-      const rows = lead.keys.flatMap((key, index) =>
-        row(keyOf(key), () => labelOf(key, text), symbolsAt(shapes, index, opacity)),
-      );
+      const rows = lead.keys.flatMap((key, index) => {
+        const values = key.kind === "other" ? lead.keys.flatMap(valuesOf) : valuesOf(key);
+        return row(keyOf(key), () => labelOf(key, text), symbolsAt(shapes, index, opacity)).map(
+          (made) => (key.kind === "class" ? made : { ...made, values }),
+        );
+      });
       if (rows.length > 0) {
         blocks.push({ kind: "rows", heading: headingOf(lead.input.attribute), rows });
       }
@@ -893,6 +896,11 @@ function build(input: LegendInput): Legend | null {
     else first.heading = settings.title;
   }
   return more > 0 ? { blocks, more } : { blocks };
+}
+
+function valuesOf(key: ClassKey): (string | number | null)[] {
+  if (key.kind === "values") return key.values;
+  return key.kind === "nodata" ? [null] : [];
 }
 
 function keyOf(key: ClassKey): string {
