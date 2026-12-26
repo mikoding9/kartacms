@@ -22,14 +22,19 @@ const LINE: BlockData = {
   ],
 };
 
-function show(block: object, answer: BlockData | RowsError, choices: Choices = {}) {
+function show(
+  block: object,
+  answer: BlockData | RowsError,
+  choices: Choices = {},
+  map: unknown = null,
+) {
   const ask = vi.fn<AskRows>(async () => {
     if (answer instanceof Error) throw answer;
     return answer;
   });
   const onChoose = vi.fn();
   const page = {
-    map: null,
+    map,
     layers: [{ layerId: "l", fields: [{ name: "kind", kind: "text", label: "Kind" }] }],
     legends: new Map(),
     rows: { ask, choices, onChoose },
@@ -103,6 +108,30 @@ describe("charts and filters on a map's page", () => {
     await userEvent.type(from, "12");
     await waitFor(() => expect(onChoose).toHaveBeenCalledWith("b", { from: 12 }));
     expect(onChoose).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts what is in view while the map's tiles still load", async () => {
+    // Its "style.load" is over: nothing but a move would tell where the map is.
+    const map = {
+      isStyleLoaded: () => false,
+      getStyle: () => ({ version: 8 }),
+      getBounds: () => ({
+        getWest: () => 13,
+        getSouth: () => 52,
+        getEast: () => 14,
+        getNorth: () => 53,
+      }),
+      on: () => {},
+      off: () => {},
+    };
+    const { ask } = show(
+      { type: "number", rows: undefined },
+      { kind: "number", rows: 5, value: 5 },
+      {},
+      map,
+    );
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(ask.mock.calls[0]?.[1].bbox).toBe("13,52,14,53");
   });
 
   it("says why there is no number", async () => {
