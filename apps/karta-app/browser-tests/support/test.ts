@@ -1,0 +1,72 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { PNG } from "pngjs";
+import { Api, type Named } from "./api.ts";
+import { COLOUR, fields } from "./data.ts";
+import { ADMIN_STATE, APP_URL, STORAGE_URL } from "./stack.ts";
+
+export { expect };
+
+interface Fixtures {
+  /** The API as the admin, also in a test whose page is signed out. */
+  api: Api;
+  /** A layer of four squares in COLOUR. */
+  layer: Named;
+}
+
+export const test = base.extend<Fixtures>({
+  // No test reads another server, such as a basemap's: each must pass without a network.
+  context: async ({ context }, use) => {
+    const own = [APP_URL, STORAGE_URL];
+    await context.route(
+      (url) => url.protocol.startsWith("http") && !own.includes(url.origin),
+      (route) => route.abort(),
+    );
+    await use(context);
+  },
+  api: async ({ playwright }, use) => {
+    const request = await playwright.request.newContext({
+      baseURL: APP_URL,
+      storageState: ADMIN_STATE,
+    });
+    await use(new Api(request));
+    await request.dispose();
+  },
+  layer: async ({ api }, use) => {
+    const layer = await api.layer(fields);
+    await api.paint(layer, COLOUR);
+    await use(layer);
+  },
+});
+
+/** For a test file or a describe block: the page belongs to nobody. */
+export const signedOut = { storageState: { cookies: [], origins: [] } };
+
+/** How much of what is on the screen there has this colour, from 0 to 1. */
+export async function shareOf(target: Locator, colour: string): Promise<number> {
+  const wanted = [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
+  const { data, width, height } = PNG.sync.read(await target.screenshot());
+  let hits = 0;
+  for (let i = 0; i < data.length; i += 4)
+    // Browsers differ by a little in how they turn a colour into pixels.
+    if (wanted.every((value, channel) => Math.abs((data[i + channel] ?? 0) - value) <= 12)) hits++;
+  return hits / (width * height);
+}
+
+/** The map draws the data: the colour covers more than this share of it. */
+export async function expectColour(map: Locator, colour = COLOUR, atLeast = 0.02): Promise<void> {
+  await expect
+    .poll(() => shareOf(map, colour), { message: `the map shows ${colour}`, timeout: 30_000 })
+    .toBeGreaterThan(atLeast);
+}
+
+/** Nothing on the page breaks WCAG 2.1 A or AA, as far as axe can tell. */
+export async function expectAccessible(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const found = violations.map(
+    (v) => `${v.id}: ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`,
+  );
+  expect(found, found.join("\n")).toEqual([]);
+}
