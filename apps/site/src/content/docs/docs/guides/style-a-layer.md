@@ -23,9 +23,29 @@ Then set the line width and the outline, and turn on labels if you want them. Th
 
 ![The Styles tab of a layer. On the left, colours for three kinds of city. On the right, a map with the cities in those colours.](../../../../assets/screens/screen-styles.webp)
 
+## Size from a field
+
+Circles and lines can show a number by their size, such as the strength of an earthquake or the traffic on a road. Under **Size**, turn on **Size from a field** and choose a numeric field. Then set the smallest and the largest size.
+
+Karta reads the smallest and the largest value from the data. You can change both under **Value drawn smallest** and **Value drawn largest**, for example to keep one very large value from making all the others tiny. A value outside the two is drawn like the nearest one. A feature without a value is drawn at the smallest size.
+
+- Circles are sized by area: a value halfway between the two ends gets a circle with about half the area of the largest one. This is how the eye compares circles.
+- Line width is in proportion to the value.
+- Small circles are drawn over large ones, so you can still see and click them.
+
+Size works together with every way of colouring. Icons and polygons have no size from a field.
+
+## Grow when zooming in
+
+A size that looks right on a map of a country is often too small on a map of a street. Under **Size**, turn on **Grow when zooming in**. Choose the zoom where growing starts, the zoom where it ends, and how many times as large everything is there. Up to the first zoom the sizes are as you set them. Between the two they grow evenly.
+
+It applies to circles, line widths, outlines and icons, and to sizes from a field as well.
+
 ## Legend
 
 Karta makes the legend from the style, so it always matches the map. You can give it a title, write a clearer label for each row, or hide it.
+
+When size comes from a field, the legend shows three circles or lines from small to large, each with its value.
 
 ## The JSON editor
 

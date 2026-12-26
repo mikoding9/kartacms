@@ -586,3 +586,121 @@ describe("the labels of choices (D-180)", () => {
     expect(rowsOf(["step", get("n"), "red", 1, "blue"])?.join()).not.toContain("Low");
   });
 });
+
+describe("sizes that follow a number", () => {
+  const SIZE = { attribute: "mag", min: 4, max: 9, radius: [3, 16], width: [1, 8] } as const;
+  const sized = (family: "point" | "line" | "geometry", rest: Partial<EditorModel> = {}) =>
+    modelToLayers(
+      { ...defaultModel(family), size: { ...SIZE, radius: [3, 16], width: [1, 8] }, ...rest },
+      family,
+    );
+  const radii = (legend: Legend | null) =>
+    symbols(legend)?.map(([symbol]) => (symbol?.kind === "circle" ? symbol.radius : null));
+  const widths = (legend: Legend | null) =>
+    symbols(legend)?.map(([symbol]) => (symbol?.kind === "line" ? symbol.strokes[0]?.width : null));
+
+  it("shows three graded circles with their values, in the style's colour", () => {
+    const legend = derive(sized("point"));
+    expect(summary(legend)).toEqual([
+      ["mag", "size:4: 4 or less", "size:6.5: 6.5", "size:9: 9 or more"],
+    ]);
+    const [small, middle, large] = radii(legend) as number[];
+    // Drawn to fit a swatch, in proportion: 3, 12.2 and 16 px on the map.
+    expect(large).toBeCloseTo(6.5);
+    expect(middle).toBeCloseTo((3 + 13 * Math.sqrt(0.5)) * (6.5 / 16));
+    expect(small).toBe(2);
+    expect(symbols(legend)?.[0]?.[0]).toMatchObject({
+      kind: "circle",
+      color: "#2563eb",
+      opacity: 0.85,
+      outline: { color: "#ffffff", width: 1 },
+    });
+    // The title is not a lone swatch any more.
+    expect(inlineSymbols(legend as Legend)).toBeNull();
+  });
+
+  it("shows three graded lines", () => {
+    const legend = derive(sized("line"));
+    expect(summary(legend)).toEqual([
+      ["mag", "size:4: 4 or less", "size:6.5: 6.5", "size:9: 9 or more"],
+    ]);
+    expect(widths(legend)).toEqual([1, 4.5, 8]);
+    expect(symbols(legend)?.[2]?.[0]).toMatchObject({ strokes: [{ color: "#2563eb" }] });
+  });
+
+  it("names the field by its label and formats the values", () => {
+    const fields: FieldView[] = [{ name: "mag", label: "Magnitude" } as FieldView];
+    expect(summary(derive(sized("point"), { fields }))?.[0]?.[0]).toBe("Magnitude");
+  });
+
+  it("reads the size at the highest zoom of a zoom curve", () => {
+    const legend = derive(sized("line", { zoom: { from: 6, to: 14, factor: 2 } }));
+    expect(summary(legend)).toEqual([
+      ["mag", "size:4: 4 or less", "size:6.5: 6.5", "size:9: 9 or more"],
+    ]);
+    // 2, 9 and 16 px, drawn to fit.
+    expect(widths(legend)).toEqual([(2 * 9) / 16, (9 * 9) / 16, 9]);
+  });
+
+  it("keeps the colour rows and adds grey size rows when the colour varies too", () => {
+    const legend = derive(
+      sized("point", {
+        kind: "graduated",
+        graduated: {
+          attribute: "depth",
+          method: "quantile",
+          classes: 2,
+          ramp: "blues",
+          breaks: [70],
+          colors: ["#111111", "#222222"],
+          noDataColor: "#cccccc",
+        },
+      }),
+    );
+    expect(summary(legend)).toEqual([
+      ["depth", "class:: Less than 70", "class:70: 70 or more", "nodata: No data"],
+      ["mag", "size:4: 4 or less", "size:6.5: 6.5", "size:9: 9 or more"],
+    ]);
+    expect(symbols(legend)?.[3]?.[0]).toMatchObject({ kind: "circle", color: "#6b7280" });
+  });
+
+  it("shares the rows between the circles and the lines of a mixed layer", () => {
+    const legend = derive(sized("geometry"));
+    const [areas, sizes] = legend?.blocks ?? [];
+    // The polygons have one look; what is graded is in the size rows only.
+    expect(areas).toMatchObject({ kind: "rows", heading: null });
+    expect(areas?.kind === "rows" && areas.rows[0]?.symbols.map((symbol) => symbol.kind)).toEqual([
+      "fill",
+    ]);
+    expect(
+      sizes?.kind === "rows" && sizes.rows.map((row) => row.symbols.map((s) => s.kind)),
+    ).toEqual([
+      ["line", "circle"],
+      ["line", "circle"],
+      ["line", "circle"],
+    ]);
+  });
+
+  it("reads a hand-written curve over an attribute by its stops", () => {
+    const width = ["interpolate", ["linear"], ["get", "lanes"], 1, 1, 2, 3, 4, 6, 8, 12];
+    const legend = derive([{ id: "roads", type: "line", paint: { "line-width": width } }]);
+    expect(summary(legend)).toEqual([
+      ["lanes", "size:1: 1 or less", "size:2: 2", "size:4: 4", "size:8: 8 or more"],
+    ]);
+  });
+
+  it("shows no size rows for one size, a size by zoom alone, or a rule it does not read", () => {
+    for (const radius of [
+      7,
+      ["interpolate", ["linear"], ["zoom"], 4, 2, 12, 9],
+      ["interpolate", ["exponential", 2], ["get", "mag"], 4, 2, 9, 20],
+      ["*", 2, ["get", "mag"]],
+      ["interpolate", ["linear"], ["get", "mag"], 4, "big", 9, 20],
+    ]) {
+      const legend = derive([
+        circle("#ff0000", { paint: { "circle-color": "#ff0000", "circle-radius": radius } }),
+      ]);
+      expect(summary(legend)).toEqual([[null, "single: null"]]);
+    }
+  });
+});

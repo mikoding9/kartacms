@@ -34,11 +34,13 @@ import {
   type BreakMethod,
   type CategorizedSettings,
   categoriesFromValues,
+  DEFAULT_ZOOM,
   defaultLabel,
   type EditorModel,
   type GeometryFamily,
   type GraduatedSettings,
   isNumericType,
+  type SizeSettings,
   usesIcon,
 } from "./model.ts";
 
@@ -157,6 +159,10 @@ export function VisualEditor({
 
         <Section title="Appearance">
           <Appearance family={family} model={model} set={set} />
+        </Section>
+
+        <Section title="Size">
+          <SizeEditor layer={layer} family={family} model={model} set={set} />
         </Section>
 
         {(family === "point" || family === "geometry") && (
@@ -279,7 +285,7 @@ function Appearance({
         step={0.05}
         onChange={(opacity) => set({ opacity })}
       />
-      {hasLines && (
+      {hasLines && !model.size && (
         <NumberField
           label="Line width (px)"
           value={model.lineWidth}
@@ -289,7 +295,7 @@ function Appearance({
           onChange={(lineWidth) => set({ lineWidth })}
         />
       )}
-      {hasPoints && !iconOnly && (
+      {hasPoints && !iconOnly && !model.size && (
         <NumberField
           label="Circle radius (px)"
           value={model.radius}
@@ -314,6 +320,256 @@ function Appearance({
             step={0.5}
             onChange={(strokeWidth) => set({ strokeWidth })}
           />
+        </>
+      )}
+    </div>
+  );
+}
+
+const INTEGER_TYPES = /^(smallint|integer|bigint|int2|int4|int8|int)$/i;
+
+/**
+ * The numeric attributes a size can follow: those the tiles carry. An integer
+ * primary key is a tile's feature id, not one of its properties, in every
+ * serving mode (server: tiles/live.ts; worker: vector_tile_build.py).
+ */
+export function sizeAttributes(layer: Layer) {
+  return layer.attributes.filter(
+    (attribute) =>
+      isNumericType(attribute.type) &&
+      !(attribute.name === layer.primaryKey && INTEGER_TYPES.test(attribute.type.trim())),
+  );
+}
+
+/** Any number a value in the data can be. */
+const ANY = 1e15;
+
+/**
+ * Size from a field and growth with zoom. Both change the radius and the
+ * widths the form writes; neither has options for how.
+ */
+function SizeEditor({
+  layer,
+  family,
+  model,
+  set,
+}: {
+  layer: Layer;
+  family: GeometryFamily;
+  model: EditorModel;
+  set: (change: Partial<EditorModel>) => void;
+}) {
+  const disabled = useContext(EditorDisabled);
+  const { load, loading, error } = useStatsLoader(layer.id);
+  const [range, setRange] = useState<{ min: number; max: number } | null>(null);
+  const hasLines = family === "line" || family === "geometry";
+  const hasPoints = family === "point" || family === "geometry";
+  const iconOnly = family === "point" && usesIcon(model);
+  const sized = (hasLines || hasPoints) && !iconOnly;
+  const attributes = sizeAttributes(layer);
+  const size = model.size ?? null;
+  const zoom = model.zoom ?? null;
+
+  async function choose(current: SizeSettings, attribute: string) {
+    const base = { ...current, attribute };
+    set({ size: base });
+    setRange(null);
+    if (!attribute) return;
+    const stats = await load(attribute);
+    if (!stats?.numeric) return;
+    const { min, max } = stats.numeric;
+    setRange({ min, max });
+    set({ size: { ...base, min, max } });
+  }
+
+  const what =
+    hasPoints && hasLines
+      ? "Circle radius and line width follow"
+      : hasPoints
+        ? "The circle radius follows"
+        : "The line width follows";
+
+  return (
+    <div className="space-y-3">
+      {sized && (
+        <Checkbox
+          label="Size from a field"
+          description={
+            attributes.length === 0 ? "Needs a numeric attribute." : `${what} a number in the data.`
+          }
+          checked={size !== null}
+          disabled={disabled || attributes.length === 0}
+          onCheckedChange={(checked) =>
+            set({
+              size: checked
+                ? { attribute: "", min: 0, max: 0, radius: [3, 16], width: [1, 8] }
+                : null,
+            })
+          }
+        />
+      )}
+      {sized && size && (
+        <>
+          <div className="flex items-end gap-2">
+            <SelectField
+              disabled={disabled}
+              className="flex-1"
+              label="Size attribute"
+              value={size.attribute}
+              placeholder="Choose a numeric attribute"
+              options={attributes.map((attribute) => ({
+                value: attribute.name,
+                label: fieldOptionWithType(layer, attribute),
+              }))}
+              onChange={(event) => void choose(size, event.target.value)}
+            />
+            {size.attribute && (
+              <Button onClick={() => void choose(size, size.attribute)} busy={loading}>
+                {!loading && <LuRefreshCw className="size-4" aria-hidden />}
+                Reload range
+              </Button>
+            )}
+          </div>
+          {loading && <Spinner className="size-4 text-neutral-500" label="Loading the range" />}
+          {error && <Alert>{error}</Alert>}
+          {size.attribute && (
+            <>
+              <div className="grid gap-4 @sm:grid-cols-2">
+                {hasPoints && (
+                  <>
+                    <NumberField
+                      label="Smallest radius (px)"
+                      value={size.radius[0]}
+                      min={0}
+                      max={50}
+                      step={0.5}
+                      onChange={(value) =>
+                        set({ size: { ...size, radius: [value, size.radius[1]] } })
+                      }
+                    />
+                    <NumberField
+                      label="Largest radius (px)"
+                      value={size.radius[1]}
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      onChange={(value) =>
+                        set({ size: { ...size, radius: [size.radius[0], value] } })
+                      }
+                    />
+                  </>
+                )}
+                {hasLines && (
+                  <>
+                    <NumberField
+                      label="Thinnest line (px)"
+                      value={size.width[0]}
+                      min={0}
+                      max={50}
+                      step={0.5}
+                      onChange={(value) =>
+                        set({ size: { ...size, width: [value, size.width[1]] } })
+                      }
+                    />
+                    <NumberField
+                      label="Widest line (px)"
+                      value={size.width[1]}
+                      min={0}
+                      max={50}
+                      step={0.5}
+                      onChange={(value) =>
+                        set({ size: { ...size, width: [size.width[0], value] } })
+                      }
+                    />
+                  </>
+                )}
+                <NumberField
+                  label="Value drawn smallest"
+                  value={size.min}
+                  min={-ANY}
+                  max={ANY}
+                  step={1}
+                  onChange={(min) => set({ size: { ...size, min } })}
+                />
+                <NumberField
+                  label="Value drawn largest"
+                  value={size.max}
+                  min={-ANY}
+                  max={ANY}
+                  step={1}
+                  onChange={(max) => set({ size: { ...size, max } })}
+                />
+              </div>
+              {!loading && !(size.max > size.min) && (
+                <p className="text-xs text-amber-800">
+                  The value drawn largest must be greater than the one drawn smallest; until then
+                  everything has one size.
+                </p>
+              )}
+              <p className="text-xs text-neutral-500">
+                {range &&
+                  `The data goes from ${formatNumber(range.min)} to ${formatNumber(range.max)}. `}
+                {hasPoints &&
+                  "Circles are sized by area, and small ones are drawn over large ones. "}
+                {hasLines && "Line width is in proportion to the value. "}
+                Values outside the two ends are drawn like the nearest end, and features without a
+                value at the smallest size.
+              </p>
+            </>
+          )}
+        </>
+      )}
+      {iconOnly && (
+        <p className="text-sm text-neutral-500">
+          An icon has one size for every point; circles can follow a number.
+        </p>
+      )}
+      <Checkbox
+        label="Grow when zooming in"
+        description="Circles, lines, outlines and icons are drawn larger on a map that is zoomed in."
+        checked={zoom !== null}
+        disabled={disabled}
+        onCheckedChange={(checked) => set({ zoom: checked ? DEFAULT_ZOOM : null })}
+      />
+      {zoom && (
+        <>
+          <div className="grid gap-4 @sm:grid-cols-3">
+            <NumberField
+              label="Start growing at zoom"
+              value={zoom.from}
+              min={0}
+              max={24}
+              step={1}
+              onChange={(from) => set({ zoom: { ...zoom, from } })}
+            />
+            <NumberField
+              label="Largest from zoom"
+              value={zoom.to}
+              min={0}
+              max={24}
+              step={1}
+              onChange={(to) => set({ zoom: { ...zoom, to } })}
+            />
+            <NumberField
+              label="Times as large there"
+              value={zoom.factor}
+              min={1}
+              max={20}
+              step={0.5}
+              onChange={(factor) => set({ zoom: { ...zoom, factor } })}
+            />
+          </div>
+          {zoom.to > zoom.from ? (
+            <p className="text-xs text-neutral-500">
+              Up to zoom {formatNumber(zoom.from)} the sizes are as set here. From there they grow
+              evenly, and from zoom {formatNumber(zoom.to)} on they are {formatNumber(zoom.factor)}{" "}
+              times as large.
+            </p>
+          ) : (
+            <p className="text-xs text-amber-800">
+              The second zoom must be greater than the first; until then nothing grows.
+            </p>
+          )}
         </>
       )}
     </div>
