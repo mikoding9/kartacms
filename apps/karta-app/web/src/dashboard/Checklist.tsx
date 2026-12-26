@@ -1,17 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LuCircle, LuCircleCheck, LuX } from "react-icons/lu";
 import { Link } from "wouter";
 import { IconButton } from "../ui/index.tsx";
 import { Card } from "./Card.tsx";
-
-export interface ChecklistFacts {
-  uploads: number;
-  layers: number;
-  styles: number;
-  maps: number;
-  /** Maps that are public, or shared with a team or by a key. */
-  sharedMaps: number;
-}
+import type { FirstSteps } from "./types.ts";
 
 export interface ChecklistStep {
   label: string;
@@ -21,35 +13,31 @@ export interface ChecklistStep {
 }
 
 /**
- * The getting-started steps, each ticked from what exists (D-145). A publisher
- * only uploads (D-169), and an upload makes its layers, so they have no second step.
+ * The getting-started steps, the same four for admins and publishers, each ticked by
+ * what this person did themselves (`firstSteps` of GET /api/stats). The server decides
+ * what counts, so sample data is left out there.
  */
-export function checklistSteps(facts: ChecklistFacts, admin: boolean): ChecklistStep[] {
-  const steps: (ChecklistStep & { adminOnly?: true })[] = [
+export function checklistSteps(done: FirstSteps, admin: boolean): ChecklistStep[] {
+  return [
     {
-      label: "Upload data",
-      hint: "A GeoPackage, shapefile, GeoJSON, CSV or GeoTIFF.",
-      href: admin ? "/files/uploads" : "/layers/new",
-      done: facts.uploads > 0,
-    },
-    {
-      label: "Create a layer",
-      hint: "From an upload, a PostGIS table or a remote source.",
+      label: "Add data",
+      hint: admin
+        ? "Upload a file, or use a PostGIS table or a remote source."
+        : "Upload a GeoPackage, Shapefile, GeoJSON, CSV or GeoTIFF.",
       href: "/layers/new",
-      adminOnly: true,
-      done: facts.layers > 0,
+      done: done.data,
     },
     {
       label: "Style it",
-      hint: "Colours, labels and icons, in the layer's Styles tab.",
+      hint: "Change its colours, labels or icons, in the layer's Styles tab.",
       href: "/layers",
-      done: facts.styles > 0,
+      done: done.style,
     },
     {
       label: "Make a map",
       hint: "Arrange layers over a basemap.",
       href: "/maps",
-      done: facts.maps > 0,
+      done: done.map,
     },
     {
       label: "Share it",
@@ -57,10 +45,9 @@ export function checklistSteps(facts: ChecklistFacts, admin: boolean): Checklist
         ? "Make the map public, share it with a team, or give it a key."
         : "Share the map with your teams, or make it public if a team of yours may.",
       href: "/maps",
-      done: facts.sharedMaps > 0,
+      done: done.share,
     },
   ];
-  return steps.filter((step) => admin || !step.adminOnly);
 }
 
 const dismissedKey = (userId: string) => `karta.dashboard.checklist.dismissed.${userId}`;
@@ -73,27 +60,36 @@ function readDismissed(userId: string): boolean {
   }
 }
 
+function storeDismissed(userId: string) {
+  try {
+    localStorage.setItem(dismissedKey(userId), new Date().toISOString());
+  } catch {
+    // Storage unavailable: it hides for this visit only.
+  }
+}
+
 /** The checklist card; hidden once every step is done or the user dismissed it. */
 export function Checklist({
   userId,
   admin,
-  facts,
+  firstSteps,
 }: {
   userId: string;
   admin: boolean;
-  facts: ChecklistFacts;
+  firstSteps: FirstSteps;
 }) {
   const [dismissed, setDismissed] = useState(() => readDismissed(userId));
-  const steps = checklistSteps(facts, admin);
+  const steps = checklistSteps(firstSteps, admin);
   const done = steps.filter((s) => s.done).length;
-  if (dismissed || done === steps.length) return null;
+  const complete = done === steps.length;
+  // For good: a step can come undone, when a map is deleted or the audit log forgets.
+  useEffect(() => {
+    if (complete) storeDismissed(userId);
+  }, [complete, userId]);
+  if (dismissed || complete) return null;
 
   const dismiss = () => {
-    try {
-      localStorage.setItem(dismissedKey(userId), new Date().toISOString());
-    } catch {
-      // Storage unavailable: it hides for this visit only.
-    }
+    storeDismissed(userId);
     setDismissed(true);
   };
 
@@ -109,9 +105,9 @@ export function Checklist({
       }
     >
       <p className="mb-3 text-sm text-neutral-600">
-        {done} of {steps.length} done. Publish your first map in {admin ? "five" : "four"} steps.
+        {done} of {steps.length} done. Publish your first map in four steps.
       </p>
-      <ol className={`grid gap-2 sm:grid-cols-2 ${admin ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+      <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {steps.map((step, i) => (
           <li key={step.label}>
             <Link

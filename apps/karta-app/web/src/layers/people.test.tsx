@@ -8,6 +8,7 @@ import { JobsPage } from "../activity/JobsPage.tsx";
 import { UploadDetailPage, UploadsPage } from "../activity/UploadsPage.tsx";
 import type { CurrentUser, KartaMap, Layer, Upload } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
+import { MapsHomePage } from "../maps/MapsHomePage.tsx";
 import { ShareDialog } from "../maps/ShareDialog.tsx";
 import { createFakeXhr } from "../test/fakeXhr.ts";
 import {
@@ -441,6 +442,41 @@ describe("Add layer, for publishers", () => {
     await pick();
     await waitFor(() => expect(calls.some((call) => call.path === "/api/uploads")).toBe(true));
     expect(calls.find((call) => call.path === "/api/uploads")?.body).not.toHaveProperty("teamId");
+  });
+});
+
+describe("Empty pages, for a publisher", () => {
+  const routes: StubRoutes = {
+    "GET /api/layers": { body: { layers: [], total: 0 } },
+    "GET /api/maps": { body: { maps: [] } },
+    "GET /api/uploads": { body: { uploads: [], total: 0 } },
+  };
+  const pages: [string, ReactNode, string][] = [
+    ["/layers", <LayersPage key="layers" />, "No layers yet"],
+    ["/maps", <MapsHomePage key="maps" />, "No maps yet"],
+    ["/files/uploads", <UploadsPage key="uploads" />, "No uploads yet"],
+  ];
+  const ADDS = { name: /^(Add layer|Add a layer|Upload a file)$/ };
+  const adding = () => [
+    ...screen.queryAllByRole("button", ADDS),
+    ...screen.queryAllByRole("link", ADDS),
+  ];
+
+  it.each(pages)("%s offers a way to add data to someone in a team", async (path, page, title) => {
+    stubFetch(routes);
+    renderAt(path, as(PUBLISHER, page));
+    await screen.findByText(title);
+    expect(adding()).not.toHaveLength(0);
+  });
+
+  it.each(pages)("%s says to wait for a team to someone in none", async (path, page, title) => {
+    stubFetch(routes);
+    renderAt(path, as({ ...PUBLISHER, teams: [] }, page));
+    await screen.findByText(title);
+    expect(
+      screen.getByText(/Once an admin adds you to a team, you can upload/),
+    ).toBeInTheDocument();
+    expect(adding()).toHaveLength(0);
   });
 });
 
