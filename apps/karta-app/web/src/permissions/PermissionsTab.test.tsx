@@ -249,13 +249,23 @@ describe("a row rule on a layer that public maps show (D-225)", () => {
       },
     });
     await save();
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Everyone still sees every row on a public map",
+    });
     expect(dialog).toHaveTextContent(
       "This public map shows every row of this layer to everyone: City.",
     );
+    expect(dialog).toHaveTextContent("If you leave it public, everyone still sees all rows there");
+    expect(dialog).not.toHaveTextContent(/These public maps|them/);
     expect(
-      within(dialog).getByRole("button", { name: "Make the map private and save" }),
+      within(dialog).getByRole("button", { name: "Make this map private and save" }),
     ).toBeInTheDocument();
+    // The main action first, then the other way on, then Cancel.
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Make this map private and save", "Save and leave public", "Cancel"]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Save and leave public" }));
     const link = await screen.findByRole("link", { name: "City" });
     expect(link.parentElement).toHaveTextContent("These public maps still show every row: City.");
@@ -267,6 +277,7 @@ describe("a row rule on a layer that public maps show (D-225)", () => {
     await save();
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("everyone: City and 2 maps you can't open.");
+    expect(dialog).toHaveTextContent("If you leave them public");
     expect(
       within(dialog).getByRole("button", { name: "Make 3 maps private and save" }),
     ).toBeInTheDocument();
@@ -324,7 +335,7 @@ describe("a row rule on a layer that public maps show (D-225)", () => {
     });
     await save();
     await userEvent.click(
-      await screen.findByRole("button", { name: "Make the map private and save" }),
+      await screen.findByRole("button", { name: "Make this map private and save" }),
     );
     expect(await screen.findByText(/A build is running\./)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

@@ -529,13 +529,17 @@ export function ConfirmDialog({
               {children}
             </AlertDialog.Description>
           )}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <AlertDialog.Close
-              render={<Button variant="secondary" disabled={busy || alternative?.busy === true} />}
-            >
-              {cancelLabel}
-            </AlertDialog.Close>
-            {alternative && (
+          {alternative ? (
+            // Three actions don't fit one row: stacked, the main one first.
+            <div className="mt-5 flex flex-col gap-2">
+              <Button
+                variant={tone}
+                busy={busy}
+                disabled={confirmDisabled || alternative.busy === true}
+                onClick={onConfirm}
+              >
+                {confirmLabel}
+              </Button>
               <Button
                 variant="secondary"
                 busy={alternative.busy === true}
@@ -544,16 +548,22 @@ export function ConfirmDialog({
               >
                 {alternative.label}
               </Button>
-            )}
-            <Button
-              variant={tone}
-              busy={busy}
-              disabled={confirmDisabled || alternative?.busy === true}
-              onClick={onConfirm}
-            >
-              {confirmLabel}
-            </Button>
-          </div>
+              <AlertDialog.Close
+                render={<Button variant="secondary" disabled={busy || alternative.busy === true} />}
+              >
+                {cancelLabel}
+              </AlertDialog.Close>
+            </div>
+          ) : (
+            <div className="mt-5 flex justify-end gap-2">
+              <AlertDialog.Close render={<Button variant="secondary" />}>
+                {cancelLabel}
+              </AlertDialog.Close>
+              <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={onConfirm}>
+                {confirmLabel}
+              </Button>
+            </div>
+          )}
         </AlertDialog.Popup>
       </AlertDialog.Portal>
     </AlertDialog.Root>

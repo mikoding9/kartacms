@@ -588,6 +588,8 @@ function AccessEditor({
   ];
 
   const canSave = choice !== "rule" || checked.ok;
+  const oneMap =
+    asking !== null && asking !== "unknown" && asking.maps.length + asking.others === 1;
 
   return (
     <Card title={`Access of ${team.name}`}>
@@ -665,15 +667,20 @@ function AccessEditor({
           </Button>
         </div>
       </div>
+      {/* One map known: "it"; several, or not known: "them". */}
       <ConfirmDialog
         open={asking !== null}
         onOpenChange={(next) => !next && sending === null && setAsking(null)}
-        title="Everyone still sees every row on public maps"
+        title={
+          oneMap
+            ? "Everyone still sees every row on a public map"
+            : "Everyone still sees every row on public maps"
+        }
         confirmLabel={
           asking === "unknown" || asking === null
             ? "Make them private and save"
             : asking.maps.length + asking.others === 1
-              ? "Make the map private and save"
+              ? "Make this map private and save"
               : `Make ${mapsWord(asking.maps.length + asking.others)} private and save`
         }
         busy={sending === "makePrivate"}
@@ -686,8 +693,9 @@ function AccessEditor({
       >
         {asking !== null && <ShownWholeText shown={asking} team={team.name} />}
         <p className="mt-3">
-          If you leave them public, everyone still sees all rows there, people in {team.name} too. A
-          private map no longer opens for visitors. An admin can make it public again.
+          If you leave {oneMap ? "it" : "them"} public, everyone still sees all rows there, people
+          in {team.name} too. A private map no longer opens for visitors. An admin can make it
+          public again.
         </p>
       </ConfirmDialog>
     </Card>
