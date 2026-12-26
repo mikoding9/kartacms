@@ -5248,7 +5248,7 @@
                               "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                             },
                             "css": {
-                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
                               "type": "string",
                               "maxLength": 50000
                             },

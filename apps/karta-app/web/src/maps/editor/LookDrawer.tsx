@@ -1,13 +1,16 @@
 /** The Look drawer of the map editor (D-204): the look of the whole page, and own CSS. */
-import type { MapDesign } from "@karta/job-types/map-page";
+import { type MapDesign, picturesOf } from "@karta/job-types/map-page";
 import { useEffect, useState } from "react";
 import { lookColors } from "../../page/look.ts";
+import type { OwnCss as OwnCssRead } from "../../page/ownCss.ts";
 import { Button, TextArea } from "../../ui/index.tsx";
 import type { DesignChange } from "./design.ts";
 import { LookFields } from "./LookFields.tsx";
 import { LOOKS } from "./looks.ts";
 
 const MAX_CSS = 50_000;
+/** The most that is listed of what was left out. */
+const MAX_LEFT = 8;
 
 export function LookDrawer({
   design,
@@ -57,7 +60,11 @@ export function LookDrawer({
           onChange={(look, what) => onChange({ look }, what)}
         />
       </section>
-      <OwnCss css={design?.css ?? ""} onChange={(css) => onChange({ css }, "css")} />
+      <OwnCss
+        css={design?.css ?? ""}
+        pictures={[...picturesOf(design)].join()}
+        onChange={(css) => onChange({ css }, "css")}
+      />
     </div>
   );
 }
@@ -78,9 +85,18 @@ const EXAMPLE = `.karta-panel {
   letter-spacing: 0.01em;
 }`;
 
-function OwnCss({ css, onChange }: { css: string; onChange: (css: string | undefined) => void }) {
+function OwnCss({
+  css,
+  pictures,
+  onChange,
+}: {
+  css: string;
+  /** The names of the page's pictures. */
+  pictures: string;
+  onChange: (css: string | undefined) => void;
+}) {
   const [names, setNames] = useState(false);
-  const rules = useRules(css);
+  const read = useRead(css, pictures);
   return (
     <section aria-labelledby="look-css" className="space-y-2">
       <h3 id="look-css" className="text-sm font-semibold text-neutral-900">
@@ -88,7 +104,7 @@ function OwnCss({ css, onChange }: { css: string; onChange: (css: string | undef
       </h3>
       <TextArea
         label="CSS for this map's page"
-        description="It reaches this page only, on every map viewer link and embed. Keep the map's attribution readable: most basemaps' licences ask for it."
+        description="It reaches this page only, on every map viewer link and embed. It loads nothing from other addresses. Keep the map's attribution readable: most basemaps' licences ask for it."
         className="[&_textarea]:font-mono [&_textarea]:text-xs"
         rows={10}
         spellCheck={false}
@@ -97,12 +113,30 @@ function OwnCss({ css, onChange }: { css: string; onChange: (css: string | undef
         value={css}
         onChange={(event) => onChange(event.target.value || undefined)}
       />
-      {rules !== null && (
-        <p role="status" className="text-xs text-neutral-600">
-          {rules === 0
-            ? "Your browser finds no rule in this yet."
-            : `Your browser reads ${rules} ${rules === 1 ? "rule" : "rules"}.`}
-        </p>
+      {read !== null && (
+        <div role="status" className="space-y-1 text-xs text-neutral-600">
+          <p>
+            {read.rules === 0
+              ? "Your browser finds no rule in this yet."
+              : `Your browser reads ${read.rules} ${read.rules === 1 ? "rule" : "rules"}.`}
+          </p>
+          {read.left.length > 0 && (
+            <>
+              <p className="text-amber-900">
+                Left out: own CSS can use pictures of this page and data: addresses, and nothing
+                that reaches beyond the page.
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {read.left.slice(0, MAX_LEFT).map((what) => (
+                  <li key={what} className="font-mono [overflow-wrap:anywhere]">
+                    {what}
+                  </li>
+                ))}
+                {read.left.length > MAX_LEFT && <li>and {read.left.length - MAX_LEFT} more</li>}
+              </ul>
+            </>
+          )}
+        </div>
       )}
       <Button aria-expanded={names} onClick={() => setNames(!names)}>
         {names ? "Hide the names" : "Names of the parts"}
@@ -121,24 +155,24 @@ function OwnCss({ css, onChange }: { css: string; onChange: (css: string | undef
   );
 }
 
-/** How many rules the browser reads in it; null for none to read. */
-function useRules(css: string): number | null {
-  const [rules, setRules] = useState<number | null>(null);
+/** What the browser and Karta read in it; null for nothing to read. */
+function useRead(css: string, pictures: string): OwnCssRead | null {
+  const [read, setRead] = useState<OwnCssRead | null>(null);
   useEffect(() => {
     if (!css.trim()) {
-      setRules(null);
+      setRead(null);
       return;
     }
     let old = false;
     import("../../page/ownCss.ts").then(
       ({ readCss }) => {
-        if (!old) setRules(readCss(css).rules);
+        if (!old) setRead(readCss(css, new Set(pictures.split(",").filter(Boolean))));
       },
       () => {},
     );
     return () => {
       old = true;
     };
-  }, [css]);
-  return rules;
+  }, [css, pictures]);
+  return read;
 }

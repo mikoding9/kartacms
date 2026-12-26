@@ -21,14 +21,24 @@ const PREVIEW_PREFIX = "/preview/";
 /** The public catalogue's pages (D-122), part of the viewer page too. */
 const EXPLORE = "/explore";
 
+/** Basemap providers may ask which site it is, but never get to know which page (D-223). */
+const REFERRER = { "Referrer-Policy": "strict-origin-when-cross-origin" };
+
 /**
  * The security headers of a page (D-182). Only the viewer may be embedded by
  * other sites; the admin SPA never, which guards against clickjacking (D-073).
  */
-const viewerHeaders = (html: string) => ({ "Content-Security-Policy": pagePolicy(html, "*") });
+const viewerHeaders = (html: string) => ({
+  "Content-Security-Policy": pagePolicy(html, "*"),
+  ...REFERRER,
+});
 const adminHeaders = (html: string) => ({
   "Content-Security-Policy": pagePolicy(html, "'none'"),
   "X-Frame-Options": "DENY",
+  // A site that opened it keeps no hold on its window. Browsers heed this over HTTPS
+  // and on localhost only.
+  "Cross-Origin-Opener-Policy": "same-origin",
+  ...REFERRER,
 });
 
 function setHeaders(c: Context, headers: Record<string, string>): void {

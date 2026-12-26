@@ -2281,3 +2281,13 @@ Reason: these routes answer anyone, so they must cost little, give nothing away 
   - Whether a table is too large to sort by a column without an index ([D-164](#d-164)). It says that a limit is passed, never how many rows there are.
 
 Reason: a rule hides rows, so nothing made from the hidden rows may reach its reader by another way. Where that can't be had, it should be written down rather than found out.
+
+**The browser: what others wrote.**
+- **A remote style is a picture of the ground and says nothing else.** Refines [D-028](#d-028). Its `karta:` metadata is left out, at the root, in sources and in layers, and its sources and layers can't have names that look like Karta's. It is done where a style is put together, so it holds for visitors, embeds, previews, the panel and other map clients.
+- **One function decides which requests carry the tile token** ([D-044](#d-044)), for maps and for everything the page fetches itself. Only this Karta's own `/ogc` and `/pub` get it, whoever named the address.
+- **Own CSS loads nothing but `data:` addresses and the pictures of the page.** Refines [D-204](#d-204). Its author would otherwise learn what readers with wider rights see. The browser parses the rules, Karta reads their values token by token, and a declaration with any other address goes as a whole, also in custom properties, keyframes and nested rules. What Karta can't tell is left out too, and the result is read once more before it is used. The editor names what was left out.
+- **A picture of the page is one that a picture block of the design shows.** Own CSS names it by its file name, and gets it with the reader's own rights.
+- **Own CSS stays inside an element that it can't reach.** The containment was on the page itself, where the page's CSS could undo it. Its keyframes get names of their own, since those count in the whole document.
+- **A browser without `@scope` shows the page without own CSS.** The replacement for `@scope` could be left with a selector. The look from the settings stays.
+- **The other fields of a design need nothing:** colours, sizes, fonts and pictures are checked against fixed forms, and an address in a button or a picture is only followed by a click.
+- **Pages send `Referrer-Policy: strict-origin-when-cross-origin` themselves,** which is as much as basemap providers need, and the panel and the preview `Cross-Origin-Opener-Policy: same-origin`. The viewer doesn't, as other sites may open it.

@@ -961,127 +961,131 @@ export function ViewerMap({
       if (mapRef.current === drawnMap) drawnMap.removeControl(control);
     };
   }, [drawnMap, usual]);
-  const look = usePageLook(meta.design, (id) =>
-    fetchFont(meta.images ?? "", id, getToken(), fetchImpl),
+  const look = usePageLook(
+    meta.design,
+    (id) => fetchFont(meta.images ?? "", id, getToken(), fetchImpl),
+    picture,
   );
   const slot = (content: ReactNode) => page && <Suspense>{content}</Suspense>;
 
   return (
     <PageContext value={page}>
       {/* The same tree with and without a design, so that the map stays when one comes. */}
-      <div
-        ref={rootRef}
-        className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
-        data-screen={phone ? "phone" : "desktop"}
-        data-embed={embed || undefined}
-        style={look}
-      >
-        {slot(<PageDock side="dock-top" />)}
-        <div className="flex min-h-0 flex-1">
-          {slot(<PageDock side="dock-left" />)}
-          <div ref={areaRef} className="karta-map relative min-w-0 flex-1 [container-type:size]">
-            <section aria-label={`Map: ${meta.title}`} className="absolute inset-0">
-              <div ref={containerRef} className="h-full w-full" />
-            </section>
-            {slot(<PageAnchors />)}
-            {!page && (
-              <ViewerHeader
-                panelRef={panelRef}
-                meta={meta}
-                embed={embed}
-                picks={picks}
-                visible={visible}
-                legends={legends}
-                getImage={getImage}
-                onToggle={toggle}
-                search={search?.() ?? null}
-              />
-            )}
-            {!page && fit && (
-              <button
-                type="button"
-                onClick={fitMap}
-                aria-label="Fit the map"
-                title="Fit the map"
-                className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center karta-viewer-control text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
-              >
-                <LuMaximize className="size-4" aria-hidden />
-              </button>
-            )}
-            {!page && !webglFailed && (
-              <MapTools
-                mode={measureMode}
-                onMode={setMeasureMode}
-                onPng={(withLegend) => void savePng(withLegend)}
-                hasLegend={legendItems.length > 0}
-                pngBusy={pngBusy}
-                top={fit ? 146 : 107}
-              />
-            )}
-            {/* Above the attribution, one over the other when both show. */}
-            <div className="pointer-events-none absolute inset-x-2.5 bottom-12 z-10 flex flex-col items-center gap-2">
-              {notice && (
-                <div
-                  role="alert"
-                  className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-900 shadow-md"
-                >
-                  <p>{notice}</p>
-                  <button
-                    type="button"
-                    aria-label="Dismiss"
-                    title="Dismiss"
-                    onClick={() => setNotice(null)}
-                    className="-mr-1 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-                  >
-                    <LuX className="size-4" aria-hidden />
-                  </button>
-                </div>
-              )}
-              {filtered && (
-                <div
-                  role="status"
-                  className="karta-filtered pointer-events-auto flex items-center gap-2 rounded-lg border border-neutral-200 bg-surface py-1 pr-1.5 pl-3 text-sm text-neutral-900 shadow-md"
-                >
-                  <span>The map is filtered</span>
-                  <button
-                    type="button"
-                    onClick={() => setChoices({})}
-                    className="rounded-md px-2 py-0.5 font-medium text-link hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
-                  >
-                    Clear filters
-                  </button>
-                </div>
-              )}
-              {measureMode && (
-                <MeasureReadout
-                  mode={measureMode}
-                  text={readout.text}
-                  finished={readout.finished}
-                  onFinish={
-                    readout.enough
-                      ? () => {
-                          measuring.current.finished = true;
-                          if (mapRef.current) drawMeasure(mapRef.current);
-                        }
-                      : undefined
-                  }
-                  onClose={() => setMeasureMode(null)}
+      <div className="karta-frame h-full w-full">
+        <div
+          ref={rootRef}
+          className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
+          data-screen={phone ? "phone" : "desktop"}
+          data-embed={embed || undefined}
+          style={look}
+        >
+          {slot(<PageDock side="dock-top" />)}
+          <div className="flex min-h-0 flex-1">
+            {slot(<PageDock side="dock-left" />)}
+            <div ref={areaRef} className="karta-map relative min-w-0 flex-1 [container-type:size]">
+              <section aria-label={`Map: ${meta.title}`} className="absolute inset-0">
+                <div ref={containerRef} className="h-full w-full" />
+              </section>
+              {slot(<PageAnchors />)}
+              {!page && (
+                <ViewerHeader
+                  panelRef={panelRef}
+                  meta={meta}
+                  embed={embed}
+                  picks={picks}
+                  visible={visible}
+                  legends={legends}
+                  getImage={getImage}
+                  onToggle={toggle}
+                  search={search?.() ?? null}
                 />
               )}
+              {!page && fit && (
+                <button
+                  type="button"
+                  onClick={fitMap}
+                  aria-label="Fit the map"
+                  title="Fit the map"
+                  className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center karta-viewer-control text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
+                >
+                  <LuMaximize className="size-4" aria-hidden />
+                </button>
+              )}
+              {!page && !webglFailed && (
+                <MapTools
+                  mode={measureMode}
+                  onMode={setMeasureMode}
+                  onPng={(withLegend) => void savePng(withLegend)}
+                  hasLegend={legendItems.length > 0}
+                  pngBusy={pngBusy}
+                  top={fit ? 146 : 107}
+                />
+              )}
+              {/* Above the attribution, one over the other when both show. */}
+              <div className="pointer-events-none absolute inset-x-2.5 bottom-12 z-10 flex flex-col items-center gap-2">
+                {notice && (
+                  <div
+                    role="alert"
+                    className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-lg border border-neutral-200 bg-surface px-3 py-2 text-sm text-neutral-900 shadow-md"
+                  >
+                    <p>{notice}</p>
+                    <button
+                      type="button"
+                      aria-label="Dismiss"
+                      title="Dismiss"
+                      onClick={() => setNotice(null)}
+                      className="-mr-1 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+                    >
+                      <LuX className="size-4" aria-hidden />
+                    </button>
+                  </div>
+                )}
+                {filtered && (
+                  <div
+                    role="status"
+                    className="karta-filtered pointer-events-auto flex items-center gap-2 rounded-lg border border-neutral-200 bg-surface py-1 pr-1.5 pl-3 text-sm text-neutral-900 shadow-md"
+                  >
+                    <span>The map is filtered</span>
+                    <button
+                      type="button"
+                      onClick={() => setChoices({})}
+                      className="rounded-md px-2 py-0.5 font-medium text-link hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                )}
+                {measureMode && (
+                  <MeasureReadout
+                    mode={measureMode}
+                    text={readout.text}
+                    finished={readout.finished}
+                    onFinish={
+                      readout.enough
+                        ? () => {
+                            measuring.current.finished = true;
+                            if (mapRef.current) drawMeasure(mapRef.current);
+                          }
+                        : undefined
+                    }
+                    onClose={() => setMeasureMode(null)}
+                  />
+                )}
+              </div>
+              {webglFailed && (
+                <p
+                  role="alert"
+                  className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-lg border border-neutral-200 bg-surface p-3 text-center text-sm shadow-md"
+                >
+                  This browser cannot show maps (WebGL unavailable).
+                </p>
+              )}
             </div>
-            {webglFailed && (
-              <p
-                role="alert"
-                className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-lg border border-neutral-200 bg-surface p-3 text-center text-sm shadow-md"
-              >
-                This browser cannot show maps (WebGL unavailable).
-              </p>
-            )}
+            {slot(<PageDock side="dock-right" />)}
           </div>
-          {slot(<PageDock side="dock-right" />)}
+          {slot(<PageDock side="dock-bottom" />)}
+          {phone && slot(<PageSheet />)}
         </div>
-        {slot(<PageDock side="dock-bottom" />)}
-        {phone && slot(<PageSheet />)}
       </div>
     </PageContext>
   );

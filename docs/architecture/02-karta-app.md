@@ -58,7 +58,7 @@ Three prefixes, then the SPA fallback mounted last on `/*` (D-053).
   - Scripts: karta-app's own files, and each page's one inline script (the theme before the first paint) by its hash. The hash is worked out at start from the built file, so a changed page needs no change here, and a script that got in with the head tags of D-124 has no hash and doesn't run. No `eval`, plugins, frames or `<base>`; forms go to karta-app only.
   - Pictures and requests: any `http:` or `https:` address, `data:` and `blob:`. Basemaps, remote layers, storage and pictures in popups are wherever people chose, and a site may itself be served over `http:`.
   - Styles: karta-app's files and inline ones, which MapLibre, Base UI and the API reference need. Workers: karta-app and `blob:`.
-  - Framing: `viewer.html` sends `frame-ancestors *`, so any site can embed a map. `index.html` sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`, against clickjacking.
+  - Framing: `viewer.html` sends `frame-ancestors *`, so any site can embed a map. `index.html` sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`, against clickjacking, and `Cross-Origin-Opener-Policy: same-origin`, as the preview does. All pages send `Referrer-Policy: strict-origin-when-cross-origin` (D-223).
   - Other HTML, which is only better-auth's error page, gets a policy without any script. Tiles from the remote proxy are sent with `nosniff`: they are someone else's bytes on the origin that the policy trusts.
   - Vite's dev server sends no policy, so look at a change that loads something new with the built pages (`pnpm build`).
 - A build without `viewer.html` answers `/m/*` with a plain 404. In development, Vite's dev server serves both pages instead.
