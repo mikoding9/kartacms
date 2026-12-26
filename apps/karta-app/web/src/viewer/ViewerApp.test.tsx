@@ -41,6 +41,10 @@ vi.mock("maplibre-gl", () => {
     getCanvas() {
       return this.canvas;
     }
+    container = document.createElement("div");
+    getCanvasContainer() {
+      return this.container;
+    }
     constructor(options: Record<string, unknown>) {
       this.options = options;
       fake.maps.push(this);
@@ -139,6 +143,7 @@ interface FakeMapT {
   setMaxZoom: ReturnType<typeof vi.fn>;
   setMaxBounds: ReturnType<typeof vi.fn>;
   canvas: HTMLCanvasElement;
+  container: HTMLDivElement;
   fire: (type: string, event?: Record<string, unknown>) => void;
 }
 interface FakePopupT {
@@ -636,6 +641,24 @@ describe("ViewerApp", () => {
     map.fire("mousemove", here);
     await new Promise((done) => requestAnimationFrame(done));
     expect(map.canvas.style.cursor).toBe("");
+
+    // A finger doesn't hover: the mouse move that a browser sends after a tap is left alone.
+    map.queryRenderedFeatures.mockReturnValue([
+      { layer: { id: "karta:parks:fill" }, properties: { name: "Oak" }, geometry },
+    ]);
+    const pointer = (pointerType: string) => {
+      const event = new Event("pointerdown");
+      Object.assign(event, { pointerType });
+      map.container.dispatchEvent(event);
+    };
+    pointer("touch");
+    map.fire("mousemove", here);
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(fake.popups).toHaveLength(2);
+    // The mouse of the same device still does.
+    pointer("mouse");
+    map.fire("mousemove", here);
+    await waitFor(() => expect(fake.popups).toHaveLength(3));
   });
 
   it("shows a hand over what can be clicked, without any hover effect", async () => {
