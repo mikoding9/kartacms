@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { OutboundError, type SafeFetchInit, type SafeResponse } from "../net/types.js";
 import { createSecretBox } from "../secrets.js";
@@ -79,7 +79,7 @@ describe("mapUpstreamTile", () => {
     });
   });
 
-  it("serves any accepted vector type as MVT, public without Vary", () => {
+  it("serves any accepted vector type as MVT, public without Vary: Authorization", () => {
     for (const type of ["application/x-protobuf", "application/octet-stream"]) {
       const res = mapUpstreamTile(
         "vector",
@@ -91,6 +91,7 @@ describe("mapUpstreamTile", () => {
         "X-Content-Type-Options": "nosniff",
         ETag: bytesEtag(MVT_BYTES),
         "Cache-Control": "public, no-cache",
+        Vary: "Accept-Encoding",
       });
     }
   });
@@ -217,6 +218,20 @@ function visible(res: unknown, logs: string[]): string {
 }
 
 describe("createRemoteProxy", () => {
+  it("gzips a large vector tile that came uncompressed (D-218)", async () => {
+    const body = new Uint8Array(5000).fill(7);
+    const { proxy } = proxyWith(() =>
+      ok(body, { "content-type": "application/x-protobuf", etag: '"up"' }),
+    );
+    const vector = { layer: { id: "v", kind: "vector" as const, updatedAt: new Date(0) } };
+    const res = await proxy.tile(request({ ...vector, acceptEncoding: "gzip" }));
+    expect(res.headers).toMatchObject({ "Content-Encoding": "gzip", ETag: 'W/"up"' });
+    expect(new Uint8Array(gunzipSync(res.body as Uint8Array))).toEqual(body);
+    const plain = await proxy.tile(request(vector));
+    expect(plain.headers["Content-Encoding"]).toBeUndefined();
+    expect(plain.body).toEqual(body);
+  });
+
   it("fetches the tile with the secret applied upstream only", async () => {
     const logs: string[] = [];
     const { calls, proxy } = proxyWith(() => ok(PNG, { "content-type": "image/png" }), logs);
