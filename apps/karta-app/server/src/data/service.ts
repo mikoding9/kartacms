@@ -105,6 +105,8 @@ export interface DataServiceOptions {
   sortMaxRows?: number;
   /** Lifetime of what is remembered about a table's indexes and size. Default 1 minute. */
   sortTtlMs?: number;
+  /** A page of GeoJSON ends before its features come to more. Default 10 MiB (D-223). */
+  maxPageBytes?: number;
   now?: () => number;
 }
 
@@ -134,6 +136,7 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
   const now = options.now ?? Date.now;
   const temporal = new Map<string, { value: [string, string] | null; expires: number }>();
 
+  const maxPageBytes = options.maxPageBytes ?? 10 * 1024 ** 2;
   const sortMaxRows = options.sortMaxRows ?? 500_000;
 
   async function plannedRows(statement: SQL): Promise<number | null> {
@@ -222,7 +225,7 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
     },
     async features(input) {
       const q = await resolved(input);
-      const row = await page(featuresSql(q)).catch((e: unknown) => {
+      const row = await page(featuresSql(q, maxPageBytes)).catch((e: unknown) => {
         throw filterQueryError(e, q);
       });
       return { featuresJson: row.features, numberReturned: row.n, ...cursors(q, row) };

@@ -783,6 +783,41 @@ describe("createApp: auth rate limits (D-121)", () => {
   });
 });
 
+describe("createApp: errors of the public routes (D-223)", () => {
+  const app = make({ serverRole: parseServerRoles("all") });
+
+  it("are never kept: an address that says no today may say yes tomorrow", async () => {
+    for (const path of [
+      "/ogc/collections/private",
+      "/ogc/collections/private/tiles/WebMercatorQuad/0/0/0",
+      "/pub/layers/private/style.json",
+      "/pub/maps/private/style.json",
+      "/pub/no-such-route",
+    ]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("cache-control"), path).toBe("no-store");
+    }
+    // Everything else says for itself how long it is kept.
+    expect((await app.request("/ogc/collections")).headers.get("cache-control")).toBe(
+      "private, no-cache",
+    );
+  });
+
+  it("refuse an address with a NUL, which PostgreSQL has no text for", async () => {
+    for (const path of ["/pub/catalogue/layers/a%00b", "/pub/catalogue?q=%00", "/m/%00"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(400);
+      expect(await res.json(), path).toMatchObject({ error: "invalid_address" });
+    }
+    const ogc = await app.request("/ogc/collections/a%00");
+    expect(ogc.status).toBe(400);
+    expect(await ogc.json()).toMatchObject({ code: "InvalidParameterValue" });
+    // A percent sign of its own is not one.
+    expect((await app.request("/ogc/collections/a%2500")).status).toBe(404);
+  });
+});
+
 describe("when the database has too much to do (D-223)", () => {
   const failing = (cause: unknown) =>
     make({ serverRole: parseServerRoles("all") }, {}, () =>

@@ -31,6 +31,8 @@ export interface AppOptions {
   metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
 
+const isPublicRoute = (path: string) => /^\/(ogc|pub)(\/|$)/.test(path);
+
 const INTERNAL_ERROR =
   "Something went wrong on the server. Try again in a moment. If it goes on, ask whoever runs this server to look in its log.";
 
@@ -52,6 +54,23 @@ export function createApp(options: AppOptions): Hono {
     } catch {
       // A response whose headers can't be changed, such as one that was fetched.
       c.header("X-Content-Type-Options", "nosniff");
+    }
+  });
+  app.use("*", async (c, next) => {
+    // PostgreSQL has no text with a NUL, so no address of ours holds one (D-223).
+    if (c.req.url.includes("%00")) {
+      const message = "The address holds a NUL character (%00).";
+      return c.json(
+        c.req.path.startsWith("/ogc")
+          ? { code: "InvalidParameterValue", description: message }
+          : errorJson("invalid_address", message),
+        400,
+      );
+    }
+    await next();
+    // A cache may keep a 404 that says nothing of it, also for whom the layer opens later (D-223).
+    if (c.res.status >= 400 && isPublicRoute(c.req.path) && !c.res.headers.has("Cache-Control")) {
+      c.header("Cache-Control", "no-store");
     }
   });
   // What nobody expected: ApiErrors and /ogc's errors are answered before this (rule 11).

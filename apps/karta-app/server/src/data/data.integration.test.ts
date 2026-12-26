@@ -228,6 +228,36 @@ describe.skipIf(!adminUrl)("data service (integration)", () => {
     expect(await data.feature(layer("nokey"), null, "1", WGS84)).toBeUndefined();
   });
 
+  it("ends a page before it grows too large, and goes on from there (D-223)", async () => {
+    const small = createDataService(db, { maxPageBytes: 600 });
+    const read = async (query: FeatureQuery) => {
+      const p = await small.features(query);
+      return { ...p, features: JSON.parse(p.featuresJson) as Feature[] };
+    };
+    for (const name of ["pts", "nokey"]) {
+      const seen: Feature[][] = [];
+      let next: string | undefined;
+      do {
+        const p = await read(q(name, { limit: 20, ...(next ? { cursor: cursor(next) } : {}) }));
+        expect(p.numberReturned).toBe(p.features.length);
+        expect(p.features.length).toBeGreaterThan(0);
+        expect(p.features.length).toBeLessThan(20);
+        seen.push(p.features);
+        next = p.next;
+      } while (next);
+      const whole = await page(q(name, { limit: 100 }));
+      expect(seen.flat(), name).toEqual(whole.features);
+    }
+    // Backwards it keeps the rows next to where it came from.
+    const back = await read(q("pts", { limit: 20, cursor: { k: "21", d: "prev" } }));
+    expect(back.features.length).toBeLessThan(20);
+    expect(back.features.at(-1)?.id).toBe(20);
+    expect(cursor(back.prev)).toMatchObject({ k: String(back.features[0]?.id), d: "prev" });
+    // A single row over the limit is still an answer.
+    const one = createDataService(db, { maxPageBytes: 1 });
+    expect((await one.features(q("pts", { limit: 20 }))).numberReturned).toBe(1);
+  });
+
   it("filters by a bbox in CRS84 and in EPSG:3857, on tables in 4326, 3857 and UTM", async () => {
     const box: [number, number, number, number] = [10.5, 45.5, 12.5, 46.5];
     // Grid points with lon 11 or 12 and lat 46: ids 8 and 9.

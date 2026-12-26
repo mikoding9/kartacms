@@ -630,7 +630,7 @@ export function openApiDocument(
           style: "form",
           explode: false,
           description:
-            "The most features in the response. Larger values are cut to the server's maximum.",
+            "The most features in the response. Larger values are cut to the server's maximum. A page of large features may end earlier: go on with its `next` link.",
           // The configured maximum (KARTA_FEATURES_MAX_LIMIT, D-088).
           schema: {
             type: "integer",

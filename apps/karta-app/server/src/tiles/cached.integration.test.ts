@@ -29,7 +29,8 @@ const OGC = `${APP}/ogc`;
 const USER_TABLES = `
   create schema city;
   create table city.points (id integer primary key, name text, geom geometry(Point, 4326) not null);
-  insert into city.points values (1, 'Berlin', ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326));
+  insert into city.points values (1, 'Berlin', ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326)),
+    (2, 'Far away', ST_SetSRID(ST_MakePoint(-170, -60), 4326));
   create table city.other (id integer primary key, geom geometry(Point, 4326) not null);
   insert into city.other values (1, ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326));
   create table city.imagery (id integer primary key, geom geometry(Point, 4326) not null);
@@ -42,7 +43,7 @@ const USER_TABLES = `
   grant select on all tables in schema city to karta_app;
 `;
 
-/** The z5 tile with Berlin in it, and one with nothing in it (z, x, y). */
+/** The z5 tile with Berlin in it, and one with nothing in it, between the points (z, x, y). */
 const BERLIN: [number, number, number] = [5, 17, 10];
 const NOWHERE: [number, number, number] = [5, 3, 20];
 
@@ -192,6 +193,26 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect(afterRefresh?.cache).toBe("miss");
       expect((await rows("points")).map((r) => r.revision)).toEqual([rev, rev + 1]);
       expect((await service.tile(layer, ...BERLIN))?.cache).toBe("hit");
+    });
+
+    it("keeps no empty tile outside the layer's extent, and every other (D-223)", async () => {
+      await clearCache();
+      const layer = await cached("points");
+      const place = async (extent: number[] | null, at: [number, number, number]) => {
+        await clearCache();
+        const tile = await service.tile({ ...layer, extent } as CachedLayer, ...at);
+        expect(tile?.cache).toBe("miss");
+        return [tile?.bytes.byteLength ? "drawn" : "empty", (await rows("points")).length];
+      };
+      const berlin = [13.4, 52.5, 13.4, 52.5];
+      expect(await place(berlin, NOWHERE)).toEqual(["empty", 0]);
+      expect(await place(berlin, BERLIN)).toEqual(["drawn", 1]);
+      // Inside the extent, but nothing there.
+      expect(await place([-180, -80, 180, 80], NOWHERE)).toEqual(["empty", 1]);
+      expect(await place(null, NOWHERE)).toEqual(["empty", 1]);
+      // Rows were added outside since the extent was worked out: kept as any other.
+      expect(await place([100, 0, 101, 1], BERLIN)).toEqual(["drawn", 1]);
+      await clearCache();
     });
 
     it("answers a matching If-None-Match from the cache without the bytes", async () => {

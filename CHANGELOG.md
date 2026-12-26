@@ -76,6 +76,8 @@ Error codes and statuses:
 - **Many or slow requests from outside can no longer keep people from signing in** or stop the panel and the jobs (D-223). Tiles, features, search and totals now have a part of the database connections to themselves, with a queue that addresses share fairly. When too much is asked for, the answer is `503` with `Retry-After`. Nothing to set up; `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` (15) limits how long one such query may take, which was 30 seconds, so a layer that needs longer for a tile should be published; to change it with Docker Compose, take this version's files in `deploy/` too. Behind a proxy of your own, check that `KARTA_TRUST_PROXY` is `true`, or all visitors count as one address.
 - **`/ogc/collections` no longer names public layers that no admin lists** to people without rights on them (D-223). They still open at their own address. To list a layer, use "List it in the public catalogue".
 - **`?map=` with a private map that the caller can't read** now answers exactly as for a map that doesn't exist (D-223).
+- **A page of features ends at 10 MiB** (D-223), with a `next` link for the rest, as at `limit`. A client that follows `next` links notices nothing.
+- **The tile cache no longer keeps empty tiles outside a layer's extent** (D-223), so it can't be filled with them. Errors of `/ogc` and `/pub` are never kept by caches, and an address with `%00` is a 400.
 - **A cached layer never shows replaced data again** (D-223). A tile that someone asked for in the moment its data was replaced, or a field was changed, could stay in the tile cache until its maximum age. "Refresh" on a cached layer removes one that is there already.
 
 ## [0.8.1] - 2026-12-26

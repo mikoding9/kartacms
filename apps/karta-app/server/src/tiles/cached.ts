@@ -15,7 +15,9 @@
  * layer is no longer what the catalog said when the tile was drawn: its data was
  * replaced or its attributes changed. Such a tile is served once, never kept. Two
  * concurrent misses both render; the last write wins (D-074). Empty tiles are
- * stored as zero bytes. The ETag is computed in SQL exactly as `tileEtag`
+ * stored as zero bytes, except outside the layer's extent: there are millions of
+ * those, and each is quick to draw (D-223). An extent that is out of date costs
+ * nothing but that, as a tile with anything in it is always stored. The ETag is computed in SQL exactly as `tileEtag`
  * computes it in JavaScript, so a tile keeps its ETag across the cache.
  *
  * `karta.tile_cache` is unlogged and not in src/db/schema.ts (drizzle-kit
@@ -89,6 +91,32 @@ function stillDrawnSql(layer: CachedLayer): SQL {
       ${JSON.stringify(layer.attributes)}::jsonb)`;
 }
 
+/** Whether a tile touches the layer's extent, a buffer's width around it included. */
+export function touchesExtent(
+  extent: readonly number[] | null,
+  z: number,
+  x: number,
+  y: number,
+): boolean {
+  const [west, south, east, north] = extent ?? [];
+  if (west === undefined || south === undefined || east === undefined || north === undefined) {
+    return true;
+  }
+  const n = 2 ** z;
+  const column = (lon: number) => ((lon + 180) / 360) * n;
+  const row = (lat: number) => {
+    const rad = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
+    return ((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2) * n;
+  };
+  const margin = 0.1;
+  return (
+    x + 1 + margin >= column(west) &&
+    x - margin <= column(east) &&
+    y + 1 + margin >= row(north) &&
+    y - margin <= row(south)
+  );
+}
+
 /**
  * Renders a tile and stores it under the layer's revision as read in the
  * same statement, only while the layer is still cached and still what was drawn.
@@ -109,6 +137,7 @@ export function renderAndStoreSql(
         ${sqlTileEtag(sql`r.tile`)}
       from rendered r, karta.layers l
       where l.id = ${layer.id}::uuid and l.mode = 'cached' and ${stillDrawnSql(layer)}
+        and (${touchesExtent(layer.extent, z, x, y)}::boolean or octet_length(r.tile) > 0)
       on conflict (layer_id, revision, z, x, y) do update
         set tile = excluded.tile, etag = excluded.etag, created_at = now()
       returning etag
