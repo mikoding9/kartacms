@@ -25,6 +25,7 @@ import {
   JobStatusBadge,
   jobRefreshInterval,
   jobTypeLabel,
+  readAsText,
   skippedText,
   Time,
   usePolledSWR,
@@ -233,6 +234,7 @@ function JobResult({ job }: { job: Job }) {
   const cleaned = succeeded && isCleanup ? cleanupResultText(job.result) : null;
   const skipped =
     succeeded && job.type === "vector_ingest" ? (job.result?.skipped_features ?? 0) : 0;
+  const readAs = succeeded && job.type === "vector_ingest" ? readAsText(job.result?.read_as) : null;
 
   if (!uploadId && layerIds.length === 0 && !job.layerId && !isPurge && !cleaned) {
     return null;
@@ -280,6 +282,7 @@ function JobResult({ job }: { job: Job }) {
         )}
         {isPurge && !job.layerId && <Row label="Layers">All layers (scheduled sweep)</Row>}
         {skipped > 0 && <Row label="Rows">{skippedText(skipped)}</Row>}
+        {readAs && <Row label="Text">{readAs}</Row>}
         {built && <Row label="Build">{built}</Row>}
         {isRaster && job.status === "running" && <Row label="Step">{rasterStep(job.progress)}</Row>}
         {cleaned && <Row label="Files">{cleaned}</Row>}
