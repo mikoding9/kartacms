@@ -80,6 +80,7 @@ Error codes and statuses:
 
 ### Changed
 
+- **A row rule on a layer that public maps show** (D-225). A row rule is for one team, and a public map goes on showing every row to everyone. The panel now names those maps before it saves the rule, and you choose: make them private with the same click, leave them public, or cancel. Before, it named them only after the rule was saved. Karta never makes a map private by itself. In the API: `publicMaps: "makePrivate"` on `PUT /api/layers/{id}/permissions/{teamId}`, with `madePrivate` in the answer; a request without it works as before. `GET /api/layers/{id}/maps` is promised now.
 - **The map editor asks for the styles of all its layers in one request,** not in one for each (D-226). A map with 100 layers made 100 requests when it opened.
 - **The Maps page shows 50 maps at a time,** as grid or list, and the server searches, filters and sorts them (D-226). The dashboard, the command palette and the sample data's offer ask for the few maps they show; before, each took the whole list. The command palette now finds a map by its description and keywords too. In the address of the Maps page the sort is `-updated` or `-created`; an address with the old `-updatedAt` shows the usual order.
 - **A map opens about a second sooner on a slow phone.** Its page now asks for the viewer's files at once, not only after the first script has run. Measured with a slowed processor on slow 4G: something to see after 3.8 s instead of 4.7 s. All the numbers, and what is not fast enough yet, are in [`docs/speed.md`](docs/speed.md).
