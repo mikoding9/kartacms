@@ -19,6 +19,8 @@ const EDITOR: CurrentUser = {
   isAdmin: false,
 };
 
+const PUBLISHER: CurrentUser = { ...EDITOR, id: "publisher-1", role: "publisher" };
+
 const layers = [{ id: "l1" }, { id: "l2" }, { id: "l3" }];
 const styleCalls: string[][] = [];
 const stats: StatsService = {
@@ -27,6 +29,13 @@ const stats: StatsService = {
     return ids.length * 2;
   },
   admin: async () => ({ users: 4, storageBytes: 1234, jobs: { running: 1, failed24h: 2 } }),
+  // Only the publisher has done anything.
+  firstSteps: async (id) => ({
+    data: id === PUBLISHER.id,
+    style: false,
+    map: id === PUBLISHER.id,
+    share: false,
+  }),
 };
 
 function deps(overrides: Partial<StatsDeps> = {}): StatsDeps {
@@ -64,6 +73,7 @@ describe("GET /api/stats (D-145)", () => {
       users: 4,
       storageBytes: 1234,
       jobs: { running: 1, failed24h: 2 },
+      firstSteps: { data: false, style: false, map: false, share: false },
     });
     expect(styleCalls).toEqual([["l1", "l2", "l3"]]);
   });
@@ -77,6 +87,15 @@ describe("GET /api/stats (D-145)", () => {
       users: null,
       storageBytes: null,
       jobs: null,
+      firstSteps: null,
+    });
+  });
+
+  it("tells a publisher which first steps they have done themselves", async () => {
+    const res = await get(PUBLISHER);
+    expect(await res.json()).toMatchObject({
+      jobs: null,
+      firstSteps: { data: true, style: false, map: true, share: false },
     });
   });
 
@@ -92,6 +111,7 @@ describe("GET /api/stats (D-145)", () => {
       users: null,
       storageBytes: null,
       jobs: null,
+      firstSteps: null,
     });
   });
 });

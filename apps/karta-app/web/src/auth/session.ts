@@ -6,7 +6,7 @@
 import { useCallback } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { useLocation } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, statusMessage } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 
@@ -29,11 +29,8 @@ async function fetchCurrentUser(): Promise<CurrentUser | null> {
   }
   if (response.status === 401) return null;
   if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      `http_${response.status}`,
-      `Request failed (${response.status}).`,
-    );
+    const { status } = response;
+    throw new ApiError(status, `http_${status}`, statusMessage(status));
   }
   const body = (await response.json()) as { user: CurrentUser };
   return body.user;

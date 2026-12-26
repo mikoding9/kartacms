@@ -20,10 +20,9 @@ import {
 } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
 import type { ExportJson, Job, Layer, MapSummary, Upload } from "../api/types.ts";
-import { can } from "../auth/can.ts";
+import { can, canAddData } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate } from "../layers/shared.tsx";
-import { mapOwnerId } from "../maps/ownership.ts";
 import { startTour, useFirstVisitTour } from "../onboarding/tour.ts";
 import { Button, PageHeader } from "../ui/index.tsx";
 import { BackgroundWarning } from "./BackgroundWarning.tsx";
@@ -43,9 +42,6 @@ export const MY_EXPORTS_KEY = `/api/exports?limit=${LIMIT}`;
 
 const LINK = "font-medium text-link hover:underline";
 
-const isShared = (map: MapSummary) =>
-  map.visibility === "public" || map.activeKeyCount > 0 || (map.teams ?? []).length > 0;
-
 /** The first word of the name, for the greeting. */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
@@ -64,9 +60,7 @@ export function DashboardPage() {
 
   useFirstVisitTour(user, stats.data !== undefined);
 
-  // A publisher's steps count their own maps: someone else's public map is not their doing.
-  const ownMaps = maps.data?.maps.filter((map) => admin || mapOwnerId(map) === user.id) ?? [];
-  const canUpload = admin || user.teams.length > 0;
+  const canAdd = canAddData(user);
 
   const recentMaps = maps.data
     ? [...maps.data.maps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, LIMIT)
@@ -83,7 +77,7 @@ export function DashboardPage() {
               <LuCompass aria-hidden className="size-4" />
               Take the tour
             </Button>
-            {publishes && canUpload && (
+            {canAdd && (
               <Link
                 href="/layers/new"
                 className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
@@ -99,18 +93,8 @@ export function DashboardPage() {
       <NoTeamNote />
       {stats.error ? <CardError /> : <StatTiles stats={stats.data} />}
       <div className="grid gap-4 lg:grid-cols-2">
-        {publishes && canUpload && stats.data && maps.data && uploads.data && (
-          <Checklist
-            userId={user.id}
-            admin={admin}
-            facts={{
-              uploads: uploads.data.total,
-              layers: stats.data.layers,
-              styles: stats.data.styles,
-              maps: admin ? stats.data.maps : ownMaps.length,
-              sharedMaps: ownMaps.filter(isShared).length,
-            }}
-          />
+        {canAdd && stats.data?.firstSteps && (
+          <Checklist userId={user.id} admin={admin} firstSteps={stats.data.firstSteps} />
         )}
         {publishes && <NeedsAttention />}
         {publishes && <RunningJobs />}
@@ -122,11 +106,7 @@ export function DashboardPage() {
             <CardRowsSkeleton />
           ) : recentMaps.length === 0 ? (
             <CardEmpty>
-              No maps yet.{" "}
-              <Link href="/maps" className={LINK}>
-                Make one
-              </Link>
-              .
+              No maps yet. {stats.data && <FirstMap layers={stats.data.layers} canAdd={canAdd} />}
             </CardEmpty>
           ) : (
             <ul className="divide-y divide-neutral-100">
@@ -165,6 +145,19 @@ export function DashboardPage() {
         )}
       </div>
     </div>
+  );
+}
+
+/** What to do about having no maps: a map needs a layer the person can read. */
+function FirstMap({ layers, canAdd }: { layers: number; canAdd: boolean }) {
+  if (layers === 0 && !canAdd) return "A map needs a layer. Ask an admin for access to one.";
+  return (
+    <>
+      <Link href={layers === 0 ? "/layers/new" : "/maps"} className={LINK}>
+        {layers === 0 ? "Add data first" : "Make one"}
+      </Link>
+      .
+    </>
   );
 }
 

@@ -18,7 +18,7 @@ import {
   usePolledSWR,
   zoomRange,
 } from "../activity/shared.tsx";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type {
   Build,
   Job,
@@ -538,9 +538,7 @@ function CacheSection({
           <Spinner label="Loading cache statistics" />
         </div>
       ) : !stats ? (
-        <Alert title="The cache statistics could not be loaded">
-          {error?.message ?? "No data received."}
-        </Alert>
+        <Alert title="The cache statistics could not be loaded">{error?.message ?? NO_DATA}</Alert>
       ) : (
         <dl className="divide-y divide-neutral-100 text-sm">
           <Row label="Tiles">{stats.tiles.toLocaleString()}</Row>
@@ -706,9 +704,7 @@ function PublishSection({
       {loading && !data ? (
         <TableSkeleton label="Loading builds" columns={5} framed={false} />
       ) : !data ? (
-        <Alert title="The builds could not be loaded">
-          {error?.message ?? "No data received."}
-        </Alert>
+        <Alert title="The builds could not be loaded">{error?.message ?? NO_DATA}</Alert>
       ) : (
         <div className="space-y-5">
           <div className="space-y-3">
