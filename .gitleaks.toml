@@ -1,0 +1,9 @@
+# The default rules, without the upgrade test's fixture: a database of 0.6.0 with
+# throwaway secrets that exist nowhere else (scripts/upgrade-test/README.md).
+# Single findings elsewhere go into .gitleaksignore.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "The upgrade test's fixture: throwaway secrets"
+paths = ['''^scripts/upgrade-test/fixture/''']
