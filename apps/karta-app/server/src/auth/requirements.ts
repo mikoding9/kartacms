@@ -185,6 +185,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // Earlier versions (D-217): as drafts.
   ["GET", "/maps/:id/versions", user],
   ["PATCH", "/maps/:id/versions/:versionId", user],
+  ["DELETE", "/maps/:id/versions/:versionId", user],
   ["POST", "/maps/:id/versions/:versionId/restore", user],
   ["GET", "/maps/:id/teams", user],
   ["PUT", "/maps/:id/teams/:teamId", user],

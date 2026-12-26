@@ -193,6 +193,8 @@ const EXPECTED: Record<string, string> = {
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   renameMapVersion:
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  deleteMapVersion:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   restoreMapVersion:
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   // Pictures on its page (D-203): read with the map, sent by whoever may edit it.

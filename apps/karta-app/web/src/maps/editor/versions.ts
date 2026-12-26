@@ -1,4 +1,4 @@
-/** A map's earlier versions (D-217): their addresses and what is said of them. */
+/** A map's earlier versions (D-217, D-228): their addresses and what is said of them. */
 import { formatDateTime } from "../../activity/shared.tsx";
 import { ApiError } from "../../api/client.ts";
 import type { MapVersion, MapVersionLeftOut, NamedLayer } from "../../api/types.ts";
@@ -49,6 +49,8 @@ export function layersToOpen(error: unknown): NamedLayer[] | null {
 
 const MESSAGES: Record<string, string> = {
   version_not_found: "This version isn't kept any more.",
+  version_current:
+    "This version is the map as it is now, so it can't be deleted. Change the map and save it first.",
   version_unreadable: `This version of ${APP_NAME} can't read the design of its page, so it can't be restored. The map stays as it is.`,
   map_not_editable: "You can't change this map any more.",
   map_not_found: "The map was deleted, or you can't open it any more.",
