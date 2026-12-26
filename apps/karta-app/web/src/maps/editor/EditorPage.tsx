@@ -66,7 +66,8 @@ export function EditorPage({
           data-screen={phone ? "phone" : "desktop"}
           className={cx(
             "karta-page relative flex flex-col overflow-hidden bg-neutral-100",
-            framed && "rounded-lg shadow-lg ring-1 ring-neutral-300",
+            // Visitors never get the panel's dark theme.
+            framed && "light rounded-lg shadow-lg ring-1 ring-neutral-300",
             // The map's own scale and buttons are the editor's, not the page's.
             framed &&
               "[&_.maplibregl-ctrl-bottom-left]:hidden [&_.maplibregl-ctrl-bottom-right_.maplibregl-ctrl-group]:hidden",

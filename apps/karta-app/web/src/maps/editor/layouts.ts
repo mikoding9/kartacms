@@ -101,7 +101,8 @@ export const LAYOUTS: readonly { name: string; hint: string; make: () => ReadyLa
     hint: "The map alone, with a title and a legend",
     make: () => ({
       panels: [
-        panel({ place: "top-left", width: "auto", plain: true, blocks: [newBlock("title")] }),
+        // With a background: the map below can be dark or light.
+        panel({ place: "top-left", width: "auto", blocks: [newBlock("title")] }),
         corner(tools()),
         panel({ place: "bottom-left", width: "auto", blocks: [newBlock("legend")] }),
       ],

@@ -6,6 +6,12 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **Long texts in a bar at the top or bottom of a map's page** go on in the next line. They were cut off at the edge, for visitors too, for example with the ready-made page Poster.
+- The title of the ready-made page Minimal has a background, so it can be read on dark maps. A map that uses the page already keeps its title as it is: turn on the background in the panel's settings.
+- **The map editor with the dark theme shows a map's page as visitors get it.** A page without colours of its own looked dark there, though visitors always get the light one, and the scale and the map credits could not be read.
+
 ## [0.7.1] - 2026-12-26
 
 Several instances of Karta can share one PostgreSQL server, each with limits of its own. An installation on its own works as before.

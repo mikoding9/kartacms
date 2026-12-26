@@ -16,6 +16,43 @@ body {
   position: relative;
 }
 
+/* A map's page in the editor (maps/editor/EditorPage.tsx): visitors always get the light
+   colours, so the author does too, whatever the panel's theme. The values of
+   brand/theme.css that its dark theme changes; index.css.test.ts compares them. */
+.light {
+  color-scheme: light;
+  color: var(--color-neutral-900);
+
+  --color-surface: #ffffff;
+  --color-link: #3f4a2a;
+  --color-link-strong: #323b21;
+  --color-on-primary: #ffffff;
+  --color-nav-active: #8c4a26;
+  --color-danger: #dc2626;
+  --color-danger-strong: #b91c1c;
+  --color-neutral-50: #fbf7ef;
+  --color-neutral-100: #f1e9da;
+  --color-neutral-200: #e3d8c6;
+  --color-neutral-300: #cdbea6;
+  --color-neutral-400: #9a8670;
+  --color-neutral-500: #6e5a48;
+  --color-neutral-600: #5a4636;
+  --color-neutral-700: #4d3a2c;
+  --color-neutral-800: #433125;
+  --color-neutral-900: #3b2a20;
+  --color-neutral-950: #2a1d16;
+  --color-primary-50: #f3f5ea;
+  --color-primary-100: #e4e9d2;
+  --color-primary-200: #cbd4ad;
+  --color-primary-300: #a9b67f;
+  --color-primary-400: #7c8a4e;
+  --color-primary-500: #5a6838;
+  --color-primary-600: #3f4a2a;
+  --color-primary-700: #323b21;
+  --color-primary-800: #262d19;
+  --color-primary-900: #1b2012;
+}
+
 /* Popups on the panel's maps, framed as in the viewer. */
 .maplibregl-popup .maplibregl-popup-content {
   padding: 0.75rem;
@@ -108,9 +145,10 @@ body {
   }
 }
 
+/* From the surface, so that on a map's page in the editor they are the page's. */
 .dark .maplibregl-ctrl.maplibregl-ctrl-attrib,
 .dark .maplibregl-ctrl-scale {
-  background-color: rgb(23 33 51 / 0.8);
+  background-color: color-mix(in srgb, var(--color-surface) 85%, transparent);
   color: var(--color-neutral-700);
 }
 
@@ -118,8 +156,9 @@ body {
   color: var(--color-neutral-800);
 }
 
-.dark .maplibregl-ctrl-attrib-button {
-  filter: invert(1) hue-rotate(180deg);
+/* Its sign is dark, whatever is around it. */
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  background-color: #fff;
 }
 
 .dark .maplibregl-ctrl-scale {
