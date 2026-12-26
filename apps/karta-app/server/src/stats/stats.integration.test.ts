@@ -74,9 +74,9 @@ describe.skipIf(!adminUrl)("stats service (integration)", () => {
 
   it("ticks each first step by what the person did themselves", async () => {
     const stats = createStatsService(db);
-    const [me, other] = [randomUUID(), randomUUID()];
+    const [me, other, third] = [randomUUID(), randomUUID(), randomUUID()];
     await db.insert(schema.users).values(
-      [me, other].map((id) => ({
+      [me, other, third].map((id) => ({
         id,
         name: "P",
         email: `${id}@example.test`,
@@ -149,29 +149,28 @@ describe.skipIf(!adminUrl)("stats service (integration)", () => {
     await db.update(schema.maps).set({ visibility: "public" }).where(eq(schema.maps.id, copy));
     expect(await stats.firstSteps(me)).toEqual({ data: true, style: true, map: true, share: true });
 
-    // The other person: a layer from a table, a style of their own map, a map key.
+    // A third person: a layer from a table, a style of their own map, a map key.
+    await did(third, "create", "layer", layerId);
+    const keyed = await newMap(third);
+    await did(third, "create", "map", keyed);
     await db
       .insert(schema.mapLayers)
-      .values({ mapId: theirs, layerId, position: 0, style: startingStyle("line") });
-    await db.delete(schema.auditEvents).where(eq(schema.auditEvents.entityType, "style"));
-    await db.delete(schema.uploads).where(eq(schema.uploads.uploadedBy, other));
-    expect(await stats.firstSteps(other)).toEqual({
+      .values({ mapId: keyed, layerId, position: 0, style: startingStyle("line") });
+    expect(await stats.firstSteps(third)).toEqual({
       data: true,
       style: true,
       map: true,
-      share: true,
+      share: false,
     });
-    await db.delete(schema.auditEvents).where(eq(schema.auditEvents.action, "set_visibility"));
-    expect((await stats.firstSteps(other)).share).toBe(false);
     await db.insert(schema.apiKeys).values({
       name: "K",
       kind: "map",
-      mapId: theirs,
-      userId: other,
+      mapId: keyed,
+      userId: third,
       prefix: randomUUID(),
       keyHash: randomUUID(),
     });
-    expect((await stats.firstSteps(other)).share).toBe(true);
-    expect((await stats.firstSteps(me)).share).toBe(false);
+    expect((await stats.firstSteps(third)).share).toBe(true);
+    expect(await stats.firstSteps(randomUUID())).toEqual(none);
   });
 });
