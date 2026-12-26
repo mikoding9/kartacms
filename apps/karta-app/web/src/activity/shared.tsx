@@ -269,6 +269,15 @@ export function skippedText(skipped: number): string {
 }
 
 /**
+ * What to tell about a CSV that was not UTF-8 and had no byte order mark: the worker
+ * read it as Windows-1252, which is a guess (`read_as` in the result). Null otherwise.
+ */
+export function readAsText(readAs: unknown): string | null {
+  if (readAs !== "windows-1252") return null;
+  return "Read as Windows-1252, because the file is not UTF-8. If letters look wrong, save it as UTF-8 and upload again.";
+}
+
+/**
  * A cleanup's result: "Deleted 2 builds and 1 orphaned file (3 MB)", plus
  * the unused thumbnails and icon, sprite and font files (D-157), and
  * ", and dropped 1 replaced table" when a re-ingest's old tables went (D-117).
