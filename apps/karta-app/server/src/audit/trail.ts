@@ -218,7 +218,8 @@ async function readBody(response: Response): Promise<unknown> {
  * Records every successful change through /api (D-145), just after the
  * handler: who, what kind of thing, which one, and what happened. Best effort:
  * a failure to record is logged and never fails the request. Mounted after the
- * session guard, so open routes (sign-in, invitations) are not recorded here.
+ * session guard, so open routes (sign-in, invitations) are not recorded here but where they are
+ * handled.
  */
 export function auditTrail(audit: AuditService, log: (message: string) => void) {
   return createMiddleware<AuthEnv>(async (c, next) => {

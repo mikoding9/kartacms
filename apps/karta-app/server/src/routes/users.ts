@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import type { AuditService } from "../audit/service.js";
 import { MIN_PASSWORD_LENGTH } from "../auth/auth.js";
 import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
 import { type Ability, abilitiesOf, MAX_TEAMS_PER_USER, USER_ROLES } from "../auth/roles.js";
@@ -179,11 +180,15 @@ export function meRoutes(
  */
 export function invitationRoutes(
   users: UserService,
-  options: Pick<PasswordResetOptions, "limits" | "clientAddress"> = {},
+  options: Pick<PasswordResetOptions, "limits" | "clientAddress" | "log"> & {
+    /** The trail starts behind the guard, so these are recorded here (D-223). */
+    audit?: Pick<AuditService, "recordPassword"> | undefined;
+  } = {},
 ): Hono {
   const routes = new Hono();
   routes.onError(apiErrorResponse);
   const addressOf = options.clientAddress ?? connectionAddress;
+  const log = options.log ?? ((message: string) => console.error(`[karta-app] ${message}`));
 
   routes.get("/invitations/:token", async (c) =>
     c.json(await users.invitation(c.req.param("token"))),
@@ -196,7 +201,11 @@ export function invitationRoutes(
     // First the link: the answer for a bad one says nothing of the password.
     await users.invitation(token);
     const body = await parse(PasswordBody, c);
-    await users.acceptInvitation(token, body.password);
+    const { userId, kind } = await users.acceptInvitation(token, body.password);
+    // The route's pattern: a link is never written down.
+    await options.audit
+      ?.recordPassword(userId, "set_password", "/api/invitations/:token", kind)
+      .catch((error: Error) => log(`audit: could not record a new password: ${error.message}`));
     return c.body(null, 204);
   });
 

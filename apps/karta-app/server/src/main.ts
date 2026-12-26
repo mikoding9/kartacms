@@ -117,6 +117,7 @@ async function main(): Promise<void> {
     publicAppUrl: config.publicAppUrl,
     sso: config.sso,
     onSignIn: (userId, path) => audit.recordSignIn(userId, path),
+    onPasswordChange: (userId, path) => audit.recordPassword(userId, "change_password", path),
     onSignOnChange: (userId, { action, ...details }) =>
       audit.recordSignOnChange(userId, action, details),
   });

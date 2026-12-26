@@ -1,7 +1,7 @@
 /**
  * /account (everyone, D-082): your name, your password, your role and teams, a link to
- * your API keys and the colour theme of this browser (D-115). The password is changed through better-auth, which also
- * signs out your other sessions.
+ * your API keys and the colour theme of this browser (D-115). The password is changed through better-auth, and the server
+ * then ends your other sessions and the keys that write (D-223).
  */
 import { type FormEvent, useState } from "react";
 import { useSWRConfig } from "swr";
@@ -149,7 +149,7 @@ function PasswordSection() {
     try {
       await api("/api/auth/change-password", {
         method: "POST",
-        body: { currentPassword: current, newPassword: password, revokeOtherSessions: true },
+        body: { currentPassword: current, newPassword: password },
       });
       setCurrent("");
       setPassword("");
@@ -169,7 +169,10 @@ function PasswordSection() {
   }
 
   return (
-    <Card title="Password" description="Changing it signs you out everywhere else.">
+    <Card
+      title="Password"
+      description="Changing it signs you out everywhere else and revokes your API keys that can write."
+    >
       <form className="space-y-4" onSubmit={save} noValidate>
         <input type="hidden" name="username" autoComplete="username" />
         <TextField

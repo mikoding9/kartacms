@@ -77,6 +77,21 @@ describe("AuditLogPage (D-145)", () => {
     expect(within(table).queryByText("PATCH /api/layers/:id")).toBeNull();
   });
 
+  it("says that a password was set through a link, or changed (D-223)", async () => {
+    const own = { entityType: "user", entityId: "u1", title: "ada@example.org" };
+    const events = [
+      event({ ...own, id: "p1", action: "set_password", details: { via: "reset_link" } }),
+      event({ ...own, id: "p2", action: "change_password" }),
+    ];
+    stubFetch({ "GET /api/audit": { body: { events, total: 2 } } });
+    renderAt("/access/audit", <AuditLogPage />);
+    const table = await screen.findByRole("table", { name: "Audit log" });
+    expect(await within(table).findByText("Set a password")).toBeInTheDocument();
+    expect(within(table).getByText("Changed the password")).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole("button", { name: /^Details: Set a password/ }));
+    expect(await screen.findByText("Reset link")).toBeInTheDocument();
+  });
+
   it("shows the request details on demand", async () => {
     stubFetch({ "GET /api/audit": { body: { events: EVENTS, total: 3 } } });
     renderAt("/access/audit", <AuditLogPage />);

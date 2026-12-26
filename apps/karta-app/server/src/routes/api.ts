@@ -235,7 +235,15 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // A map key has no user: its exchange comes before the guards (D-072).
   api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
   // Invite and reset links: the user has no session yet (D-082).
-  api.route("/", invitationRoutes(deps.users, { limits, clientAddress: addressOf }));
+  api.route(
+    "/",
+    invitationRoutes(deps.users, {
+      limits,
+      clientAddress: addressOf,
+      audit: deps.audit,
+      log: deps.log,
+    }),
+  );
   // Forgot password (D-120): no session either.
   api.route(
     "/",

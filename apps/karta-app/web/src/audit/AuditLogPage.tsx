@@ -88,6 +88,8 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   revoke: { label: "Revoked", tone: "red" },
   link: { label: "Made an invite or reset link", tone: "amber" },
   sign_in: { label: "Signed in", tone: "gray" },
+  set_password: { label: "Set a password", tone: "amber" },
+  change_password: { label: "Changed the password", tone: "amber" },
 };
 
 const ENTITY_TYPES: Record<string, string> = {
@@ -267,12 +269,18 @@ const wordsIn = (value: unknown): string[] =>
 const roleLabel = (role: unknown) =>
   Object.entries(ROLES).find(([name]) => name === role)?.[1].label ?? String(role);
 
+const THROUGH: Record<string, string> = {
+  single_sign_on: "Single sign-on",
+  invite_link: "Invite link",
+  reset_link: "Reset link",
+};
+
 /** What the details say, in words: the raw ones carry ids and field names. */
 export function accessChanges(details: unknown): { label: string; text: string }[] {
   if (!isRecord(details)) return [];
   const { via, role } = details;
   const lines = [
-    { label: "Through", text: via === "single_sign_on" ? "Single sign-on" : "" },
+    { label: "Through", text: (typeof via === "string" && THROUGH[via]) || "" },
     {
       label: "Role",
       text:
