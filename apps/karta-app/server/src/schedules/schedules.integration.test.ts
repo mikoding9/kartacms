@@ -1698,6 +1698,37 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(await byAdmin()).toBe(false);
     });
 
+    it("looks up two addresses at once for one person, and still others' (D-223)", async () => {
+      const ids = [await newLayer(), await newLayer(), await newLayer()];
+      let asked = 0;
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const slow = createScheduleService(db, {
+        downloader: {
+          check: () => {
+            asked += 1;
+            return answered;
+          },
+        } as never,
+        secrets,
+      });
+      const input = { url: "https://slow.example/a", every: null, enabled: true } as never;
+      const set = (id = "", user: CurrentUser) => slow.set(id, input, user);
+      const first = [set(ids[0], manager), set(ids[1], manager)];
+      await vi.waitFor(() => expect(asked).toBe(2));
+      await expect(set(ids[2], manager)).rejects.toMatchObject({
+        status: 429,
+        code: "too_many_checks",
+      });
+      const others = set(ids[2], admin);
+      await vi.waitFor(() => expect(asked).toBe(3));
+      answer();
+      await Promise.all([...first, others]);
+      await expect(set(ids[2], manager)).resolves.toMatchObject({ enabled: true });
+    });
+
     it("clears a failure that was dealt with, and only then", async () => {
       const id = await newLayer();
       const failed = { last_status: "failed", last_error: "Broken.", last_ended_at: new Date() };

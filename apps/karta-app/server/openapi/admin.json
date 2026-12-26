@@ -14207,6 +14207,16 @@
               }
             }
           },
+          "429": {
+            "description": "`too_many_checks`: Two other new addresses of the caller are still being looked up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {

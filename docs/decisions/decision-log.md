@@ -2251,3 +2251,11 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 - **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
+
+<a id="d-223"></a>
+**D-223. What our own security review found is fixed before 1.0. Refines [D-092](#d-092), [D-093](#d-093), [D-094](#d-094) and [D-176](#d-176).**
+
+Requests to other servers:
+- **A name that a person typed is looked up without the system's resolver,** which has only a few threads and shares them with the database's connections. The guard reads the hosts file, then asks the name servers itself, search domains included, for four seconds at most. The socket still gets exactly the addresses that were checked.
+- **Only hosts that the operator listed by name go to the system's resolver,** so that a name known in some other way goes on working.
+- **One person can have two new addresses of schedules looked up at once;** a third is refused with 429 `too_many_checks`. Webhooks, basemaps and remote layers are for admins only and have no such limit.

@@ -71,6 +71,11 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+- **Slow name servers no longer hold up the server** (D-223). The names of other servers, for example of a schedule's file, are now looked up apart from everything else and for a few seconds only. Names from the hosts file and from Docker work as before. If Karta reaches an internal host by a name that only the system knows in another way, such as mDNS, list that name in `KARTA_PROXY_ALLOW_PRIVATE`: an address range alone is no longer enough for it.
+- One person can have two new schedule addresses checked at once. More answer `429 too_many_checks`.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.

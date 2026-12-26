@@ -62,7 +62,7 @@ export function createSafePoster(
   /** For tests: replaces DNS. */
   internals: { lookup?: HostResolver | undefined } = {},
 ): SafePoster {
-  const resolveHost = internals.lookup ?? defaultResolver();
+  const resolveHost = internals.lookup ?? defaultResolver(options.allowPrivate);
   const allowed = (address: string, hostname: string) =>
     isAllowedAddress(address, false) || options.allowPrivate.allows(hostname, address);
   const lookup = guardedLookup(resolveHost, allowed);
