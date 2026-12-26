@@ -32540,7 +32540,7 @@
           "Account"
         ],
         "summary": "Dashboard figures",
-        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, and for admins the users, storage and jobs.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -43466,6 +43466,41 @@
               }
             ],
             "description": "Null for non-admins."
+          },
+          "firstSteps": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "boolean",
+                    "description": "Loaded a file, or added a layer another way."
+                  },
+                  "style": {
+                    "type": "boolean",
+                    "description": "Made or changed a style. The one a layer starts with doesn't count."
+                  },
+                  "map": {
+                    "type": "boolean",
+                    "description": "Made a map."
+                  },
+                  "share": {
+                    "type": "boolean",
+                    "description": "Made a map public that still is, shared one with a team, or gave one a key."
+                  }
+                },
+                "required": [
+                  "data",
+                  "style",
+                  "map",
+                  "share"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which of a newcomer's steps the caller has done themselves; null for who can't add layers."
           }
         },
         "required": [
@@ -43474,7 +43509,8 @@
           "styles",
           "users",
           "storageBytes",
-          "jobs"
+          "jobs",
+          "firstSteps"
         ]
       },
       "Style": {
