@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { CachedLayer } from "../catalog/cache.js";
@@ -77,6 +78,7 @@ const SECRET = layer({
 const EMPTY = layer({ id: "00000000-0000-4000-8000-000000000003", slug: "empty", title: "Empty" });
 
 const TILE = new Uint8Array([0x1a, 0x02, 0x78, 0x02]);
+const LARGE_TILE = new Uint8Array(5000).fill(7);
 
 /** Tokens: "admin" (admin), "user" (no private layers), "bad", "old" (expired). */
 const tokens: TileTokenService = {
@@ -111,7 +113,8 @@ function setup(snapshotParts: Partial<ReturnType<typeof snapshotOf>> = {}) {
   const tiles: TileEngine = {
     async render(l, z, x, y) {
       renders.push([l.slug, z, x, y]);
-      return l.slug === "empty" ? new Uint8Array() : TILE;
+      if (l.slug === "empty") return new Uint8Array();
+      return z === 3 ? LARGE_TILE : TILE;
     },
   };
   const app = new Hono();
@@ -562,7 +565,7 @@ describe("tiles", () => {
       `"${createHash("sha256").update(TILE).digest("base64url")}"`,
     );
     expect(res.headers.get("cache-control")).toBe("public, no-cache");
-    expect(res.headers.get("vary")).toBeNull();
+    expect(res.headers.get("vary")).toBe("Accept-Encoding");
   });
 
   it("answers 304 to a matching If-None-Match, with ETag and Cache-Control and no body", async () => {
@@ -592,7 +595,7 @@ describe("tiles", () => {
     const res = await setup().get(path("secret", 0, 0, 0), bearer("admin"));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-cache");
-    expect(res.headers.get("vary")).toBe("Authorization");
+    expect(res.headers.get("vary")).toBe("Authorization, Accept-Encoding");
   });
 
   it("accepts a token in the query", async () => {
@@ -681,6 +684,38 @@ describe("tiles", () => {
     } finally {
       console.error = original;
     }
+  });
+});
+
+describe("compression (D-218)", () => {
+  const LARGE = "/collections/roads/tiles/WebMercatorQuad/3/2/6";
+
+  it("gzips a large live tile for a client that accepts it, and still answers 304", async () => {
+    const { get } = setup();
+    const plain = await get(LARGE);
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toBe("Accept-Encoding");
+    const etag = plain.headers.get("etag");
+    expect(etag).toMatch(/^"/);
+
+    const res = await get(LARGE, { "Accept-Encoding": "gzip, br" });
+    expect(res.headers.get("content-encoding")).toBe("gzip");
+    expect(res.headers.get("content-type")).toBe(MVT);
+    expect(res.headers.get("etag")).toBe(`W/${etag}`);
+    const sent = Buffer.from(await res.arrayBuffer());
+    expect(sent.byteLength).toBeLessThan(LARGE_TILE.byteLength);
+    expect(new Uint8Array(gunzipSync(sent))).toEqual(LARGE_TILE);
+
+    const again = { "Accept-Encoding": "gzip, br", "If-None-Match": `W/${etag}` };
+    expect((await get(LARGE, again)).status).toBe(304);
+  });
+
+  it("leaves a small tile as it is", async () => {
+    const res = await setup().get("/collections/roads/tiles/WebMercatorQuad/2/1/3", {
+      "Accept-Encoding": "gzip",
+    });
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(TILE);
   });
 });
 
