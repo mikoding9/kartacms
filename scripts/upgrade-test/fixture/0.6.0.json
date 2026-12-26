@@ -1,0 +1,278 @@
+{
+  "from": "0.6.0",
+  "admin": {
+    "id": "eb26f866-d768-4895-8c2d-a44d294a3267",
+    "email": "admin@example.com"
+  },
+  "users": [
+    {
+      "id": "5219d3f0-37b7-434c-b36b-6fa9fc821e42",
+      "name": "Petra Publisher",
+      "email": "publisher@example.test",
+      "role": "publisher",
+      "password": "upgrade-fixture-user-1"
+    },
+    {
+      "id": "e90b0356-5101-430a-8c10-bd64584cbfc9",
+      "name": "Edgar Editor",
+      "email": "editor@example.test",
+      "role": "editor",
+      "password": "upgrade-fixture-user-1"
+    },
+    {
+      "id": "4588232a-1f37-48a3-8bd5-e544438555a5",
+      "name": "Vera Viewer",
+      "email": "viewer@example.test",
+      "role": "viewer",
+      "password": "upgrade-fixture-user-1"
+    },
+    {
+      "id": "b4afa90d-77a7-4c6c-b9a2-811aab53c614",
+      "name": "Ada Admin",
+      "email": "ada@example.test",
+      "role": "admin",
+      "password": "upgrade-fixture-user-1"
+    },
+    {
+      "id": "214dc790-cb62-453d-80d2-0bcdc2881656",
+      "name": "Dan Disabled",
+      "email": "disabled@example.test",
+      "role": "viewer",
+      "password": "upgrade-fixture-user-1"
+    },
+    {
+      "id": "1a46cda3-f3bd-420a-91c4-a88f008364cd",
+      "name": "Ina Invited",
+      "email": "invited@example.test",
+      "role": "editor",
+      "password": null
+    },
+    {
+      "id": "abf75cb4-a291-42ec-8e0b-dd767b3a63ca",
+      "name": "Lena Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Name",
+      "email": "long-name@example.test",
+      "role": "viewer",
+      "password": "upgrade-fixture-user-1"
+    }
+  ],
+  "teams": {
+    "parks": "43be4bf8-2f07-4f01-a81f-07d568045f4f",
+    "roads": "bed9820d-16c4-45ce-a6e2-c3893d16aa83",
+    "west": "77b96906-07e9-4543-a716-ac927084e640",
+    "empty": "b3bae03c-5673-478e-8ccc-7c8c0e3bd51f"
+  },
+  "layers": {
+    "trees": {
+      "id": "efc097b8-3570-4e7c-bc14-105ff0fa045d",
+      "slug": "trees",
+      "kind": "upload",
+      "mode": "live",
+      "visibility": "private",
+      "style": "a9ebd832-3d31-4131-bf35-589133c96d0e",
+      "styles": 2,
+      "westFeatures": 20,
+      "attachments": true,
+      "features": 60
+    },
+    "parks": {
+      "id": "c0cb9706-34ca-4ee3-b446-83c15f4373b2",
+      "slug": "parks",
+      "kind": "upload",
+      "mode": "cached",
+      "visibility": "public",
+      "features": 5
+    },
+    "paths": {
+      "id": "d74f64e5-4847-446d-8319-0e3c74f6797b",
+      "slug": "paths",
+      "kind": "upload",
+      "mode": "published",
+      "visibility": "private",
+      "features": 8
+    },
+    "benches": {
+      "id": "ae87d07c-12ba-4d3c-b8d6-eeb34e0ca1a0",
+      "slug": "benches",
+      "kind": "registered",
+      "mode": "live",
+      "visibility": "private",
+      "features": 4
+    },
+    "imagery": {
+      "id": "3d4d674a-9afe-4a33-b28e-f827c3e333a6",
+      "slug": "imagery",
+      "kind": "raster",
+      "mode": "published",
+      "visibility": "private"
+    },
+    "elevation": {
+      "id": "d690879e-6a10-4939-80c1-b33c9678ac33",
+      "slug": "elevation",
+      "kind": "raster",
+      "mode": "published",
+      "visibility": "private"
+    },
+    "remote": {
+      "id": "6c1125c3-0dca-4c7d-a0aa-eec9fffee312",
+      "slug": "partner-tiles",
+      "kind": "remote",
+      "mode": "live",
+      "visibility": "private"
+    },
+    "direct": {
+      "id": "b55aeacf-dd35-4a2d-87de-f0934b1bd93d",
+      "slug": "open-tiles",
+      "kind": "remote",
+      "mode": "live",
+      "visibility": "private"
+    },
+    "notes": {
+      "id": "126d63bb-405e-4ebe-b661-0aa9ee13ade6",
+      "slug": "field-notes",
+      "kind": "upload",
+      "mode": "live",
+      "visibility": "private",
+      "features": 3
+    },
+    "stops": {
+      "id": "c9eaffb6-6698-4f9a-931f-50d89ba3d58a",
+      "slug": "stops",
+      "kind": "upload",
+      "mode": "live",
+      "visibility": "private",
+      "features": 3
+    },
+    "yearly": {
+      "id": "04df25c1-f9cc-4eff-8bf0-c65ed236d7fa",
+      "slug": "trees-yearly",
+      "kind": "upload",
+      "mode": "live",
+      "visibility": "private",
+      "features": 62
+    }
+  },
+  "deletedLayer": "4cca1eea-85c4-4ce1-bb36-f10e735ccd39",
+  "maps": {
+    "green": {
+      "id": "6c837f04-1320-4fbb-9538-4f3dba302383",
+      "slug": "green-city",
+      "public": true,
+      "layers": 4
+    },
+    "works": {
+      "id": "addf1e9f-e145-4fe8-99f8-478965b12200",
+      "slug": "maintenance",
+      "public": false,
+      "layers": 3
+    },
+    "own": {
+      "id": "6eb6f753-1310-4f74-b1ee-b763e9929bdd",
+      "slug": "parks-of-the-city",
+      "public": true,
+      "layers": 2
+    },
+    "copy": {
+      "id": "5f5fb04c-656e-43ee-8073-2833c57bbc0f",
+      "slug": "parks-a-draft",
+      "public": false,
+      "layers": 2
+    },
+    "bare": {
+      "id": "f7a1b93b-a1b1-42aa-ab97-c82cd7c9218f",
+      "slug": "nothing-yet",
+      "public": false,
+      "layers": 0
+    }
+  },
+  "keys": {
+    "map": {
+      "id": "b3e7f148-4c7f-43cc-862d-54db3ef43efe",
+      "secret": "karta_zbsxsuny6n_I4HoPZgs8l3d5W9U1KSSwQvibxQEbpjJzLbJbLW3Aa4",
+      "map": "works"
+    },
+    "revoked": {
+      "id": "873b097b-b704-4a09-9e68-31c27c0c32b3",
+      "secret": "karta_s2efc2hqlf_eYowzeiEMxS9rbQKfK9Aej7TGsTM5ykVOhHE6djwf08",
+      "map": "works"
+    },
+    "read": {
+      "id": "824c5cd3-b9a8-4301-90fa-c67ec983c2a4",
+      "secret": "karta_rbek2zb4ib_vgWNFAU4342YWWWqJLXErARU8dudHlggOJR_K95xtDw",
+      "user": "viewer@example.test"
+    },
+    "write": {
+      "id": "d4e5d738-e93e-4d87-8e59-2f8da58ac6b4",
+      "secret": "karta_7tn5pwk542_LPjRmvLaHDFOnOSIsVE_Yf1fJ5OD1oPbotiphKwCf50",
+      "user": "publisher@example.test",
+      "expiresAt": "2027-12-21T00:00:00Z"
+    },
+    "dated": {
+      "id": "bd0aa20a-d49e-4cc0-a25e-7e3c22a2faa6",
+      "secret": "karta_2mmtniozrl_XyP-FBHHQtAreOQG5AJmkrozR5ZN1nMfcTB8faTQtKc",
+      "user": "admin@example.com"
+    }
+  },
+  "webhooks": {
+    "hook": "37545cab-6205-4c7f-9968-51b0cf0a79f0",
+    "broken": "63b6d7ff-75ad-487a-952f-20e153583e81"
+  },
+  "spriteSet": "fixture-icons",
+  "basemap": "286b8d5d-7044-4e5e-ba47-93c6ef9654f9",
+  "failedJob": "ebc9ba69-0ad1-4e3b-824a-5ab7197bc3c3",
+  "attachment": {
+    "layer": "trees",
+    "feature": 1,
+    "kept": "e9110fd5-af75-442f-ab1b-c44a71b15a15",
+    "deleted": "ca5fc17c-94d3-4053-862d-826549cce421"
+  },
+  "cancelledJob": "4b2bd368-1066-46f9-94e6-4c0961005a6d",
+  "queuedJob": "251d37d4-b464-4a2e-820a-544ecfa76503",
+  "rows": {
+    "karta.jobs": 27,
+    "karta.maps": 5,
+    "karta.fonts": 1,
+    "karta.icons": 1,
+    "karta.teams": 4,
+    "karta.users": 8,
+    "city.benches": 4,
+    "karta.builds": 4,
+    "karta.layers": 11,
+    "karta.styles": 12,
+    "karta.exports": 2,
+    "karta.uploads": 15,
+    "karta.accounts": 7,
+    "karta.api_keys": 5,
+    "karta.basemaps": 4,
+    "karta.sessions": 6,
+    "karta.webhooks": 2,
+    "karta.map_teams": 2,
+    "karta.map_layers": 11,
+    "karta.tile_cache": 1,
+    "karta.attachments": 4,
+    "karta.invitations": 7,
+    "karta.permissions": 16,
+    "karta.sprite_sets": 2,
+    "karta.audit_events": 111,
+    "karta.team_members": 6,
+    "karta.feature_edits": 7,
+    "karta.verifications": 0,
+    "karta.remote_sources": 2,
+    "karta.retired_tables": 2,
+    "karta.send_addresses": 16,
+    "karta.layer_schedules": 2,
+    "karta.background_status": 1,
+    "karta.instance_settings": 1,
+    "karta.schema_migrations": 52,
+    "karta.attachment_imports": 1,
+    "karta.webhook_deliveries": 11,
+    "karta.attachment_import_files": 3,
+    "karta_data.parks_d83894fd8d5b": 5,
+    "karta_data.paths_ad4f0c547452": 8,
+    "karta_data.stops_12dc4138cff6": 3,
+    "karta_data.trees_f0b256e5be92": 60,
+    "karta_data.trees_2_66ae80d334c8": 62,
+    "karta_data.field_notes_f11f9f71c842": 3,
+    "karta_data.trees_yearly_6f9f52a6fa01": 60,
+    "karta_data.trees_yearly_ec9bbbb7e60b": 62
+  }
+}
