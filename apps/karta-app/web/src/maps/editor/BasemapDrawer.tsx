@@ -19,7 +19,7 @@ const GROUP_NAMES: Record<BasemapGroup, string> = {
   borders: "Borders",
   names: "Names",
 };
-/** What a group's field shows before a colour is chosen. */
+/** What a group's field shows before a colour is chosen, when the basemap's own isn't known. */
 const FIRST_COLORS: Record<BasemapGroup, string> = {
   land: "#f2efe9",
   water: "#a5c8e1",
@@ -41,6 +41,7 @@ function changed<T extends object>(part: T | undefined, change: Change<T>): T | 
 export function BasemapDrawer({
   draft,
   basemaps,
+  colors,
   elevation,
   readOnly,
   onBasemap,
@@ -48,6 +49,8 @@ export function BasemapDrawer({
 }: {
   draft: MapDraft;
   basemaps: Basemap[] | undefined;
+  /** The colour each group has in the basemap that is drawn; absent until its style is there. */
+  colors?: Partial<Record<BasemapGroup, string>> | undefined;
   /** The map's layers that the ground can take its heights from. */
   elevation: readonly { id: string; title: string }[];
   readOnly: boolean;
@@ -94,6 +97,7 @@ export function BasemapDrawer({
               key={group}
               group={group}
               value={look?.groups?.[group]}
+              own={colors?.[group] ?? FIRST_COLORS[group]}
               disabled={readOnly}
               onChange={(value) =>
                 setLook({ groups: changed(look?.groups, { [group]: value }) }, group)
@@ -155,11 +159,14 @@ type GroupLook = NonNullable<NonNullable<BasemapLook["groups"]>[BasemapGroup]>;
 function GroupRow({
   group,
   value,
+  own,
   disabled,
   onChange,
 }: {
   group: BasemapGroup;
   value: GroupLook | undefined;
+  /** The group's colour as the basemap comes. */
+  own: string;
   disabled: boolean;
   onChange: (value: GroupLook | undefined) => void;
 }) {
@@ -170,7 +177,7 @@ function GroupRow({
       <ColorField
         className={`flex-1 ${value?.color ? "" : "opacity-70"}`}
         label={value?.color ? name : `${name} (as it comes)`}
-        value={value?.color ?? FIRST_COLORS[group]}
+        value={value?.color ?? own}
         disabled={disabled || hidden}
         onChange={(color) => onChange(changed(value, { color }))}
       />

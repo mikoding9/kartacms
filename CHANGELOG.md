@@ -86,6 +86,7 @@ Error codes and statuses:
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
 - "Add filter" lists each field with a plain word for what it holds ("Number", "Date and time"), as the Fields section does, and no longer with the column's type (`double precision`): in a map's filter, the Data tab and exports.
 - A range filter on a map's page hints at the smallest and the largest value with the decimals of the field's format ("2.0"), and no longer with all the stored ones.
+- In the map editor, "Its colours" of the basemap shows the colours of the basemap that is drawn. Under a dark one it showed those of a light one until a colour was chosen.
 
 ### Security
 

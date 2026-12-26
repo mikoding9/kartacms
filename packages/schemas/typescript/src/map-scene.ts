@@ -149,22 +149,58 @@ const COLORS = [
   "text-color",
 ] as const;
 
-/** The lightness the group mostly has: what differs from it stays that much lighter or darker. */
-function usualLightness(group: BasemapGroup, layers: readonly BasemapLayer[]): number {
-  const found: number[] = [];
+/** The colour the group mostly has, by its lightness; null for a group without a colour. */
+function usualColor(group: BasemapGroup, layers: readonly BasemapLayer[]): Hsl | null {
+  const found: Hsl[] = [];
   for (const layer of layers) {
     const paint = isObject(layer.paint) ? layer.paint : {};
     for (const key of COLORS) {
       eachColor(paint[key], (color) => {
-        found.push(color.l);
+        found.push(color);
         return color;
       });
     }
     // The ground itself is what the rest of the land lies on.
-    if (group === "land" && layer.type === "background" && found.length > 0) return found[0] ?? 50;
+    if (group === "land" && layer.type === "background" && found.length > 0) {
+      return found[0] ?? null;
+    }
   }
-  found.sort((a, b) => a - b);
-  return found[Math.floor(found.length / 2)] ?? 50;
+  found.sort((a, b) => a.l - b.l);
+  return found[Math.floor(found.length / 2)] ?? null;
+}
+
+/** The lightness the group mostly has: what differs from it stays that much lighter or darker. */
+const usualLightness = (group: BasemapGroup, layers: readonly BasemapLayer[]): number =>
+  usualColor(group, layers)?.l ?? 50;
+
+function writeHex({ h, s, l }: Hsl): string {
+  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  const part = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const value = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(between(value, 0, 1) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${part(0)}${part(8)}${part(4)}`;
+}
+
+/**
+ * The colour each group of a basemap mostly has, as `#rrggbb`: what the editor shows
+ * for a group before a colour is chosen. A group the basemap lacks is left out.
+ */
+export function basemapColors(
+  layers: readonly BasemapLayer[],
+): Partial<Record<BasemapGroup, string>> {
+  const colors: Partial<Record<BasemapGroup, string>> = {};
+  for (const group of BASEMAP_GROUPS) {
+    const color = usualColor(
+      group,
+      layers.filter((layer) => basemapGroup(layer) === group),
+    );
+    if (color) colors[group] = writeHex(color);
+  }
+  return colors;
 }
 
 function recolored<L extends BasemapLayer>(layer: L, to: Hsl, usual: number): L {

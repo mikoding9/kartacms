@@ -9,6 +9,7 @@
  */
 
 import { hasPage, type MapDesign } from "@karta/job-types/map-page";
+import { type BasemapLayer, basemapColors } from "@karta/job-types/map-scene";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -331,6 +332,12 @@ function MapEditor({
     [],
   );
   const [canvasMap, setCanvasMap] = useState<MapLibreMap | null>(null);
+  /** The colours of the basemap on the canvas, for the fields of the Basemap drawer. */
+  const [basemapLayers, setBasemapLayers] = useState<readonly BasemapLayer[] | null>(null);
+  const ownColors = useMemo(
+    () => (basemapLayers ? basemapColors(basemapLayers) : undefined),
+    [basemapLayers],
+  );
   const getImage = useMapImages(canvasMap);
   useSharedCamera(canvasMap, following ? kept.id : null);
 
@@ -809,6 +816,7 @@ function MapEditor({
               controllerRef={controllerRef}
               onMapReady={setCanvasMap}
               onStartingStyle={onStartingStyle}
+              onBasemapLayers={setBasemapLayers}
               inspect={inspect}
             />
           </Suspense>
@@ -1044,6 +1052,7 @@ function MapEditor({
               <BasemapDrawer
                 draft={draft}
                 basemaps={basemaps}
+                colors={ownColors}
                 elevation={elevation}
                 readOnly={readOnly}
                 onBasemap={(value) => history.change((current) => withBasemapValue(current, value))}

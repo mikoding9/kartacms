@@ -1,4 +1,5 @@
 import {
+  basemapColors,
   basemapGroup,
   picturePaint,
   placeBelow,
@@ -101,6 +102,34 @@ describe("a basemap's colours", () => {
       ],
     });
     expect(d).toBe(other);
+  });
+
+  it("says which colour each group mostly has, for the editor's fields", () => {
+    const dark = [
+      { id: "ground", type: "background", paint: { "background-color": "rgb(12, 12, 12)" } },
+      { id: "park", type: "fill", "source-layer": "park", paint: { "fill-color": "#203020" } },
+      {
+        id: "sea",
+        type: "fill",
+        "source-layer": "water",
+        paint: { "fill-color": "hsl(240, 4%, 11%)" },
+      },
+      {
+        id: "road",
+        type: "line",
+        "source-layer": "transportation",
+        paint: { "line-color": ["interpolate", ["linear"], ["zoom"], 5, "#101010", 12, "#303030"] },
+      },
+      {
+        id: "minor",
+        type: "line",
+        "source-layer": "transportation",
+        paint: { "line-color": "#202020" },
+      },
+      { id: "photo", type: "raster" },
+    ];
+    expect(basemapColors(dark)).toEqual({ land: "#0c0c0c", water: "#1b1b1d", roads: "#202020" });
+    expect(basemapColors([])).toEqual({});
   });
 
   it("keeps the ground when the land is hidden, and drops pictures under a new colour", () => {
