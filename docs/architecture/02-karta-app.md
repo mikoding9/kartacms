@@ -442,7 +442,8 @@ Three OpenAPI documents describe what clients can call. All are public:
 
 - **Route descriptions** (`src/openapi/`). Each route file exports a `…Docs` list next to its handlers: method, path, tag, summary, who may call it, the query and body as the **same zod schemas the handler parses**, the responses, and the route's own error codes. zod 4 turns the schemas into JSON Schema; schemas given an id with `named` become shared components.
 - **Errors** are described once: `400 invalid_body` or `invalid_query`, `401 unauthenticated`, `403 admin_required` and `cross_origin_request_refused` follow from the route's auth. Each route adds its own codes, which are part of the contract. better-auth's routes answer `{code, message}` instead.
-- **Routes only the panel needs** are tagged *Internal: may change without notice*, not hidden.
+- **Every route says its `stability`** (D-220): `stable` is part of the promise in [`docs/api-stability.md`](../api-stability.md); `internal` serves the panel only and may change without notice. The documents carry it as `x-stability-level`, and the reference shows it in the description.
+- **The promise is checked** (`src/openapi/breaks.ts`, `pnpm api:guard`): CI compares the committed documents with those of the highest version tag and fails on a break that `openapi/breaking.md` doesn't name with its decision. It also fails when a guide names an internal operation. Webhook bodies and the OGC document are promised too, but not in what it compares.
 - **They cannot drift** (D-109):
   - `src/openapi/coverage.test.ts` fails when a mounted route has no description, or a description has no route;
   - `valid.test.ts` validates both documents as OpenAPI 3.1;

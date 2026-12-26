@@ -2221,3 +2221,19 @@ Reason: undo ends with the tab, and a map that several people edit needs a way b
 - **It counts for none of the first steps,** which are about the person's own work. An audit entry names the sample's layers, so changing their style doesn't count either, also after they are gone.
 
 Reason: an empty Karta shows nothing of what it can do, and people take a finished map apart sooner than they read. They only try what they can undo.
+
+## Decisions on the API before 1.0 (2026-12-26)
+
+<a id="d-220"></a>
+**D-220. What our guides tell people to use is promised, and CI keeps the promise. Refines [D-109](#d-109) and [D-110](#d-110).**
+
+**The marks and the check.**
+- **The promise is a page for users,** [`docs/api-stability.md`](../api-stability.md), also on the website. It holds from 1.0.0 on; breaks before that are named too.
+- **Every route says `stable` or `internal`,** and the type asks for it, so that nobody promises a route by forgetting a flag. The document has it as `x-stability-level`, in place of `x-internal-use`. Reading, adding, changing, deleting and counting a layer's features is stable now: scripts use it.
+- **CI compares the committed documents with those of the highest version tag.** Not the nearest one, because a release can be on a branch of its own. Internal operations are left out.
+- **A break needs a line in `openapi/breaking.md`,** with its decision's number, exactly as the check prints it. A line that matches no break fails too, so the list is emptied after a release.
+- **In answers, a value that is gone is a break,** although every answer is still valid: a script that waits for `succeeded` would wait forever. So is a new status for success, and a way to sign in that is no longer taken.
+- **A guide may not name an internal operation:** then either the guide or the mark is wrong.
+- **It is our own script** (`src/openapi/breaks.ts`), without a dependency. oasdiff reads our documents, but doesn't see error codes, which stand in the descriptions, lets an optional field of an answer go, and calls each new enum value in an answer an error.
+
+Reason: a break is easily made by renaming a field in a schema, and a reviewer doesn't see in a diff of thousands of lines whom it reaches.

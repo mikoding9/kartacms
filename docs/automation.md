@@ -1,6 +1,6 @@
 # Automation with an API key
 
-A script works with kartaCMS through the same API as the admin panel, `/api`. It signs its requests with an API key instead of a session. This page uploads a file into a team, waits for the layer, and then replaces the layer's data, as a nightly job would. The full reference is at `/docs/api` on your server; each operation there says which key it takes.
+A script works with kartaCMS through the same API as the admin panel, `/api`. It signs its requests with an API key instead of a session. This page uploads a file into a team, waits for the layer, and then replaces the layer's data, as a nightly job would. The full reference is at `/docs/api` on your server; each operation there says which key it takes. What this page uses is part of the [API promise](api-stability.md): from version 1.0.0 on, it doesn't change under your script.
 
 You need `curl` and `jq`. The commands are for bash and run as they stand, in one script or one after the other.
 

@@ -122,6 +122,7 @@ export default defineConfig({
             "docs/reference/admin-api",
             "docs/reference/public-api",
             "docs/reference/ogc-api",
+            "docs/reference/api-stability",
             "docs/reference/supported-formats",
           ],
         },

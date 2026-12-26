@@ -1,0 +1,52 @@
+# The API promise
+
+This page says what stays the same when you write a script or an app against Karta, and what doesn't.
+
+The promise holds from version 1.0.0 on. Until then, a new version can still break a script. The [changelog](../CHANGELOG.md) says how each time.
+
+## What is promised
+
+- **`/api`:** every operation marked **Stable** in the reference, which is at `/docs/api` on your server.
+- **`/pub`:** every operation in its reference.
+- **`/ogc`:** the OGC API, as its reference describes it.
+- **Webhooks:** the [messages and their signature](webhooks.md).
+- **Maps:** the JSON of a map's design, as the API gives and takes it.
+
+These keep working until the next major version, such as 2.0.0:
+
+- An operation, a parameter and a field of an answer stay, with their name and type.
+- A value that an answer can have today, such as a job's status `succeeded`, keeps its name.
+- An error keeps its `error` code and its status.
+- What you may send today is accepted tomorrow. No parameter or field becomes required.
+
+## What can be added
+
+A minor version, such as 1.1.0, can add:
+
+- operations;
+- optional parameters, and optional fields in what you send;
+- fields in an answer;
+- values, such as a new type of job;
+- error codes, for new cases;
+- webhook events.
+
+So write your script to **ignore what it doesn't know**: a field it hasn't seen, an event it doesn't use. When it meets an unknown value or error code, let it stop with a clear message, or go by the status.
+
+## What is not promised
+
+- Operations marked **Internal**. They serve the admin panel and can change in any version.
+- The text of `message` in an error. It is for people: use `error`.
+- The order of fields in JSON.
+- What is in a job's `result`.
+- The names of the metrics.
+- The tables of Karta's own database. Use the API.
+
+## When something has to go
+
+It is marked **deprecated** in the reference first, and in the changelog. It goes on working until the next major version.
+
+There is one exception. If something is a security hole, we may close it at once, also when that breaks a script. The changelog then says so.
+
+## How we keep it
+
+Each change to Karta is checked against the last release. A change that would break a script fails the check, unless it was decided on and written down.
