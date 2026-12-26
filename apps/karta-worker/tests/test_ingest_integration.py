@@ -28,6 +28,7 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import time
 import uuid
 import zipfile
@@ -1625,13 +1626,56 @@ def test_csv_where_no_row_has_coordinates_is_refused(env: Env) -> None:
     assert error == vector_ingest.CSV_NO_ROWS
 
 
-def test_csv_in_latin1_is_refused_with_a_message(env: Env) -> None:
-    data = "name,lat,lon\nCafé Batavia,-6.13,106.81\n".encode("latin-1")
-    upload_id, job_id = load_fails(env, data, "latin1.csv")
+WESTERN = "name,Größe,lat,lon\nCafé “Zoë” 5 €,1,-6.13,106.81\nŽižkov,2,50.08,14.45\n"
+
+
+def test_csv_in_windows_1252_is_loaded_and_says_so(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    upload_id, job_id, result = load_file(env, WESTERN.encode("cp1252"), "Western sites.csv")
+    (table,) = result["tables"]
+    assert table.startswith("western_sites_")
+    assert result["read_as"] == "windows-1252" and result["skipped_features"] == 0
+    assert env.job(job_id)["result"]["read_as"] == "windows-1252"
+    assert column_names(env, table) == ["karta_fid", "name", "größe", "geom"]
+    assert [r["name"] for r in rows(env, table, "name")] == ["Café “Zoë” 5 €", "Žižkov"]
+    assert env.upload_row(upload_id)["status"] == "done"
+    (layer,) = layer_rows(env, upload_id)
+    assert layer["title"] == "Western sites"
+    # The UTF-8 copy is gone from the worker's disk.
+    assert list(tmp_path.iterdir()) == []
+
+    # Replacing the layer's data says it too.
+    other = env.upload_data(WESTERN.encode("cp1252"), "Western sites.csv")
+    _job, replaced = env.replace(result["layer_ids"][0], other)
+    assert replaced["read_as"] == "windows-1252"
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-be", "utf-32"])
+def test_csv_with_a_byte_order_mark_is_loaded(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    text = WESTERN if encoding != "utf-16-be" else "\ufeff" + WESTERN
+    _upload, _job, result = load_file(env, text.encode(encoding), "wide.csv")
+    (table,) = result["tables"]
+    assert "read_as" not in result  # the mark says what it is: nothing to warn about
+    assert column_names(env, table) == ["karta_fid", "name", "größe", "geom"]
+    assert [r["name"] for r in rows(env, table, "name")] == ["Café “Zoë” 5 €", "Žižkov"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_copy_of_a_csv_goes_when_the_load_fails(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    upload_id, job_id = load_fails(env, "name,city\nCafé,Jakarta\n".encode("cp1252"), "names.csv")
     error = assert_failed(env, upload_id, job_id)
-    assert error == (
-        "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
-    )
+    assert error.startswith('No coordinate columns were found in "names.csv".')
+    assert str(tmp_path) not in error
+    assert list(tmp_path.iterdir()) == []
 
 
 def kml(network_link: str = "") -> bytes:
