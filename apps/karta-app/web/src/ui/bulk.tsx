@@ -99,7 +99,15 @@ export function BulkAction({
 }: {
   label: string;
   tone?: "secondary" | "danger" | undefined;
-  confirm?: { title: string; body?: ReactNode | undefined; confirmLabel: string } | undefined;
+  confirm?:
+    | {
+        title: string;
+        body?: ReactNode | undefined;
+        confirmLabel: string;
+        /** Off until the body can say what the action does. */
+        disabled?: boolean | undefined;
+      }
+    | undefined;
   run: () => Promise<unknown>;
   onDone?: (() => void) | undefined;
   disabled?: boolean | undefined;
@@ -134,6 +142,7 @@ export function BulkAction({
           confirmLabel={confirm.confirmLabel}
           tone={tone === "danger" ? "danger" : "primary"}
           busy={busy}
+          confirmDisabled={confirm.disabled ?? false}
           onConfirm={() => void go()}
         >
           {confirm.body}

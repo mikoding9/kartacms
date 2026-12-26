@@ -38,6 +38,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SESSION_KEY } from "../auth/session.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { formatBytes } from "../fields/bytes.ts";
+import { WEBHOOKS_KEY } from "../settings/webhooks.ts";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   ActionsMenu,
@@ -59,6 +60,7 @@ import {
 import { toast } from "../ui/toast.tsx";
 import { DeleteUserDialog } from "./DeleteUserDialog.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
+import { PersonWebhooks, usePersonWebhooks } from "./PersonWebhooks.tsx";
 import { lacksTeam, NO_TEAM_WARNING, ROLE_ORDER, ROLES, RoleBadge, RolePicker } from "./roles.tsx";
 
 /** How soon a change of role or team, or a disabled user reaches map tiles (D-083, D-044). */
@@ -110,7 +112,8 @@ export function UsersPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // The session too: an admin may have changed their own teams.
-  const reload = () => Promise.all([USERS_KEY, TEAMS_KEY, SESSION_KEY].map((key) => mutate(key)));
+  const reload = () =>
+    Promise.all([USERS_KEY, TEAMS_KEY, SESSION_KEY, WEBHOOKS_KEY].map((key) => mutate(key)));
 
   /** A change without a dialog of its own (enable, new link); its result is a toast. */
   async function run(user: UserJson, work: () => Promise<void>) {
@@ -421,6 +424,7 @@ function UsersBulkActions({
   const active = selected.filter((user) => user.status === "active");
   const disabled = selected.filter((user) => user.status === "disabled");
   const count = (n: number) => (n === 1 ? "1 user" : `${n} users`);
+  const hooks = usePersonWebhooks(active, active.length > 0);
   return (
     <>
       <BulkAction
@@ -429,13 +433,26 @@ function UsersBulkActions({
         disabled={active.length === 0}
         confirm={{
           title: `Disable ${count(active.length)}?`,
-          body: "They are signed out at once and cannot sign in. Their personal keys stop reading within about 5 minutes. You can enable them again later.",
+          body: (
+            <div className="space-y-3">
+              <p>
+                They are signed out at once and cannot sign in. Their personal keys stop reading
+                within about 5 minutes. You can enable them again later.
+              </p>
+              <PersonWebhooks state={hooks} several={active.length > 1} />
+            </div>
+          ),
           confirmLabel: "Disable",
+          disabled: hooks.loading,
         }}
         run={() =>
           runBulk(
             active,
-            (user) => patchUser(user.id, { status: "disabled" }),
+            (user) =>
+              patchUser(user.id, {
+                status: "disabled",
+                ...(hooks.turnOff ? { turnOffWebhooks: true } : {}),
+              }),
             { past: "Disabled", verb: "disable", noun: USER_NOUN },
             reload,
           )
@@ -600,6 +617,7 @@ function AccessDialog({
   const roleChanged = role !== user.role;
   const teamsChanged =
     teamIds.length !== before.length || teamIds.some((id) => !before.includes(id));
+  const hooks = usePersonWebhooks([user], user.role === "admin" && role !== "admin");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -611,6 +629,7 @@ function AccessDialog({
         await patchUser(user.id, {
           ...(roleChanged ? { role } : {}),
           ...(teamsChanged ? { teamIds } : {}),
+          ...(hooks.turnOff ? { turnOffWebhooks: true } : {}),
         }),
       );
     } catch (caught) {
@@ -627,7 +646,7 @@ function AccessDialog({
       description={TOKEN_NOTE}
       submitLabel="Save"
       busy={busy}
-      submitDisabled={!roleChanged && !teamsChanged}
+      submitDisabled={(!roleChanged && !teamsChanged) || hooks.loading}
       onSubmit={() => void submit()}
     >
       <AccessFields
@@ -637,6 +656,7 @@ function AccessDialog({
         onRole={setRole}
         onTeams={setTeamIds}
       />
+      <PersonWebhooks state={hooks} disabled={busy} />
       {error && <Alert>{error}</Alert>}
     </FormDialog>
   );
@@ -651,13 +671,17 @@ function DisableDialog({
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
+  const hooks = usePersonWebhooks([user]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function confirm() {
     setBusy(true);
     setError(null);
     try {
-      await patchUser(user.id, { status: "disabled" });
+      await patchUser(user.id, {
+        status: "disabled",
+        ...(hooks.turnOff ? { turnOffWebhooks: true } : {}),
+      });
       await onDone();
     } catch (caught) {
       setError(accessMessage(caught));
@@ -672,17 +696,17 @@ function DisableDialog({
       confirmLabel="Disable"
       tone="danger"
       busy={busy}
+      confirmDisabled={hooks.loading}
       onConfirm={() => void confirm()}
     >
-      <p>
-        They are signed out at once and cannot sign in. Their personal keys stop reading within
-        about 5 minutes. You can enable them again later.
-      </p>
-      {error && (
-        <div className="mt-3">
-          <Alert>{error}</Alert>
-        </div>
-      )}
+      <div className="space-y-3">
+        <p>
+          They are signed out at once and cannot sign in. Their personal keys stop reading within
+          about 5 minutes. You can enable them again later.
+        </p>
+        <PersonWebhooks state={hooks} disabled={busy} />
+        {error && <Alert>{error}</Alert>}
+      </div>
     </ConfirmDialog>
   );
 }

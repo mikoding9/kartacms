@@ -28,6 +28,8 @@ const webhook = (overrides: Partial<Webhook> = {}): Webhook => ({
   stoppedAt: null,
   lastDelivery: { status: "delivered", at: "2026-12-24T01:00:00Z" },
   createdAt: "2026-12-20T10:00:00Z",
+  createdBy: { id: "u1", name: "Ada" },
+  createdByActiveAdmin: true,
   ...overrides,
 });
 
@@ -109,6 +111,21 @@ describe("Settings › Webhooks", () => {
     expect(
       screen.getByText(/Turned off because messages could not be delivered/),
     ).toHaveTextContent("“Old”");
+  });
+
+  it("shows who set each up, and marks those who are no active admin any more (D-224)", async () => {
+    renderList([
+      webhook(),
+      webhook({ id: "w2", name: "Chat", createdByActiveAdmin: false }),
+      webhook({ id: "w3", name: "Old", createdBy: null, createdByActiveAdmin: false }),
+    ]);
+    const own = await screen.findByRole("row", { name: /City portal/ });
+    expect(own).toHaveTextContent("Ada");
+    expect(own).not.toHaveTextContent("No longer an active admin");
+    expect(screen.getByRole("row", { name: /Chat/ })).toHaveTextContent(
+      /Ada\s*No longer an active admin/,
+    );
+    expect(screen.getByRole("row", { name: /Old/ })).toHaveTextContent("Deleted person");
   });
 
   it("says what to set when the server can't store secrets, and offers no form (D-198)", async () => {

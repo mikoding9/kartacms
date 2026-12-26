@@ -90,4 +90,12 @@ def is_from_karta(secret, headers, body):
 - When nothing has worked for 5 days, Karta turns the webhook off and tells the admins.
 - Deliveries are listed for 30 days, and you can send each one again.
 
+## When the person who set it up leaves
+
+A webhook belongs to Karta, not to the admin who set it up. It keeps sending when that person loses the admin role, is disabled or is deleted. Karta then lists the webhooks they set up that are on, and you can turn them off in the same step.
+
+The list of webhooks shows who set up each one. It marks a webhook whose person is no longer an active admin or was deleted. Check that its address is still right. If the person knew the signing secret, make a new one.
+
+## Private addresses
+
 Karta does not send to private addresses, unless the operator [allows the host](/docs/operate/settings/#outbound-requests).

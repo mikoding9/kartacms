@@ -2389,3 +2389,15 @@ Reason: comparing domains instead of asking would need a list of who owns which 
 - **The bundled Caddy sends HSTS,** for a year, on `https://` addresses only and never for `localhost`. No `includeSubDomains` and no `preload`: the other names of the domain aren't Karta's to decide on, and a preload can hardly be taken back. `KARTA_HSTS_SECONDS=0` turns it off. karta-app doesn't send it itself, because only the proxy knows about HTTPS.
 
 Reason: a check at the start reaches every operator, and a page of instructions only those who look for it. Where Karta can't know, it changes nothing and says so.
+
+## Decisions on webhooks of former admins (2026-12-26)
+
+<a id="d-224"></a>
+**D-224. When an admin loses the role, is disabled or is deleted, Karta offers to turn off the webhooks they set up. It never does so by itself. Extends [D-177](#d-177).**
+- **The three dialogs, and disabling several people at once, list that person's webhooks that are on,** by name and host, with one box that isn't ticked. Without the tick they keep sending, and the dialog says so. With none there is nothing to see.
+- **It happens together with the change or not at all:** `turnOffWebhooks` is a field of the request that changes or deletes the person, and works in its transaction. A request without it does what it did before. For someone who stays an active admin it is refused with `still_admin`.
+- **It means all webhooks of that person that are on,** not a list of ids: one that they add while the dialog is open is meant too.
+- **Each is in the audit log** as a webhook that was turned off by hand, with the person who had set it up.
+- **The webhooks page shows who set up each one,** and marks it when that person is no active admin any more or was deleted. It looks at how things are now, so it also holds for a role that single sign-on, the command line or the clean-up script changed. The name of a deleted person isn't kept.
+
+Reason: a webhook tells an address outside what happens in Karta, and the person who chose that address may have left. But others may rely on it, and only people know which it is.
