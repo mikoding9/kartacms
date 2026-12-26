@@ -45,6 +45,7 @@ function makeExport(overrides: Partial<ExportJson> = {}): ExportJson {
     expiresAt: "2026-12-28T10:00:00Z",
     stale: false,
     downloadable: true,
+    downloadBlocked: null,
     ...overrides,
   };
 }
@@ -125,7 +126,7 @@ describe("MyExportsPage", () => {
     expect(done.getByText("name contains “a”")).toBeInTheDocument();
     expect(done.getByText("Data changed since")).toBeInTheDocument();
     expect(done.getByText("Succeeded")).toBeInTheDocument();
-    expect(done.getByText("1,234")).toBeInTheDocument();
+    expect(done.getByText("1,234 features")).toBeInTheDocument();
     expect(done.getByRole("link", { name: "Download roads-20261221.gpkg" })).toHaveAttribute(
       "href",
       "/api/exports/e1/download",
@@ -172,6 +173,62 @@ describe("MyExportsPage", () => {
     const after = calls;
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(calls).toBe(after);
+  });
+
+  it("says why a finished export has no Download, one line per reason", async () => {
+    const reasons = {
+      expired: "No download: it has expired. Export the layer again.",
+      requester_gone: "No download: the person who asked for it was deleted.",
+      layer_unavailable: "No download: the layer is deleted, or closed to you.",
+      not_allowed: "No download: you may no longer export this layer.",
+      access_changed:
+        "No download: your access to this layer changed after the export was made. Export it again.",
+    } as const;
+    const codes = Object.keys(reasons) as (keyof typeof reasons)[];
+    stubFetch({
+      "GET /api/exports": {
+        body: {
+          exports: [
+            makeExport(),
+            ...codes.map((code) =>
+              makeExport({
+                id: code,
+                filename: `${code}.gpkg`,
+                downloadable: false,
+                downloadBlocked: code,
+              }),
+            ),
+          ],
+        },
+      },
+    });
+    renderAt("/files/exports", <MyExportsPage />);
+    await screen.findByRole("table", { name: "Exports" });
+    for (const code of codes) {
+      const cells = within(row(`${code}.gpkg`));
+      expect(cells.getByText("Succeeded")).toBeInTheDocument();
+      // Under the layer, where there is room: the Status column is narrow.
+      const [layerCell, , , statusCell] = cells.getAllByRole("cell").slice(1);
+      expect(layerCell).toHaveTextContent(reasons[code]);
+      expect(statusCell).toHaveTextContent(/^Succeeded$/);
+      expect(cells.queryByRole("link", { name: /Download/ })).not.toBeInTheDocument();
+    }
+    expect(within(row("roads-20261221.gpkg")).queryByText(/No download/)).not.toBeInTheDocument();
+  });
+
+  it("says once that the layer is gone, by the reason", async () => {
+    stubFetch({
+      "GET /api/exports": {
+        body: {
+          exports: [
+            makeExport({ layer: null, downloadable: false, downloadBlocked: "layer_unavailable" }),
+          ],
+        },
+      },
+    });
+    renderAt("/files/exports", <MyExportsPage />);
+    await screen.findByRole("table", { name: "Exports" });
+    expect(screen.getAllByText(/deleted, or closed to you/i)).toHaveLength(1);
   });
 
   it("cancels an unfinished export", async () => {

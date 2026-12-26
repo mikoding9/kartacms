@@ -80,6 +80,7 @@ Error codes and statuses:
 
 ### Changed
 
+- **A new installation has a `KARTA_SECRETS_KEY`.** `.env.example` has it as a `change-me` value, and `scripts/fill-secrets.sh` makes the key with the other secrets, so the first webhook, remote layer with a secret or schedule with a header no longer answers `409 secrets_key_missing`. On a public address Karta doesn't start with the example, as with the other secrets. An installation that has no key works as before, and one that has a key keeps it.
 - **A row rule on a layer that public maps show** (D-225). A row rule is for one team, and a public map goes on showing every row to everyone. The panel now names those maps before it saves the rule, and you choose: make them private with the same click, leave them public, or cancel. Before, it named them only after the rule was saved. Karta never makes a map private by itself. In the API: `publicMaps: "makePrivate"` on `PUT /api/layers/{id}/permissions/{teamId}`, with `madePrivate` in the answer; a request without it works as before. `GET /api/layers/{id}/maps` is promised now.
 - **The map editor asks for the styles of all its layers in one request,** not in one for each (D-226). A map with 100 layers made 100 requests when it opened.
 - **The Maps page shows 50 maps at a time,** as grid or list, and the server searches, filters and sorts them (D-226). The dashboard, the command palette and the sample data's offer ask for the few maps they show; before, each took the whole list. The command palette now finds a map by its description and keywords too. In the address of the Maps page the sort is `-updated` or `-created`; an address with the old `-updatedAt` shows the usual order.
@@ -89,17 +90,23 @@ Error codes and statuses:
 - `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.
 - **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. Which codes and statuses changed is in the table above. An answer that something doesn't exist has the id that was sent in a field `id`.
 - An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
+- Under `/ogc` too, in its own shape: an error that happened before the request reached an `/ogc` route answers `{ "code": "ServerError", "description" }`, or `ServerBusy` with `503`. It was plain text.
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
 - **The Getting started list on the dashboard has four steps** for everyone who can add data: add data, style it, make a map, share it. Each is ticked by what you did yourself. Before, a new layer's own style ticked "Style it", and other people's uploads and maps ticked steps too. `GET /api/stats` has them as `firstSteps`.
 - **Messages in the panel and on maps say what to do next,** for example when the server fails, an upload doesn't arrive or a map can't be shown. The one for a failed PNG download no longer blames the layers.
 
 ### Fixed
 
+- **A view whose key repeats is refused when you register it** (`422 key_not_unique`), with the number of rows. It was registered, and popups and selections showed the wrong feature. A refresh warns when the key repeats by then, and goes on. When counting takes more than 3 seconds, the view is registered and Karta says that it wasn't checked. `POST /api/layers` and `POST /api/layers/{id}/refresh` answer with a new field, `keyCheck`. Your tables are only read.
+- **Files › Exports says why a finished export has no Download:** the layer is deleted or closed to you, you may no longer export it, your access changed after it was made, or who asked for it is gone. An export has the reason in a new field, `downloadBlocked`. It doesn't tell a deleted layer from one you can't read any more.
 - **A CSV file that is not UTF-8 loads.** One that Excel saved as UTF-16 is read as it is. Any other is read as Windows-1252, the western default of Excel and of the web, and the job says so: if letters look wrong, save the file as UTF-8 and upload it again. Before, the job failed.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- **Everyone can duplicate a map they see,** from its ⋯ menu on the Maps page; the copy is their own private map. Only admins had the item, although the API copied a map for anyone. When the map shows a layer that none of your teams reads, the panel says so.
+- **Replacing a layer's data says no before the file is sent.** That another replace or build of the layer runs, that photos would be lost or that the file is of the wrong kind was said only after the whole file had arrived. In the API: `replaceLayerId` and `dropAttachments` on `POST /api/uploads` ask for the same checks there; `/complete` still makes them.
+- **A row rule's time is the time you typed.** The builder took a time without saying in which zone, and the server read it as UTC: in Jakarta, “from 12:00” let a team see rows from 19:00 on. Now the builder says “In your time zone (…)”, and keeps the moment. A rule saved before means what it meant, UTC, and the builder shows that moment in your zone: look at the rules on columns with a time zone, and set the time you meant. A column without a time zone is compared as its data is written, and the builder says so.
 - **The browser's Back and Forward buttons ask before unsaved changes are lost**, in the same dialog as a link does: in the style editor, the fields, the data table, the catalogue settings, the map editor and the photo import. Staying keeps the page as it was, with its own address; "Leave" goes where you wanted, however far. Before, the change was gone without a question.
 
 ### Security

@@ -124,6 +124,20 @@ function exception(
   return c.json({ code, description }, status);
 }
 
+/**
+ * What nobody expected under /ogc, in OGC's shape: the error goes to the log, and the answer
+ * says nothing of it. Also for what fails before the request reaches these routes.
+ */
+export function ogcFailure(c: Context, error: unknown) {
+  const busy = overloaded(c, error);
+  if (busy) {
+    const code = busy.code === "server_busy" ? "ServerBusy" : "QueryTimedOut";
+    return exception(c, 503, code, busy.message);
+  }
+  console.error(`[karta-app] ${errorForLog(error)}`);
+  return exception(c, 500, "ServerError", "The server failed to answer the request.");
+}
+
 function notFound(c: Context) {
   // Unknown and unreadable layers get the same answer, so private slugs do not leak.
   return exception(c, 404, "NotFound", "The requested resource does not exist.");
@@ -216,15 +230,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     await next();
   });
 
-  ogc.onError((e, c) => {
-    const busy = overloaded(c, e);
-    if (busy) {
-      const code = busy.code === "server_busy" ? "ServerBusy" : "QueryTimedOut";
-      return exception(c, 503, code, busy.message);
-    }
-    console.error(`[karta-app] ${errorForLog(e)}`);
-    return exception(c, 500, "ServerError", "The server failed to answer the request.");
-  });
+  ogc.onError((e, c) => ogcFailure(c, e));
 
   /** The caller, or a 401 response for a bad credential. */
   async function caller(c: Context): Promise<TileCaller | Response> {

@@ -250,11 +250,18 @@ const identifier = z
   .regex(/^[a-z_][a-z0-9_]{0,62}$/, "must be a lower-case SQL identifier");
 
 /** A base64 32-byte key, or unset. The value never appears in an error. */
+/** A value of .env.example, which anyone can read. */
+const isExample = (value: string) => /^\s*change-me/i.test(value);
+
+/**
+ * The example of .env.example is no key: it counts as unset, so that Karta starts on this
+ * machine as it does without one. On a public address the start is refused (D-223).
+ */
 const secretsKey = z
   .string()
   .optional()
   .transform((v, ctx) => {
-    if (!v) return undefined;
+    if (!v || isExample(v)) return undefined;
     try {
       return parseSecretsKey(v);
     } catch (error) {
@@ -320,8 +327,6 @@ const isLocalhost = (host: string) =>
   host.endsWith(".localhost") ||
   /^127(\.\d{1,3}){3}$/.test(host) ||
   host === "[::1]";
-
-const isExample = (value: string) => /^\s*change-me/i.test(value);
 
 /** Which password of `.env` Compose puts in each address of the bundled database. */
 const DATABASE_PASSWORDS: Record<string, string> = {

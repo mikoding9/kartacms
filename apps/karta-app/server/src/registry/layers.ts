@@ -48,6 +48,7 @@ import {
 } from "./columns.js";
 import { RegistryError, type RegistryStatus } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
+import { checkKey, type KeyCheck, type KeyCheckResult, keyRepeatsMessage } from "./key-check.js";
 import { refuseFieldChange } from "./open-jobs.js";
 import { jobSettings, type RasterSettingsInput, rasterSettingsProblems } from "./raster.js";
 import { allStartingStyles } from "./starting-styles.js";
@@ -242,6 +243,12 @@ export interface RefreshResult {
   columns: RefreshedColumns | null;
   /** With `rebuild`: the build of a published layer. */
   build: JobRow | null;
+  /**
+   * Whether the key of a view still tells its rows apart; null where the database says so
+   * (a primary key) and for what is not a registered table. `repeats` is a warning: the
+   * layer is refreshed all the same.
+   */
+  keyCheck: KeyCheck | null;
 }
 
 /** Highest zoom kartaCMS serves; matches the WebMercatorQuad matrices it declares. */
@@ -254,6 +261,14 @@ export const MAX_ZOOM = 24;
  */
 export interface LayerRegistry {
   listSources(): Promise<SourceTable[]>;
+  /**
+   * A view's key is checked first: 422 key_not_unique when it repeats. `keyCheck` is
+   * `not_checked` when that took too long, and null for a table, whose primary key says it.
+   */
+  registerTableChecked(
+    input: RegisterTableInput,
+  ): Promise<{ layer: Layer; keyCheck: KeyCheck | null }>;
+  /** The same, for who needs only the layer. */
   registerTable(input: RegisterTableInput): Promise<Layer>;
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
@@ -765,8 +780,25 @@ export function createLayerRegistry(
     endImports?: ((work: ImportWork) => Promise<void>) | undefined;
     /** Deletes the picture of a layer that is gone, best effort. */
     dropThumbnail?: ((id: string | null) => Promise<void>) | undefined;
+    /** The longest the count of a view's key may take; 3 s by default. */
+    keyCheckTimeoutMs?: number | undefined;
   },
 ): LayerRegistry {
+  /** Only where no primary key says that the key is unique: a view and its like. */
+  async function checkChosenKey(
+    source: SourceTable | undefined,
+    column: string | null | undefined,
+  ): Promise<{
+    at: { schema: string; table: string; column: string };
+    result: KeyCheckResult;
+  } | null> {
+    if (!source || source.primaryKey.length > 0 || !column) return null;
+    // A name that isn't a column is register_layer's to refuse.
+    if (!source.attributes.some((a) => a.name === column)) return null;
+    const at = { schema: source.schema, table: source.table, column };
+    return { at, result: await checkKey(db, at, options.keyCheckTimeoutMs) };
+  }
+
   async function get(id: string): Promise<Layer> {
     const [layer] = UUID.test(id)
       ? await db.select().from(schema.layers).where(eq(schema.layers.id, id))
@@ -802,6 +834,50 @@ export function createLayerRegistry(
     if (!build || build.sourceTable !== null) return undefined;
     await refuseFieldChange(tx, layer.id);
     return buildAgain(tx, layer, createdBy);
+  }
+
+  async function registerTableChecked(
+    input: RegisterTableInput,
+  ): Promise<{ layer: Layer; keyCheck: KeyCheck | null }> {
+    const [source] = await listSourceTables(db, {
+      dataSchema: options.dataSchema,
+      schema: input.schema,
+      table: input.table,
+    });
+    if (!source) {
+      throw new RegistryError(
+        422,
+        "table_not_found",
+        `No table ${input.schema}.${input.table} with a geometry column that ${APP_NAME} can read. ` +
+          "The database owner grants access (USAGE on the schema, SELECT on the table).",
+      );
+    }
+
+    const key = await checkChosenKey(source, input.primaryKey);
+    if (key?.result.status === "repeats") {
+      throw new RegistryError(422, "key_not_unique", keyRepeatsMessage(key.at, key.result));
+    }
+
+    // Everything else is the shared SQL function (D-058), so a layer the
+    // worker registers after an ingest is built the same way.
+    try {
+      const r = await db.execute<{ id: string }>(sql`
+        select karta.register_layer(
+          'postgis_table', ${source.schema}, ${source.table},
+          ${input.geometryColumn ?? null}, ${input.primaryKey ?? null}, ${input.title ?? null},
+          ${JSON.stringify(allStartingStyles())}::jsonb
+        ) as id
+      `);
+      const id = r.rows[0]?.id;
+      if (!id) throw new Error("karta.register_layer returned no id.");
+      return { layer: await get(id), keyCheck: key?.result.status ?? null };
+    } catch (e) {
+      const err = pgError(e);
+      if (err?.code === REGISTRY_SQLSTATE && err.detail) {
+        throw new RegistryError(REGISTRY_STATUS[err.detail] ?? 400, err.detail, err.message);
+      }
+      throw e;
+    }
   }
 
   return {
@@ -844,42 +920,8 @@ export function createLayerRegistry(
 
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),
 
-    async registerTable(input) {
-      const [source] = await listSourceTables(db, {
-        dataSchema: options.dataSchema,
-        schema: input.schema,
-        table: input.table,
-      });
-      if (!source) {
-        throw new RegistryError(
-          422,
-          "table_not_found",
-          `No table ${input.schema}.${input.table} with a geometry column that ${APP_NAME} can read. ` +
-            "The database owner grants access (USAGE on the schema, SELECT on the table).",
-        );
-      }
-
-      // Everything else is the shared SQL function (D-058), so a layer the
-      // worker registers after an ingest is built the same way.
-      try {
-        const r = await db.execute<{ id: string }>(sql`
-          select karta.register_layer(
-            'postgis_table', ${source.schema}, ${source.table},
-            ${input.geometryColumn ?? null}, ${input.primaryKey ?? null}, ${input.title ?? null},
-            ${JSON.stringify(allStartingStyles())}::jsonb
-          ) as id
-        `);
-        const id = r.rows[0]?.id;
-        if (!id) throw new Error("karta.register_layer returned no id.");
-        return await get(id);
-      } catch (e) {
-        const err = pgError(e);
-        if (err?.code === REGISTRY_SQLSTATE && err.detail) {
-          throw new RegistryError(REGISTRY_STATUS[err.detail] ?? 400, err.detail, err.message);
-        }
-        throw e;
-      }
-    },
+    registerTableChecked,
+    registerTable: async (input) => (await registerTableChecked(input)).layer,
 
     list: () => db.select().from(schema.layers).orderBy(desc(schema.layers.createdAt)),
 
@@ -1192,7 +1234,29 @@ export function createLayerRegistry(
       });
       if (purge?.created) await options.jobs.enqueue(purge.job);
       const built = build?.created ? await options.jobs.enqueue(build.job) : build?.job;
-      return { layer, columns, build: built ?? null };
+      // After the refresh, and never in its way: a key that repeats now is a warning.
+      const registered =
+        layer.kind === "vector" &&
+        layer.sourceType === "postgis_table" &&
+        layer.sourceSchema !== null &&
+        layer.sourceTable !== null &&
+        layer.sourceSchema !== options.dataSchema;
+      let keyCheck: KeyCheck | null = null;
+      if (registered) {
+        try {
+          const [source] = await listSourceTables(db, {
+            dataSchema: options.dataSchema,
+            schema: layer.sourceSchema ?? "",
+            table: layer.sourceTable ?? "",
+          });
+          keyCheck = (await checkChosenKey(source, layer.primaryKey))?.result.status ?? null;
+        } catch (e) {
+          // The refresh is done: what fails here must not undo its answer.
+          if (!pgError(e)) throw e;
+          keyCheck = "not_checked";
+        }
+      }
+      return { layer, columns, build: built ?? null, keyCheck };
     },
 
     async rebuildFailed(id, within) {

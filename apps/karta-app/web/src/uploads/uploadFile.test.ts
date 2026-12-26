@@ -270,6 +270,85 @@ describe("uploadFile", () => {
     expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
   });
 
+  it("names the layer when the upload starts, and sends nothing when the server refuses the replace", async () => {
+    const xhr = createFakeXhr();
+    const { calls } = stubFetch({
+      "POST /api/uploads": {
+        status: 409,
+        body: {
+          error: "replace_active",
+          message: "Data for this layer is already being replaced.",
+        },
+      },
+    });
+    await expect(
+      uploadFile(file(10), { createXhr: xhr.createXhr, replaceLayerId: "layer-1", teamId: "t1" }),
+    ).rejects.toMatchObject({ code: "replace_active" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toEqual({
+      filename: "roads.gpkg",
+      size: 10,
+      contentType: "application/geopackage+sqlite3",
+      teamId: "t1",
+      replaceLayerId: "layer-1",
+    });
+    expect(xhr.requests).toHaveLength(0);
+  });
+
+  it("asks about photos and files before the file is sent, and again after it (D-186)", async () => {
+    const xhr = createFakeXhr();
+    const lost = (count: number) => ({
+      status: 409,
+      body: { error: "attachments_lost", message: "Lost.", count },
+    });
+    const starts = [lost(4)];
+    const completes = [lost(5)];
+    const { calls } = stubFetch({
+      "POST /api/uploads": () =>
+        starts.shift() ?? {
+          status: 201,
+          body: { upload: UPLOAD, method: "single", url: "https://s3.test/o", headers: {} },
+        },
+      "POST /api/uploads/up1/complete": () =>
+        completes.shift() ?? { body: { upload: UPLOAD, job: JOB } },
+    });
+    const asked: [number, boolean, number][] = [];
+    await uploadFile(file(10), {
+      createXhr: xhr.createXhr,
+      replaceLayerId: "layer-1",
+      onAttachmentsLost: (count, sent) => {
+        asked.push([count, sent, xhr.requests.length]);
+        return Promise.resolve(true);
+      },
+    });
+    // Asked first with nothing sent, then with the one PUT done.
+    expect(asked).toEqual([
+      [4, false, 0],
+      [5, true, 1],
+    ]);
+    expect(
+      calls.map((c) => [c.path, (c.body as { dropAttachments?: boolean }).dropAttachments]),
+    ).toEqual([
+      ["/api/uploads", undefined],
+      ["/api/uploads", true],
+      ["/api/uploads/up1/complete", undefined],
+      ["/api/uploads/up1/complete", true],
+    ]);
+
+    // Keeping them: nothing is sent, and there is no upload to abort.
+    const again = stubFetch({ "POST /api/uploads": lost(4) });
+    const other = createFakeXhr();
+    await expect(
+      uploadFile(file(10), {
+        createXhr: other.createXhr,
+        replaceLayerId: "layer-1",
+        onAttachmentsLost: () => Promise.resolve(false),
+      }),
+    ).rejects.toMatchObject({ code: "attachments_lost" });
+    expect(again.calls).toHaveLength(1);
+    expect(other.requests).toHaveLength(0);
+  });
+
   it("sends a replace's layer, table and flag to /complete, and leaves out what is absent", async () => {
     const routes = {
       "POST /api/uploads": {
