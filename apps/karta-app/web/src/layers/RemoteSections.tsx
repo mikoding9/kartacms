@@ -31,22 +31,29 @@ import {
   type RuleRow,
   ruleProblem,
   rulesFromRows,
+  serverOf,
   splitList,
   toMessage,
 } from "./remote.ts";
+import { SecretGoesTo, useSecretOrigin } from "./SecretOrigin.tsx";
 import { Card, formatDate, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
 
-/** PATCH /api/layers/:id/remote and store the answer. */
+/** PATCH /api/layers/:id/remote and store the answer. `dialog` asks where the secret may go. */
 function usePatchRemote(layer: Layer) {
   const storeLayer = useStoreLayer();
-  return async (patch: RemoteLayerPatch): Promise<RemoteLayerResponse> => {
-    const answer = await api<RemoteLayerResponse>(`/api/layers/${layer.id}/remote`, {
-      method: "PATCH",
-      body: patch,
-    });
+  const { confirmed, dialog } = useSecretOrigin();
+  async function patch(changes: RemoteLayerPatch): Promise<RemoteLayerResponse> {
+    const options = changes.options ?? layer.remote?.options;
+    const answer = await confirmed((secretOrigin) =>
+      api<RemoteLayerResponse>(`/api/layers/${layer.id}/remote`, {
+        method: "PATCH",
+        body: secretOrigin ? { ...changes, options: { ...options, secretOrigin } } : changes,
+      }),
+    );
     await storeLayer(answer.layer);
     return answer;
-  };
+  }
+  return { patch, dialog };
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -158,9 +165,14 @@ function EditSourceDialog({
   onClose: () => void;
   onSaved: (warnings: string[]) => void;
 }) {
-  const patch = usePatchRemote(layer);
+  const { patch, dialog } = usePatchRemote(layer);
   const options = remote.options ?? {};
   const [url, setUrl] = useState(remote.url ?? "");
+  const [secret, setSecret] = useState("");
+  /** The server wants it, for a reason that the address doesn't show. */
+  const [secretWanted, setSecretWanted] = useState(false);
+  const moved = url.trim() !== remote.url && serverOf(url.trim()) !== serverOf(remote.url);
+  const askSecret = remote.hasSecret === true && (moved || secretWanted);
   const [tileSize, setTileSize] = useState(
     String(options.tileSize ?? (layer.kind === "vector" ? 512 : 256)),
   );
@@ -202,14 +214,19 @@ function EditSourceDialog({
     }
     const body: RemoteLayerPatch = { options: next };
     if (url.trim() !== remote.url) body.url = url.trim();
+    if (askSecret && secret) body.secret = secret;
     setBusy(true);
     try {
       const answer = await patch(body);
+      if (answer.removed?.includes("secret")) toast.success("Saved. The secret was removed.");
       onSaved(answer.warnings ?? []);
     } catch (error) {
       const field = error instanceof ApiError ? errorField(error) : null;
       if (field === "url") setErrors({ url: toMessage(error) });
-      else setFormError(toMessage(error));
+      else if (error instanceof ApiError && error.code === "secret_needed") {
+        setSecretWanted(true);
+        setErrors({ secret: toMessage(error) });
+      } else setFormError(toMessage(error));
       setBusy(false);
     }
   }
@@ -231,6 +248,18 @@ function EditSourceDialog({
         error={errors.url}
         onChange={(event) => setUrl(event.target.value)}
       />
+      {askSecret && (
+        <TextField
+          label="Secret"
+          type="password"
+          autoComplete="new-password"
+          spellCheck={false}
+          description="The stored secret was for the old server and is not sent to this one. Enter the secret for this address, or leave it empty if it needs none."
+          value={secret}
+          error={errors.secret}
+          onChange={(event) => setSecret(event.target.value)}
+        />
+      )}
       {remote.protocol === "wms" && (
         <TextField
           label="WMS layers"
@@ -281,6 +310,7 @@ function EditSourceDialog({
         onChange={(event) => setAttribution(event.target.value)}
       />
       {formError && <Alert>{formError}</Alert>}
+      {dialog}
     </FormDialog>
   );
 }
@@ -297,7 +327,7 @@ const ruleKey = (remote: RemoteSource) =>
 /** The proxy switch, its rules, the secret and Test connection (admins). */
 export function ProxySection({ layer }: { layer: Layer }) {
   const remote = layer.remote;
-  const patch = usePatchRemote(layer);
+  const { patch, dialog } = usePatchRemote(layer);
   const [busy, setBusy] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -349,6 +379,7 @@ export function ProxySection({ layer }: { layer: Layer }) {
         )}
         <ConnectionTest layer={layer} remote={remote} />
       </div>
+      {dialog}
       <ConfirmDialog
         open={confirmOff}
         onOpenChange={(open) => !busy && setConfirmOff(open)}
@@ -449,6 +480,7 @@ function SecretRow({
       <p className="mt-1 text-xs text-neutral-500">
         <SecretHelp />
       </p>
+      <SecretGoesTo remote={remote} />
       <FormDialog
         open={replacing}
         onOpenChange={(open) => !open && !busy && close()}

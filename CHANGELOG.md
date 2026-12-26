@@ -76,6 +76,9 @@ Error codes and statuses:
 - **Slow name servers no longer hold up the server** (D-223). The names of other servers, for example of a schedule's file, are now looked up apart from everything else and for a few seconds only. Names from the hosts file and from Docker work as before. If Karta reaches an internal host by a name that only the system knows in another way, such as mDNS, list that name in `KARTA_PROXY_ALLOW_PRIVATE`: an address range alone is no longer enough for it.
 - One person can have two new schedule addresses checked at once. More answer `429 too_many_checks`.
 - **One person's schedules no longer keep the others' waiting:** at most two of the four reloads at once are of schedules that the same person set.
+- **The secret of a remote layer goes only where an admin said.** If a TileJSON names tiles on another server, Karta asks before that server gets the secret (`options.secretOrigin` in the API). The secret is forgotten when the layer's address moves to another server, so enter it again then.
+  - Layers you have already keep working; their Proxy section says if the secret goes to another server.
+  - **One kind stops:** a TileJSON on https whose tiles are http, with a secret. Karta no longer sends the secret unencrypted. Its Proxy section says so.
 
 ## [0.8.1] - 2026-12-26
 

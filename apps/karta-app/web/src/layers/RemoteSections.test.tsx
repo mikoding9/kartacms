@@ -200,4 +200,85 @@ describe("Remote layer detail", () => {
       layerId: expect.any(String),
     });
   });
+
+  it("asks for the secret again when the address moves to another server (D-223)", async () => {
+    const { calls } = renderDetail(remoteLayer());
+    await screen.findByRole("heading", { name: "OSM tiles" });
+    await userEvent.click(section("Source").getByRole("button", { name: "Edit" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit source" }));
+    const field = dialog.getByLabelText("Address");
+    const type = async (url: string) => {
+      await userEvent.clear(field);
+      await userEvent.type(field, url.replaceAll("{", "{{"));
+    };
+    await type("https://tiles.example.org/v2/{z}/{x}/{y}.png");
+    expect(dialog.queryByLabelText("Secret")).not.toBeInTheDocument();
+    await type("https://other.example.org/{z}/{x}/{y}.png");
+    expect(
+      dialog.getByText(/The stored secret was for the old server and is not sent to this one/),
+    ).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText("Secret"), "n3w");
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(patches(calls)).toEqual([
+        expect.objectContaining({
+          url: "https://other.example.org/{z}/{x}/{y}.png",
+          secret: "n3w",
+        }),
+      ]),
+    );
+  });
+
+  it("says where else the secret goes, and when it goes nowhere (D-223)", async () => {
+    const tiles = { protocol: "tilejson" as const, url: "https://api.example.org/t.json" };
+    const template = (server: string) => ({ urlTemplate: `${server}/{z}/{x}/{y}.png` });
+    const at = "https://tiles.example.org";
+    const shown = async (remote: Partial<RemoteSource>) => {
+      const { unmount } = renderDetail(remoteLayer({ ...tiles, ...remote }));
+      await screen.findByRole("heading", { name: "OSM tiles" });
+      const text = screen.getByRole("region", { name: "Proxy" }).textContent;
+      unmount();
+      return text;
+    };
+    expect(await shown(template("https://api.example.org"))).not.toMatch(/also goes to/);
+    const older = await shown(template(at));
+    expect(older).toMatch(`The secret also goes to ${at}`);
+    expect(older).toMatch(/Nobody has confirmed that/);
+    const confirmed = await shown({ ...template(at), options: { secretOrigin: at } });
+    expect(confirmed).toMatch(`The secret also goes to ${at}`);
+    expect(confirmed).not.toMatch(/Nobody has confirmed/);
+    expect(await shown({ ...template(at), headerRules: [] })).not.toMatch(/also goes to/);
+    const insecure = await shown(template("http://api.example.org"));
+    expect(insecure).toMatch(/This layer's tiles are not loaded/);
+  });
+
+  it("asks before saved rules send the secret to another server (D-223)", async () => {
+    const layer = remoteLayer();
+    const at = "https://tiles.example.com";
+    const path = `/api/layers/${layer.id}`;
+    const { calls } = stubFetch({
+      [`GET ${path}`]: { body: { layer } },
+      [`PATCH ${path}/remote`]: ({ body }: StubRequest) =>
+        (body as RemoteLayerPatch).options?.secretOrigin === at
+          ? { body: { layer, warnings: [], removed: [] } }
+          : {
+              status: 400,
+              body: { error: "secret_host_unconfirmed", message: "Another server.", origin: at },
+            },
+    });
+    renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
+    await screen.findByRole("heading", { name: "OSM tiles" });
+    const proxy = section("Proxy");
+    await userEvent.type(proxy.getByLabelText("Header rules: value 1"), "x");
+    await userEvent.click(proxy.getByRole("button", { name: "Save rules" }));
+    const ask = within(
+      await screen.findByRole("alertdialog", { name: "Send the secret there too?" }),
+    );
+    await userEvent.click(ask.getByRole("button", { name: "Send it there" }));
+    expect(await findToast("Rules saved.")).toBeInTheDocument();
+    expect(patches(calls).at(-1)).toMatchObject({
+      headerRules: [{ name: "Authorization", value: "Bearer {secret}x" }],
+      options: { ...REMOTE.options, secretOrigin: at },
+    });
+  });
 });

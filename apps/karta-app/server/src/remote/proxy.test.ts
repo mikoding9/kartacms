@@ -297,6 +297,22 @@ describe("createRemoteProxy", () => {
     expect(visible(res, logs)).not.toContain(SECRET);
   });
 
+  it("never sends the secret of an https address over http (D-223)", async () => {
+    const logs: string[] = [];
+    const { calls, proxy } = proxyWith(() => ok(PNG, { "content-type": "image/png" }), logs);
+    const older = {
+      url: "https://upstream.example/tiles.json",
+      urlTemplate: "http://upstream.example/{z}/{x}/{y}.png",
+    };
+    expect((await proxy.tile(request({ remote: remote(older) }))).status).toBe(502);
+    expect(calls).toHaveLength(0);
+    expect(logs).toEqual(["Remote layer layer-1: secret_over_http."]);
+    const plain = remote({ ...older, headerRules: [], queryRules: [] });
+    expect((await proxy.tile(request({ remote: plain }))).status).toBe(200);
+    const both = remote({ ...older, url: "http://upstream.example/tiles.json" });
+    expect((await proxy.tile(request({ remote: both }))).status).toBe(200);
+  });
+
   it("gunzips a vector tile sent gzipped without Content-Encoding", async () => {
     const { proxy } = proxyWith(() =>
       ok(new Uint8Array(gzipSync(MVT_BYTES)), { "content-type": "application/x-protobuf" }),

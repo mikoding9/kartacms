@@ -50,6 +50,7 @@ import {
   toMessage,
   wmsStyles,
 } from "./remote.ts";
+import { useSecretOrigin } from "./SecretOrigin.tsx";
 import { Card, cx, SelectField } from "./shared.tsx";
 
 const DEFAULT_WMS_FORMATS = ["image/png", "image/jpeg"];
@@ -91,6 +92,7 @@ export function AddRemoteLayer() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [created, setCreated] = useState<RemoteLayerResponse | null>(null);
+  const secretOrigin = useSecretOrigin();
 
   const derived = result?.derived ?? null;
   const kind = derived?.kind ?? expectedKind(protocol);
@@ -202,10 +204,12 @@ export function AddRemoteLayer() {
     };
     setBusy(true);
     try {
-      const answer = await api<RemoteLayerResponse>("/api/layers/remote", {
-        method: "POST",
-        body,
-      });
+      const answer = await secretOrigin.confirmed((origin) =>
+        api<RemoteLayerResponse>("/api/layers/remote", {
+          method: "POST",
+          body: origin ? { ...body, options: { ...body.options, secretOrigin: origin } } : body,
+        }),
+      );
       const layer = answer.layer;
       await mutate(`/api/layers/${layer.id}`, { layer }, { revalidate: false });
       await mutate(
@@ -391,6 +395,7 @@ export function AddRemoteLayer() {
               onChange={(event) => setAttribution(event.target.value)}
             />
           </div>
+          {secretOrigin.dialog}
           {formError && <Alert title="The layer could not be added">{formError}</Alert>}
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy}>

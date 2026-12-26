@@ -36,6 +36,7 @@ import {
   type ProbeRules,
   probeRemote,
 } from "./probe.js";
+import { originOf, sameServer, secretTarget } from "./secret-target.js";
 
 export type RemoteRow = typeof schema.remoteSources.$inferSelect;
 
@@ -90,7 +91,8 @@ export interface ProbeRequest {
   secret?: string | undefined;
   /**
    * An existing remote layer: without `secret`, its stored secret is used
-   * for the test (Test connection on the layer page). Never returned.
+   * for the test (Test connection on the layer page), while the address is on
+   * the server the secret is for. Never returned.
    */
   layerId?: string | undefined;
 }
@@ -124,10 +126,52 @@ export interface RemoteResult {
   warnings: string[];
 }
 
+/** The stored secret is only for the server it was entered for (D-223). */
+const secretNeeded = () =>
+  new ApiError(
+    400,
+    "secret_needed",
+    "The stored secret is only for the server it was entered for. Enter the secret for this address.",
+  );
+
+/**
+ * The options as they are stored: with the other server that gets the secret,
+ * if there is one. Throws when an admin has not confirmed that server.
+ */
+function withSecretOrigin(c: Checked, derived: Derived): RemoteOptions {
+  const { secretOrigin, ...options } = derived.options;
+  if (!c.hasSecret || !usesSecret([...c.headerRules, ...c.queryRules])) return options;
+  const target = secretTarget(c.url, derived.urlTemplate);
+  if (target === "own") return options;
+  if (target === "insecure") {
+    throw new ApiError(
+      400,
+      "secret_over_http",
+      "The address is https, but its tiles are http, where others could read the secret. Ask the service for https tiles.",
+    );
+  }
+  if (target === "unclear") {
+    throw new ApiError(
+      400,
+      "invalid_url",
+      "The server's name in the tiles' address changes with the tile, so the secret can't be sent there.",
+    );
+  }
+  if (secretOrigin !== target.origin) {
+    throw new ApiError(
+      400,
+      "secret_host_unconfirmed",
+      `The tiles come from another server, ${target.origin}. Confirm that it may get the secret too.`,
+      { origin: target.origin },
+    );
+  }
+  return { ...options, secretOrigin };
+}
+
 export interface RemoteService {
   probe(input: ProbeRequest): Promise<{ probe: ProbeResult; derived: Derived }>;
   create(input: CreateRemoteLayer): Promise<RemoteResult>;
-  /** `removed` names what switching the proxy off took away. */
+  /** `removed` names what switching the proxy off, or a new server, took away. */
   update(
     layerId: string,
     patch: RemotePatch,
@@ -296,8 +340,14 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
       const proxy = input.proxy ?? false;
       let secret = input.secret ?? null;
       if (secret === null && proxy && input.layerId !== undefined) {
-        const stored = (await getLayer(input.layerId, 422)).remote.secretCiphertext;
-        if (stored !== null) secret = decrypt(input.layerId, stored);
+        const { url, secretCiphertext } = (await getLayer(input.layerId, 422)).remote;
+        if (secretCiphertext !== null) {
+          if (sameServer(input.url.trim(), url)) {
+            secret = decrypt(input.layerId, secretCiphertext);
+          } else if (usesSecret([...(input.headerRules ?? []), ...(input.queryRules ?? [])])) {
+            throw secretNeeded();
+          }
+        }
       }
       const c = check({
         protocol: input.protocol,
@@ -321,6 +371,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
       const { probe, derived } = await runProbe(c, secret);
       const warnings = judge(c, probe);
       checkDerived(c.protocol, derived);
+      const options = withSecretOrigin(c, derived);
       const style =
         derived.kind === "raster"
           ? rasterStartingStyle()
@@ -345,7 +396,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
                 kind: derived.kind,
                 sourceType: "remote",
                 title,
-                ...layerColumns(derived.options),
+                ...layerColumns(options),
               })
               .returning();
             if (!layer) throw new Error("Inserting the layer returned no row.");
@@ -366,7 +417,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
                 protocol: c.protocol,
                 url: c.url,
                 urlTemplate: derived.urlTemplate,
-                options: derived.options,
+                options,
                 proxy: c.proxy,
                 headerRules: c.headerRules,
                 queryRules: c.queryRules,
@@ -391,6 +442,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
     async update(layerId, patch) {
       const current = await getLayer(layerId);
       const old = current.remote;
+      const oldOptions = old.options as RemoteOptions;
       const proxy = patch.proxy ?? old.proxy;
       const removed: ("headerRules" | "queryRules" | "secret")[] = [];
       let headerRules = patch.headerRules ?? old.headerRules;
@@ -421,10 +473,18 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
         ciphertext = null;
       }
       const newSecret = typeof patch.secret === "string" ? patch.secret : null;
+      const usedSecret = usesSecret([...old.headerRules, ...old.queryRules]);
+      const moved = patch.url !== undefined && !sameServer(patch.url.trim(), old.url);
+      if (moved && newSecret === null && ciphertext !== null) {
+        if (usesSecret([...headerRules, ...queryRules])) throw secretNeeded();
+        ciphertext = null;
+        secretChanged = true;
+        removed.push("secret");
+      }
       const c = check({
         protocol: old.protocol,
         url: patch.url ?? old.url,
-        options: patch.options ?? (old.options as RemoteOptions),
+        options: patch.options ?? oldOptions,
         proxy,
         headerRules,
         queryRules,
@@ -441,6 +501,16 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
       const { probe, derived } = await runProbe(c, plain);
       const warnings = judge(c, probe);
       checkDerived(c.protocol, derived);
+      const options = withSecretOrigin(c, derived);
+      // Confirming a server is not enough for a secret that this admin may not know.
+      if (
+        newSecret === null &&
+        options.secretOrigin !== undefined &&
+        options.secretOrigin !== oldOptions.secretOrigin &&
+        !(usedSecret && options.secretOrigin === originOf(old.urlTemplate))
+      ) {
+        throw secretNeeded();
+      }
       if (derived.kind !== current.layer.kind) {
         throw new ApiError(
           400,
@@ -455,7 +525,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
           .set({
             url: c.url,
             urlTemplate: derived.urlTemplate,
-            options: derived.options,
+            options,
             proxy: c.proxy,
             headerRules: c.headerRules,
             queryRules: c.queryRules,
@@ -471,7 +541,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
           .update(schema.layers)
           .set({
             ...(patch.options !== undefined || patch.url !== undefined
-              ? layerColumns(derived.options)
+              ? layerColumns(options)
               : {}),
             updatedAt: new Date(),
           })

@@ -2260,3 +2260,8 @@ Requests to other servers:
 - **Only hosts that the operator listed by name go to the system's resolver,** so that a name known in some other way goes on working.
 - **One person can have two new addresses of schedules looked up at once;** a third is refused with 429 `too_many_checks`. Webhooks, basemaps and remote layers are for admins only and have no such limit.
 - **At most two of the four reloads at once are of schedules that one person set.** The rest of theirs waits, and the others' go on. Schedules whose person was deleted count together as one person's.
+- **A remote layer's secret goes to the server of the address it was entered for.** When a TileJSON says that the tiles are on another server, that one gets it only after an admin confirmed it: `options.secretOrigin` names it, and the panel asks. An address on https never leads to sending the secret over http, confirmed or not.
+- **The stored secret is forgotten when the address moves to another server,** as with schedules, and a test of another server never uses it. A secret has to be sent again before a further server can be confirmed.
+- **Layers from before this** go on when their tiles are on another https server: that server has had the secret since an admin added the layer, and the stored address can't change by itself. The Proxy section names it, and the next save asks. A layer whose tiles are http under an https address stops loading, and its Proxy section says why.
+
+Reason: comparing domains instead of asking would need a list of who owns which domain, and would still trust neighbours on shared ones.

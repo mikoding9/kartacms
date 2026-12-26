@@ -115,6 +115,40 @@ describe("Add layer › Remote", () => {
     });
   });
 
+  it("asks before the secret goes to another server of the tiles (D-223)", async () => {
+    const at = "https://tiles.example.com";
+    const answers = [
+      {
+        status: 400,
+        body: { error: "secret_host_unconfirmed", message: "Another server.", origin: at },
+      },
+      {
+        status: 400,
+        body: { error: "secret_host_unconfirmed", message: "Another server.", origin: at },
+      },
+      { status: 201, body: { layer: created } },
+    ];
+    const { calls, current } = renderRemote({
+      "POST /api/layers/remote": () => answers.shift() ?? { status: 500 },
+    });
+    await address("URL template", "https://api.example.com/{z}/{x}/{y}.png");
+    await create();
+    const ask = async () =>
+      within(await screen.findByRole("alertdialog", { name: "Send the secret there too?" }));
+    expect((await ask()).getByText(at)).toBeInTheDocument();
+    await userEvent.click((await ask()).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Another server.")).toBeInTheDocument();
+    await create();
+    await userEvent.click((await ask()).getByRole("button", { name: "Send it there" }));
+    await waitFor(() => expect(current()).toBe(`/layers/${NEW_ID}`));
+    const sent = calls.filter((c) => c.path === "/api/layers/remote" && c.method === "POST");
+    expect(sent.map((c) => (c.body as CreateRemoteLayerInput).options.secretOrigin)).toEqual([
+      undefined,
+      undefined,
+      at,
+    ]);
+  });
+
   it("adds a WMS: picks layers with titles, a style and the format", async () => {
     const { calls } = renderRemote({
       "POST /api/remote/probe": {
