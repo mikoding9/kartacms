@@ -1,11 +1,14 @@
 /**
- * Earlier versions of maps (D-217): listed and named by whoever may edit the map,
- * asked again each time. keep-version.ts writes them; the map service restores one.
+ * Earlier versions of maps (D-217): listed, named and deleted (D-228) by whoever may
+ * edit the map, asked again each time. keep-version.ts writes them; the map service
+ * restores one.
  */
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
+import { refuseKey } from "../keys/use.js";
 import { currentVersionId, NEWEST_FIRST, versionOf } from "./keep-version.js";
 import { type MapActor, type MapService, mapToWorkOn, versionNotFound } from "./service.js";
 
@@ -40,6 +43,12 @@ export interface MapVersionService {
     name: string | null,
     actor: MapActor,
   ): Promise<MapVersionJson>;
+  /**
+   * Deletes one version (D-228), with or without a name; never the map as it is now.
+   * Answers when it was kept, for the audit log. Its pictures are not touched here:
+   * what nothing names any more goes with the clean-up of `images.ts`, a day later.
+   */
+  remove(mapId: string, versionId: string, actor: MapActor): Promise<{ createdAt: Date }>;
   /**
    * Deletes, of those without a name, what is neither among a map's newest
    * `KEEP_NEWEST` versions nor younger than `KEEP_DAYS`, and all beyond `MOST_UNNAMED`.
@@ -141,6 +150,31 @@ export function createMapVersionService(db: Db, maps: Pick<MapService, "get">): 
         .where(eq(v.id, saved.id));
       if (!row) throw versionNotFound(versionId);
       return toJson(row, await currentVersionId(db, mapId));
+    },
+
+    async remove(mapId, versionId, actor) {
+      refuseKey(actor);
+      await mapToWorkOn(maps, mapId, actor);
+      return transact(db, async (tx) => {
+        // Locked as a save locks it: what is current can't change in between.
+        const [map] = await tx
+          .select({ id: schema.maps.id })
+          .from(schema.maps)
+          .where(eq(schema.maps.id, mapId))
+          .for("update");
+        if (!map) throw notThere("map", mapId);
+        const found = await versionOf(tx, mapId, versionId);
+        if (!found) throw versionNotFound(versionId);
+        if (found.id === (await currentVersionId(tx, mapId))) {
+          throw new ApiError(
+            409,
+            "version_current",
+            "This version is the map as it is now, so it can't be deleted. Change the map and save it first.",
+          );
+        }
+        await tx.delete(v).where(eq(v.id, found.id));
+        return { createdAt: found.createdAt };
+      });
     },
 
     async deleteOld() {

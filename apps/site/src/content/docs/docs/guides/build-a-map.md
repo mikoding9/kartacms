@@ -67,6 +67,19 @@ Under the details you can change the map's title and description, and its **slug
 
 Karta keeps your unsaved changes while you work. If you close the page, the editor asks next time if you want to go on with them. Visitors see nothing of it until you choose **Save**. **Preview** opens the visitors' page in a new tab and follows your changes. Only signed-in people who may edit the map can open it.
 
+## Earlier versions
+
+Karta keeps what the map was after each save. **History** lists these versions, newest first, for everyone who may edit the map.
+
+- **View** opens a version as visitors would see it, in a new tab.
+- **Restore** saves the map as it was then. Sharing and the address stay as they are. Karta asks first if a private layer would become visible to others.
+- **Name** gives a version a name. A version with a name is kept until you remove the name.
+- **Delete this version** removes a version for good. Use it when a text or a picture was saved by mistake. It cannot be undone. The map itself stays as it is.
+
+Versions without a name are deleted after 30 days, but the newest 50 always stay.
+
+To remove a mistake completely, first take it out of the map and save. Then delete each earlier version that still shows it. The version marked **Current** is the map as it is now, so it cannot be deleted. A picture that only a deleted version used is deleted a day later.
+
 ## Working with others
 
 If someone else saved the map while you were editing, Karta asks what to do instead of overwriting their work.
