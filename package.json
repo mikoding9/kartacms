@@ -1,6 +1,6 @@
 {
   "name": "kartacms",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@11.20.0",

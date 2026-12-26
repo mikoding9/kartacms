@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-26
+
+Fixes for the map builder. Nothing to do when upgrading from 0.7.1; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26).
+
 ### Fixed
 
 - **Long texts in a bar at the top or bottom of a map's page** go on in the next line. They were cut off at the edge, for visitors too, for example with the ready-made page Poster.
@@ -335,7 +339,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/mikoding9/kartacms/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mikoding9/kartacms/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mikoding9/kartacms/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mikoding9/kartacms/compare/v0.5.0...v0.6.0

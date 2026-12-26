@@ -5,6 +5,14 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.7.2
+
+26 December 2026. Fixes for the map builder.
+
+- Long texts in a bar at the top or bottom of a map's page are no longer cut off.
+- The title of the ready-made page Minimal can be read on dark maps.
+- With the dark theme on, the map editor shows a map's page as your visitors see it.
+
 ## 0.7.1
 
 26 December 2026. Several Karta instances can share one PostgreSQL server.
