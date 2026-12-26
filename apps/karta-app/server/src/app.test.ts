@@ -29,14 +29,19 @@ const ADMIN: CurrentUser = {
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
-function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<ApiDeps> = {}) {
+function make(
+  options: Omit<AppOptions, "api" | "pub" | "ogc">,
+  api: Partial<ApiDeps> = {},
+  /** The catalog of /pub and /ogc. */
+  current: () => Promise<ReturnType<typeof snapshotOf>> = async () => snapshotOf(),
+) {
   const unused = () => Promise.reject(new Error("not used in these tests"));
   return createApp({
     ...options,
     pub: {
       catalog: {
         listening: true,
-        current: async () => snapshotOf(),
+        current,
       },
       tokens,
       basemapStyles: { get: async () => undefined },
@@ -48,7 +53,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
     ogc: {
       catalog: {
         layerBySlug: async () => undefined,
-        current: async () => snapshotOf(),
+        current,
       },
       tiles: { tile: unused },
       tokens,

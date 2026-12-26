@@ -2173,3 +2173,15 @@ Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task 
 - JSON and the panel's files are left to the proxy in front, as before.
 
 Reason: only the bundled Caddy compressed tiles. Behind Cloudflare, which leaves this content type alone, or a proxy without the setting, they went out plain: on the demo, one tile of a world map was 1.4 MB instead of 0.6 MB. Level 4 took 15 ms for that tile; the default, 6, takes 27 ms and saves another 2%.
+
+## Decisions from our own security review (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What the review found is fixed before 1.0; what can't wait goes into 0.8.2.** This is the part of the decision that 0.8.2 has; `main` has all of it.
+- **Slow work comes after the check,** never before: a link is looked at before a password is hashed, and a zip's list is counted while it is read.
+- **What anyone may ask for has its own share of the connections,** at most seven of ten and never all, with a queue that is fair between addresses and a time limit of its own. It opens its own pool, so it costs no round trip more ([D-044](#d-044)).
+- **Names that a person typed are never looked up in the system's threads,** which the database's connections need too. The address that is checked is still the one connected to.
+- **A cached tile is kept only if the layer is still what was drawn** (rule 4).
+- **Nothing that a remote style says counts as Karta's word,** and one function decides which requests carry a token.
+- **Under a row rule nobody gets what comes from all rows:** no estimate of the planner's, and no picture that someone else drew.
+- **Routes of better-auth are open by a list,** not closed by one, so that an update opens none.

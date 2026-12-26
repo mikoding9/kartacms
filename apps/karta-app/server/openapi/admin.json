@@ -8175,7 +8175,7 @@
           "Exports"
         ],
         "summary": "Estimate an export's size",
-        "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "The planner's estimate of the rows an export with this filter and area would hold; with `exact=true`, the exact count too, under the caller's row rule. A caller under a row rule gets no estimate, as it comes from statistics of every row (D-223). Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -8318,7 +8318,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Null when there is none."
+                      "description": "Null when there is none, and for a caller under a row rule."
                     },
                     "exact": {
                       "description": "With `exact=true`.",
@@ -12991,6 +12991,16 @@
               }
             }
           },
+          "429": {
+            "description": "`too_many_checks`: Two other new addresses of the caller are still being looked up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`schedules_unavailable`: This replica has no schedules.",
             "content": {
@@ -14727,7 +14737,7 @@
             }
           },
           "503": {
-            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14938,7 +14948,7 @@
                             ]
                           },
                           "panelThumbnailUrl": {
-                            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+                            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
                             "type": [
                               "string",
                               "null"
@@ -21326,7 +21336,7 @@
             }
           },
           "503": {
-            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29066,7 +29076,7 @@
           "Maps"
         ],
         "summary": "A map's thumbnail",
-        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152) and all of its layers: it may show rows that a row rule keeps from the caller (D-223). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -29116,7 +29126,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`thumbnail_not_found`: The map has no thumbnail yet.",
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`thumbnail_not_found`: The map has no thumbnail yet, or it may show what the caller can't read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -38873,7 +38883,7 @@
             ]
           },
           "panelThumbnailUrl": {
-            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
             "type": [
               "string",
               "null"

@@ -6,6 +6,27 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+Security fixes from a review of our own code, before 1.0 (D-223). **Upgrade soon if strangers can reach your Karta,** and above all if people can sign themselves up. We know of no case where any of this was used. No migration. Upgrade `karta-app` and the worker together; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26).
+
+### Upgrading from 0.8.1
+
+- Behind a proxy of your own, check that `KARTA_TRUST_PROXY` is `true`. If not, all visitors count as one address, and now share one place in the queue.
+- If Karta reaches an internal host by a name that only the system knows, such as one of mDNS, list that name in `KARTA_PROXY_ALLOW_PRIVATE`. Names from DNS, the hosts file and Docker work as before.
+- A tile or a page of features of a live or cached layer may take 15 seconds, no longer 30. Publish a layer that needs longer, or set `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; with Docker Compose that takes this version's files in `deploy/` too.
+- "Refresh" on a cached layer removes a tile of replaced data that is still kept.
+
+### Security
+
+- **Many or slow requests from outside can no longer keep people from signing in,** or stop the panel and the jobs. Tiles, features, search and totals have a part of the database connections to themselves, shared fairly between addresses. When too much is asked for, the answer is `503` with `Retry-After`.
+- **Invite and reset links that don't work are refused before any slow work,** and each client has 10 tries a minute.
+- **Slow name servers no longer hold up the server.** Names of other servers are looked up apart from everything else, and for a few seconds only. One person can have two new schedule addresses checked at once; more answer `429 too_many_checks`.
+- **A zip can no longer fill the worker's memory** with its list of files. It may hold 100,000 files and folders.
+- **The server of a vector basemap could put words, links and a design on maps that use it,** and be sent the short-lived token that reads tiles. Now it gives only the basemap, and the token goes to this Karta alone.
+- **A map's picture is only for people who read all of its layers whole.** It could show rows that a row rule hides. An owner who is under a rule sees an older picture again after saving the map.
+- **An export's estimated number of features is no longer shown to people under a row rule.** It was about the whole table.
+- **A cached layer never shows replaced data again.** A tile that someone asked for in the moment its data was replaced, or a field was changed, could stay until its maximum age.
+- **Routes of the sign-in library that Karta doesn't use are closed.** Through one, a person's name could be of any length.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.

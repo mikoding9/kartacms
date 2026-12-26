@@ -359,6 +359,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -676,6 +686,16 @@
           },
           "404": {
             "description": "`catalogue_off`: The catalogue is off (D-122).\n\n`layer_not_found`: No such layer, or it is not public.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1064,6 +1084,16 @@
           },
           "429": {
             "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1748,7 +1778,7 @@
             }
           },
           "503": {
-            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2066,6 +2096,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2162,6 +2202,16 @@
           },
           "429": {
             "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5541,6 +5591,16 @@
           },
           "404": {
             "description": "`thumbnail_not_found`: No public map or layer points at this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
