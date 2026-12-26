@@ -147,7 +147,8 @@ describe("a name server that never answers", () => {
       ]),
     );
     // Until they are all under way.
-    await vi.waitFor(() => expect(silent.asked.length).toBeGreaterThan(400));
+    // A slow machine needs more than waitFor's usual second for 800 questions.
+    await vi.waitFor(() => expect(silent.asked.length).toBeGreaterThan(400), { timeout: 10_000 });
     expect(await took(() => promisify(dns.lookup)("localhost"))).toBeLessThan(500);
     expect(
       await took(() => promisify(pbkdf2)("a password", "salt", 1000, 32, "sha256")),
