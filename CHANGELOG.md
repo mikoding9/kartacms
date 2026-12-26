@@ -79,6 +79,7 @@ Error codes and statuses:
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
+- A long list with a search box, such as the field that heads a popup, selects the name in it when you go to it: what you type takes its place, where it was added to it and found "No matches".
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
 
 ### Security
