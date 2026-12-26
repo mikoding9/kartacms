@@ -459,6 +459,143 @@ describe.skipIf(!adminUrl)("versions of maps (D-217)", () => {
     expect(await api.mapVersions.deleteOld()).toBe(0);
   });
 
+  describe("deleting one (D-228)", () => {
+    const aDayLater = async () => {
+      await api.mapImages.deleteUnused();
+      await sql("update karta.map_images set unused_since = unused_since - interval '25 hours'");
+      await api.mapImages.deleteUnused();
+    };
+    const has = async (image: string) => (await api.storage.get(mapImageKey(image))) !== null;
+    const remove = (mapId: string, versionId: string | undefined, person = ed) =>
+      ask("DELETE", `/api/maps/${mapId}/versions/${versionId}`, person);
+
+    it("takes it away for good, but never the map as it is now", async () => {
+      const map = await newMap();
+      const noted = await save(map, { description: "Call Kim on 555 0100" });
+      const fixed = await save(noted, { description: null });
+      const [now, mistake, first] = (await versions(map.id)).versions;
+      await ask("PATCH", `/api/maps/${map.id}/versions/${mistake?.id}`, ed, { name: "Oops" });
+
+      const current = await remove(map.id, now?.id);
+      expect(current).toMatchObject({ status: 409, body: { error: "version_current" } });
+      const res = await remove(map.id, mistake?.id);
+      expect(res.status, JSON.stringify(res.body)).toBe(204);
+      expect((await versions(map.id)).versions.map((v) => v.id)).toEqual([now?.id, first?.id]);
+      expect((await remove(map.id, mistake?.id)).body.error).toBe("version_not_found");
+      expect((await restore(map.id, mistake?.id ?? "")).body.error).toBe("version_not_found");
+      expect((await ask("GET", `/api/map-drafts/${mistake?.id}/style.json`, ed)).status).toBe(404);
+      // The map didn't move, and the next save doesn't bring the version back.
+      expect((await ask("GET", `/api/maps/${map.id}`, ed)).body.map).toEqual(fixed);
+      await save(fixed, { title: "Town" });
+      const { rows: docs } = await sql(
+        "select doc ->> 'description' as description from karta.map_versions where map_id = $1",
+        [map.id],
+      );
+      expect(docs).toEqual(Array(3).fill({ description: null }));
+
+      // Said with its name and its time, and nothing of what it held.
+      const { rows } = await sql(
+        "select action, title, details from karta.audit_events where entity_type = 'map_version' and entity_id = $1 and action = 'delete'",
+        [mistake?.id],
+      );
+      expect(rows).toEqual([
+        {
+          action: "delete",
+          title: "Oops",
+          details: { parent: { type: "map", id: map.id }, createdAt: expect.any(String) },
+        },
+      ]);
+      const { rows: all } = await sql(
+        "select row_to_json(e)::text as text from karta.audit_events e",
+      );
+      expect(all.some((r: { text: string }) => r.text.includes("555 0100"))).toBe(false);
+
+      // Once the map changed outside the editor, its newest version isn't it any more.
+      await sql("update karta.maps set title = 'Renamed' where id = $1", [map.id]);
+      const [newest] = (await versions(map.id)).versions;
+      expect(newest?.current).toBe(false);
+      expect((await remove(map.id, newest?.id)).status).toBe(204);
+    });
+
+    it("lets go of the pictures that only it named, a day later, and of no other", async () => {
+      const map = await newMap();
+      const url = `/api/maps/${map.id}/images`;
+      const send = async () => (await ask("POST", url, ed, PNG)).body.image as string;
+      const [wrong, shared, kept, drafted] = [
+        await send(),
+        await send(),
+        await send(),
+        await send(),
+      ];
+      const both = (a: string, b: string): MapDesign => ({
+        version: 1,
+        panels: [
+          {
+            id: "p1",
+            place: "top-left",
+            blocks: [
+              { id: "b1", type: "picture", image: a },
+              { id: "b2", type: "picture", image: b },
+            ],
+          },
+        ],
+      });
+      // Three versions: one with the wrong photo, one that shares a picture with it, and the map.
+      let saved = await save(map, { design: both(wrong, shared) });
+      const mistake = (await versions(map.id)).versions[0];
+      saved = await save(saved, { design: both(shared, drafted) });
+      const other = (await versions(map.id)).versions[0];
+      saved = await save(saved, { design: both(kept, drafted) });
+      await aDayLater();
+      expect(await Promise.all([wrong, shared, kept, drafted].map(has))).toEqual(
+        Array(4).fill(true),
+      );
+
+      expect((await remove(map.id, mistake?.id)).status).toBe(204);
+      // Not at once (rule 7): an open tab may still bring it back.
+      await api.mapImages.deleteUnused();
+      expect(await has(wrong)).toBe(true);
+      await aDayLater();
+      expect(await Promise.all([wrong, shared, kept, drafted].map(has))).toEqual([
+        false,
+        true,
+        true,
+        true,
+      ]);
+      expect((await ask("GET", `${url}/${wrong}`, ed)).status).toBe(404);
+      expect((await ask("GET", `${url}/${shared}`, ed)).status).toBe(200);
+      expect(
+        (await sql("select name from karta.map_images where name = $1", [wrong])).rows,
+      ).toEqual([]);
+
+      // The other version goes too: what the map or a draft names still stays.
+      saved = await save(saved, { design: withPicture(kept) });
+      const draft = await ask("PUT", `/api/maps/${map.id}/draft`, ed, {
+        version: null,
+        baseRevision: saved.revision,
+        doc: {
+          slug: saved.slug,
+          title: saved.title,
+          description: null,
+          keywords: [],
+          basemapId: null,
+          noBasemap: false,
+          view: null,
+          layers: [],
+          groups: [],
+          design: withPicture(drafted),
+        },
+      });
+      expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+      for (const v of (await versions(map.id)).versions) {
+        if (!v.current) expect((await remove(map.id, v.id)).status).toBe(204);
+      }
+      expect(other && (await versions(map.id)).versions).toHaveLength(1);
+      await aDayLater();
+      expect(await Promise.all([shared, kept, drafted].map(has))).toEqual([false, true, true]);
+    });
+  });
+
   it("keep their pictures, which take none of the map's places", async () => {
     const map = await newMap();
     const url = `/api/maps/${map.id}/images`;

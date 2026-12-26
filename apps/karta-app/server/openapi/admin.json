@@ -31603,7 +31603,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted, by age or by hand.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31614,6 +31614,95 @@
           },
           "413": {
             "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteMapVersion",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Delete a version of a map",
+        "description": "Takes one earlier version away for good, with or without a name (D-228): for a text or a picture that was saved by mistake. For whoever may edit the map; not for API keys. The map itself stays as it is, so the version that is `current` can't be deleted: change the map and save it first. A picture that only this version named can be read for about a day more by those who may edit the map and know its name, and is then deleted; one that the map, a draft or another version names stays.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-stability-level": "internal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "description": "The version's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller reads the map but may not change it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted, by age or by hand.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_current`: The version is the map as it is now.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31777,7 +31866,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted, by age or by hand.",
             "content": {
               "application/json": {
                 "schema": {

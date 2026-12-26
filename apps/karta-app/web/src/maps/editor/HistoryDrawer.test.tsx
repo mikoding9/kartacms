@@ -19,6 +19,8 @@ const version = (n: number, more: Partial<MapVersion> = {}): MapVersion => ({
   ...more,
 });
 const when = (n: number) => formatDateTime(version(n).createdAt);
+const exactly = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 function setup(routes: StubRoutes, props: Partial<Parameters<typeof HistoryDrawer>[0]> = {}) {
   const onRestore = vi.fn(async () => {});
@@ -128,6 +130,90 @@ describe("HistoryDrawer (D-217)", () => {
     await findToast("The name was removed.");
     expect(calls.at(-1)?.body).toEqual({ name: null });
     expect(items()[0]).toHaveTextContent(when(8));
+  });
+
+  it("deletes a version after saying that it is for good and that the map stays", async () => {
+    const { calls } = setup({
+      [`GET ${PATH}`]: {
+        body: {
+          versions: [version(9, { current: true }), version(8, { name: "Oops" }), version(7)],
+          next: null,
+        },
+      },
+      [`DELETE ${PATH}/v8`]: { status: 204 },
+    });
+    await screen.findByRole("list", { name: "Versions, newest first" });
+    const [now] = items() as [HTMLElement];
+    expect(within(now).queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Delete “Oops”" });
+    expect(button).toHaveTextContent("Delete this version");
+    await userEvent.click(button);
+    let dialog = await screen.findByRole("alertdialog", { name: "Delete this version?" });
+    expect(dialog).toHaveTextContent(
+      `This deletes “Oops”, saved on ${exactly(version(8).createdAt)}, for good. It can't be undone.`,
+    );
+    expect(dialog).toHaveTextContent("The map itself stays as it is.");
+    expect(dialog).toHaveTextContent(
+      "A picture that only this version uses is deleted a day later.",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+
+    await userEvent.click(button);
+    dialog = await screen.findByRole("alertdialog", { name: "Delete this version?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete version" }));
+    await findToast("The version was deleted.");
+    expect(calls.at(-1)).toMatchObject({ method: "DELETE" });
+    await waitFor(() => expect(items()).toHaveLength(2));
+    expect(screen.queryByText("Oops")).not.toBeInTheDocument();
+    // On to the version that took its place.
+    await waitFor(() => expect(within(items()[1] as HTMLElement).getByRole("link")).toHaveFocus());
+  });
+
+  it("tells versions of one minute apart by their seconds, in the list and before a delete", async () => {
+    const [a, b] = ["2026-12-08T10:00:05Z", "2026-12-08T10:00:41Z"] as const;
+    expect(formatDateTime(a)).toBe(formatDateTime(b));
+    setup({
+      [`GET ${PATH}`]: {
+        body: {
+          versions: [
+            version(9),
+            version(8, { createdAt: b }),
+            version(8, { id: "v8a", createdAt: a }),
+          ],
+          next: null,
+        },
+      },
+    });
+    await screen.findByRole("list", { name: "Versions, newest first" });
+    const [alone, later, earlier] = items() as [HTMLElement, HTMLElement, HTMLElement];
+    // Only where it is needed: the others stay as short as before.
+    expect(alone).toHaveTextContent(when(9));
+    expect(alone).not.toHaveTextContent(exactly(version(9).createdAt));
+    expect(later).toHaveTextContent(exactly(b));
+    expect(earlier).toHaveTextContent(exactly(a));
+    expect(exactly(a)).not.toBe(exactly(b));
+    await userEvent.click(
+      within(earlier).getByRole("button", { name: `Delete the version of ${exactly(a)}` }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this version?" });
+    expect(dialog).toHaveTextContent(`This deletes the version of ${exactly(a)} for good.`);
+  });
+
+  it("keeps the dialog open with the reason when a delete is refused", async () => {
+    setup({
+      [`GET ${PATH}`]: { body: { versions: [version(8)], next: null } },
+      [`DELETE ${PATH}/v8`]: { status: 409, body: { error: "version_current", message: "x" } },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this version?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete version" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This version is the map as it is now, so it can't be deleted. Change the map and save it first.",
+    );
+    expect(screen.getAllByRole("listitem", { hidden: true })).toHaveLength(1);
   });
 
   it("says before a restore what it does", async () => {

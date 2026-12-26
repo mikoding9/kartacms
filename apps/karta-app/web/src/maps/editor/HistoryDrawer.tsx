@@ -1,12 +1,11 @@
 /**
  * The History drawer of the map editor (D-217): the versions of the map, newest
  * first, paged with "Load more". A version opens as the visitor's page in a tab of
- * its own, gets a name, which keeps it, or is restored. The restore itself is the
- * editor's: it changes the draft.
+ * its own, gets a name, which keeps it, is restored, or is deleted for good (D-228).
+ * The restore itself is the editor's: it changes the draft.
  */
 import { useEffect, useRef, useState } from "react";
 import useSWRInfinite from "swr/infinite";
-import { formatDateTime, Time } from "../../activity/shared.tsx";
 import { ApiError, api } from "../../api/client.ts";
 import type { MapVersion, MapVersionsPage, NamedLayer } from "../../api/types.ts";
 import {
@@ -23,9 +22,11 @@ import { UNSEEN_LAYER } from "../layerNames.ts";
 import {
   layersToOpen,
   MAX_VERSION_NAME,
+  sameMinute,
   versionLabel,
   versionMessage,
   versionsUrl,
+  versionTime,
   versionUrl,
 } from "./versions.ts";
 
@@ -65,6 +66,10 @@ export function HistoryDrawer({
     { revalidateOnFocus: false },
   );
   const versions = data?.flatMap((page) => page.versions) ?? [];
+  /** Saved within one minute of another: their times are shown to the second. */
+  const close = sameMinute(versions);
+  const timeOf = (version: MapVersion | null) =>
+    version ? versionTime(version.createdAt, close.has(version.id)) : "—";
   const loadingMore = isValidating && data !== undefined && size > data.length;
 
   const listed = useRef(revision);
@@ -93,6 +98,9 @@ export function HistoryDrawer({
   }, [opening]);
   const [naming, setNaming] = useState<MapVersion | null>(null);
   const [name, setName] = useState("");
+  const [deleting, setDeleting] = useState<MapVersion | null>(null);
+  /** The version beside the one that was just deleted, whose buttons are gone with it. */
+  const gone = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -150,11 +158,36 @@ export function HistoryDrawer({
     }
   }
 
+  async function remove() {
+    if (!deleting) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api(versionUrl(mapId, deleting.id), { method: "DELETE" });
+      const at = versions.findIndex((item) => item.id === deleting.id);
+      gone.current = (versions[at + 1] ?? versions[at - 1])?.id ?? null;
+      setDeleting(null);
+      toast.success("The version was deleted.");
+      void mutate(
+        (pages) =>
+          pages?.map((page) => ({
+            ...page,
+            versions: page.versions.filter((item) => item.id !== deleting.id),
+          })),
+        { revalidate: false },
+      );
+    } catch (cause) {
+      failed(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-3 text-sm">
       <p className="text-neutral-600">
         Every save is kept here. Beyond the newest 50, versions older than 30 days are deleted. Name
-        a version to keep it.
+        a version to keep it, or delete one that shouldn't be kept.
       </p>
       {isLoading && !data ? (
         <TableSkeleton label="Loading versions" columns={2} framed={false} />
@@ -175,6 +208,7 @@ export function HistoryDrawer({
               <Row
                 key={version.id}
                 version={version}
+                exact={close.has(version.id)}
                 saving={saving}
                 onRestore={() => {
                   setProblem(null);
@@ -185,6 +219,11 @@ export function HistoryDrawer({
                   setProblem(null);
                   setName(version.name ?? "");
                   setNaming(version);
+                }}
+                onDelete={() => {
+                  setProblem(null);
+                  gone.current = null;
+                  setDeleting(version);
                 }}
               />
             ))}
@@ -218,8 +257,8 @@ export function HistoryDrawer({
       >
         <div className="space-y-2">
           <p>
-            This saves the map as it was on {formatDateTime(restoring?.createdAt ?? null)}. Sharing
-            and the address stay as they are.
+            This saves the map as it was on {timeOf(restoring)}. Sharing and the address stay as
+            they are.
           </p>
           {opening && (
             <div ref={question} tabIndex={-1} className="outline-none">
@@ -243,11 +282,42 @@ export function HistoryDrawer({
           {problem && <Alert title="The version could not be restored">{problem}</Alert>}
         </div>
       </ConfirmDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && !busy && setDeleting(null)}
+        title="Delete this version?"
+        confirmLabel="Delete version"
+        tone="danger"
+        busy={busy}
+        finalFocus={() =>
+          [...(list.current?.children ?? [])].find(
+            (row): row is HTMLElement =>
+              row instanceof HTMLElement && row.dataset.version === gone.current,
+          ) ?? true
+        }
+        onConfirm={() => void remove()}
+      >
+        <div className="space-y-2">
+          <p>
+            {/* Always to the second: two saves of one minute must not look the same here. */}
+            This deletes{" "}
+            {deleting
+              ? `${versionLabel(deleting, true)}${
+                  deleting.name ? `, saved on ${versionTime(deleting.createdAt, true)},` : ""
+                }`
+              : "the version"}{" "}
+            for good. It can't be undone.
+          </p>
+          <p>The map itself stays as it is.</p>
+          <p>A picture that only this version uses is deleted a day later.</p>
+          {problem && <Alert title="The version could not be deleted">{problem}</Alert>}
+        </div>
+      </ConfirmDialog>
       <FormDialog
         open={naming !== null}
         onOpenChange={(open) => !open && !busy && setNaming(null)}
         title="Name this version"
-        description={`From ${formatDateTime(naming?.createdAt ?? null)}. A version with a name is kept until you remove the name.`}
+        description={`From ${timeOf(naming)}. A version with a name is kept until you remove the name.`}
         submitLabel="Save name"
         busy={busy}
         submitDisabled={name.trim() === (naming?.name ?? "")}
@@ -269,26 +339,31 @@ export function HistoryDrawer({
 
 function Row({
   version,
+  exact,
   saving,
   onRestore,
   onName,
+  onDelete,
 }: {
   version: MapVersion;
+  /** Another version of the list has the same minute. */
+  exact: boolean;
   saving: boolean;
   onRestore: () => void;
   onName: () => void;
+  onDelete: () => void;
 }) {
   const { id, name, createdAt, by, current } = version;
-  const label = versionLabel(version);
+  const label = versionLabel(version, exact);
+  const time = <time dateTime={createdAt}>{versionTime(createdAt, exact)}</time>;
   return (
     <li
       tabIndex={-1}
+      data-version={id}
       className="space-y-1 py-2.5 focus-visible:outline-2 focus-visible:outline-primary-600"
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 font-medium break-words text-neutral-900">
-          {name ?? <Time iso={createdAt} />}
-        </p>
+        <p className="min-w-0 font-medium break-words text-neutral-900">{name ?? time}</p>
         {current && (
           <Badge tone="green" title="The map as it is saved now">
             Current
@@ -296,11 +371,7 @@ function Row({
         )}
       </div>
       <p className="text-xs break-words text-neutral-600">
-        {name && (
-          <>
-            <Time iso={createdAt} /> ·{" "}
-          </>
-        )}
+        {name && <>{time} · </>}
         {by ? by.name : "Changed outside the editor, or by someone since deleted"}
       </p>
       <div className="-ml-2 flex flex-wrap gap-1">
@@ -333,6 +404,17 @@ function Row({
         >
           {name ? "Rename" : "Name"}
         </Button>
+        {/* Not the current one: that is the map, and it stays (D-228). */}
+        {!current && (
+          <Button
+            variant="ghost"
+            className={SMALL}
+            aria-label={`Delete ${label}`}
+            onClick={onDelete}
+          >
+            Delete this version
+          </Button>
+        )}
       </div>
     </li>
   );

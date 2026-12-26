@@ -2401,3 +2401,18 @@ Reason: a check at the start reaches every operator, and a page of instructions 
 - **The webhooks page shows who set up each one,** and marks it when that person is no active admin any more or was deleted. It looks at how things are now, so it also holds for a role that single sign-on, the command line or the clean-up script changed. The name of a deleted person isn't kept.
 
 Reason: a webhook tells an address outside what happens in Karta, and the person who chose that address may have left. But others may rely on it, and only people know which it is.
+
+## Decisions on deleting an earlier version of a map (2026-12-26)
+
+<a id="d-228"></a>
+**D-228. A person can delete an earlier version of a map. Extends [D-217](#d-217).**
+- **Who:** whoever may edit the map, asked at the request, with a session; API keys are refused. The same people list, name and restore versions, and they can read what the version holds anyway.
+- **Which:** any version, with a name or without. Not the one that is the map as it is now (409 `version_current`): the map stays as it is, and the next save would only keep it again. To take something out of the map itself, change the map, save it, and delete the versions that still hold it.
+- **It is for good.** Nothing is kept to bring it back, and its preview is gone at once.
+- **Pictures go the way they always go** ([D-203](#d-203)): the clean-up deletes what no design, no draft and no version has named for a day. So a picture that only the deleted version named is deleted about a day later, and one that the map, a draft or another version names stays. Until then, those who may edit the map can still read it if they know its name. There is no second way to delete a picture: the day is there because an open tab can still bring the picture back with undo.
+- **The audit log says** who deleted a version of which map, with the version's name and time. Nothing of what it held.
+- **A draft isn't touched.** Someone else's unsaved changes may still hold the same text; they are theirs, and go when they save or drop them.
+- **Not "delete all earlier versions".** It would be a second route with its own audit entry and its own question in the panel. One at a time covers the mistake this is for; it can come later if people ask.
+- `DELETE /api/maps/{id}/versions/{versionId}` is an addition ([D-220](#d-220)), internal as the other routes of versions.
+
+Reason: a text or a picture saved by mistake, a private note or a wrong photo, stayed readable in the map's earlier versions for 30 days, or for ever in one with a name, to everyone who may edit the map. Only waiting removed it.

@@ -283,6 +283,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 
 **Milestone 46, under way: earlier versions of a map** (D-217)
 - Each save of a map keeps a version. Whoever may edit the map can look at one, name it and restore it.
+- They can also delete one for good, but not the map as it is now (D-228). A picture that only that version used is deleted a day later.
 - A restore leaves sharing and the address as they are. It leaves out layers that are gone, or that it may not open, and says how many. It asks before it opens a private layer to others.
 
 **Milestone 46, under way: sample data** (D-219)
@@ -376,7 +377,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A map has a globe or 3D terrain, not both. The parts of a basemap are told apart by the names of its layers, as in OpenMapTiles, Protomaps, Shortbread and Mapbox Streets; a part of another basemap may not change. Road signs keep their colours. Hiding a picture of the ground is all a colour can do to it. [D-205]
 - Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. It loads nothing but `data:` addresses and pictures of the page, and a browser without `@scope` shows the page without it (D-223). Panels stand in nine places and at the edges, not at free positions. Several people can't edit one draft together. [D-203, D-204, D-207]
 - Numbers and charts are added up from the table at each new view, within 3 seconds by default: on layers of many millions of rows the larger charts are refused. Those of a published layer come from its table, which can be newer than the map. A whole number too large for a browser can't be chosen in a filter. There is no time slider yet, and no chart of two fields against each other. [D-211, D-212, D-213]
-- An earlier version of a map can't be deleted by hand: a text or a picture saved by mistake stays visible to those who may edit the map until the version goes by age, and its pictures count in their sender's storage. There is no limit to versions with a name. [D-217]
+- Earlier versions of a map are deleted one at a time, not all at once. A picture that only a deleted version used can be read for about a day more by those who may edit the map and know its name. Someone else's unsaved changes may still hold what a deleted version held. Until a version goes, its pictures count in their sender's storage. There is no limit to versions with a name. [D-217, D-228]
 - While another map uses a layer of the sample data, also a copy of its own map, that part stays and new sample data can't be loaded. Only what the sample came with is told from what the person changed by times and revisions, so a style that was changed and put back counts as changed. The map's texts are in English. [D-219]
 - A renamed field isn't renamed in earlier versions of maps. A restored filter that names it shows nothing of its layer, and the panel says why; a style, a popup text or a chart that names it must be changed by hand. [D-178, D-217]
 - The map builder was checked in Chrome only, in windows as narrow as a phone's. [D-202]
