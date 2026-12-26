@@ -1,5 +1,6 @@
 /** Webhooks as admins set them up, and their deliveries (D-177). The sending is in sender.ts. */
 import { asc, eq, inArray, sql } from "drizzle-orm";
+import { can } from "../auth/roles.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { WEBHOOK_EVENTS, type WebhookEvent } from "../db/schema.js";
@@ -25,6 +26,10 @@ export interface WebhookJson {
   failingSince: string | null;
   lastDelivery: { status: DeliveryStatus; at: string } | null;
   createdAt: string;
+  /** Null: deleted since. */
+  createdBy: { id: string; name: string } | null;
+  /** False: the webhook goes on for someone who is no active admin any more (D-224). */
+  createdByActiveAdmin: boolean;
 }
 
 export interface DeliveryJson {
@@ -86,9 +91,10 @@ const PG_TIME = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,6})?\+00$/;
 const notFound = (id: string) => notThere("webhook", id);
 
 type Row = typeof schema.webhooks.$inferSelect;
+type Creator = Pick<typeof schema.users.$inferSelect, "id" | "name" | "role" | "status">;
 type Last = { status: DeliveryStatus; at: string | Date };
 
-const toJson = (row: Row, last: Last | undefined): WebhookJson => ({
+const toJson = (row: Row, last: Last | undefined, creator: Creator | undefined): WebhookJson => ({
   id: row.id,
   name: row.name,
   url: row.url,
@@ -100,6 +106,8 @@ const toJson = (row: Row, last: Last | undefined): WebhookJson => ({
   failingSince: row.failingSince?.toISOString() ?? null,
   lastDelivery: last ? { status: last.status, at: new Date(last.at).toISOString() } : null,
   createdAt: row.createdAt.toISOString(),
+  createdBy: creator ? { id: creator.id, name: creator.name } : null,
+  createdByActiveAdmin: creator?.status === "active" && can(creator, "administer"),
 });
 
 function titleOf(payload: Record<string, unknown>): string | null {
@@ -160,7 +168,24 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
     return new Map(rows.map((r) => [r.webhook_id, r]));
   }
 
-  const withLast = async (row: Row) => toJson(row, (await lastOf([row.id])).get(row.id));
+  async function creatorsOf(rows: Row[]): Promise<Map<string | null, Creator>> {
+    const ids = [...new Set(rows.flatMap((r) => r.createdBy ?? []))];
+    if (ids.length === 0) return new Map();
+    const { id, name, role, status } = schema.users;
+    const people = await db
+      .select({ id, name, role, status })
+      .from(schema.users)
+      .where(inArray(id, ids));
+    return new Map(people.map((p) => [p.id, p]));
+  }
+
+  async function allJson(rows: Row[]): Promise<WebhookJson[]> {
+    const last = await lastOf(rows.map((r) => r.id));
+    const creators = await creatorsOf(rows);
+    return rows.map((r) => toJson(r, last.get(r.id), creators.get(r.createdBy)));
+  }
+
+  const oneJson = async (row: Row) => (await allJson([row]))[0] as WebhookJson;
 
   async function get(id: string): Promise<Row> {
     const [row] = UUID.test(id) ? await db.select().from(w).where(eq(w.id, id)) : [];
@@ -208,8 +233,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
         .select()
         .from(w)
         .orderBy(asc(sql`lower(${w.name})`), asc(w.id));
-      const last = await lastOf(rows.map((r) => r.id));
-      return rows.map((r) => toJson(r, last.get(r.id)));
+      return allJson(rows);
     },
 
     async create(input, by) {
@@ -236,7 +260,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
         })
         .returning();
       if (!row) throw new Error("Inserting the webhook returned no row.");
-      return { webhook: toJson(row, undefined), secret };
+      return { webhook: await oneJson(row), secret };
     },
 
     async update(id, changes) {
@@ -263,7 +287,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
         .where(eq(w.id, id))
         .returning();
       if (!row) throw notFound(id);
-      return withLast(row);
+      return oneJson(row);
     },
 
     async remove(id) {
@@ -278,7 +302,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
       const { secret, secretCiphertext } = sealed();
       const [row] = await db.update(w).set({ secretCiphertext }).where(eq(w.id, id)).returning();
       if (!row) throw notFound(id);
-      return { webhook: await withLast(row), secret };
+      return { webhook: await oneJson(row), secret };
     },
 
     async test(id) {

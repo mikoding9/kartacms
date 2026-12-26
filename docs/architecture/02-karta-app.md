@@ -570,6 +570,7 @@ What they send and how to check it is in [`webhooks.md`](../webhooks.md). The co
 - **The guard** (`net/safe-post.ts`): the checks of `safe-fetch.ts` and the allowlist of D-094, no redirects, 10 seconds, and the answer's body thrown away. The address is checked when it is saved and again at each request. Errors that are stored or logged never hold it.
 - **Secrets** are made by Karta, encrypted with `KARTA_SECRETS_KEY` and returned once. When that key is changed, make a new secret for each webhook before the old key is removed.
 - **Turned off by Karta** after a 410, or when a delivery is given up and nothing has worked for 5 days: `stopped_at` is set, and the audit log says so with the actor "Webhooks".
+- **When the admin who set it up is one no longer**, a webhook goes on. `turnOffWebhooks` on `PATCH` and `DELETE /api/users/:id` turns off theirs in the same transaction (`src/webhooks/turn-off.ts`), and `createdByActiveAdmin` tells those that are left (D-224).
 
 ## Route groups and the service behind each
 

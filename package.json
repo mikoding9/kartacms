@@ -18,12 +18,13 @@
     "test": "pnpm -r test",
     "test:browsers": "pnpm --filter @karta/browser-tests test:browsers",
     "openapi": "pnpm --filter @karta/server openapi",
+    "size": "node scripts/page-size.mjs",
     "api:guard": "node apps/karta-app/server/src/cli/api-guard.ts",
     "codegen": "pnpm --filter @karta/job-types codegen && uv run --group dev python packages/schemas/python/scripts/generate.py",
     "codegen:check": "pnpm codegen && git add --intent-to-add packages/schemas/typescript/src/generated packages/schemas/python/src/karta_job_types/generated && git diff --exit-code -- packages/schemas/typescript/src/generated packages/schemas/python/src/karta_job_types/generated"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
+    "@biomejs/biome": "^2.6.12",
     "typescript": "^7.1.2"
   }
 }

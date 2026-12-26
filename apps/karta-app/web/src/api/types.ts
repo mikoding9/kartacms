@@ -1586,6 +1586,10 @@ export interface Webhook {
   failingSince: string | null;
   lastDelivery: { status: DeliveryStatus; at: string } | null;
   createdAt: string;
+  /** Who set it up; null when they were deleted. */
+  createdBy: { id: string; name: string | null } | null;
+  /** False: that person is no active admin any more, or was deleted (D-224). */
+  createdByActiveAdmin: boolean;
 }
 
 export interface WebhookInput {

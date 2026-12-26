@@ -64,6 +64,8 @@ The menu at the end of each person's row has both:
 - **Disable** ends their access and keeps everything. Their sessions and API keys stop.
 - **Delete** removes the account. You can also delete the layers and files of their personal team, and their maps. Karta first lists what goes and what stays.
 
+[Webhooks](/docs/guides/webhooks/) that an admin set up keep sending, also when you only take the admin role away. Karta lists them and offers to turn them off in the same step.
+
 If people sign in through a provider, disable them in Karta too. Removing them only there leaves their API keys working.
 
 ## When a change takes effect
