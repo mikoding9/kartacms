@@ -2259,3 +2259,4 @@ Requests to other servers:
 - **A name that a person typed is looked up without the system's resolver,** which has only a few threads and shares them with the database's connections. The guard reads the hosts file, then asks the name servers itself, search domains included, for four seconds at most. The socket still gets exactly the addresses that were checked.
 - **Only hosts that the operator listed by name go to the system's resolver,** so that a name known in some other way goes on working.
 - **One person can have two new addresses of schedules looked up at once;** a third is refused with 429 `too_many_checks`. Webhooks, basemaps and remote layers are for admins only and have no such limit.
+- **At most two of the four reloads at once are of schedules that one person set.** The rest of theirs waits, and the others' go on. Schedules whose person was deleted count together as one person's.

@@ -37,6 +37,8 @@ import {
 import type { AuditService } from "../audit/service.js";
 import {
   HOST_KEY,
+  NOBODY,
+  PERSON_KEY,
   RUN_TASK,
   type TaskContext,
   TaskFailed,
@@ -149,6 +151,14 @@ interface OwnRun {
   token?: string;
   /** The job that it waits for. */
   jobId?: string;
+}
+
+/** A run that a round has taken, before Hatchet has it. */
+interface Claimed {
+  own: OwnRun;
+  /** Null for a registered table. */
+  host: string | null;
+  setBy: string | null;
 }
 
 /** Why a run under way was told to stop. */
@@ -453,7 +463,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
    * Takes the run that has been due longest. One missed for days is due once.
    * One at a time, so that a round that dies leaves one behind at most.
    */
-  async function claim(): Promise<{ own: OwnRun; host: string | null } | undefined> {
+  async function claim(): Promise<Claimed | undefined> {
     return transact(db, async (tx) => {
       const [due] = await tx
         .select()
@@ -489,19 +499,22 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           jobId: null,
         })
         .where(eq(s.layerId, due.layerId));
-      return { own: { layerId: due.layerId, id }, host: hostnameOf(due.url) };
+      return { own: { layerId: due.layerId, id }, host: hostnameOf(due.url), setBy: due.setBy };
     });
   }
 
   /** Hands a claimed run to Hatchet, or back to its row. */
-  async function send({ own, host }: { own: OwnRun; host: string | null }): Promise<void> {
+  async function send({ own, host, setBy }: Claimed): Promise<void> {
     let hatchetRunId: string;
     try {
       hatchetRunId = await queue.enqueue(
         RUN_TASK,
         { layer_id: own.layerId, run_id: own.id },
-        // One at a time from a host. A table has none, so it waits for nobody.
-        { [HOST_KEY]: host === null ? own.id : options.hostKey(host) },
+        {
+          // One at a time from a host. A table has none, so it waits for no other's.
+          [HOST_KEY]: host === null ? own.id : options.hostKey(host),
+          [PERSON_KEY]: setBy ?? NOBODY,
+        },
       );
     } catch (e) {
       // Hatchet may have it all the same: one that has started keeps its row, and

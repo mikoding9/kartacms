@@ -798,20 +798,21 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(await ended(id)).toMatchObject({ last_status: "unchanged", job_id: null });
     });
 
-    it("tells Hatchet the ids and a hash of the host, and nothing else", async () => {
+    it("tells Hatchet the ids, who set it and a hash of the host, and nothing else", async () => {
       const [id, table] = [await newLayer(), await newLayer()];
-      await newSchedule(id);
-      await newSchedule(table, { url: null });
+      await newSchedule(id, { set_by: null });
+      await newSchedule(table, { url: null, set_by: manager.id });
       await runner().round();
       const [first, second] = await Promise.all([row(id), row(table)]);
       expect(sentRuns()).toHaveLength(2);
-      for (const [r, host] of [
-        [first, "hashed-9"],
-        [second, second.run_id],
+      for (const [r, host, person] of [
+        // Of nobody, once who set it was deleted: all of those share one place.
+        [first, "hashed-9", "nobody"],
+        [second, second.run_id, manager.id],
       ]) {
         const sent = sentRuns().find((e) => e.input.layer_id === r.layer_id);
         expect(sent?.input).toEqual({ layer_id: r.layer_id, run_id: r.run_id });
-        expect(sent?.metadata).toEqual({ host });
+        expect(sent?.metadata).toEqual({ host, person });
         expect(r).toMatchObject({ hatchet_run_id: sent?.runId, run_token: null });
       }
       expect(JSON.stringify(api.queue.enqueued)).not.toMatch(/127\.0\.0\.1|token=/);

@@ -7,10 +7,18 @@
 import { reason } from "../maintenance.js";
 import { MAX_RETRIES, type ScheduleRunner } from "../schedules/runner.js";
 import type { UploadService } from "../uploads/service.js";
-import { type BackgroundTask, type BackgroundWorker, HOST_KEY, RUN_TASK } from "./tasks.js";
+import {
+  type BackgroundTask,
+  type BackgroundWorker,
+  HOST_KEY,
+  PERSON_KEY,
+  RUN_TASK,
+} from "./tasks.js";
 
 /** Downloads at once, over all replicas: each holds a part of its file in memory. */
 export const MAX_RUNS = 4;
+/** Of these, for the schedules that one person set: the rest is for the others' (D-223). */
+const MAX_RUNS_PER_PERSON = 2;
 /** How long after its last change a pending upload is aborted (D-155). */
 const ABANDONED_UPLOAD_AFTER_MS = 24 * 60 * 60_000;
 /** For what a run does beside its download, which has a limit of its own. */
@@ -61,8 +69,10 @@ export function backgroundTasks({
   return [
     {
       name: RUN_TASK,
-      // The host first: one that waits for its host takes no place from the others.
+      // One that waits for its host takes no place from the others, only from the same
+      // person; and one that waits for its person keeps no host from the others.
       limits: [
+        { key: `additional_metadata.${PERSON_KEY}`, max: MAX_RUNS_PER_PERSON },
         { key: `additional_metadata.${HOST_KEY}`, max: 1 },
         { key: `'${RUN_TASK}'`, max: MAX_RUNS },
       ],
