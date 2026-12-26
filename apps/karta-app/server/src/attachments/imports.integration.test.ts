@@ -14,6 +14,7 @@ import { importFile } from "../testing/imports.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { expectWebhookBody } from "../testing/webhooks.js";
 
 const WEST: RowRule = { attr: "region", op: "eq", value: "West" };
 const ZIP = { filename: "trees.zip", size: 100, contentType: "application/zip" };
@@ -1033,8 +1034,11 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
          values ('Hook', 'https://hooks.example/', '', '{layer.updated}', $1)`,
         [[layer.id]],
       );
-      const told = async () =>
-        (await sql("delete from karta.webhook_deliveries returning event")).map((r) => r.event);
+      const told = async () => {
+        const rows = await sql("delete from karta.webhook_deliveries returning *");
+        rows.forEach(expectWebhookBody);
+        return rows.map((r) => r.event);
+      };
       const id = await started(["A.jpg", "B.jpg"]);
       expect(await told()).toEqual([]);
       await work(id);
