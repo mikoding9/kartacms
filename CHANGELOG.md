@@ -60,6 +60,7 @@ Error codes and statuses:
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 - **You can check a release before you run it** (D-222). The images and the deploy bundle are signed by the workflow that built them, and each image has a signed list of what is in it. [How to check them](docs/operations.md#check-a-release-before-running-it), and what that proves.
 - **A weekly look for known vulnerabilities** in Karta's dependencies, in the images of the latest release and in the other images of the Compose files (D-222). The result is in one public issue.
+- **The size of the visitor's page is watched.** `pnpm size` measures what a browser downloads to show a map at `/m/…`: 552 kB after gzip now, most of it MapLibre, and 42 kB more that comes only when a map needs it. CI warns when a change adds more than 5%.
 
 ### Changed
 
