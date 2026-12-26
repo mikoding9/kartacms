@@ -102,6 +102,27 @@ export function firstField(
   return fields.toSorted((a, b) => rank(a) - rank(b))[0]?.name;
 }
 
+/** What a ready-made page calls a chart: its field, as visitors read it. */
+export const fieldHeading = (source: DataSource | undefined, field: string) =>
+  (source?.fields.find((f) => f.name === field)?.label ?? field).slice(0, 200);
+
+/**
+ * The chart with its heading after its new field, while the heading is still the name of
+ * the field it had; one that the author wrote stays, and a chart without one gets none.
+ */
+export function renamed<T extends DataBlock>(
+  before: DataBlock,
+  from: DataSource | undefined,
+  next: T,
+  to: DataSource | undefined,
+): T {
+  if (before.type !== "chart" || next.type !== "chart" || !before.heading) return next;
+  if (before.field === next.field && from?.id === to?.id) return next;
+  const own =
+    before.heading !== fieldHeading(from, before.field) && before.heading !== before.field;
+  return own ? next : { ...next, heading: fieldHeading(to, next.field) };
+}
+
 /** The kinds of field that a form of chart is about. */
 export const chartKinds = (form: ChartBlock["form"]): readonly AttributeKind[] =>
   form === "histogram" || form === "line" ? FIELD_KINDS[form] : FIELD_KINDS.parts;
