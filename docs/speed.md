@@ -133,7 +133,7 @@ The calls behind them that could grow with the size, with the size of the answer
 | `GET /api/maps` | Dashboard, Maps, search palette | 20 to 32 ms | 25 to 44 ms, 127 KB |
 | `GET /api/layers?limit=50&offset=0&sort=title` | Layers | 34 ms | 31 ms, 60 KB |
 | `GET /api/layers?sort=-updated&limit=5` | Dashboard | 34 ms | 48 ms |
-| `GET /api/stats` | Dashboard | 27 ms | 47 ms |
+| The dashboard's numbers (internal) | Dashboard | 27 ms | 47 ms |
 | `GET /api/layers?q=…&limit=5` | Search palette | 31 ms | 40 ms |
 
 - **Met.** No page needed a third of a second, and no call 50 ms.
