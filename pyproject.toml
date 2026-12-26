@@ -25,4 +25,4 @@ known-first-party = ["karta_job_types", "karta_worker"]
 [tool.pytest.ini_options]
 # Upstream deprecations inside the Hatchet SDK, not in kartaCMS code.
 filterwarnings = ["ignore::DeprecationWarning:hatchet_sdk.*"]
-testpaths = ["apps/karta-worker/tests", "packages/schemas/python/tests"]
+testpaths = ["apps/karta-worker/tests", "packages/schemas/python/tests", "scripts/tests"]
