@@ -1,11 +1,10 @@
 /** Where the panel offers the sample data (D-219), and says how it is. */
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
-import type { MapSummary } from "../api/types.ts";
 import { canAddData } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../dashboard/Card.tsx";
-import { mapOwnerId } from "../maps/ownership.ts";
+import { type MapList, mapsKey } from "../maps/list.ts";
 import { Button, ButtonLink, ProgressBar } from "../ui/index.tsx";
 import {
   sampleMapHref,
@@ -43,6 +42,8 @@ function TrySampleButton() {
   );
 }
 
+const OWN_MAP_KEY = mapsKey({ owner: "me", limit: 1 });
+
 /**
  * On the dashboard: the offer while the person has no map of their own, then how the
  * loading goes, and the way back for as long as there is something to remove.
@@ -52,12 +53,13 @@ export function SampleCard() {
   const { sample } = useSample();
   const refreshLists = useRefreshLists();
   const show = useSampleDialog((state) => state.show);
-  const { data } = useSWR<{ maps: MapSummary[] }, ApiError>("/api/maps");
+  // Whether the person has a map of their own: one is enough to know (D-226).
+  const { data } = useSWR<MapList, ApiError>(OWN_MAP_KEY);
   useSampleReady(sample, () => void refreshLists());
   if (sample === undefined) return null;
 
   if (sample === null) {
-    if (!canAddData(user) || !data || data.maps.some((map) => mapOwnerId(map) === user.id)) {
+    if (!canAddData(user) || !data || data.maps.length > 0) {
       return null;
     }
     return (

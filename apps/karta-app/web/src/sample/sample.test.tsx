@@ -5,6 +5,7 @@ import {
   ADMIN,
   EDITOR,
   findToast,
+  mapsList,
   PUBLISHER,
   renderAt,
   type StubRoutes,
@@ -82,7 +83,10 @@ describe("the offer", () => {
   it("is on the dashboard while the person has no map of their own", async () => {
     renderSample({
       "GET /api/sample": { body: { sample: null } },
-      "GET /api/maps": { body: { maps: [{ id: "m1", owner: { id: "someone", name: "S" } }] } },
+      "GET /api/maps": mapsList(
+        [{ id: "m1", owner: { id: "someone", name: "S" } }] as never,
+        ADMIN.id,
+      ),
     });
     await waitFor(() => expect(offer()).toBeInTheDocument());
   });
@@ -90,7 +94,10 @@ describe("the offer", () => {
   it("is gone once they have one", async () => {
     const { calls } = renderSample({
       "GET /api/sample": { body: { sample: null } },
-      "GET /api/maps": { body: { maps: [{ id: "m1", owner: { id: ADMIN.id, name: "A" } }] } },
+      "GET /api/maps": mapsList(
+        [{ id: "m1", owner: { id: ADMIN.id, name: "A" } }] as never,
+        ADMIN.id,
+      ),
     });
     await waitFor(() => expect(calls.map((c) => c.path)).toContain("/api/maps"));
     await new Promise((resolve) => setTimeout(resolve, 20));

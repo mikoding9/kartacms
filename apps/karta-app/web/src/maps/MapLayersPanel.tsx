@@ -28,8 +28,6 @@ import {
   LuX,
   LuZoomIn,
 } from "react-icons/lu";
-import useSWR from "swr";
-import type { ApiError } from "../api/client.ts";
 import type { Layer, MapGroup, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
 import { conditionCount } from "../layers/filters.ts";
 import { cx } from "../layers/shared.tsx";
@@ -54,7 +52,6 @@ import {
 import { useReorderRows } from "../ui/useReorder.ts";
 import { MAX_GROUP_TITLE, MAX_MAP_GROUPS, MAX_MAP_LAYERS } from "./draft.ts";
 import { draftLegend } from "./editor/draftLegend.ts";
-import { layerStylesKey } from "./editor/LayerStyles.tsx";
 import {
   addGroup,
   addLayers,
@@ -112,6 +109,7 @@ export function MapLayersPanel({
   allLayers,
   onChange,
   onZoomTo,
+  stylesById,
   startingStyles,
   getImage,
   groupErrors = {},
@@ -145,6 +143,8 @@ export function MapLayersPanel({
   /** `what` names the setting, to join quick changes into one undo step. */
   onChange: (items: MapItem[], what?: string) => void;
   onZoomTo: (layerId: string) => void;
+  /** Each layer's styles, by layer id, once known; [] where they could not be loaded. */
+  stylesById: Record<string, Style[]>;
   /** The style layers of layers without a style of their own, by slug, once known. */
   startingStyles: Record<string, StyleLayer[]>;
   /** The canvas's images, for icons in legends. */
@@ -237,6 +237,7 @@ export function MapLayersPanel({
           reorder.setAnnouncement(`${titleOf(layerId)} removed from the map.`);
         }}
         onZoomTo={() => onZoomTo(layerId)}
+        styles={info ? stylesById[layerId] : undefined}
         startingStyle={startingStyles[info?.slug ?? ""]}
         getImage={getImage}
       />
@@ -530,6 +531,7 @@ function LayerRow({
   styleError,
   onRemove,
   onZoomTo,
+  styles,
   startingStyle,
   getImage,
   disabled,
@@ -561,15 +563,13 @@ function LayerRow({
   styleError: string | undefined;
   onRemove: () => void;
   onZoomTo: () => void;
+  /** The layer's styles; undefined while not known. */
+  styles: Style[] | undefined;
   startingStyle: StyleLayer[] | undefined;
   getImage: GetImage;
 }) {
   const id = useId();
   const title = info?.title ?? UNSEEN_LAYER;
-  const { data, error } = useSWR<{ styles: Style[] }, ApiError>(
-    info ? layerStylesKey(layer.layerId) : null,
-  );
-  const styles = data?.styles;
 
   const defaultStyle = styles?.find((style) => style.isDefault);
   const percent = Math.round(layer.opacity * 100);
@@ -580,9 +580,9 @@ function LayerRow({
 
   const { styleId, style: own, opacity } = layer;
   const legend = useMemo(() => {
-    if (!styles && !error) return null;
+    if (!styles) return null;
     return draftLegend({ styleId, style: own, opacity }, styles, startingStyle, info);
-  }, [styles, error, styleId, own, opacity, startingStyle, info]);
+  }, [styles, styleId, own, opacity, startingStyle, info]);
   const conditions =
     layer.filter && info ? conditionCount(layer.filter, filterAttributes(info)) : 0;
   const filterNote = filterError ?? (info && layer.filter && filterProblem(layer.filter, info));

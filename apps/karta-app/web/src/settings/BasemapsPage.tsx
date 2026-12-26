@@ -15,6 +15,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { BasemapPicture, basemapPicture } from "../basemaps/BasemapPicture.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import { captureMap, uploadThumbnail } from "../map/thumbnail.ts";
+import { isMapsList } from "../maps/list.ts";
 import { SearchBox } from "../ui/DataTable.tsx";
 import {
   ActionsMenu,
@@ -85,7 +86,7 @@ export function BasemapsPage() {
   /** The maps list shows basemap names, so it is refreshed with every change. */
   const refresh = async () => {
     await mutate();
-    void globalMutate("/api/maps");
+    void globalMutate(isMapsList);
   };
 
   async function makeDefault(basemap: Basemap) {

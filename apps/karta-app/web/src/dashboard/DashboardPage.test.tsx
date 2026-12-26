@@ -124,6 +124,20 @@ afterEach(() => {
 });
 
 describe("DashboardPage (D-145)", () => {
+  it("asks for the five maps changed last, not for all of them (D-226)", async () => {
+    current.user = ADMIN;
+    const { calls } = stubFetch(adminRoutes());
+    renderAt("/", <DashboardPage />);
+    const maps = await screen.findByRole("region", { name: "Recent maps" });
+    expect(await within(maps).findByRole("link", { name: "City parks" })).toBeInTheDocument();
+    const asked = calls.filter((call) => call.path === "/api/maps").map((call) => call.url);
+    expect(asked.sort()).toEqual([
+      // The offer of sample data: has the person a map of their own?
+      "/api/maps?owner=me&limit=1",
+      "/api/maps?sort=-updated&limit=5",
+    ]);
+  });
+
   it("gives admins figures, failed and running jobs, uploads, layers and maps", async () => {
     current.user = ADMIN;
     stubFetch(adminRoutes());

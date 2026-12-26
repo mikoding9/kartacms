@@ -1,12 +1,15 @@
 import type { MapDesign } from "@karta/job-types/map-page";
 import { useState } from "react";
 import useSWR from "swr";
-import type { KartaMap } from "../../api/types.ts";
 import { useCurrentUser } from "../../auth/RequireSession.tsx";
 import { FormDialog, SelectField } from "../../ui/index.tsx";
+import { type MapList, mapsKey } from "../list.ts";
 import { mapMessage } from "../messages.ts";
 import { canEditMap } from "../ownership.ts";
 import { copyDesign } from "./copyDesign.ts";
+
+/** The most maps the list offers. */
+const MOST = 200;
 
 export function CopyDesignDialog({
   mapId,
@@ -20,11 +23,13 @@ export function CopyDesignDialog({
   onApply: (design: MapDesign) => void;
 }) {
   const user = useCurrentUser();
-  const { data } = useSWR<{ maps: KartaMap[] }>("/api/maps");
+  // The maps the person may change, by title; the server chooses them (D-226).
+  const { data } = useSWR<MapList>(mapsKey({ editable: true, sort: "title", limit: MOST }));
   const [from, setFrom] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const maps = (data?.maps ?? []).filter((map) => map.id !== mapId && canEditMap(map, user));
+  const more = data !== undefined && data.total > data.maps.length;
 
   async function copy() {
     setBusy(true);
@@ -51,7 +56,9 @@ export function CopyDesignDialog({
     >
       <SelectField
         label="Map"
-        description="Its layout, look, own CSS and pictures replace those here. Saved views and limits don't come along. Undo brings yours back."
+        description={`Its layout, look, own CSS and pictures replace those here. Saved views and limits don't come along. Undo brings yours back.${
+          more ? ` The first ${MOST} maps by title are listed.` : ""
+        }`}
         value={from}
         options={maps.map(({ id, title }) => ({ value: id, label: title }))}
         onValueChange={setFrom}

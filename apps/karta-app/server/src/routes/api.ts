@@ -304,7 +304,15 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route(
     "/",
-    layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote, deps.uploads, deps.people),
+    layerRoutes(
+      deps.registry,
+      deps.permissions,
+      deps.data,
+      deps.remote,
+      deps.uploads,
+      deps.people,
+      deps.styles,
+    ),
   );
   api.route("/", scheduleRoutes(deps.schedules));
   api.route("/", styleRoutes(deps.styles, present));
