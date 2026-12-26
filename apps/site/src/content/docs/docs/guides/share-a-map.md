@@ -19,17 +19,19 @@ The address is the same in all cases: `/m/` and the map's slug, for example `htt
 
 A map can hold layers that people may not read otherwise. Sharing opens them **through this map only**, for their whole area and every zoom level. Karta lists those layers and asks an admin to confirm.
 
-People who are not admins can share only what the other side may already read.
+People who are not admins can share only what the other side may already read. A layer you add to a public map later becomes readable through it too.
+
+![The Share dialog. The team Geology reads three layers through this map, and the map is public and listed in the catalogue.](../../../../assets/screens/screen-map-share.webp)
 
 ## Share with a team
 
-Tick the team. Its members then find the map in their own list, read only. Row rules of the team still count on the shared map.
+Tick the team. Its members then find the map in their own list, read only. Row rules of the team still count on the shared map. If an admin opened layers to the team this way, only admins can change the map while it is shared.
 
 ## Make it public
 
 Making a map public removes nothing and adds no copy: visitors read the current map. Make it private again at any time.
 
-A map that a publisher makes public opens for anyone with the link. It is not in the [public catalogue](/docs/guides/public-catalogue/) or in search engines until an admin ticks **List it in the public catalogue**. What an admin makes public is listed at once.
+A map that a publisher makes public opens for anyone with the link. It is not in the [public catalogue](/docs/guides/public-catalogue/) or in search engines until an admin ticks **List it in the public catalogue**. What an admin makes public is listed at once. An admin can also choose to [list everything public](/docs/guides/public-catalogue/).
 
 When an admin makes somebody else's public map private, only an admin can make it public again.
 
@@ -52,17 +54,27 @@ Copy the code under **Embed** into your page. It looks like this:
   src="https://maps.example.org/m/city-trees?embed=1"
   title="City trees"
   width="100%"
-  height="500"
+  height="480"
   style="border: 0"
+  loading="lazy"
+  allowfullscreen
 ></iframe>
 ```
+
+Inside another page, Karta's usual page is smaller: it leaves out the description, and the list of layers starts closed. On a page you designed, you choose for each panel and block [if it shows there](/docs/guides/design-a-map/#arrange-the-page).
 
 For a private map, make a key first. The code then has the key in it, so visitors of your page can read it.
 
 ## What visitors can do
 
-- Switch layers and groups on and off, and read the legend. On a phone the panel starts folded, so that the map shows first.
-- Click a feature to see its values, and its photos.
-- Search features, if someone made fields [searchable](/docs/guides/fields-and-rules/#other-settings-of-a-layer). Search for places too, if the operator set up a geocoder.
-- Measure distances and areas.
-- Save the view as a PNG picture, with the title and the attribution.
+![A shared map as visitors see it, with the layer list and legend at the left and the popup of one earthquake.](../../../../assets/screens/screen-map-viewer.webp)
+
+On Karta's usual page, visitors can:
+
+- switch layers and groups on and off, and read the legend. On a phone the panel starts folded, so that the map shows first.
+- click a feature to see its values, and its photos.
+- search features, if someone made fields [searchable](/docs/guides/fields-and-rules/#other-settings-of-a-layer). Search for places too, if the operator set up a geocoder.
+- measure distances and areas.
+- save the view as a PNG picture, with the title and the attribution.
+
+If you [designed the page](/docs/guides/design-a-map/) yourself, they get the parts you put on it.
