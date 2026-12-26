@@ -52,10 +52,7 @@ export function AddEmptyLayer() {
 }
 
 /** The layer a finished job made. */
-const madeLayer = (job: Job): string | null =>
-  typeof job.result?.layer_id === "string"
-    ? job.result.layer_id
-    : (job.result?.layer_ids?.[0] ?? job.layerId);
+const madeLayer = (job: Job): string | null => job.layerIds[0] ?? job.layerId;
 
 function EmptyLayerForm({ options }: { options: TeamOptions }) {
   const [, navigate] = useLocation();

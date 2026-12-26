@@ -8,7 +8,7 @@ import {
 } from "@karta/job-types/map-data";
 import { type AttributeKind, attributeKind } from "@karta/job-types/row-rule";
 import { fieldLabel } from "../../fields/layerFields.ts";
-import { canFilter, filterAttributes } from "../layerFilter.ts";
+import { canFilter, filterAttributes, tileKey } from "../layerFilter.ts";
 import type { LayerInfo } from "../MapLayersPanel.tsx";
 
 export interface DataSource {
@@ -27,7 +27,7 @@ export const dataSource = (info: LayerInfo | undefined): DataSource | null =>
           name,
           type,
           label: fieldLabel({ fields: info.fields ?? [] }, name),
-          key: name === info.primaryKey,
+          key: name === tileKey(info),
         })),
       }
     : null;

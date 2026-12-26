@@ -107,7 +107,7 @@ import {
 export type LayerTab = "overview" | "data" | "fields" | "styles" | "publishing" | "permissions";
 
 /** A layer read from a table (registered or uploaded) has rows to show and serve as features. */
-const hasFeatures = (layer: Layer) => layer.kind === "vector" && layer.sourceTable !== null;
+const hasFeatures = (layer: Layer) => layer.kind === "vector" && layer.sourceType !== "remote";
 
 /** Its fields can be named and set up, by whoever manages it. */
 const hasFieldsTab = (layer: Layer) => layer.canManage && hasFeatures(layer);
@@ -530,7 +530,7 @@ function LayerHeader({
     setDeleting(true);
     setDeleteError(null);
     try {
-      const result = await api<{ uploadDeleted: boolean } | undefined>(
+      const result = await api<{ uploadDeleted: boolean | null }>(
         `/api/layers/${layer.id}${fileToDelete ? `?deleteUpload=${encodeURIComponent(fileToDelete.id)}` : ""}`,
         { method: "DELETE" },
       );
@@ -542,7 +542,7 @@ function LayerHeader({
       );
       if (fileToDelete) {
         const { id, filename } = fileToDelete;
-        if (result?.uploadDeleted) {
+        if (result.uploadDeleted) {
           toast.success(`${layer.title} and its file ${filename} were deleted.`);
         } else {
           toast.warning(
@@ -1189,16 +1189,22 @@ function SourceSection({ layer }: { layer: Layer }) {
             </a>
           </Row>
         )}
-        <Row label="Table">
-          <span className="font-mono">{sourceName(layer)}</span>
-        </Row>
-        <Row label="Geometry column">
-          <span className="font-mono">{layer.geometryColumn ?? "—"}</span>
-        </Row>
+        {layer.canManage && (
+          <>
+            <Row label="Table">
+              <span className="font-mono">{sourceName(layer)}</span>
+            </Row>
+            <Row label="Geometry column">
+              <span className="font-mono">{layer.geometryColumn ?? "—"}</span>
+            </Row>
+          </>
+        )}
         <Row label="Geometry">{formatGeometry(layer.geometryType, layer.srid)}</Row>
-        <Row label="Primary key">
-          <span className="font-mono">{layer.primaryKey ?? "—"}</span>
-        </Row>
+        {layer.canManage && (
+          <Row label="Primary key">
+            <span className="font-mono">{layer.primaryKey ?? "—"}</span>
+          </Row>
+        )}
         <Row label="Extent">
           {extent ? (
             <span className="font-mono text-xs" title="west, south, east, north (WGS84)">

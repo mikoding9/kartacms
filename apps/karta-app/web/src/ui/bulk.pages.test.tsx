@@ -39,6 +39,7 @@ function makeJob(overrides: Partial<Job>): Job {
     status: "queued",
     progress: 0,
     layerId: null,
+    layerIds: [],
     uploadId: null,
     result: null,
     error: null,
@@ -46,7 +47,7 @@ function makeJob(overrides: Partial<Job>): Job {
     createdAt: "2026-12-21T10:00:00Z",
     startedAt: null,
     finishedAt: null,
-    createdBy: "u1",
+    createdBy: { id: "u1", name: "Ada" },
     ...overrides,
   };
 }
@@ -96,7 +97,7 @@ function makeUpload(overrides: Partial<Upload>): Upload {
     error: null,
     createdAt: "2026-12-21T10:00:00Z",
     updatedAt: "2026-12-21T10:05:00Z",
-    uploadedBy: "u1",
+    uploadedBy: { id: "u1", name: "Ada" },
     team: null,
     ...overrides,
   };
@@ -207,7 +208,7 @@ function makeExport(overrides: Partial<ExportJson>): ExportJson {
     filtersText: null,
     attributes: null,
     filename: "roads.gpkg",
-    sizeBytes: 2048,
+    size: 2048,
     featureCount: 12,
     status: "succeeded",
     progress: 1,
@@ -256,7 +257,7 @@ describe("Layers bulk actions", () => {
       "GET /api/layers": { body: { layers: [roads, rivers], total: 2 } },
       "PATCH /api/layers/l1": { body: { layer: { ...roads, visibility: "private" } } },
       "PATCH /api/layers/l2": { body: { layer: { ...rivers, visibility: "private" } } },
-      "DELETE /api/layers/l1": { status: 204 },
+      "DELETE /api/layers/l1": { body: { uploadDeleted: null } },
     });
     renderAt("/layers", asAdmin(<LayersPage />));
     await tick("Roads");
@@ -283,8 +284,8 @@ describe("Layers bulk actions", () => {
     const rivers = makeLayer({ id: "l2", title: "Rivers" });
     const { calls } = stubFetch({
       "GET /api/layers": { body: { layers: [roads, rivers], total: 2 } },
-      "DELETE /api/layers/l1": { status: 204 },
-      "DELETE /api/layers/l2": { status: 204 },
+      "DELETE /api/layers/l1": { body: { uploadDeleted: null } },
+      "DELETE /api/layers/l2": { body: { uploadDeleted: null } },
     });
     renderAt("/layers", asAdmin(<LayersPage />));
     await tick("Roads");

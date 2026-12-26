@@ -200,7 +200,7 @@ describe("LayerDetailPage", () => {
       [`GET ${PATH}`]: { body: { layer } },
       [`GET ${PATH}/items`]: {
         body: {
-          rows: [
+          items: [
             {
               id: 7,
               properties: { id: 7, name: "Atlantis" },
@@ -213,7 +213,6 @@ describe("LayerDetailPage", () => {
           estimatedCount: 1,
           featureId: "id",
           sorting: { columns: ["id"], limited: null },
-          elapsedMs: 3,
         },
       },
     });
@@ -503,7 +502,9 @@ describe("LayerDetailPage", () => {
   });
 
   it("deletes after confirmation and goes back to the list", async () => {
-    const { calls, location } = renderDetail({ [`DELETE ${PATH}`]: { status: 204 } });
+    const { calls, location } = renderDetail({
+      [`DELETE ${PATH}`]: { body: { uploadDeleted: null } },
+    });
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(screen.getByRole("button", { name: "More actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete layer" }));
@@ -633,7 +634,7 @@ describe("LayerDetailPage", () => {
             error: null,
             createdAt: "2026-12-21T10:00:00Z",
             updatedAt: "2026-12-21T10:00:00Z",
-            uploadedBy: "u1",
+            uploadedBy: { id: "u1", name: "Ada" },
           },
           jobs: [],
           layers: [uploaded],
@@ -805,7 +806,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
         error: null,
         createdAt: "2026-12-21T10:00:00Z",
         updatedAt: "2026-12-21T10:00:00Z",
-        uploadedBy: "u1",
+        uploadedBy: { id: "u1", name: "Ada" },
       },
       jobs: [],
       layers,
@@ -832,7 +833,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
 
   it("keeps the file by default", async () => {
     const { dialog, submit, deletes, location } = await openDelete({
-      [`DELETE ${PATH}`]: { status: 204 },
+      [`DELETE ${PATH}`]: { body: { uploadDeleted: null } },
     });
     expect(await within(dialog).findByRole("checkbox", { name: OPTION })).not.toBeChecked();
     expect(dialog).toHaveTextContent("The uploaded file stays in Files › Uploads.");
@@ -872,7 +873,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
   it("disables the checkbox and names the other layers from the file", async () => {
     const { dialog, submit, deletes } = await openDelete({
       "GET /api/uploads/up1": uploadReply([self, parks]),
-      [`DELETE ${PATH}`]: { status: 204 },
+      [`DELETE ${PATH}`]: { body: { uploadDeleted: null } },
     });
     const box = await within(dialog).findByRole("checkbox", { name: OPTION });
     expect(box).toHaveAttribute("aria-disabled", "true");
@@ -975,7 +976,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
   it("still deletes the layer when the file cannot be looked up", async () => {
     const { dialog, submit, deletes } = await openDelete({
       "GET /api/uploads/up1": { status: 500, body: { error: "internal", message: "Down." } },
-      [`DELETE ${PATH}`]: { status: 204 },
+      [`DELETE ${PATH}`]: { body: { uploadDeleted: null } },
     });
     expect(await within(dialog).findByText(/could not be looked up/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).toBeNull();

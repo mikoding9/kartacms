@@ -23,6 +23,7 @@ function job(overrides: Partial<Job>): Job {
     status: "succeeded",
     progress: 1,
     layerId: null,
+    layerIds: [],
     uploadId: null,
     result: null,
     error: null,
@@ -30,7 +31,7 @@ function job(overrides: Partial<Job>): Job {
     createdAt: "2026-12-21T10:00:00Z",
     startedAt: "2026-12-21T10:00:01Z",
     finishedAt: "2026-12-21T10:01:00Z",
-    createdBy: "u1",
+    createdBy: { id: "u1", name: "Ada" },
     ...overrides,
   };
 }
@@ -45,7 +46,7 @@ function exportItem(overrides: Partial<ExportJson>): ExportJson {
     filtersText: null,
     attributes: null,
     filename: "roads.geojson",
-    sizeBytes: 100,
+    size: 100,
     featureCount: 3,
     status: "succeeded",
     progress: 1,
@@ -268,7 +269,7 @@ describe("NotificationBell (D-145)", () => {
     it("lists them by the layer's name, but not a zip that was answered", async () => {
       localStorage.setItem(seenKey(ADMIN.id), SEEN);
       const zip = (id: string, layerId: string, more: Partial<Job> = {}) =>
-        job({ ...read, id, layerId, ...more });
+        job({ ...read, createdBy: { id: ADMIN.id, name: ADMIN.name }, id, layerId, ...more });
       stubFetch({
         ...layerOf,
         "GET /api/layers/l2": { body: { layer: { id: "l2", title: "Signs" } } },

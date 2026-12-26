@@ -18,7 +18,7 @@ import type { ThumbnailResponse } from "../api/types.ts";
 
 export const THUMBNAIL_WIDTH = 640;
 export const THUMBNAIL_HEIGHT = 400;
-/** The server's limit (413 `image_too_large` above it). */
+/** The server's limit (413 `file_too_large` above it). */
 export const MAX_THUMBNAIL_BYTES = 512 * 1024;
 /** How long a capture waits for the map to draw a frame (a hidden tab draws none). */
 const CAPTURE_TIMEOUT_MS = 2_000;

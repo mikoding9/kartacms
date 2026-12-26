@@ -74,7 +74,7 @@ export function parseEpsg(text: string): string | null {
 export function layerExportable(layer: Layer, canManage: boolean): boolean {
   if (layer.sourceType === "remote") return false;
   const raster = layer.kind === "raster" && layer.sourceType === "upload";
-  if (!raster && (layer.kind !== "vector" || !layer.sourceTable)) return false;
+  if (!raster && layer.kind !== "vector") return false;
   if (typeof layer.canExport === "boolean") return layer.canExport;
   return canManage || layer.visibility === "public";
 }
@@ -89,7 +89,7 @@ export const exportFilters = (layer: Layer, filters: Filters): FilterRule =>
   filterRule(filters, exportAttributes(layer));
 
 /** The feature id, always kept (D-097). */
-export const featureIdOf = (layer: Layer) => layer.effectiveFeatureId ?? layer.primaryKey ?? null;
+export const featureIdOf = (layer: Layer) => layer.effectiveFeatureId ?? null;
 
 /** Shapefile field names are cut to 10 characters. */
 export const SHAPEFILE_NAME_LIMIT = 10;

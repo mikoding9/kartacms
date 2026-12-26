@@ -32,6 +32,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     status: "succeeded",
     progress: 1,
     layerId: null,
+    layerIds: [],
     uploadId: null,
     result: null,
     error: null,
@@ -39,7 +40,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     createdAt: "2026-12-21T10:00:00Z",
     startedAt: null,
     finishedAt: null,
-    createdBy: "u1",
+    createdBy: { id: "u1", name: "Ada" },
     ...overrides,
   };
 }

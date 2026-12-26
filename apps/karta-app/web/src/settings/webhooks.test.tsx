@@ -56,7 +56,7 @@ function renderList(webhooks: Webhook[], routes: StubRoutes = {}, path = "/setti
 function renderOne(current: Webhook, routes: StubRoutes = {}) {
   const stub = stubFetch({
     "GET /api/webhooks": { body: { webhooks: [current] } },
-    [DELIVERIES]: { body: { deliveries: [delivery()], nextCursor: null } },
+    [DELIVERIES]: { body: { deliveries: [delivery()], next: null } },
     ...routes,
   });
   return { ...stub, ...renderAt("/settings/webhooks/w1", <WebhookPage id="w1" />) };
@@ -185,8 +185,8 @@ describe("a webhook's page", () => {
     const { calls } = renderOne(webhook(), {
       [DELIVERIES]: ({ url }) =>
         url.includes("cursor=c1")
-          ? { body: { deliveries: [failed], nextCursor: null } }
-          : { body: { deliveries: [delivery()], nextCursor: "c1" } },
+          ? { body: { deliveries: [failed], next: null } }
+          : { body: { deliveries: [delivery()], next: "c1" } },
       "POST /api/webhooks/w1/deliveries/d2/resend": { status: 202, body: {} },
     });
     const table = await screen.findByRole("table", { name: "Deliveries" });
@@ -226,7 +226,7 @@ describe("a webhook's page", () => {
       [DELIVERIES]: () => ({
         body: {
           deliveries: [delivery({ status, nextAttemptAt: new Date().toISOString() })],
-          nextCursor: null,
+          next: null,
         },
       }),
     });

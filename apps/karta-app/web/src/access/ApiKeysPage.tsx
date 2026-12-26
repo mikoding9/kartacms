@@ -364,7 +364,7 @@ function KeyScope({ apiKey }: { apiKey: ApiKey }) {
   }
   return (
     <span title={apiKey.user.email}>
-      {apiKey.userName || apiKey.user.name || apiKey.user.email}
+      {apiKey.user.name || apiKey.user.email}
       {apiKey.status === "active" && (
         <span className="block text-xs text-neutral-500">
           {apiKey.access === "write" ? "Acts as the owner" : "Reads what the owner reads"}, while

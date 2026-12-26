@@ -369,7 +369,7 @@ const FILTERS: TableFilter<AuditEvent>[] = [
     options: Object.entries(ACTIONS).map(([value, { label }]) => ({ value, label })),
   },
   {
-    id: "entity_type",
+    id: "entityType",
     label: "Item",
     options: Object.entries(ENTITY_TYPES)
       .map(([value, label]) => ({ value, label }))
@@ -457,7 +457,7 @@ function WhenFilter({ table }: { table: TableViewHandle }) {
 export function AuditLogPage() {
   const table = useTableView({
     sort: "-at",
-    filters: ["action", "entity_type", "actor", "from", "to"],
+    filters: ["action", "entityType", "actor", "from", "to"],
   });
   const users = useUsers();
   const people: TableFilter<AuditEvent> = {

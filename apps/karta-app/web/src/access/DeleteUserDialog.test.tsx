@@ -130,7 +130,10 @@ const OPTION = "Also delete their personal team’s data and their maps";
 
 describe("DeleteUserDialog (D-197)", () => {
   it("deletes the account alone by default, and says that the team stays", async () => {
-    const { dialog, deleted } = await open([look(DATA)], [{ status: 204 }]);
+    const { dialog, deleted } = await open(
+      [look(DATA)],
+      [{ body: { status: "deleted", deleted: {} } }],
+    );
     expect(await dialog.findByRole("checkbox", { name: OPTION })).not.toBeChecked();
     expect(dialog.getByText(/Their personal team Personal Vi stays/)).toBeInTheDocument();
     expect(dialog.queryByText("Trees")).toBeNull();
@@ -257,7 +260,7 @@ describe("DeleteUserDialog (D-197)", () => {
   it("still deletes the account alone when the data can't be looked up", async () => {
     const { dialog, deleted } = await open(
       [{ status: 503, body: { error: "unavailable", message: "Not now." } }],
-      [{ status: 204 }],
+      [{ body: { status: "deleted", deleted: {} } }],
     );
     expect(await dialog.findByRole("alert")).toHaveTextContent("Not now.");
     await userEvent.click(dialog.getByRole("button", { name: "Delete user" }));

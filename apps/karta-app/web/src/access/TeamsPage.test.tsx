@@ -44,7 +44,6 @@ const PERMISSION: PermissionJson = {
   layerId: "l1",
   layerSlug: "roads",
   layerTitle: "Roads",
-  action: "read",
   manage: false,
   export: true,
   write: false,

@@ -55,11 +55,8 @@ export interface ImportCounts {
   waiting: number;
 }
 
-export interface CreateImportResponse {
-  import: PhotoImport;
-  /** As POST /api/uploads answers. */
-  upload: CreateUploadResponse;
-}
+/** As POST /api/uploads answers, with the import. */
+export type CreateImportResponse = CreateUploadResponse & { import: PhotoImport };
 
 export interface PreviewCounts extends LeftOutCounts {
   files: number;

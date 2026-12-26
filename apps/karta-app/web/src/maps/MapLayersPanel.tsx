@@ -100,6 +100,8 @@ export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "
   /** For the filter (D-175). */
   sourceType?: Layer["sourceType"];
   primaryKey?: Layer["primaryKey"];
+  featureIdColumn?: Layer["featureIdColumn"];
+  effectiveFeatureId?: Layer["effectiveFeatureId"];
   /** A data raster's encoding, which tells its classes from a ramp. */
   build?: Layer["build"];
 };

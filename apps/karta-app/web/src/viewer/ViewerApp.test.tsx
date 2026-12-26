@@ -469,7 +469,7 @@ describe("ViewerApp", () => {
 
   it("shows the not-available page when the key is refused", async () => {
     const { fetch, calls } = fakeFetch({
-      "POST /api/tile-tokens": { status: 401, body: { error: "invalid_key" } },
+      "POST /api/tile-tokens": { status: 401, body: { error: "invalid_api_key" } },
     });
     render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
     expect(await notAvailable()).toBeInTheDocument();
@@ -740,7 +740,7 @@ describe("ViewerApp", () => {
       },
       "GET /pub/maps/city/data/f": {
         status: 503,
-        body: { error: "totals_too_slow", message: "Too much to add up." },
+        body: { error: "totals_timed_out", message: "Too much to add up." },
       },
     });
     // A choice of a filter that the map doesn't have, from an old link.

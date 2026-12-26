@@ -346,7 +346,6 @@ describe("ShareDialog", () => {
               layerId: "l-roads",
               layerSlug: "roads",
               layerTitle: "Roads",
-              action: "read",
               rowFilter: { attr: "name", op: "eq", value: "West" },
               rowFilterText: "name is “West”",
               createdAt: "",

@@ -52,6 +52,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     status: "running",
     progress: 0.5,
     layerId: base.id,
+    layerIds: [],
     uploadId: null,
     result: null,
     error: null,
@@ -59,7 +60,7 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     createdAt: "2026-12-24T10:00:00Z",
     startedAt: "2026-12-24T10:00:01Z",
     finishedAt: null,
-    createdBy: "u1",
+    createdBy: { id: "u1", name: "Ada" },
     ...overrides,
   };
 }
@@ -106,13 +107,12 @@ async function renderPage({
     [`GET ${PATH}`]: () => ({ body: { layer: server.layer } }),
     [`GET ${PATH}/items`]: {
       body: {
-        rows: [],
+        items: [],
         next: null,
         prev: null,
         estimatedCount: null,
         featureId: null,
         sorting: { columns: [], limited: null },
-        elapsedMs: 1,
       },
     },
     [`GET ${PATH}/feature-settings`]: () => ({

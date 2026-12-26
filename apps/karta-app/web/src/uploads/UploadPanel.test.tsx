@@ -35,7 +35,7 @@ const UPLOAD: Upload = {
   error: null,
   createdAt: "2026-12-21T10:00:00Z",
   updatedAt: "2026-12-21T10:00:00Z",
-  uploadedBy: "u1",
+  uploadedBy: { id: "u1", name: "Ada" },
   team: null,
 };
 
@@ -45,6 +45,7 @@ const JOB: Job = {
   status: "queued",
   progress: 0,
   layerId: null,
+  layerIds: [],
   uploadId: "up1",
   result: null,
   error: null,
@@ -52,7 +53,7 @@ const JOB: Job = {
   createdAt: "2026-12-21T10:00:00Z",
   startedAt: null,
   finishedAt: null,
-  createdBy: "u1",
+  createdBy: { id: "u1", name: "Ada" },
 };
 
 function setup(reply: (url: string) => FakeXhrReply = () => ({}), routes: StubRoutes = {}) {

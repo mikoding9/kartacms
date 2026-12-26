@@ -293,7 +293,7 @@ function useDeliveries(id: string) {
   const result = useSWRInfinite<DeliveriesPage, ApiError>(
     (index, previous: DeliveriesPage | null) => {
       if (index === 0) return deliveriesUrl(id);
-      return previous?.nextCursor ? deliveriesUrl(id, previous.nextCursor) : null;
+      return previous?.next ? deliveriesUrl(id, previous.next) : null;
     },
     { refreshInterval: pollMs },
   );
@@ -395,7 +395,7 @@ function DeliveriesCard({
             </table>
           </div>
           {error && <Alert>{error.message}</Alert>}
-          {last?.nextCursor && (
+          {last?.next && (
             <div className="mt-3 flex justify-center">
               <Button busy={loadingMore} onClick={() => void setSize(size + 1)}>
                 Load more

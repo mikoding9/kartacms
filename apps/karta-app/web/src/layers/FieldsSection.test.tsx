@@ -46,7 +46,7 @@ async function renderSection(
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/items`]: {
       body: {
-        rows: features.map((properties, id) => ({
+        items: features.map((properties, id) => ({
           id,
           properties,
           geometryType: null,
@@ -57,7 +57,6 @@ async function renderSection(
         estimatedCount: null,
         featureId: null,
         sorting: { columns: [], limited: "no_feature_id" },
-        elapsedMs: 1,
       },
     },
     [`PATCH ${PATH}`]:
@@ -238,7 +237,7 @@ describe("FieldsSection", () => {
     const layer = { ...base, fields: [] as Layer["fields"] };
     const stub = stubFetch({
       [`GET ${PATH}`]: () => ({ body: { layer } }),
-      [`GET ${PATH}/items`]: { body: { rows: [], next: null } },
+      [`GET ${PATH}/items`]: { body: { items: [], next: null } },
       [`PATCH ${PATH}`]: ({ body }) => {
         if (!refused) {
           refused = true;
@@ -265,7 +264,7 @@ describe("FieldsSection", () => {
   });
 
   it("says when the same setting was saved by someone else, and keeps this one", async () => {
-    stubFetch({ [`GET ${PATH}/items`]: { body: { rows: [], next: null } } });
+    stubFetch({ [`GET ${PATH}/items`]: { body: { items: [], next: null } } });
     const box: { load?: (layer: Layer) => void } = {};
     renderAt("/", <Loaded box={box} />);
     await userEvent.type(screen.getByRole("textbox", { name: "Label of name" }), "Mine");

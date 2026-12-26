@@ -72,7 +72,7 @@ function makeUpload(overrides: Partial<Upload> = {}): Upload {
     error: null,
     createdAt: "2026-12-21T10:00:00Z",
     updatedAt: "2026-12-21T10:00:00Z",
-    uploadedBy: "u3",
+    uploadedBy: { id: "u3", name: "Ada" },
     team: FIELD,
     ...overrides,
   };
@@ -324,7 +324,7 @@ describe("The layers list", () => {
     const mine = { ...managed, id: "l-mine", title: "Mine" };
     const theirs = { ...unmanaged, id: "l-theirs", title: "Theirs" };
     const { calls } = list(PUBLISHER, [mine, theirs], {
-      "DELETE /api/layers/l-mine": { status: 204 },
+      "DELETE /api/layers/l-mine": { body: { uploadDeleted: null } },
     });
     expect(await screen.findByRole("button", { name: "Add layer" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select Mine" }));
@@ -546,13 +546,14 @@ describe("Uploads and jobs, for publishers", () => {
             progress: 1,
             layerId: null,
             uploadId: null,
-            result: { layer_ids: ["l1"], team_gone: true },
+            layerIds: ["l1"],
+            result: { team_gone: true },
             error: null,
             attempts: 1,
             createdAt: "2026-12-21T10:00:00Z",
             startedAt: null,
             finishedAt: null,
-            createdBy: "u3",
+            createdBy: { id: "u3", name: "Ada" },
           },
         },
       },

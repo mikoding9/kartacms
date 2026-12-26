@@ -16,7 +16,13 @@ import type { LayerInfo } from "./MapLayersPanel.tsx";
 /** What the editor knows of a layer; without attributes for one missing from GET /api/layers. */
 type Known = Pick<
   LayerInfo,
-  "kind" | "attributes" | "geometryColumn" | "sourceType" | "primaryKey"
+  | "kind"
+  | "attributes"
+  | "geometryColumn"
+  | "sourceType"
+  | "primaryKey"
+  | "featureIdColumn"
+  | "effectiveFeatureId"
 >;
 type Needed = Pick<Layer, "attributes" | "sourceType" | "primaryKey">;
 
@@ -27,6 +33,15 @@ const isKnown = <L extends Known>(layer: L | undefined): layer is L & Needed =>
   layer?.attributes !== undefined &&
   layer.sourceType !== undefined &&
   layer.primaryKey !== undefined;
+
+/**
+ * The table's primary key, which is the tiles' feature id. Only a layer's managers are told it
+ * (D-220); for others it is the feature id, unless the layer has a column of its own for that.
+ */
+export const tileKey = (
+  layer: Pick<LayerInfo, "primaryKey" | "featureIdColumn" | "effectiveFeatureId">,
+): string | null =>
+  layer.primaryKey ?? (layer.featureIdColumn ? null : (layer.effectiveFeatureId ?? null));
 
 /** Not a raster, a remote layer, or one whose attributes aren't known. */
 export const canFilter = (layer: LayerInfo | undefined): layer is FilterableLayer =>
@@ -48,12 +63,14 @@ export function filterProblem(rule: RowRule, layer: Known): string | null {
     const quoted = gone.map((name) => `“${name}”`).join(", ");
     return `The layer no longer has ${quoted}, so the map shows none of its features. Change or remove the filter.`;
   }
-  const result = mapFilterExpression(rule, layer);
+  const result = mapFilterExpression(rule, { ...layer, primaryKey: tileKey(layer) });
   return result.ok ? null : result.reason;
 }
 
 /** The filter as the server will put it into the map's style. */
 export function drawnFilter(rule: RowRule, layer: Known): MapFilterExpression {
-  const result = isKnown(layer) ? mapFilterExpression(rule, layer) : null;
+  const result = isKnown(layer)
+    ? mapFilterExpression(rule, { ...layer, primaryKey: tileKey(layer) })
+    : null;
   return result?.ok ? result.expression : HIDE_ALL;
 }
