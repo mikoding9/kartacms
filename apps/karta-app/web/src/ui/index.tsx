@@ -495,12 +495,15 @@ export function ConfirmDialog({
   confirmDisabled = false,
   finalFocus,
   onConfirm,
+  alternative,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   children?: ReactNode;
   confirmLabel: string;
+  /** A second way to go on, between Cancel and the confirm button. */
+  alternative?: { label: string; busy?: boolean; onClick: () => void } | undefined;
   cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
@@ -526,14 +529,41 @@ export function ConfirmDialog({
               {children}
             </AlertDialog.Description>
           )}
-          <div className="mt-5 flex justify-end gap-2">
-            <AlertDialog.Close render={<Button variant="secondary" />}>
-              {cancelLabel}
-            </AlertDialog.Close>
-            <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={onConfirm}>
-              {confirmLabel}
-            </Button>
-          </div>
+          {alternative ? (
+            // Three actions don't fit one row: stacked, the main one first.
+            <div className="mt-5 flex flex-col gap-2">
+              <Button
+                variant={tone}
+                busy={busy}
+                disabled={confirmDisabled || alternative.busy === true}
+                onClick={onConfirm}
+              >
+                {confirmLabel}
+              </Button>
+              <Button
+                variant="secondary"
+                busy={alternative.busy === true}
+                disabled={busy}
+                onClick={alternative.onClick}
+              >
+                {alternative.label}
+              </Button>
+              <AlertDialog.Close
+                render={<Button variant="secondary" disabled={busy || alternative.busy === true} />}
+              >
+                {cancelLabel}
+              </AlertDialog.Close>
+            </div>
+          ) : (
+            <div className="mt-5 flex justify-end gap-2">
+              <AlertDialog.Close render={<Button variant="secondary" />}>
+                {cancelLabel}
+              </AlertDialog.Close>
+              <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={onConfirm}>
+                {confirmLabel}
+              </Button>
+            </div>
+          )}
         </AlertDialog.Popup>
       </AlertDialog.Portal>
     </AlertDialog.Root>

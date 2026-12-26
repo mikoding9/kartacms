@@ -76,6 +76,7 @@ Error codes and statuses:
 
 ### Changed
 
+- **A row rule on a layer that public maps show** (D-225). A row rule is for one team, and a public map goes on showing every row to everyone. The panel now names those maps before it saves the rule, and you choose: make them private with the same click, leave them public, or cancel. Before, it named them only after the rule was saved. Karta never makes a map private by itself. In the API: `publicMaps: "makePrivate"` on `PUT /api/layers/{id}/permissions/{teamId}`, with `madePrivate` in the answer; a request without it works as before. `GET /api/layers/{id}/maps` is promised now.
 - **A map opens about a second sooner on a slow phone.** Its page now asks for the viewer's files at once, not only after the first script has run. Measured with a slowed processor on slow 4G: something to see after 3.8 s instead of 4.7 s. All the numbers, and what is not fast enough yet, are in [`docs/speed.md`](docs/speed.md).
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.

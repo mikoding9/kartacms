@@ -12500,8 +12500,8 @@
           "Maps"
         ],
         "summary": "List the maps a layer is in",
-        "description": "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-stability-level": "internal",
+        "description": "The maps the layer is on: those it is removed from when it is deleted, and with `opensLayer` the public ones that show it whole to everyone, whatever its row rules (D-170, D-225). Maps the caller can't read are only counted.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12754,7 +12754,7 @@
           "Layers"
         ],
         "summary": "Let a team read a layer",
-        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nA row rule is for that team only. A public map that shows the layer goes on showing every row to everyone (D-170). `GET /layers/{id}/maps` names those maps beforehand (`opensLayer`), and `publicMaps: \"makePrivate\"` makes them private in the same step (D-225). Karta never does that by itself.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -12792,6 +12792,14 @@
                   },
                   "manage": {
                     "type": "boolean"
+                  },
+                  "publicMaps": {
+                    "description": "With a row rule: what to do with the public maps that show the layer whole to everyone (D-225), as `GET /layers/{id}/maps` names them with `opensLayer`. `makePrivate` makes them private together with the rule or not at all, and the answer lists them in `madePrivate`. `keep`, or nothing, leaves them public: everyone still sees every row there, and the answer lists them in `publicMaps`. With `rowFilter: null` it changes nothing.",
+                    "type": "string",
+                    "enum": [
+                      "keep",
+                      "makePrivate"
+                    ]
                   }
                 },
                 "required": [
@@ -12836,11 +12844,36 @@
                         ]
                       },
                       "description": "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule."
+                    },
+                    "madePrivate": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title"
+                        ]
+                      },
+                      "description": "The maps that `publicMaps: \"makePrivate\"` made private with the rule (D-225). Empty otherwise."
                     }
                   },
                   "required": [
                     "permission",
-                    "publicMaps"
+                    "publicMaps",
+                    "madePrivate"
                   ]
                 }
               }
