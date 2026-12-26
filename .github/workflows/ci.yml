@@ -319,6 +319,26 @@ jobs:
             ogc-conformance-results/
             karta-app.log
 
+  # M46: an old installation upgrades by the written steps alone. A database as 0.6.0
+  # left it, made by 0.6.0's own code (scripts/upgrade-test/make-fixture.sh), gets this
+  # commit's migrations, and karta-app from this commit is asked for all that was in it.
+  # Without storage, Hatchet and a worker: check.py lists what that leaves out.
+  upgrade:
+    name: Upgrade from 0.6.0 (its database, this commit's migrations and API)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.shared != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/upgrade-test/run.sh
+
   # D-147: the stack runs from the release's deploy bundle, unpacked away from
   # the repository, with karta-app and karta-worker built from this commit.
   prod-smoke:

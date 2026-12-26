@@ -140,14 +140,17 @@ describe("a name server that never answers", () => {
       { lookup: resolver(silent, { limitMs: 2000 }) },
     );
     const start = performance.now();
-    const waiting = Array.from({ length: 200 }, (_, i) =>
+    const waiting = Array.from({ length: 50 }, (_, i) =>
       Promise.allSettled([
         slow.check(`http://a${i}.slow.test/`, { byAdmin: false }),
         proxy.fetch(`http://b${i}.slow.test/`),
       ]),
     );
     // Until they are all under way.
-    await vi.waitFor(() => expect(silent.asked.length).toBeGreaterThan(400));
+    // Fewer than a UDP socket's buffer holds: Linux dropped all but 221 of 400.
+    await vi.waitFor(() => expect(silent.asked.length).toBeGreaterThanOrEqual(100), {
+      timeout: 10_000,
+    });
     expect(await took(() => promisify(dns.lookup)("localhost"))).toBeLessThan(500);
     expect(
       await took(() => promisify(pbkdf2)("a password", "salt", 1000, 32, "sha256")),

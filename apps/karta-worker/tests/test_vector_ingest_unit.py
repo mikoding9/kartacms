@@ -559,6 +559,8 @@ def test_skipped_result_only_for_csv() -> None:
     csv.skipped = 2
     assert vi.skipped_result([csv]) == {"skipped_features": 2}
     assert vi.skipped_result([plan(driver="CSV")]) == {"skipped_features": 0}
+    csv.read_as = "windows-1252"
+    assert vi.skipped_result([csv]) == {"skipped_features": 2, "read_as": "windows-1252"}
 
 
 @pytest.mark.parametrize(
@@ -618,3 +620,17 @@ def test_narrowed_type(found: list[str], target: str | None) -> None:
 )
 def test_generic_geometry(geometry_type: str, generic: bool) -> None:
     assert vi.generic_geometry(geometry_type) is generic
+
+
+def test_the_copy_of_an_upload_keeps_its_name_in_storage() -> None:
+    assert vi.local_name("uploads/1f/Jakarta sites.csv") == "Jakarta sites.csv"
+    assert vi.local_name("uploads/1f/-oo.csv") == "-oo.csv"
+    for key in ("", "uploads/1f/..", "..", "uploads/" + "a" * 300 + ".csv"):
+        assert vi.local_name(key) == "data.csv"
+
+
+def test_gdal_message_never_names_the_workers_directory() -> None:
+    stderr = "ERROR 4: /work/karta-ingest-x1/sites.csv: line too long"
+    assert vi.gdal_message(stderr, "Sites.csv", "/work/karta-ingest-x1") == (
+        "Sites.csv/sites.csv: line too long"
+    )

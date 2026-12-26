@@ -13,7 +13,7 @@ What Karta reads and writes.
 | GeoJSON | `.geojson`, `.json` | Always WGS84 |
 | FlatGeobuf | `.fgb` | |
 | Shapefile | `.zip` | Zip all its parts, with the `.prj` |
-| CSV | `.csv` | Needs [position columns](/docs/guides/upload-a-file/#csv-files), as UTF-8 |
+| CSV | `.csv` | Needs [position columns](/docs/guides/upload-a-file/#csv-files). UTF-8, or else read as Windows-1252 |
 | KML | `.kml`, `.kmz` | Each folder becomes a layer. Name and description only |
 
 ## Upload: raster

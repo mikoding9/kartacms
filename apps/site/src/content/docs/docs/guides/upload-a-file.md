@@ -37,7 +37,8 @@ A CSV file needs its position in one of these forms. Upper and lower case do not
 
 - The coordinates are read as longitude and latitude. If yours use another system, choose it in the upload form.
 - Rows without a position are left out, and the job says how many.
-- The file must be UTF-8 text. Save an Excel file as CSV first.
+- Save an Excel file as CSV first. UTF-8 is best (in Excel: "CSV UTF-8").
+- A file that is not UTF-8 is read as Windows-1252, the encoding Excel uses for western languages, and the job says so. If letters look wrong on the map, save the file as UTF-8 and upload it again.
 
 ## KML files
 

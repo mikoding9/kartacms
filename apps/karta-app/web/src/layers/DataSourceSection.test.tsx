@@ -399,6 +399,7 @@ describe("Replace data dialog", () => {
       features_before: 10,
       features_after: 8,
       skipped_features: 2,
+      read_as: "windows-1252",
     };
     const { calls } = setup({
       "GET /api/uploads/settings": {
@@ -422,6 +423,7 @@ describe("Replace data dialog", () => {
     });
     expect(within(dialog).getByText("10 → 8")).toBeInTheDocument();
     expect(within(dialog).getByText("Skipped 2 rows without coordinates")).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Read as Windows-1252, because/)).toBeInTheDocument();
   });
 
   it("refuses a file that does not fit in the person's storage (D-196)", async () => {

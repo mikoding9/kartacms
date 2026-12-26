@@ -145,7 +145,7 @@ describe("HistoryDrawer (D-217)", () => {
     await screen.findByRole("list", { name: "Versions, newest first" });
     const [now] = items() as [HTMLElement];
     expect(within(now).queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
-    const button = screen.getByRole("button", { name: "Delete “Oops”" });
+    const button = screen.getByRole("button", { name: "Delete this version: “Oops”" });
     expect(button).toHaveTextContent("Delete this version");
     await userEvent.click(button);
     let dialog = await screen.findByRole("alertdialog", { name: "Delete this version?" });
@@ -196,10 +196,38 @@ describe("HistoryDrawer (D-217)", () => {
     expect(earlier).toHaveTextContent(exactly(a));
     expect(exactly(a)).not.toBe(exactly(b));
     await userEvent.click(
-      within(earlier).getByRole("button", { name: `Delete the version of ${exactly(a)}` }),
+      within(earlier).getByRole("button", {
+        name: `Delete this version: the version of ${exactly(a)}`,
+      }),
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Delete this version?" });
     expect(dialog).toHaveTextContent(`This deletes the version of ${exactly(a)} for good.`);
+  });
+
+  it("names each button of a row with the words it shows, first", async () => {
+    setup({
+      [`GET ${PATH}`]: {
+        body: {
+          versions: [
+            version(8, { name: "Oops" }),
+            version(7),
+            version(6, { createdAt: "2026-12-06T10:00:05Z" }),
+            version(6, { id: "v6a", createdAt: "2026-12-06T10:00:41Z" }),
+          ],
+          next: null,
+        },
+      },
+    });
+    await screen.findByRole("list", { name: "Versions, newest first" });
+    for (const row of items()) {
+      const controls = [...within(row).getAllByRole("button"), within(row).getByRole("link")];
+      expect(controls).toHaveLength(4);
+      for (const control of controls) {
+        const shown = control.textContent ?? "";
+        expect(shown).not.toBe("");
+        expect(control.getAttribute("aria-label")?.startsWith(shown)).toBe(true);
+      }
+    }
   });
 
   it("keeps the dialog open with the reason when a delete is refused", async () => {

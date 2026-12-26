@@ -18,6 +18,7 @@ import {
   isJobActive,
   JobProgress,
   JobStatusBadge,
+  readAsText,
   skippedText,
   usePolledSWR,
 } from "../activity/shared.tsx";
@@ -584,6 +585,9 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
         )}
         {typeof result.skipped_features === "number" && result.skipped_features > 0 && (
           <SummaryRow label="Rows">{skippedText(result.skipped_features)}</SummaryRow>
+        )}
+        {readAsText(result.read_as) && (
+          <SummaryRow label="Text">{readAsText(result.read_as)}</SummaryRow>
         )}
         {result.settings_source && (
           <SummaryRow label="Processing">

@@ -409,7 +409,7 @@ function Row({
           <Button
             variant="ghost"
             className={SMALL}
-            aria-label={`Delete ${label}`}
+            aria-label={`Delete this version: ${label}`}
             onClick={onDelete}
           >
             Delete this version
