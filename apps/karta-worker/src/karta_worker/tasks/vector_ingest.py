@@ -67,6 +67,7 @@ from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -1392,6 +1393,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=VectorIngestJob,
         execution_timeout=timedelta(seconds=ingest_timeout_seconds()),
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def vector_ingest(payload: VectorIngestJob, ctx: Context) -> dict[str, Any]:

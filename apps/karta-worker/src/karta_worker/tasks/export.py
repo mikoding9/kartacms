@@ -51,6 +51,7 @@ from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.rules import RuleError, RuleLayer, compile_rules
 from karta_worker.storage import Storage
 from karta_worker.tasks.vector_tile_build import unreadable_message
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -770,6 +771,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         name=TASK_NAME,
         input_validator=ExportJob,
         execution_timeout=timedelta(seconds=settings.timeout_seconds),
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a new export is a new request (D-100)
         # At most KARTA_EXPORT_CONCURRENCY exports at once, over all users (D-100).
         concurrency=ConcurrencyStrategy(

@@ -41,6 +41,7 @@ from karta_job_types import TileCachePurgeJob
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.schedule import crons_from_env
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -259,6 +260,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         name=TASK_NAME,
         input_validator=TileCachePurgeJob,
         execution_timeout=EXECUTION_TIMEOUT,
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
         # One purge per layer at a time (D-076); the API always sends layer_id.
         concurrency=ConcurrencyStrategy(

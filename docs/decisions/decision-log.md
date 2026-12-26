@@ -2156,3 +2156,13 @@ Reason: numbers that don't match the points beside them would make both useless.
 - **Colours:** the map's own where its legend is about the same values, else six fixed ones, checked for colour-blind readers and for light and dark pages. A value keeps its colour when others go. Past the limit (10 bars, 6 parts, 5 lines) the rest is taken together.
 
 Reason: the viewer stays small, and six kinds of chart are less code than fitting a library to our looks, languages and accessibility.
+
+## Decisions on jobs that wait (2026-12-26)
+
+<a id="d-215"></a>
+**D-215. A job waits up to 24 hours for its turn. Refines [D-155](#d-155) and [D-210](#d-210).**
+- Every task of the worker that a job starts has the same limit (`waiting.py`), also those for attachments, which had 6 or 24 hours of their own. A test finds the tasks by itself, so a new one can't forget it.
+- `cleanup` and `tile_cache_sweep` keep Hatchet's 5 minutes: their next run comes by itself.
+- After 24 hours Hatchet drops the run, and the check for lost jobs marks the job as failed.
+
+Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task says otherwise. Found in the measurements for Milestone 44: with one slot, the third of three large rasters never ran, and stayed "queued". The same happens to every job sent while the worker is away for longer than that.

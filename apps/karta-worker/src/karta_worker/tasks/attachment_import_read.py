@@ -46,11 +46,11 @@ from karta_worker.untrusted_zip import (
     UntrustedZip,
     ZipRefused,
 )
+from karta_worker.waiting import WAIT_LIMIT
 
 TASK_NAME = "attachment_import_read"
 # 16 GB at 10 MB a second, from a slow store.
 EXECUTION_TIMEOUT = timedelta(hours=1)
-WAIT_LIMIT = timedelta(hours=6)
 MAX_AT_ONCE = 2
 
 MAX_UNPACKED = 16 * 1024**3

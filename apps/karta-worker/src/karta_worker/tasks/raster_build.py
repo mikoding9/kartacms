@@ -65,6 +65,7 @@ from karta_worker.tasks.vector_ingest import (
     readable_title,
 )
 from karta_worker.tasks.vector_tile_build import CLEANUP_MARGIN_SECONDS, build_timeout_seconds
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -865,6 +866,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         name=TASK_NAME,
         input_validator=RasterBuildJob,
         execution_timeout=timedelta(seconds=build_timeout_seconds(env)),
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
         # One build per upload at a time (contract).
         concurrency=ConcurrencyStrategy(

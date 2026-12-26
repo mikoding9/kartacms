@@ -43,7 +43,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 `statement_timeout` is set on each connection from configuration (D-050).
 
-It runs at most `KARTA_WORKER_SLOTS` tasks at once (`slots.py`, D-210); some tasks have a lower limit of their own over all workers, such as exports.
+It runs at most `KARTA_WORKER_SLOTS` tasks at once (`slots.py`, D-210); some tasks have a lower limit of their own over all workers, such as exports. A job waits up to 24 hours for its turn (`waiting.py`, D-215): every task that a job row starts sets `schedule_timeout=WAIT_LIMIT`, because Hatchet drops a run after 5 minutes otherwise. The scheduled tasks keep those 5 minutes.
 
 - `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
 - Loading data gets a longer limit, `KARTA_DB_LOAD_STATEMENT_TIMEOUT` (default `1h`). `ogr2ogr` gets it through `PGOPTIONS`, and its password through `PGPASSWORD`, never on the command line.

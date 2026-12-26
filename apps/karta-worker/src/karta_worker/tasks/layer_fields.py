@@ -62,6 +62,7 @@ from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -701,6 +702,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=LayerFieldsJob,
         execution_timeout=EXECUTION_TIMEOUT,
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def layer_fields(payload: LayerFieldsJob, ctx: Context) -> dict[str, Any]:

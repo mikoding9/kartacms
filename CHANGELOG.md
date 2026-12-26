@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **A job that waited more than five minutes to start never ran** (D-215). Hatchet dropped it, and Karta showed it as queued until its check for lost jobs marked it as failed. It happened while the worker was stopped or restarting for that long, and with a low `KARTA_WORKER_SLOTS`. Jobs now wait up to a day.
+
 ## [0.8.0] - 2026-12-26
 
 Numbers, charts and filters on a map's page: visitors see how many there are and of what, and narrow the map down for themselves.
