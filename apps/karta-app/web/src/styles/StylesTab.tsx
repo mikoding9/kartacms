@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LuCopy, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { Layer, Style } from "../api/types.ts";
 import { layerMessage } from "../layers/messages.ts";
 import { cx, useStoreLayer } from "../layers/shared.tsx";
@@ -86,9 +86,7 @@ export function StylesTab({
     );
   }
   if (error || !data) {
-    return (
-      <Alert title="The styles could not be loaded">{error?.message ?? "No data received."}</Alert>
-    );
+    return <Alert title="The styles could not be loaded">{error?.message ?? NO_DATA}</Alert>;
   }
 
   const styles = data.styles;

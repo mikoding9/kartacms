@@ -124,7 +124,7 @@ describe("the queue of files being sent", () => {
     await settled(queue);
     const [failed] = queue.items();
     expect(failed).toMatchObject({ status: "failed", canRetry: true, attachmentId: null });
-    expect(failed?.error).toMatch(/could not be reached/);
+    expect(failed?.error).toMatch(/^The file could not be sent/);
     expect(called("DELETE", "/attachments/a1")).toHaveLength(1);
     queue.retry(failed?.key ?? "");
     await vi.waitFor(() => expect(queue.items()).toEqual([]));

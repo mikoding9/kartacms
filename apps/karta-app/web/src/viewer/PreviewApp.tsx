@@ -97,7 +97,11 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
       (error: unknown) => {
         if (stopped) return;
         if (error instanceof KeyRejectedError) end("signed-out");
-        else setPhase({ kind: "failed", message: "The preview could not be opened." });
+        else
+          setPhase({
+            kind: "failed",
+            message: "The preview could not be opened. Reload the page.",
+          });
       },
     );
     return () => {
