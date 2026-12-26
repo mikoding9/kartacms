@@ -2166,3 +2166,23 @@ Reason: the viewer stays small, and six kinds of chart are less code than fittin
 - After 24 hours Hatchet drops the run, and the check for lost jobs marks the job as failed.
 
 Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task says otherwise. Found in the measurements for Milestone 44: with one slot, the third of three large rasters never ran, and stayed "queued". The same happens to every job sent while the worker is away for longer than that.
+
+## Decisions on earlier versions of maps (2026-12-26)
+
+<a id="d-217"></a>
+**D-217. Each save of a map keeps a version, and an earlier one can be restored. A restore opens nothing. Extends [D-069](#d-069) and [D-207](#d-207).**
+- **What a version holds:** what the editor saves, but for the slug: title, description, keywords, basemap, view, groups, design and the layers with their settings. It is one JSON document in `map_versions`, compared with the last one, so a save that changes nothing adds none.
+- **What it doesn't hold, and a restore never touches:** visibility, listing, owner, team shares, map keys and the slug, which is the address of links and embeds.
+- **Changes outside the editor** (a renamed field, a deleted layer or style) are kept with the next save, as a version by nobody. So are maps from before the upgrade.
+- **Who:** whoever may edit the map, asked at each request, with a session. API keys are refused, as for drafts. The preview of a draft shows a version too, with the reader's own rights to its layers.
+- **A restore is a save**, with the same locks and revision check, and becomes a version itself. Its layers are chosen again:
+  - On a public map, or one with a map key: a layer that is public, that is open there already, or that both the owner and whoever restores may make public now ([D-170](#d-170)).
+  - On any other map: a layer that is on it now, or that both may read.
+  - The rest is left out. The answer says how many, not which or why ([D-113](#d-113)). Admin's shares grant nothing new ([D-168](#d-168)).
+- **An admin's restore asks for the owner too,** while an admin's save of a public map opens every layer on it. In a save the admin sees the layers; in a restore they come from the past.
+- **Repairs:** a style or basemap that is gone becomes the default one. A filter that no longer fits stays, and the map shows nothing of that layer: without it, people would see more rows than the author chose. A design that can't be read refuses the restore.
+- **The thumbnail is taken away,** since it shows the layers from before.
+- **Kept:** the newest 50 of each map and all of the last 30 days, at most 500 without a name, and every one with a name. Pictures stay as long as a version names them; they count in their sender's storage, not in the map's 60 places.
+- **A migration that changes the form of a design or of a map's layers must convert `map_versions.doc` too.**
+
+Reason: undo ends with the tab, and a map that several people edit needs a way back. Restoring sharing with the content would open data by a click that nobody reads as sharing.
