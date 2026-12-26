@@ -340,6 +340,7 @@ describe("JobDetailPage", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel job" })).not.toBeInTheDocument();
     expect(within(result).queryByText(/without coordinates/)).not.toBeInTheDocument();
+    expect(within(result).queryByText(/Windows-1252/)).not.toBeInTheDocument();
   });
 
   it("names a job's layers by the titles in its answer, whatever the job and its file say", async () => {
@@ -397,7 +398,7 @@ describe("JobDetailPage", () => {
             status: "succeeded",
             progress: 1,
             layerIds: ["la"],
-            result: { tables: ["places_ab12"], skipped_features: 3 },
+            result: { tables: ["places_ab12"], skipped_features: 3, read_as: "windows-1252" },
             finishedAt: "2026-12-21T10:02:00Z",
           }),
           layers: [],
@@ -414,6 +415,12 @@ describe("JobDetailPage", () => {
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     const result = await screen.findByRole("region", { name: "Result" });
     expect(within(result).getByText("Skipped 3 rows without coordinates")).toBeInTheDocument();
+    // And that its encoding was a guess.
+    expect(
+      within(result).getByText(
+        "Read as Windows-1252, because the file is not UTF-8. If letters look wrong, save it as UTF-8 and upload again.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows the full error and retries a failed job", async () => {
