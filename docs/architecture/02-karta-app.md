@@ -204,7 +204,7 @@ An upload belongs to a team, and is for that team's publishers; one without a te
 Jobs (`src/jobs/`):
 
 - Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `attachment_process` and others. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
-- A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with `Could not enqueue the job: <reason>`.
+- A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with a message that says what to do; the reason goes to the log only.
 - `GET /api/jobs` (paged, sorted and searched as in [List queries](#list-queries-d-143)) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, `attachment_import_read`) are left out unless `maintenance=true`, or `type` names them (D-076). `routine=false` leaves out the successful jobs that aren't news: those nobody started, such as a schedule's (D-176), `attachment_process`, as the form shows each file's state (D-186), and `attachment_import_read` of others: one's own is listed there without `maintenance`, since its preview waits for an answer (D-190). The live events' `routine` says the same for the person listening. A publisher sees the jobs they started and those of layers they manage (`src/jobs/access.ts`, D-169); any other answers `job_not_found` (404). Which teams lost a permission to a replace is left out of the result for them.
 - `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`. A sweep run (a `tile_cache_purge` without `layer_id`) answers `not_retryable` (409): the next sweep runs on schedule. A publisher retries only what they could start now: they manage the layer, or are still in the team that gets the new layers.
 - `POST /api/jobs/:id/cancel`: only a queued or running job (`job_not_cancellable`, 409, otherwise). It marks the job cancelled, then asks Hatchet to cancel the run; a failure there is only logged. The worker stands down through its guarded updates. A publisher cancels their own jobs and those of layers they manage.
@@ -464,8 +464,11 @@ Every error on `/api` and `/pub` is JSON, `{error, message, …details}`. `error
 | The resource is in the wrong state | 409 | `<entity>_not_<state>` |
 | A JSON body or a file is too large | 413 | `body_too_large`, `file_too_large` |
 | The body or query names something that doesn't exist | 422 | `<entity>_not_found` |
+| Nobody expected it; the log has the error | 500 | `internal_error` |
 | A database or upstream limit was hit | 503 | `<thing>_timed_out`, `unavailable` |
 
+- A message says what happened and what to do next, for someone who can't read the log or change the environment. What only the operator needs (another server's error, a table's name) goes to the log. A `404` or `422` for something that isn't there has the id that was sent in `id`, and is the same for what the caller may not see.
+- A body can be at most 4 MB, or 64 MB for a feature (`src/net/body-limit.ts`). Files, maps and styles have limits of their own.
 - A layer appears in one shape everywhere: the `Layer` of `GET /api/layers/:id`, for the caller. Where only a reference is needed, it's a `LayerRef` (`id`, `slug`, `title`).
 - A map's owner is `owner: {id, name} | null`.
 - `/ogc` follows the OGC standards instead.

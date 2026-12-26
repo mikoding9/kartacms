@@ -6,6 +6,12 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. The codes and statuses are the same. An answer that something doesn't exist has the id that was sent in a field `id`.
+- An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
+- A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
+
 ### Fixed
 
 - **A chart has the map's colour for every value,** also for one that the style only colours as "all others", and for each value of a class that has several. They were grey in the chart.
