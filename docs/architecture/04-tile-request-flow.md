@@ -89,9 +89,10 @@ Live is the only mode with row-level rules (D-043).
 
 ## Mode 2: live with a tile cache
 
-1. The tile engine looks the tile up by layer, z/y/x and the layer's current revision. The revision is read from `karta.layers` in the same statement, so there is no stale-revision window.
+1. The tile engine looks the tile up by layer, z/y/x and the layer's current revision. The revision is read from `karta.layers` in the same statement, so an old tile is never found under a new revision.
 2. **Hit**, and younger than the layer's maximum age: the cached tile goes straight back. A request whose `If-None-Match` matches the stored ETag gets a 304 without the bytes.
 3. **Miss**, or older than the maximum age (**stale**): PostGIS runs `ST_AsMVT`, the tile is stored in the cache under the revision read in the same statement, then returned. Empty tiles are stored too.
+   - What to draw (table, columns, slug) comes from the catalog cache, which can lag behind the database for a moment. So the same statement compares it with `karta.layers`, and a tile drawn from replaced data or with other attributes is returned but not stored (D-223).
 
 The ETag is a hash of the tile bytes, stored with the tile. Responses keep `no-cache`, so clients revalidate every time, and carry `X-Karta-Cache: hit`, `miss` or `stale` (D-074). When two requests miss the same tile at once, both render it and the last write wins.
 

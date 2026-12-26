@@ -71,6 +71,10 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+- **A cached layer never shows replaced data again** (D-223). A tile that someone asked for in the moment its data was replaced, or a field was changed, could stay in the tile cache until its maximum age. "Refresh" on a cached layer removes one that is there already.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.

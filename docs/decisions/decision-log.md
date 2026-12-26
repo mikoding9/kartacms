@@ -2251,3 +2251,11 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 - **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
+
+## Decisions of the security review (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What our own security review changed.**
+
+**Public delivery and caches.**
+- **A tile is kept only if the layer is still what was drawn.** Refines [D-074](#d-074). What to draw comes from the catalog in memory, the revision from the database. The statement that stores a tile now compares the two, and a tile of data that was just replaced, or drawn with other attributes, is answered once and not stored. It costs no round trip ([D-044](#d-044)). Comparing the revision instead would have meant to keep it in the catalog, and to store nothing after each saved edit until the catalog has caught up.

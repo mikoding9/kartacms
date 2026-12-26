@@ -11,7 +11,9 @@
  *
  * A miss (no tile) or a stale tile (older than the maximum age) is rendered
  * and stored in one more statement (`renderAndStoreSql`), which reads the
- * revision from `karta.layers` again and writes the tile under it. Two
+ * revision from `karta.layers` again and writes the tile under it, unless the
+ * layer is no longer what the catalog said when the tile was drawn: its data was
+ * replaced or its attributes changed. Such a tile is served once, never kept. Two
  * concurrent misses both render; the last write wins (D-074). Empty tiles are
  * stored as zero bytes. The ETag is computed in SQL exactly as `tileEtag`
  * computes it in JavaScript, so a tile keeps its ETag across the cache.
@@ -73,9 +75,23 @@ export function lookupSql(
 }
 
 /**
+ * Whether the row `l` is still the layer that `liveTileSql` draws: every column
+ * the drawing depends on, so one more there is one more here. The catalog may lag
+ * behind the database (D-044), and a tile of the old data must not be kept under
+ * the new revision (rule 4, D-223). A refresh changes none of them: the rows are
+ * read in the same statement as the revision.
+ */
+function stillDrawnSql(layer: CachedLayer): SQL {
+  return sql`(l.slug, l.source_schema, l.source_table, l.geometry_column, l.srid, l.primary_key, l.attributes)
+    is not distinct from (${layer.slug}::text, ${layer.sourceSchema}::text, ${layer.sourceTable}::text,
+      ${layer.geometryColumn}::text, ${layer.srid}::integer, ${layer.primaryKey}::text,
+      ${JSON.stringify(layer.attributes)}::jsonb)`;
+}
+
+/**
  * Renders a tile and stores it under the layer's revision as read in the
- * same statement, only while the layer is still cached. Always returns the
- * rendered tile and its ETag, stored or not.
+ * same statement, only while the layer is still cached and still what was drawn.
+ * Always returns the rendered tile and its ETag, stored or not.
  */
 export function renderAndStoreSql(
   layer: CachedLayer,
@@ -91,7 +107,7 @@ export function renderAndStoreSql(
       select l.id, l.revision, ${z}::smallint, ${x}::integer, ${y}::integer, r.tile,
         ${sqlTileEtag(sql`r.tile`)}
       from rendered r, karta.layers l
-      where l.id = ${layer.id}::uuid and l.mode = 'cached'
+      where l.id = ${layer.id}::uuid and l.mode = 'cached' and ${stillDrawnSql(layer)}
       on conflict (layer_id, revision, z, x, y) do update
         set tile = excluded.tile, etag = excluded.etag, created_at = now()
       returning etag
