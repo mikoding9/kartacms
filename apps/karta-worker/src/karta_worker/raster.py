@@ -251,16 +251,18 @@ def inspect(info: Mapping[str, Any], *, driver: str, limits: RasterLimits) -> di
     metadata = info.get("metadata") or {}
     if metadata.get("SUBDATASETS"):
         raise RasterError(
-            f"The file holds several datasets (subdatasets); {APP_NAME} cannot process it."
+            "The file holds several rasters. Save the one you need as GeoTIFF and upload that."
         )
     width, height = (int(v) for v in info.get("size") or (0, 0))
     bands = info.get("bands") or []
     if width <= 0 or height <= 0 or not bands:
-        raise RasterError("The file has no raster bands.")
+        raise RasterError(
+            "The file has no picture or values in it. Check that you chose the right file."
+        )
     if width * height > limits.max_pixels:
         raise RasterError(
-            f"The raster has {width * height:,} pixels; {APP_NAME} accepts at most "
-            f"{limits.max_pixels:,}."
+            f"The raster has {width * height:,} pixels, and {APP_NAME} accepts at most "
+            f"{limits.max_pixels:,}. Cut it into parts, or lower its resolution."
         )
     transform = info.get("geoTransform")
     crs = info.get("coordinateSystem") or {}
@@ -271,10 +273,16 @@ def inspect(info: Mapping[str, Any], *, driver: str, limits: RasterLimits) -> di
         )
     extent = info.get("wgs84Extent")
     if not extent:
-        raise RasterError("The raster's coordinate system cannot be converted to Web Mercator.")
+        raise RasterError(
+            "The raster's coordinate system can't be used on a web map. Check that it is the "
+            "right one, or save the raster in EPSG:4326 or EPSG:3857, and upload it again."
+        )
     w, s, e, n = _bbox(extent)
     if s >= MERCATOR_MAX_LAT or n <= -MERCATOR_MAX_LAT or not (w < e and s < n):
-        raise RasterError("The raster lies outside the area Web Mercator can show.")
+        raise RasterError(
+            "The raster lies where a web map can't show it, too close to a pole. If that is "
+            "wrong, check its coordinate system and position, then upload it again."
+        )
     return {
         "driver": reported,
         "width": width,

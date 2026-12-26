@@ -76,10 +76,10 @@ def test_nan_nodata_is_a_string() -> None:
     [
         ({"geoTransform": None}, "no georeferencing"),
         ({"coordinateSystem": {}}, "no georeferencing"),
-        ({"wgs84Extent": None}, "cannot be converted to Web Mercator"),
-        ({"metadata": {"SUBDATASETS": {"SUBDATASET_1_NAME": "x"}}}, "subdatasets"),
+        ({"wgs84Extent": None}, "can't be used on a web map"),
+        ({"metadata": {"SUBDATASETS": {"SUBDATASET_1_NAME": "x"}}}, "holds several rasters"),
         ({"driverShortName": "VRT"}, "not a GeoTIFF"),
-        ({"bands": []}, "no raster bands"),
+        ({"bands": []}, "no picture or values"),
     ],
 )
 def test_inspection_refusals(change: dict[str, Any], message: str) -> None:

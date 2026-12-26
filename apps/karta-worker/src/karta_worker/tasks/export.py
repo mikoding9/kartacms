@@ -45,9 +45,9 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import ExportJob
-from karta_worker import gdal, layer_sql
+from karta_worker import gdal, layer_sql, messages
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.rules import RuleError, RuleLayer, compile_rules
 from karta_worker.storage import Storage
 from karta_worker.tasks.vector_tile_build import unreadable_message
@@ -104,6 +104,13 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 }
 
 _CRS = re.compile(r"^EPSG:(\d{1,9})$")
+
+
+NOT_MADE = messages.internal_error("The export could not be made.", messages.NEW_EXPORT)
+TOO_SLOW = (
+    "The export took too long and was stopped. Export a smaller area or add a filter, or "
+    f"{messages.more_time(TIMEOUT_ENV)}."
+)
 
 
 class ExportError(Exception):
@@ -425,7 +432,7 @@ class _Export:
     def remaining(self) -> float:
         left = self.deadline - time.monotonic()
         if left <= 0:
-            raise ExportError("The export took too long and was stopped.")
+            raise ExportError(TOO_SLOW)
         return left
 
     def run(self) -> dict[str, Any]:
@@ -444,7 +451,7 @@ class _Export:
         except Exception as e:
             log.exception("export %s failed", self.job_id)
             self._discard()
-            self.job.fail("The export failed because of an internal error; see the worker log.")
+            self.job.fail(NOT_MADE)
             raise ExportError("internal error") from e
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -584,11 +591,11 @@ class _Export:
         except psycopg.errors.InsufficientPrivilege as e:
             raise ExportError(unreadable_message(schema, table)) from e
         except psycopg.errors.UndefinedTable as e:
-            raise ExportError(f"The table {schema}.{table} no longer exists.") from e
+            log.warning("job %s: the table %s.%s is gone", self.job_id, schema, table)
+            raise ExportError(messages.TABLE_GONE) from e
         except psycopg.errors.UndefinedColumn as e:
-            raise ExportError(
-                f"The table {schema}.{table} no longer has every registered column."
-            ) from e
+            log.warning("job %s: %s.%s has lost a column", self.job_id, schema, table)
+            raise ExportError(messages.COLUMN_GONE) from e
 
     def _check_srid(self, srid: int) -> None:
         with self.db.connect() as conn:
@@ -618,7 +625,9 @@ class _Export:
                 row = conn.execute(statement).fetchone()
                 return int(row["n"]), int(row["empty"])
         except psycopg.errors.QueryCanceled as e:
-            raise ExportError("Counting the features took too long.") from e
+            raise ExportError(
+                "Counting the features took too long. Export a smaller area, or add a filter."
+            ) from e
 
     def _shapefile_parts(
         self, layer: Mapping[str, Any], slug: str, conditions: Sequence[sql.Composable]
@@ -635,7 +644,10 @@ class _Export:
             with self.db.connect(load=True) as conn:
                 rows = conn.execute(statement).fetchall()
         except psycopg.errors.QueryCanceled as e:
-            raise ExportError("Reading the layer's geometry types took too long.") from e
+            raise ExportError(
+                "Looking through the layer took too long. Choose GeoPackage instead of Shapefile, "
+                "or export a smaller area."
+            ) from e
         found = {r["family"]: bool(r["multi"]) for r in rows}
         if "other" in found:
             raise ExportError(
@@ -709,9 +721,12 @@ class _Export:
                 ) from e
             if "srs" in stderr and ("failed" in stderr or "unknown" in stderr):
                 raise ExportError(f"The coordinate system EPSG:{srid} is not known to GDAL.") from e
-            raise ExportError("Writing the export file failed; see the worker log.") from e
+            log.warning(
+                "job %s: ogr2ogr: %s", self.job_id, safe_error(e.result.stderr[-2000:], 2000)
+            )
+            raise ExportError(NOT_MADE) from e
         except gdal.ToolTimeout as e:
-            raise ExportError("The export took too long and was stopped.") from e
+            raise ExportError(TOO_SLOW) from e
         except gdal.ToolCancelled as e:
             raise Stopped from e
 
@@ -749,7 +764,7 @@ class _Export:
             return {"status": "cancelled"}
         # Hatchet stopped the run (its timeout, or a cancel there) while the row
         # is still running: record it, so the job does not stay "running".
-        self.job.fail("The task runner stopped the job (timed out or cancelled).")
+        self.job.fail(messages.stopped(messages.NEW_EXPORT))
         return {"status": "stopped"}
 
 

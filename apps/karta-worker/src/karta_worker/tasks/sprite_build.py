@@ -38,7 +38,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import SpriteBuildJob
-from karta_worker import gdal
+from karta_worker import gdal, messages
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.storage import Storage
@@ -62,6 +62,13 @@ OUTPUTS = {
 
 class SpriteError(Exception):
     """A failure with a message for people."""
+
+
+class SpriteFault(Exception):
+    """A fault of the tool, for the log; people read ``NOT_PREPARED``."""
+
+
+NOT_PREPARED = messages.internal_error("The icons could not be prepared.")
 
 
 def spreet_args(input_dir: Path, output_base: Path, *, retina: bool, sdf: bool) -> list[str]:
@@ -116,15 +123,19 @@ def check_index(path: Path, names: set[str], ratio: int) -> None:
     try:
         index = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        raise SpriteError("spreet wrote an unreadable index.") from e
+        raise SpriteFault("spreet wrote an unreadable index.") from e
     if not isinstance(index, dict):
-        raise SpriteError("spreet wrote an unreadable index.")
+        raise SpriteFault("spreet wrote an unreadable index.")
     missing = sorted(names - set(index))
     if missing:
         shown = ", ".join(missing[:5])
-        raise SpriteError(f"These icons could not be drawn: {shown}.")
+        more = f" and {len(missing) - 5} more" if len(missing) > 5 else ""
+        raise SpriteError(
+            f"These icons could not be drawn: {shown}{more}. Delete them, or save them again as "
+            "plain SVG and upload them."
+        )
     if set(index) - names or any(v.get("pixelRatio") != ratio for v in index.values()):
-        raise SpriteError("spreet wrote an unexpected index.")
+        raise SpriteFault("spreet wrote an unexpected index.")
 
 
 class SpriteBuild:
@@ -164,11 +175,13 @@ class SpriteBuild:
             self._failed(str(e))
             raise
         except gdal.ToolTimeout as e:
-            self._failed("Building the sprite took too long.")
+            self._failed(
+                "Preparing the icons took too long. Retry the job, or remove very detailed icons."
+            )
             raise SpriteError("timeout") from e
         except Exception as e:
             log.exception("sprite_build %s failed", self.job_id)
-            self._failed("Building the sprite failed; see the worker log.")
+            self._failed(NOT_PREPARED)
             raise SpriteError("internal error") from e
 
     def _run(self, tmp: Path) -> dict[str, Any]:
@@ -207,7 +220,7 @@ class SpriteBuild:
         for filename, content_type in OUTPUTS.items():
             path = out / filename
             if not path.is_file():
-                raise SpriteError(f"spreet did not write {filename}.")
+                raise SpriteFault(f"spreet did not write {filename}.")
             key = f"{prefix}/{filename}"
             self.uploaded.append(key)
             self.storage.put(key, path.read_bytes(), content_type)
@@ -244,8 +257,11 @@ class SpriteBuild:
                 should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
-            detail = " ".join(e.result.stderr.split())[-300:]
-            raise SpriteError(f"spreet could not build the sprite: {detail}") from e
+            log.warning("job %s: spreet: %s", self.job_id, e.result.stderr[-2000:])
+            raise SpriteError(
+                "The icons could not be drawn. One of them may be damaged: delete the ones you "
+                "added last, or save them again as plain SVG and upload them."
+            ) from e
 
     def _delete_uploaded(self) -> None:
         for key in self.uploaded:
@@ -264,7 +280,7 @@ class SpriteBuild:
         if self.job.cancelled or not self.job.is_running():
             log.info("job %s was cancelled", self.job_id)
             return {"status": "cancelled"}
-        self.job.fail("The task runner stopped the job (timed out or cancelled).")
+        self.job.fail(messages.stopped())
         return {"status": "stopped"}
 
 
