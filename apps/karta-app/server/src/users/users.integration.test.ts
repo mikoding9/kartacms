@@ -53,6 +53,8 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
   let readers: TestTeam;
   let parks: Layer;
   let roads: Layer;
+  /** How often a password was hashed for a link: it is slow on purpose. */
+  let hashes = 0;
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -66,7 +68,10 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
     auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP });
     users = createUserService(db, {
       publicAppUrl: APP,
-      hashPassword: async (password) => (await auth.$context).password.hash(password),
+      hashPassword: async (password) => {
+        hashes += 1;
+        return (await auth.$context).password.hash(password);
+      },
     });
     const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
     const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
@@ -268,6 +273,29 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       const refused = await asAdmin("POST", `/users/${user.id}/link`);
       expect(refused.status).toBe(409);
       expect((await json(refused)).error).toBe("user_disabled");
+    });
+
+    it("looks at the link before the password, and hashes only for one that works", async () => {
+      const { link } = await json(
+        await asAdmin("POST", "/users", { name: "Una", email: "una@example.test", role: "viewer" }),
+      );
+      const path = `/invitations/${tokenOf(link)}`;
+      const good = { password: "una's long password" };
+      hashes = 0;
+      // Whatever is sent with a link that doesn't work, the answer is the same.
+      for (const body of [good, { password: "short" }, {}, undefined]) {
+        const res = await call(undefined, "POST", "/invitations/unknown", body);
+        expect(res.status).toBe(404);
+        expect((await json(res)).error).toBe("invalid_link");
+      }
+      expect(await failure(users.acceptInvitation("unknown", good.password))).toBe(
+        "404 invalid_link",
+      );
+      expect((await call(undefined, "POST", path, { password: "short" })).status).toBe(400);
+      expect(hashes).toBe(0);
+      // Of two uses at the same moment, one sets the password.
+      const both = await Promise.all([1, 2].map(() => call(undefined, "POST", path, good)));
+      expect(both.map((res) => res.status).sort()).toEqual([204, 404]);
     });
 
     it("makes a reset link for a user with a password; it signs them out everywhere", async () => {
