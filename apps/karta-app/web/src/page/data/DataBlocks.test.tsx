@@ -22,14 +22,19 @@ const LINE: BlockData = {
   ],
 };
 
-function show(block: object, answer: BlockData | RowsError, choices: Choices = {}) {
+function show(
+  block: object,
+  answer: BlockData | RowsError,
+  choices: Choices = {},
+  map: object | null = null,
+) {
   const ask = vi.fn<AskRows>(async () => {
     if (answer instanceof Error) throw answer;
     return answer;
   });
   const onChoose = vi.fn();
   const page = {
-    map: null,
+    map,
     layers: [{ layerId: "l", fields: [{ name: "kind", kind: "text", label: "Kind" }] }],
     legends: new Map(),
     rows: { ask, choices, onChoose },
@@ -44,6 +49,22 @@ function show(block: object, answer: BlockData | RowsError, choices: Choices = {
 }
 
 describe("charts and filters on a map's page", () => {
+  it("asks for what is in view while the map still loads tiles", async () => {
+    const at = { getWest: () => 13, getSouth: () => 52, getEast: () => 14, getNorth: () => 53 };
+    const map = {
+      on: vi.fn(),
+      off: vi.fn(),
+      getBounds: () => at,
+      getStyle: vi.fn((): object | undefined => ({ version: 8 })),
+      // MapLibre says so until every tile is there, long after `style.load`.
+      isStyleLoaded: () => false,
+    };
+    const block = { type: "chart", form: "line", field: "day", rows: "view" };
+    const { ask } = show(block, LINE, {}, map);
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(ask.mock.calls[0]?.[1].bbox).toBe("13,52,14,53");
+  });
+
   it("reads a line with the arrow keys, and as a table with the months between", async () => {
     show({ type: "chart", form: "line", field: "day", by: "kind" }, LINE);
     const plot = await screen.findByRole("img", { name: /By month/ });
