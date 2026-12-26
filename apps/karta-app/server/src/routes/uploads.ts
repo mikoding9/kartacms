@@ -34,6 +34,14 @@ const CreateBody = z.strictObject({
     description:
       "The team that gets the new layers (D-169): in full read, export and manage, and write for vector data. Required unless the caller is an admin, and then one of the caller's own; an admin may name any team, or none for layers only admins reach. To replace a layer's data, a team that manages the layer.",
   }),
+  replaceLayerId: Uuid.optional().meta({
+    description:
+      "The layer whose data this file is to replace (D-116). Only a check, so that a large file isn't sent for nothing: the request is refused for what `POST /api/uploads/{id}/complete` would refuse now, and nothing of it is kept. Send it there again; it is checked again.",
+  }),
+  dropAttachments: z.boolean().optional().meta({
+    description:
+      "With `replaceLayerId`, vector only: don't refuse because the photos and PDFs on the layer's features would be lost (D-186). Only `dropAttachments` at `/complete` removes them.",
+  }),
 });
 
 const PartsBody = z.strictObject({
@@ -104,7 +112,20 @@ export function uploadRoutes(uploads: UploadService, people: NamePeople = nameOw
   routes.post("/uploads", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const created = await uploads.create(body.data, c.var.user);
+    const { replaceLayerId, dropAttachments, ...file } = body.data;
+    if (!replaceLayerId && dropAttachments) {
+      return c.json(
+        errorJson("invalid_body", "`dropAttachments` goes with `replaceLayerId` only."),
+        400,
+      );
+    }
+    const created = await uploads.create(
+      {
+        ...file,
+        replace: replaceLayerId ? { layerId: replaceLayerId, dropAttachments } : undefined,
+      },
+      c.var.user,
+    );
     await people(c.var.user, [created.upload.uploadedBy]);
     return c.json(created, 201);
   });
@@ -248,6 +269,58 @@ export const STILL_OVER =
   "The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room.";
 const UPLOAD_ID = { id: "The upload's id." };
 
+/** What a replace is refused for (D-116): when the upload starts, and again when it is complete. */
+const replaceManageRequired: ErrorDoc = {
+  status: 403,
+  code: "manage_required",
+  when: "A non-admin replaces the data of a layer none of their teams manages, but they can read.",
+};
+const replaceKindMismatch: ErrorDoc = {
+  status: 400,
+  code: "kind_mismatch",
+  when: "The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
+};
+const replaceLayerNotReplaceable: ErrorDoc = {
+  status: 409,
+  code: "layer_not_replaceable",
+  when: "The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.",
+};
+const replaceReplaceActive: ErrorDoc = {
+  status: 409,
+  code: "replace_active",
+  when: "A replace or build of the `replaceLayerId` layer is queued or running.",
+};
+const replaceLayerBusy: ErrorDoc = {
+  status: 409,
+  code: "layer_busy",
+  when: "A change of the `replaceLayerId` layer's fields is queued or running (D-178).",
+};
+const replaceAttachmentsLost: ErrorDoc = {
+  status: 409,
+  code: "attachments_lost",
+  when: "The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.",
+};
+const replaceImportActive: ErrorDoc = {
+  status: 409,
+  code: "import_active",
+  when: "Photos from a zip are being added to the `replaceLayerId` layer (D-190).",
+};
+const replaceLayerNotFound: ErrorDoc = {
+  status: 422,
+  code: "layer_not_found",
+  when: "No layer with the `replaceLayerId` id, or one the caller can't read.",
+};
+const replaceRefusals = [
+  replaceManageRequired,
+  replaceKindMismatch,
+  replaceLayerNotReplaceable,
+  replaceReplaceActive,
+  replaceLayerBusy,
+  replaceAttachmentsLost,
+  replaceImportActive,
+  replaceLayerNotFound,
+];
+
 export const uploadDocs: RouteDoc[] = [
   {
     method: "get",
@@ -308,6 +381,8 @@ export const uploadDocs: RouteDoc[] = [
     description: [
       "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.",
       "",
+      "With `replaceLayerId`, the request is refused for what would stop the replace at `/complete`, before the file is sent. A .zip's kind is known only there. What changes in between is caught there.",
+      "",
       `- \`single\`: PUT the whole file to \`url\` with the given headers.`,
       `- \`multipart\`: get part URLs from \`POST /api/uploads/{id}/parts\`, PUT each part, and keep each answer's ETag.`,
       "",
@@ -322,6 +397,12 @@ export const uploadDocs: RouteDoc[] = [
         size: 48_213_504,
         contentType: "application/geopackage+sqlite3",
       },
+      "A file to replace a layer's data, checked before it is sent": {
+        filename: "parcels-2027.gpkg",
+        size: 2_147_483_648,
+        contentType: "application/geopackage+sqlite3",
+        replaceLayerId: "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10",
+      },
     },
     responses: {
       201: {
@@ -334,6 +415,12 @@ export const uploadDocs: RouteDoc[] = [
       { status: 422, code: "team_required", when: "A non-admin names no team." },
       { status: 422, code: "team_not_found", when: "An admin names a team that doesn't exist." },
       { status: 400, code: "empty_file", when: "`size` is 0." },
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "`dropAttachments: true` is given without `replaceLayerId`, or for a raster.",
+      },
+      ...replaceRefusals,
       storageLimitDoc("`size` is more than you may still store."),
       tooManyLoads,
       { status: 413, code: "file_too_large", when: "`size` is above the limit." },
@@ -444,46 +531,18 @@ export const uploadDocs: RouteDoc[] = [
         when: "`sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.",
       },
       ...notYours,
-      {
-        status: 403,
-        code: "manage_required",
-        when: "A non-admin replaces the data of a layer none of their teams manages, but they can read.",
-      },
+      replaceManageRequired,
       storageLimitDoc(STILL_OVER),
       tooManyLoads,
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
-      {
-        status: 400,
-        code: "kind_mismatch",
-        when: "The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
-      },
+      replaceKindMismatch,
       uploadNotFound,
       notPending,
-      {
-        status: 409,
-        code: "layer_not_replaceable",
-        when: "The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.",
-      },
-      {
-        status: 409,
-        code: "replace_active",
-        when: "A replace or build of the `replaceLayerId` layer is queued or running.",
-      },
-      {
-        status: 409,
-        code: "layer_busy",
-        when: "A change of the `replaceLayerId` layer's fields is queued or running (D-178).",
-      },
-      {
-        status: 409,
-        code: "attachments_lost",
-        when: "The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.",
-      },
-      {
-        status: 409,
-        code: "import_active",
-        when: "Photos from a zip are being added to the `replaceLayerId` layer (D-190).",
-      },
+      replaceLayerNotReplaceable,
+      replaceReplaceActive,
+      replaceLayerBusy,
+      replaceAttachmentsLost,
+      replaceImportActive,
       {
         status: 409,
         code: "upload_for_photos",
@@ -494,11 +553,7 @@ export const uploadDocs: RouteDoc[] = [
         code: "upload_incomplete",
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
       },
-      {
-        status: 422,
-        code: "layer_not_found",
-        when: "No layer with the `replaceLayerId` id, or one the caller can't read.",
-      },
+      replaceLayerNotFound,
       {
         status: 422,
         code: "srid_not_found",

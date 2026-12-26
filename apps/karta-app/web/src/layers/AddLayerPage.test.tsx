@@ -177,6 +177,39 @@ describe("AddLayerPage", () => {
     );
   });
 
+  it("says beside the key column that its values repeat, and that a key wasn't checked", async () => {
+    let answer: { status: number; body: unknown } = {
+      status: 422,
+      body: { error: "key_not_unique", message: "The column id does not tell the rows apart." },
+    };
+    stubFetch({
+      "GET /api/sources/postgis": {
+        body: { tables: [source({ table: "city_view", kind: "view", primaryKey: [] })] },
+      },
+      "GET /api/layers": { body: { layers: [] } },
+      "POST /api/layers": () => answer,
+    });
+    const { location } = renderAt("/layers/new", <AddLayerPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Register public.city_view" }));
+    const dialog = await screen.findByRole("dialog");
+    await chooseOption(within(dialog).getByLabelText("Key column"), "id (integer)");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Register" }));
+    expect(
+      await within(dialog).findByText("The column id does not tell the rows apart."),
+    ).toBeInTheDocument();
+    expect(location.history.at(-1)).toBe("/layers/new");
+
+    answer = {
+      status: 201,
+      body: { layer: makeLayer({ id: NEW_ID, primaryKey: "id" }), keyCheck: "not_checked" },
+    };
+    await userEvent.click(within(dialog).getByRole("button", { name: "Register" }));
+    await vi.waitFor(() => expect(location.history.at(-1)).toBe(`/layers/${NEW_ID}`));
+    expect(
+      await screen.findByText(/it wasn't checked that “id” has a different value/),
+    ).toBeInTheDocument();
+  });
+
   it("asks which geometry column to use when there are several", async () => {
     const { calls } = stubFetch({
       "GET /api/sources/postgis": {

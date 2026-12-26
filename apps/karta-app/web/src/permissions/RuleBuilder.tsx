@@ -6,7 +6,7 @@
  */
 import type { RuleAttribute } from "@karta/job-types/row-rule";
 import { operatorsFor } from "@karta/job-types/row-rule";
-import { lazy, type ReactNode, Suspense, useMemo } from "react";
+import { lazy, type ReactNode, Suspense, useId, useMemo } from "react";
 import { LuMapPinned, LuPlus, LuSquarePlus, LuTrash2 } from "react-icons/lu";
 import { cx } from "../layers/shared.tsx";
 import {
@@ -30,6 +30,7 @@ import {
   newCondition,
   newGroup,
   OP_LABEL,
+  readerTimeZone,
   removeNode,
   takesList,
   takesNoValue,
@@ -228,6 +229,16 @@ function ConditionEditor({
   const kind = kindOf(attributes, node.attr);
   const ops = operatorsFor(kind);
   const known = attributes.some((a) => a.name === node.attr);
+  const helpId = useId();
+  // What the server compares with: an instant for a time with a zone, which the
+  // builder stores from the reader's own time; else the column's own clock.
+  const help = takesNoValue(node.op)
+    ? null
+    : kind === "timestamptz"
+      ? `In your time zone (${readerTimeZone()}). The rule keeps that moment, wherever it is read.`
+      : kind === "timestamp"
+        ? "This column has no time zone: the time is compared as it is written in the data."
+        : null;
   return (
     <Row onRemove={onRemove} disabled={disabled === true} label="Remove condition">
       <div className="flex flex-wrap items-center gap-2">
@@ -257,8 +268,19 @@ function ConditionEditor({
           }))}
           onValueChange={(op) => onChange({ ...node, op })}
         />
-        <ValueInput node={node} kind={kind} disabled={disabled === true} onChange={onChange} />
+        <ValueInput
+          node={node}
+          kind={kind}
+          disabled={disabled === true}
+          describedBy={help ? helpId : undefined}
+          onChange={onChange}
+        />
       </div>
+      {help && (
+        <p id={helpId} className="mt-1 text-xs text-neutral-500">
+          {help}
+        </p>
+      )}
       <NodeErrors id={node.id} errors={errors} />
     </Row>
   );
@@ -268,17 +290,21 @@ function ValueInput({
   node,
   kind,
   disabled,
+  describedBy,
   onChange,
 }: {
   node: ConditionDraft;
   kind: ReturnType<typeof kindOf>;
   disabled: boolean | undefined;
+  /** The line that says which time zone a time is in. */
+  describedBy: string | undefined;
   onChange: (node: ConditionDraft) => void;
 }) {
   if (takesNoValue(node.op)) return null;
   const set = (value: string) => onChange({ ...node, value });
   const common = {
     "aria-label": "Value",
+    "aria-describedby": describedBy,
     className: "min-w-40 flex-1 w-auto",
     value: node.value,
     disabled: disabled === true,

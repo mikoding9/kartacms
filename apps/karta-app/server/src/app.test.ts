@@ -66,6 +66,7 @@ function make(
       registry: {
         listSources: unused,
         registerTable: unused,
+        registerTableChecked: unused,
         list: unused,
         get: unused,
         update: unused,
@@ -235,6 +236,45 @@ describe("createApp: unexpected errors", () => {
       expect([line, ...rest].join()).not.toMatch(/s3cr3t|select/);
     }
     logged.mockRestore();
+  });
+});
+
+describe("createApp: what fails before a request reaches its routes", () => {
+  const failing = (error: Error) =>
+    make({
+      serverRole: parseServerRoles("all"),
+      clientAddress: () => {
+        throw error;
+      },
+    });
+
+  it("answers /ogc in OGC's shape, as its routes do, and says nothing of the error", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = failing(new Error("connect postgres://karta:secret@10.0.0.5/karta"));
+    for (const path of ["/ogc", "/ogc/collections", "/ogc/no-such-route"]) {
+      const res = await app.request(path);
+      expect(res.status).toBe(500);
+      expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+      expect(await res.json()).toEqual({
+        code: "ServerError",
+        description: "The server failed to answer the request.",
+      });
+    }
+    expect(logged).toHaveBeenCalledTimes(3);
+    expect(logged.mock.calls[0]?.[0]).toMatch(/^\[karta-app\] Error: connect /);
+    // The other prefixes keep their shape, and a page stays plain text.
+    expect(await (await app.request("/pub/health")).json()).toMatchObject({
+      error: "internal_error",
+    });
+    expect(await (await app.request("/maps")).text()).toBe("Internal Server Error");
+    logged.mockRestore();
+  });
+
+  it("answers /ogc 503 in OGC's shape when the server is busy", async () => {
+    const res = await failing(new TooBusyError()).request("/ogc/collections");
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBeTruthy();
+    expect(await res.json()).toEqual({ code: "ServerBusy", description: expect.any(String) });
   });
 });
 

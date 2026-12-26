@@ -39,3 +39,12 @@ export function layerRefusal(error: unknown): string | undefined {
 export const layerMessage = (error: unknown): string =>
   layerRefusal(error) ??
   (error instanceof ApiError ? error.message : "Something went wrong. Try again.");
+
+/** What the server found of the key that was named for a view; null where a primary key says it. */
+export type KeyCheck = "unique" | "repeats" | "not_checked";
+
+export const KEY_NOT_CHECKED = (column: string) =>
+  `The layer was added. Counting took too long, so it wasn't checked that “${column}” has a different value in every row. If values repeat, popups and selections show the wrong feature.`;
+
+export const KEY_REPEATS = (column: string) =>
+  `The key column “${column}” no longer has a different value in every row, so popups and selections can show the wrong feature. Ask the owner of the view to correct it, then refresh again.`;

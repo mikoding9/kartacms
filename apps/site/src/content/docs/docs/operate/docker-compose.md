@@ -49,11 +49,11 @@ KARTA_ADMIN_EMAIL=you@example.org
 
 No value may still start with `change-me`. Those are public, and Karta does not start with them on a public address. If you use services of your own, `fill-secrets.sh` names the passwords that it left for you.
 
-Two settings are worth adding now:
+`fill-secrets.sh` also made `KARTA_SECRETS_KEY`, the key that encrypts stored secrets. Keep a copy of it somewhere safe.
+
+One setting is worth adding now:
 
 ```ini
-# Encrypts stored secrets. Make it with: openssl rand -base64 32
-KARTA_SECRETS_KEY=
 # Where Let's Encrypt writes to about certificates
 KARTA_ACME_EMAIL=
 ```

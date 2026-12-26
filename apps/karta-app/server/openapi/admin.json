@@ -4169,7 +4169,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new layer.",
+            "description": "The new layer. `keyCheck` says whether the `primaryKey` of a view was found unique.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4177,10 +4177,26 @@
                   "properties": {
                     "layer": {
                       "$ref": "#/components/schemas/Layer"
+                    },
+                    "keyCheck": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unique",
+                            "not_checked"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "For a view, materialized view or foreign table: `unique` when no value of `primaryKey` repeats, `not_checked` when counting took too long, so that it may still repeat. Null for a table, whose primary key says so."
                     }
                   },
                   "required": [
-                    "layer"
+                    "layer",
+                    "keyCheck"
                   ]
                 }
               }
@@ -4237,7 +4253,7 @@
             }
           },
           "422": {
-            "description": "`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
+            "description": "`key_not_unique`: The `primaryKey` named for a view, materialized view or foreign table repeats a value or is empty in a row; `message` says in how many.\n\n`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13302,11 +13318,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "keyCheck": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unique",
+                            "repeats",
+                            "not_checked"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "For a layer read from a view, materialized view or foreign table: whether its key still tells the rows apart. `repeats` is a warning: popups and selections can show the wrong feature until the view is corrected. `not_checked`: counting took too long. Null for other layers."
                     }
                   },
                   "required": [
                     "layer",
-                    "columns"
+                    "columns",
+                    "keyCheck"
                   ]
                 }
               }
@@ -37217,7 +37250,7 @@
           "Uploads"
         ],
         "summary": "Start an upload",
-        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\nWith `replaceLayerId`, the request is refused for what would stop the replace at `/complete`, before the file is sent. A .zip's kind is known only there. What changes in between is caught there.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "requestBody": {
           "required": true,
@@ -37251,6 +37284,15 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "replaceLayerId": {
+                    "description": "The layer whose data this file is to replace (D-116). Only a check, so that a large file isn't sent for nothing: the request is refused for what `POST /api/uploads/{id}/complete` would refuse now, and nothing of it is kept. Send it there again; it is checked again.",
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "dropAttachments": {
+                    "description": "With `replaceLayerId`, vector only: don't refuse because the photos and PDFs on the layer's features would be lost (D-186). Only `dropAttachments` at `/complete` removes them.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -37266,6 +37308,14 @@
                     "filename": "parcels.gpkg",
                     "size": 48213504,
                     "contentType": "application/geopackage+sqlite3"
+                  }
+                },
+                "A file to replace a layer's data, checked before it is sent": {
+                  "value": {
+                    "filename": "parcels-2027.gpkg",
+                    "size": 2147483648,
+                    "contentType": "application/geopackage+sqlite3",
+                    "replaceLayerId": "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10"
                   }
                 }
               }
@@ -37347,7 +37397,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`empty_file`: `size` is 0.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `dropAttachments: true` is given without `replaceLayerId`, or for a raster.\n\n`empty_file`: `size` is 0.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37367,7 +37417,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.\n\n`manage_required`: A non-admin replaces the data of a layer none of their teams manages, but they can read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37377,7 +37427,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37407,7 +37457,7 @@
             }
           },
           "422": {
-            "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.",
+            "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.\n\n`layer_not_found`: No layer with the `replaceLayerId` id, or one the caller can't read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -41339,6 +41389,24 @@
           "downloadable": {
             "type": "boolean",
             "description": "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read."
+          },
+          "downloadBlocked": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "requester_gone",
+                  "layer_unavailable",
+                  "not_allowed",
+                  "access_changed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a built export can't be downloaded; null when it can, and while it is not built. `expired`: past `expiresAt` (an expired export is not listed, so this is seldom seen); `requester_gone`: who asked for it is deleted; `layer_unavailable`: the layer is deleted or closed to the caller, without saying which; `not_allowed`: the caller may no longer export the layer; `access_changed`: the caller's access rule no longer covers what the export was made under."
           }
         },
         "required": [
@@ -41360,7 +41428,8 @@
           "createdAt",
           "expiresAt",
           "stale",
-          "downloadable"
+          "downloadable",
+          "downloadBlocked"
         ],
         "description": "A layer written to a file by a job (D-097 to D-100). It expires after a while; the file is then deleted."
       },

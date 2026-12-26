@@ -317,6 +317,68 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     ).toBe(403);
   });
 
+  it("refuses a replace when the upload starts, before the file is sent", async () => {
+    const start = (filename: string, body: Record<string, unknown>) =>
+      api("POST", "/uploads", { filename, size: 70 * MiB, contentType: "", ...body });
+    const count = async () => (await sql("select count(*)::int as n from karta.uploads")).rows[0].n;
+    const before = await count();
+    const open = storage.multipart.size;
+    expect(await error(await start("a.gpkg", { replaceLayerId: randomUUID() }))).toBe(
+      "422 layer_not_found",
+    );
+    expect(await error(await start("a.gpkg", { replaceLayerId: tableId }))).toBe(
+      "409 layer_not_replaceable",
+    );
+    expect(await error(await start("a.tif", { replaceLayerId: vectorId }))).toBe(
+      "400 kind_mismatch",
+    );
+    expect(await error(await start("a.gpkg", { replaceLayerId: rasterId }))).toBe(
+      "400 kind_mismatch",
+    );
+    expect(await error(await start("a.gpkg", { replaceLayerId: "x" }))).toBe("400 invalid_body");
+    expect(await error(await start("a.gpkg", { dropAttachments: true }))).toBe("400 invalid_body");
+    expect(
+      await error(await start("a.tif", { replaceLayerId: rasterId, dropAttachments: true })),
+    ).toBe("400 invalid_body");
+
+    expect(await count()).toBe(before);
+    expect(storage.multipart.size).toBe(open);
+
+    // A replace that runs: the person learns it now, not after the file went.
+    const first = await upload("parcels 2028.gpkg");
+    const running = await json(
+      await api("POST", `/uploads/${first}/complete`, { replaceLayerId: vectorId }),
+    );
+    expect(running.job.status).toBe("queued");
+    const refused = await start("b.gpkg", { replaceLayerId: vectorId });
+    expect(refused.status).toBe(409);
+    expect(await json(refused)).toMatchObject({
+      error: "replace_active",
+      message: "Data for this layer is already being replaced or built. Wait until it ends.",
+    });
+    // Nothing was recorded, and storage wasn't asked for anything.
+    expect(await count()).toBe(before + 1);
+    expect(storage.multipart.size).toBe(open);
+
+    // What a .zip holds is said at /complete only: it starts for either kind.
+    const zip = await start("a.zip", { replaceLayerId: rasterId });
+    expect(zip.status).toBe(201);
+    expectDocumented("createUpload", 201, await json(zip));
+
+    // Once the other replace ended it starts. The check promises nothing:
+    // /complete asks again, and finds what began in between.
+    await sql("update karta.jobs set status = 'succeeded' where id = $1", [running.job.id]);
+    const ok = await start("b.gpkg", { replaceLayerId: vectorId, size: 10 });
+    expect(ok.status).toBe(201);
+    const id: string = (await json(ok)).upload.id;
+    storage.objects.set(await keyOf(id), 10);
+    await sql("update karta.jobs set status = 'running' where id = $1", [running.job.id]);
+    expect(
+      await error(await api("POST", `/uploads/${id}/complete`, { replaceLayerId: vectorId })),
+    ).toBe("409 replace_active");
+    expect((await uploadRow(id)).status).toBe("pending");
+  });
+
   it("checks again under the layer's lock, and keeps the upload completable", async () => {
     const id = await upload("late.gpkg", 70 * MiB);
     storage.completedSize = 70 * MiB;

@@ -76,23 +76,30 @@ Error codes and statuses:
 
 ### Changed
 
+- **A new installation has a `KARTA_SECRETS_KEY`.** `.env.example` has it as a `change-me` value, and `scripts/fill-secrets.sh` makes the key with the other secrets, so the first webhook, remote layer with a secret or schedule with a header no longer answers `409 secrets_key_missing`. On a public address Karta doesn't start with the example, as with the other secrets. An installation that has no key works as before, and one that has a key keeps it.
 - **A map opens about a second sooner on a slow phone.** Its page now asks for the viewer's files at once, not only after the first script has run. Measured with a slowed processor on slow 4G: something to see after 3.8 s instead of 4.7 s. All the numbers, and what is not fast enough yet, are in [`docs/speed.md`](docs/speed.md).
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
 - `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.
 - **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. Which codes and statuses changed is in the table above. An answer that something doesn't exist has the id that was sent in a field `id`.
 - An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
+- Under `/ogc` too, in its own shape: an error that happened before the request reached an `/ogc` route answers `{ "code": "ServerError", "description" }`, or `ServerBusy` with `503`. It was plain text.
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
 - **The Getting started list on the dashboard has four steps** for everyone who can add data: add data, style it, make a map, share it. Each is ticked by what you did yourself. Before, a new layer's own style ticked "Style it", and other people's uploads and maps ticked steps too. `GET /api/stats` has them as `firstSteps`.
 - **Messages in the panel and on maps say what to do next,** for example when the server fails, an upload doesn't arrive or a map can't be shown. The one for a failed PNG download no longer blames the layers.
 
 ### Fixed
 
+- **A view whose key repeats is refused when you register it** (`422 key_not_unique`), with the number of rows. It was registered, and popups and selections showed the wrong feature. A refresh warns when the key repeats by then, and goes on. When counting takes more than 3 seconds, the view is registered and Karta says that it wasn't checked. `POST /api/layers` and `POST /api/layers/{id}/refresh` answer with a new field, `keyCheck`. Your tables are only read.
+- **Files › Exports says why a finished export has no Download:** the layer is deleted or closed to you, you may no longer export it, your access changed after it was made, or who asked for it is gone. An export has the reason in a new field, `downloadBlocked`. It doesn't tell a deleted layer from one you can't read any more.
 - **A CSV file that is not UTF-8 loads.** One that Excel saved as UTF-16 is read as it is. Any other is read as Windows-1252, the western default of Excel and of the web, and the job says so: if letters look wrong, save the file as UTF-8 and upload it again. Before, the job failed.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- **Everyone can duplicate a map they see,** from its ⋯ menu on the Maps page; the copy is their own private map. Only admins had the item, although the API copied a map for anyone. When the map shows a layer that none of your teams reads, the panel says so.
+- **Replacing a layer's data says no before the file is sent.** That another replace or build of the layer runs, that photos would be lost or that the file is of the wrong kind was said only after the whole file had arrived. In the API: `replaceLayerId` and `dropAttachments` on `POST /api/uploads` ask for the same checks there; `/complete` still makes them.
+- **A row rule's time is the time you typed.** The builder took a time without saying in which zone, and the server read it as UTC: in Jakarta, “from 12:00” let a team see rows from 19:00 on. Now the builder says “In your time zone (…)”, and keeps the moment. A rule saved before means what it meant, UTC, and the builder shows that moment in your zone: look at the rules on columns with a time zone, and set the time you meant. A column without a time zone is compared as its data is written, and the builder says so.
 
 ### Security
 

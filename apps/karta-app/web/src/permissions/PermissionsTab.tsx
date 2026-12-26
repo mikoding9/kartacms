@@ -6,7 +6,7 @@
  * private, vector, no build running: D-086). Export (D-099), edit (D-125) and
  * manage (D-169) are saved per team beside read.
  */
-import { attributeKind, describeRowRule, type RowRule } from "@karta/job-types/row-rule";
+import { attributeKind, type RowRule, type RuleAttribute } from "@karta/job-types/row-rule";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -47,6 +47,7 @@ import {
   errorsByNode,
   type GroupDraft,
   newRule,
+  ruleInWords,
   ruleToDraft,
 } from "./ruleDraft.ts";
 
@@ -179,7 +180,7 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                 <tr key={team.id} aria-label={team.name}>
                   <td className="py-2 pr-3 font-medium text-neutral-900">{team.name}</td>
                   <td className="py-2 pr-3 text-neutral-700">
-                    <AccessText permission={byTeam.get(team.id)} />
+                    <AccessText permission={byTeam.get(team.id)} attributes={layer.attributes} />
                   </td>
                   <td className="py-2 pr-3">
                     <PermissionToggle
@@ -360,13 +361,19 @@ export function RuleMisfitBadge() {
   );
 }
 
-function AccessText({ permission }: { permission: PermissionJson | undefined }) {
+function AccessText({
+  permission,
+  attributes,
+}: {
+  permission: PermissionJson | undefined;
+  attributes: readonly RuleAttribute[];
+}) {
   if (!permission) return <span className="text-neutral-500">No access</span>;
   if (!permission.rowFilter) return <Badge tone="green">Whole layer</Badge>;
   return (
     <span>
       <Badge tone="amber">Rows</Badge>{" "}
-      <span>where {permission.rowFilterText ?? describeRowRule(permission.rowFilter)}</span>
+      <span>where {ruleInWords(permission.rowFilter, attributes)}</span>
       {permission.ruleFits === false && (
         <>
           {" "}
@@ -405,7 +412,7 @@ function AccessEditor({
   const initialChoice: Choice = !permission ? "none" : permission.rowFilter ? "rule" : "whole";
   const [choice, setChoice] = useState<Choice>(initialChoice);
   const [draft, setDraft] = useState<GroupDraft>(() =>
-    permission?.rowFilter ? ruleToDraft(permission.rowFilter) : newRule(attributes),
+    permission?.rowFilter ? ruleToDraft(permission.rowFilter, attributes) : newRule(attributes),
   );
   const [serverErrors, setServerErrors] = useState<Map<string, string[]> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -544,7 +551,7 @@ function AccessEditor({
               </p>
               <p className="mt-1 text-neutral-900" data-testid="rule-words">
                 {checked.valid
-                  ? `${team.name} reads only rows where ${describeRowRule(checked.valid)}.`
+                  ? `${team.name} reads only rows where ${ruleInWords(checked.valid, attributes)}.`
                   : "Fix the problems above to see the rule in words."}
               </p>
             </div>

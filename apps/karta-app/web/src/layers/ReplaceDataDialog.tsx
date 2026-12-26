@@ -48,9 +48,14 @@ import { useReloadLayerData } from "./shared.tsx";
 
 const SETTINGS_KEY = "/api/uploads/settings";
 
-/** Photos and files were added while the file was being sent: asked again, with their number (D-186). */
+/**
+ * More photos and files than were agreed to: counted anew before the file is
+ * sent, or added while it was. Asked again, with their number (D-186).
+ */
 interface Lost {
   count: number;
+  /** Whether the file has been sent by now. */
+  sent: boolean;
   answer: (agreed: boolean) => void;
 }
 
@@ -125,6 +130,7 @@ export function ReplaceDataDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const helpId = useId();
+  const chosenId = useId();
   const allowHelpId = useId();
 
   // The job is followed while the dialog is closed too, so its end still refreshes the layer.
@@ -199,6 +205,8 @@ export function ReplaceDataDialog({
       cancelling: false,
       lost: null,
     });
+    // How many photos and files they agreed to lose, at most.
+    let agreed = dropFiles ? fileCount : 0;
     try {
       const table = sourceTable.trim();
       const { upload, job: started } = await uploadFile(file, {
@@ -208,21 +216,24 @@ export function ReplaceDataDialog({
         ...(extensionOf(file.name) === ".zip" ? { kind: layer.kind } : {}),
         ...(vector && table ? { sourceTable: table } : {}),
         ...(vector && allowDropped ? { allowDroppedColumns: true } : {}),
-        onAttachmentsLost: (count) =>
+        onAttachmentsLost: (count, sent) =>
           new Promise((resolve) => {
-            // As many as they ticked, or fewer: agreed to already.
-            if (dropFiles && count <= fileCount) {
+            // As many as they ticked or agreed to before the file went, or fewer.
+            if (count <= agreed) {
               resolve(true);
               return;
             }
-            const answer = (agreed: boolean) => {
+            const answer = (yes: boolean) => {
+              if (yes) agreed = count;
               setState((current) =>
                 current.phase === "uploading" ? { ...current, lost: null } : current,
               );
-              resolve(agreed);
+              resolve(yes);
             };
             setState((current) =>
-              current.phase === "uploading" ? { ...current, lost: { count, answer } } : current,
+              current.phase === "uploading"
+                ? { ...current, lost: { count, sent, answer } }
+                : current,
             );
           }),
         ...(sourceSrid !== undefined ? { sourceSrid } : {}),
@@ -311,7 +322,10 @@ export function ReplaceDataDialog({
                 <Alert tone="warning" title="Photos and files would be removed">
                   <p>
                     The layer's features have {filesText(state.lost.count)} by now. The new data
-                    removes all of them, and they can't be restored. The new file is already sent.
+                    removes all of them, and they can't be restored.{" "}
+                    {state.lost.sent
+                      ? "The new file is already sent."
+                      : "The new file isn't sent yet."}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button variant="danger" onClick={() => state.lost?.answer(true)}>
@@ -348,8 +362,10 @@ export function ReplaceDataDialog({
                   id={inputId}
                   type="file"
                   accept={allowed.join(",")}
-                  aria-describedby={helpId}
-                  className="text-sm text-neutral-800 file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-neutral-800 hover:file:bg-neutral-50"
+                  aria-describedby={file ? `${helpId} ${chosenId}` : helpId}
+                  // The input is emptied after each choice, so that the same file can be chosen
+                  // again: its own "No file chosen" would contradict the name shown below.
+                  className="w-fit max-w-full text-sm text-transparent file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-neutral-800 hover:file:bg-neutral-50"
                   onChange={(event) => choose(event.target.files?.[0])}
                 />
                 <p id={helpId} className="text-xs text-neutral-500">
@@ -360,7 +376,7 @@ export function ReplaceDataDialog({
                 </p>
                 <StorageLine storage={storage} />
                 {file && (
-                  <p className="text-sm">
+                  <p id={chosenId} className="text-sm">
                     <span className="font-medium break-all text-neutral-900">{file.name}</span>{" "}
                     <span className="text-neutral-500">{formatBytes(file.size)}</span>
                   </p>

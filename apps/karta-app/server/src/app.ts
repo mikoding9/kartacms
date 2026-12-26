@@ -9,7 +9,7 @@ import { type ClientAddress, connectionAddress } from "./net/client-address.js";
 import { overloaded } from "./net/overload.js";
 import { errorForLog } from "./reason.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
-import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
+import { type OgcDeps, ogcFailure, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
 import { mountSpa } from "./spa.js";
 import type { StorageHealth } from "./storage/health.js";
@@ -80,12 +80,14 @@ export function createApp(options: AppOptions): Hono {
       c.header("Cache-Control", "no-store");
     }
   });
-  // What nobody expected: ApiErrors and /ogc's errors are answered before this (rule 11).
+  // What nobody expected: ApiErrors and the errors of /ogc's routes are answered before this
+  // (rule 11). What fails before a request reaches /ogc's routes gets their answer here.
   app.onError((error, c) => {
     if ("getResponse" in error && typeof error.getResponse === "function") {
       const answer: Response = error.getResponse();
       return c.newResponse(answer.body, answer);
     }
+    if (/^\/ogc(\/|$)/.test(c.req.path)) return ogcFailure(c, error);
     const busy = overloaded(c, error);
     if (busy) {
       return /^\/(api|pub)(\/|$)/.test(c.req.path)

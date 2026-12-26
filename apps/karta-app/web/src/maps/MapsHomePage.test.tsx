@@ -107,9 +107,9 @@ describe("MapsHomePage", () => {
     });
     await screen.findByRole("link", { name: "Open" });
     const viewer = ["Open viewer", "Copy viewer link"];
-    expect(await menuItems("Keyed")).toEqual(viewer);
-    expect(await menuItems("Granted")).toEqual(viewer);
-    expect(await menuItems("Open")).toEqual([...viewer, "Make private", "Delete"]);
+    expect(await menuItems("Keyed")).toEqual([...viewer, "Duplicate"]);
+    expect(await menuItems("Granted")).toEqual([...viewer, "Duplicate"]);
+    expect(await menuItems("Open")).toEqual([...viewer, "Duplicate", "Make private", "Delete"]);
     await choose("Open", "Make private");
     await waitFor(() =>
       expect(calls.find((call) => call.path === "/api/maps/m1/visibility")?.body).toEqual({
@@ -260,12 +260,55 @@ describe("MapsHomePage", () => {
       },
     });
     await screen.findByRole("listitem", { name: "City parks" });
-    expect(await menuItems("City parks")).toEqual(["Rename", "Delete"]);
+    expect(await menuItems("City parks")).toEqual(["Duplicate", "Rename", "Delete"]);
     const theirs = screen.getByRole("listitem", { name: "Shared rivers" });
     expect(within(theirs).getByText("By Ada")).toBeInTheDocument();
-    // A public map of someone else: only its viewer.
-    expect(await menuItems("Shared rivers")).toEqual(["Open viewer", "Copy viewer link"]);
+    // A public map of someone else: its viewer, and a copy of their own.
+    expect(await menuItems("Shared rivers")).toEqual([
+      "Open viewer",
+      "Copy viewer link",
+      "Duplicate",
+    ]);
     expect(screen.getByRole("button", { name: "New map" })).toBeInTheDocument();
+  });
+
+  it("lets a non-admin duplicate a map they see, and says why the server refuses (D-085)", async () => {
+    user.canAdminister = false;
+    let refuse = true;
+    let maps = [
+      summary({
+        id: "m9",
+        title: "Shared rivers",
+        visibility: "public",
+        owner: { id: "u9", name: "Ada" },
+        canEdit: false,
+      }),
+    ];
+    const { calls } = renderAtHome({
+      "GET /api/maps": () => ({ body: { maps } }),
+      "POST /api/maps/m9/duplicate": ({ body }) => {
+        if (refuse) {
+          return {
+            status: 422,
+            body: { error: "layer_not_found", message: "Layer l1 does not exist." },
+          };
+        }
+        const copy = summary({ id: "m3", title: (body as { title: string }).title, canEdit: true });
+        maps = [copy, ...maps];
+        return { status: 201, body: { map: asMap(copy) } };
+      },
+    });
+    await choose("Shared rivers", "Duplicate");
+    const dialog = await screen.findByRole("dialog", { name: "Duplicate map" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
+    expect(
+      await within(dialog).findByText(/shows a layer that none of your teams reads/),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/does not exist/)).not.toBeInTheDocument();
+    refuse = false;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
+    expect(await screen.findByRole("link", { name: "Shared rivers (copy)" })).toBeInTheDocument();
+    expect(calls.filter((call) => call.path.endsWith("/duplicate"))).toHaveLength(2);
   });
 });
 

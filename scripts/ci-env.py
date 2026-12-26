@@ -5,13 +5,14 @@ Usage: python3 -I scripts/ci-env.py [KEY=VALUE ...] [--export KEY ...]
 - Every placeholder secret ("change-me...") gets a fresh random value, and the
   same old value inside other lines (the database URLs) is replaced too, in
   both files. Hex keeps the values safe in URLs; 48 characters meet every
-  minimum.
+  minimum. KARTA_SECRETS_KEY is a key, not a password: 32 bytes in base64.
 - KEY=VALUE arguments override or add settings in .env.
 - --export KEY appends KEY=value to $GITHUB_ENV for later steps.
 - Generated values are masked in the GitHub Actions log.
 - In a deploy bundle, which has no .env.dev.example, only .env is written.
 """
 
+import base64
 import os
 import re
 import secrets
@@ -44,6 +45,8 @@ def main(argv: list[str]) -> None:
         m = ASSIGNMENT.match(line)
         if m and m[2].startswith("change-me"):
             value = secrets.token_hex(24)
+            if m[1] == "KARTA_SECRETS_KEY":
+                value = base64.b64encode(secrets.token_bytes(32)).decode()
             if m[1] == "HATCHET_ADMIN_PASSWORD":
                 value += "Aa1"  # Hatchet wants upper case, lower case and a digit
             replaced[m[2]] = value

@@ -52,10 +52,12 @@ export interface UploadFileOptions extends SendFileOptions {
   allowDroppedColumns?: boolean;
   /**
    * With `replaceLayerId`: asked when the server refuses because the features have
-   * `count` photos and files, which are lost (D-186). Agreeing is never sent before the
-   * server has said how many there are now, as some may be added during the upload. True completes the same upload again, agreeing to lose them; false gives up.
+   * `count` photos and files, which are lost (D-186): before the file is sent
+   * (`sent` false), and again after it, as some may be added during the upload.
+   * Agreeing is never sent before the server has said how many there are now.
+   * True goes on, agreeing to lose them; false gives up.
    */
-  onAttachmentsLost?: (count: number) => Promise<boolean>;
+  onAttachmentsLost?: (count: number, sent: boolean) => Promise<boolean>;
   /** A CSV only: the SRID of its x/y columns; EPSG:4326 when absent (D-119). */
   sourceSrid?: number;
 }
@@ -262,15 +264,42 @@ export async function uploadFile(
   const signal = options.signal ?? new AbortController().signal;
   if (signal.aborted) throw abortError();
 
-  const created = await api<CreateUploadResponse>("/api/uploads", {
-    method: "POST",
-    body: {
-      filename: file.name,
-      size: file.size,
-      contentType: contentTypeFor(file),
-      ...(options.teamId ? { teamId: options.teamId } : {}),
-    } satisfies CreateUploadInput,
-  });
+  const ask = options.onAttachmentsLost;
+  /** How many the refusal counted; null for any other failure, or when nobody is asked. */
+  const lostCount = (error: unknown): number | null => {
+    if (!ask || !(error instanceof ApiError) || error.code !== "attachments_lost") return null;
+    return typeof error.details.count === "number" ? error.details.count : 0;
+  };
+  /** Whether they agree to lose that many; rejects when cancelled meanwhile. */
+  const agrees = async (count: number, sent: boolean): Promise<boolean> => {
+    const agreed = await Promise.race([ask?.(count, sent) ?? false, whenAborted(signal)]);
+    // Cancelled while the refusal was on its way: an answer already given doesn't count.
+    if (agreed && signal.aborted) throw abortError();
+    return agreed;
+  };
+
+  // The layer goes with the first request too: the server refuses a replace it
+  // would refuse at the end, before the file is sent for nothing.
+  const create = (dropAttachments: boolean) =>
+    api<CreateUploadResponse>("/api/uploads", {
+      method: "POST",
+      body: {
+        filename: file.name,
+        size: file.size,
+        contentType: contentTypeFor(file),
+        ...(options.teamId ? { teamId: options.teamId } : {}),
+        ...(options.replaceLayerId ? { replaceLayerId: options.replaceLayerId } : {}),
+        ...(dropAttachments ? { dropAttachments: true } : {}),
+      } satisfies CreateUploadInput,
+    });
+  let created: CreateUploadResponse;
+  try {
+    created = await create(false);
+  } catch (error) {
+    const count = lostCount(error);
+    if (count === null || !(await agrees(count, false))) throw error;
+    created = await create(true);
+  }
   const base = `/api/uploads/${encodeURIComponent(created.upload.id)}`;
 
   try {
@@ -288,14 +317,9 @@ export async function uploadFile(
     try {
       return await complete();
     } catch (error) {
-      const ask = options.onAttachmentsLost;
-      if (!ask || !(error instanceof ApiError) || error.code !== "attachments_lost") throw error;
       // Refused before anything was changed: the file that was sent is still good.
-      const count = typeof error.details.count === "number" ? error.details.count : 0;
-      const agreed = await Promise.race([ask(count), whenAborted(signal)]);
-      if (!agreed) throw error;
-      // Cancelled while the refusal was on its way: an answer already given doesn't count.
-      if (signal.aborted) throw abortError();
+      const count = lostCount(error);
+      if (count === null || !(await agrees(count, true))) throw error;
       body.dropAttachments = true;
       return await complete();
     }

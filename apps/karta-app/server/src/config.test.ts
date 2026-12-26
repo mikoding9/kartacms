@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadConfig, redactSmtpUrl } from "./config.js";
 
@@ -101,6 +102,7 @@ describe("loadConfig", () => {
       KARTA_TILE_TOKEN_SECRET: "change-me-to-another-random-secret-of-32-chars",
       KARTA_ADMIN_EMAIL: "admin@example.com",
       KARTA_ADMIN_PASSWORD: "change-me-admin-password",
+      KARTA_SECRETS_KEY: "change-me-to-32-random-bytes-in-base64",
       KARTA_STORAGE_SECRET_KEY: "change-me-storage-app",
       KARTA_DATABASE_URL: "postgresql://karta_app:change-me-app@postgres:5432/karta",
       KARTA_MIGRATION_DATABASE_URL: "postgresql://karta_owner:change-me-owner@postgres:5432/karta",
@@ -331,6 +333,20 @@ describe("loadConfig", () => {
     expect(config.secrets.key?.equals(key)).toBe(true);
     expect(config.secrets.previousKey?.equals(old)).toBe(true);
     expect(loadConfig({ ...base, KARTA_SECRETS_KEY: "" }).secrets.key).toBeUndefined();
+    // The example of .env.example is no key: on this machine Karta starts without one.
+    const example = /^KARTA_SECRETS_KEY=(change-me.*)$/m.exec(
+      readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8"),
+    )?.[1];
+    expect(example).toBeDefined();
+    expect(loadConfig({ ...base, KARTA_SECRETS_KEY: example }).secrets.key).toBeUndefined();
+    expect(() =>
+      loadConfig({
+        ...base,
+        KARTA_PUBLIC_APP_URL: "https://maps.example.org",
+        KARTA_PUBLIC_STORAGE_URL: "https://files.example.org",
+        KARTA_SECRETS_KEY: example,
+      }),
+    ).toThrow(/✖ KARTA_SECRETS_KEY/);
     const short = Buffer.alloc(16, 3).toString("base64");
     let message = "";
     try {

@@ -23,7 +23,7 @@ The file `.env.example` that comes with each release has the others too, with co
 |---|---|
 | `KARTA_AUTH_SECRET` | Signs sessions. At least 32 characters. When it changes, everyone signs in again |
 | `KARTA_TILE_TOKEN_SECRET` | Signs tile tokens. The same on every replica |
-| `KARTA_SECRETS_KEY` | Encrypts the secrets of remote layers, schedules and webhooks. Make it with `openssl rand -base64 32`. Without it, none of these can be stored |
+| `KARTA_SECRETS_KEY` | Encrypts the secrets of remote layers, schedules and webhooks. On a new installation, `scripts/fill-secrets.sh` makes it. To make one by hand: `openssl rand -base64 32`. Without it, none of these can be stored |
 | `KARTA_SECRETS_PREVIOUS_KEY` | The old key, while you replace it. Save each secret again, then remove this |
 | `KARTA_ADMIN_EMAIL`, `KARTA_ADMIN_PASSWORD` | The first admin. Used only while there are no users |
 

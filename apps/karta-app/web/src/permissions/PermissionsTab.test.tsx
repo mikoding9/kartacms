@@ -7,6 +7,7 @@ import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import type { TileTokenSource } from "../map/tileToken.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch, tokenRoute } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
+import { readerTimeZone } from "./ruleDraft.ts";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
@@ -202,6 +203,36 @@ describe("Permissions tab", () => {
       within(table.getByRole("row", { name: "Guests" })).getByText("No access"),
     ).toBeInTheDocument();
     expect(table.queryByRole("row", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("says a rule's time in the reader's zone in the Teams table", async () => {
+    const seen = {
+      ...layer,
+      attributes: [...layer.attributes, { name: "seen", type: "timestamp with time zone" }],
+    };
+    const stored = "2026-05-01T05:00:00Z";
+    const at = new Date(stored);
+    const two = (n: number) => String(n).padStart(2, "0");
+    const local = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+    const words = `seen ≥ “${local}” (times in ${readerTimeZone()})`;
+    renderTab({
+      [`GET ${PATH}`]: { body: { layer: seen } },
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({
+              rowFilter: { attr: "seen", op: "ge", value: stored },
+              rowFilterText: `seen ≥ “${stored}”`,
+            }),
+          ],
+        },
+      },
+    });
+    const table = await teams();
+    const row = within(table.getByRole("row", { name: "Viewer" }));
+    expect(row.getByText(`where ${words}`)).toBeInTheDocument();
+    expect(row.queryByText(/05:00:00Z/)).not.toBeInTheDocument();
   });
 
   it("marks a rule that no longer fits the table's columns (D-132)", async () => {
