@@ -195,15 +195,22 @@ export interface DraftNote {
   closed: string[];
   /** How many layers the reader doesn't get themselves. */
   hidden: number;
+  /** An earlier version of the map (D-217), not a draft. */
+  kept: { name: string | null; createdAt: string } | null;
 }
 
 export function readDraftNote(style: Pick<StyleSpecification, "metadata">): DraftNote | null {
   const note = isObject(style.metadata) ? style.metadata["karta:draft"] : null;
   if (!isObject(note)) return null;
+  const { kept } = note;
   return {
     unsaved: note.unsaved === true,
     closed: Array.isArray(note.closed) ? note.closed.filter((t) => typeof t === "string") : [],
     hidden: typeof note.hidden === "number" ? note.hidden : 0,
+    kept:
+      isObject(kept) && typeof kept.createdAt === "string"
+        ? { name: typeof kept.name === "string" ? kept.name : null, createdAt: kept.createdAt }
+        : null,
   };
 }
 
@@ -212,7 +219,9 @@ export async function fetchDraftStyle(
   id: string,
   fetchImpl: typeof fetch,
   basemap: string | null = null,
-): Promise<Exclude<StyleResult, { kind: "unavailable" }> | { kind: "signed-out" | "gone" }> {
+): Promise<
+  Exclude<StyleResult, { kind: "unavailable" }> | { kind: "signed-out" | "gone" | "unreadable" }
+> {
   const result = await fetchStyle(
     `/api/map-drafts/${encodeURIComponent(id)}/style.json${basemapQuery(basemap)}`,
     { credentials: "same-origin", cache: "no-store" },
@@ -220,6 +229,8 @@ export async function fetchDraftStyle(
   );
   if (result.kind !== "refused") return result;
   if (result.status === 401) return { kind: "signed-out" };
+  // An earlier version with a design that this server can't read (D-217): it stays so.
+  if (result.status === 422) return { kind: "unreadable" };
   return result.status === 404 ? { kind: "gone" } : failed(result.status);
 }
 
