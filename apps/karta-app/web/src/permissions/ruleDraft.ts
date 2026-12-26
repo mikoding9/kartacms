@@ -100,11 +100,49 @@ function scalarText(value: unknown): string {
   return typeof value === "string" ? value : String(value);
 }
 
-function toNode(rule: RowRule): NodeDraft {
-  if ("all" in rule) return { ...newGroup(rule.all.map(toNode)), mode: "all" };
-  if ("any" in rule) return { ...newGroup(rule.any.map(toNode)), mode: "any" };
+// A time with a zone (timestamptz). The server reads a stored value that names
+// no zone as UTC: every connection of karta-app and the worker has TimeZone=UTC,
+// and the value is cast with ::timestamptz. The inputs show and take the
+// reader's own time, so the builder converts both ways and stores the instant.
+
+const STORED_TIME =
+  /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?))?(?:(Z)|([+-]\d{2})(?::?(\d{2}))?)?$/i;
+const TYPED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/;
+
+const pad = (n: number, length = 2) => String(n).padStart(length, "0");
+
+/** A stored instant as a time input shows it: in the reader's time zone. Other text stays. */
+export function localTime(value: string): string {
+  const m = STORED_TIME.exec(value.trim());
+  if (!m) return value;
+  const zone = m[4] ? `${m[4]}:${m[5] ?? "00"}` : "Z";
+  const date = new Date(`${m[1]}T${m[2] ?? "00:00"}${zone}`);
+  if (Number.isNaN(date.getTime())) return value;
+  const ms = date.getMilliseconds();
+  return (
+    `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    (ms > 0 ? `.${pad(ms, 3)}` : "")
+  );
+}
+
+/** What a time input holds, as the instant to store ("…Z"); null for anything else. */
+export function instantOfLocal(text: string): string | null {
+  const trimmed = text.trim();
+  if (!TYPED_TIME.test(trimmed)) return null;
+  const date = new Date(trimmed);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().replace(".000Z", "Z");
+}
+
+/** "Asia/Jakarta": the zone the browser shows times in. */
+export const readerTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function toNode(rule: RowRule, attributes: readonly RuleAttribute[]): NodeDraft {
+  const toNodes = (rules: readonly RowRule[]) => rules.map((item) => toNode(item, attributes));
+  if ("all" in rule) return { ...newGroup(toNodes(rule.all)), mode: "all" };
+  if ("any" in rule) return { ...newGroup(toNodes(rule.any)), mode: "any" };
   if ("not" in rule) {
-    const inner = toNode(rule.not);
+    const inner = toNode(rule.not, attributes);
     return inner.kind === "group" && !inner.not
       ? { ...inner, not: true }
       : { ...newGroup([inner]), not: true };
@@ -116,13 +154,20 @@ function toNode(rule: RowRule): NodeDraft {
   if (rule.op === "in" || rule.op === "not_in") {
     return { ...base, value: rule.values.map(scalarText).join(", ") };
   }
-  if ("value" in rule) return { ...base, value: scalarText(rule.value) };
+  if ("value" in rule) {
+    const text = scalarText(rule.value);
+    const zoned = rule.op !== "contains" && kindOf(attributes, rule.attr) === "timestamptz";
+    return { ...base, value: zoned ? localTime(text) : text };
+  }
   return { ...base, value: "" };
 }
 
-/** The builder's model of a stored rule. The root is always a group. */
-export function ruleToDraft(rule: RowRule): GroupDraft {
-  const node = toNode(rule);
+/**
+ * The builder's model of a stored rule. The root is always a group. A time with
+ * a zone is shown in the reader's own, which needs the layer's attributes.
+ */
+export function ruleToDraft(rule: RowRule, attributes: readonly RuleAttribute[] = []): GroupDraft {
+  const node = toNode(rule, attributes);
   return node.kind === "group" ? node : newGroup([node]);
 }
 
@@ -225,7 +270,9 @@ export function draftToRule(root: GroupDraft, attributes: readonly RuleAttribute
       };
     }
     if (node.op === "contains") return { attr: node.attr, op: node.op, value: node.value };
-    return { attr: node.attr, op: node.op, value: parseValue(kind, node.value) };
+    // Typed in the reader's time zone; the rule names the instant.
+    const instant = kind === "timestamptz" ? instantOfLocal(node.value) : null;
+    return { attr: node.attr, op: node.op, value: instant ?? parseValue(kind, node.value) };
   };
 
   return { rule: build(root, ""), paths, local };

@@ -405,7 +405,7 @@ function AccessEditor({
   const initialChoice: Choice = !permission ? "none" : permission.rowFilter ? "rule" : "whole";
   const [choice, setChoice] = useState<Choice>(initialChoice);
   const [draft, setDraft] = useState<GroupDraft>(() =>
-    permission?.rowFilter ? ruleToDraft(permission.rowFilter) : newRule(attributes),
+    permission?.rowFilter ? ruleToDraft(permission.rowFilter, attributes) : newRule(attributes),
   );
   const [serverErrors, setServerErrors] = useState<Map<string, string[]> | null>(null);
   const [busy, setBusy] = useState(false);

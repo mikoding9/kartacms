@@ -86,6 +86,7 @@ Error codes and statuses:
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
 - **Everyone can duplicate a map they see,** from its ⋯ menu on the Maps page; the copy is their own private map. Only admins had the item, although the API copied a map for anyone. When the map shows a layer that none of your teams reads, the panel says so.
 - **Replacing a layer's data says no before the file is sent.** That another replace or build of the layer runs, that photos would be lost or that the file is of the wrong kind was said only after the whole file had arrived. In the API: `replaceLayerId` and `dropAttachments` on `POST /api/uploads` ask for the same checks there; `/complete` still makes them.
+- **A row rule's time is the time you typed.** The builder took a time without saying in which zone, and the server read it as UTC: in Jakarta, “from 12:00” let a team see rows from 19:00 on. Now the builder says “In your time zone (…)”, and keeps the moment. A rule saved before means what it meant, UTC, and the builder shows that moment in your zone: look at the rules on columns with a time zone, and set the time you meant. A column without a time zone is compared as its data is written, and the builder says so.
 
 ### Security
 

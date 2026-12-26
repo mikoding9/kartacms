@@ -388,7 +388,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]
-- Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
+- A row rule's time on a column with a time zone is typed and shown in the browser's zone and stored as the moment (`…Z`); a rule stored without a zone, through the API or before 0.9.0, means UTC, and the builder shows it so. The rule's sentence in words shows the stored value, in UTC. [`web/permissions/ruleDraft.ts`]
 - A person can be in at most 20 teams, only admins manage teams (there are no team leads), and the four roles are fixed: there are no custom roles. [D-165]
 - A publisher cannot give another team access to a layer they manage; an admin does. They can share a map of it with teams that already read it. [D-169]
 - An upload's team can't be changed afterwards. Files uploaded before 0.4.0, or by an admin without a team, are for admins only, even when a team manages the layer made from them. [D-169]
