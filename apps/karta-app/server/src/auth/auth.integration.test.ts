@@ -193,7 +193,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect((await post(admin, "https://evil.example")).status).toBe(403);
   });
 
-  it("never lets someone set their own role through better-auth", async () => {
+  it("never lets someone change their name, picture or role through better-auth", async () => {
     const editor = cookieOf(await signIn("ed@example.test", "editor password 1"));
     const update = (body: unknown) =>
       app.request("/api/auth/update-user", {
@@ -201,13 +201,14 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
         headers: { cookie: editor, origin: APP_URL, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    await update({ role: "admin" });
-    await update({ name: "Ed", role: "admin", status: "active" });
+    expect((await update({ role: "admin" })).status).toBe(404);
+    const all = { name: "x".repeat(10_000), image: "https://example.test/x", role: "admin" };
+    expect((await update(all)).status).toBe(404);
     const { rows } = await testDb.query(
       "karta_app",
-      "select role from karta.users where email = 'ed@example.test'",
+      "select name, image, role from karta.users where email = 'ed@example.test'",
     );
-    expect(rows).toEqual([{ role: "editor" }]);
+    expect(rows).toEqual([{ name: "Ed", image: null, role: "editor" }]);
   });
 
   it("resolves the person's teams by name, with every request", async () => {
