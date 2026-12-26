@@ -121,6 +121,44 @@ describe("parameters", () => {
   });
 });
 
+describe("defaults", () => {
+  const limit = (value: Json, description = "") =>
+    query({ schema: { ...whole, ...value }, description });
+  const field = (schema: Json) => object({ a: { ...text, ...schema } }, []);
+
+  it("of a parameter stay, and may be named where they weren't", () => {
+    expect(between(limit({ default: 50 }), limit({ default: 100 }))).toEqual([
+      "query parameter `limit`: has another default: `100`, was `50`",
+    ]);
+    expect(between(limit({ default: 50 }), limit({}))).toEqual([
+      "query parameter `limit`: no longer has the default `50`",
+    ]);
+    expect(between(limit({}), limit({ default: 50 }))).toEqual([]);
+    expect(between(limit({ default: 50 }), limit({ default: 50 }))).toEqual([]);
+  });
+
+  it("of a field in a request stay; in an answer they say nothing", () => {
+    expect(requests(field({ default: "x" }), field({ default: "y" }))).toEqual([
+      "body: `a` has another default: `y`, was `x`",
+    ]);
+    expect(requests(field({ default: "x" }), field({}))).toEqual([
+      "body: `a` no longer has the default `x`",
+    ]);
+    expect(requests(field({}), field({ default: "x" }))).toEqual([]);
+    expect(answers(field({ default: "x" }), field({ default: "y" }))).toEqual([]);
+  });
+
+  it("are read from the description too", () => {
+    expect(between(limit({}, "1 to 200; 50 by default."), limit({}, "20 by default."))).toEqual([
+      "query parameter `limit`: has another default: `20`, was `50`",
+    ]);
+    expect(between(limit({}, "50 by default."), limit({ default: 50 }))).toEqual([]);
+    expect(
+      requests(field({ description: "`x` by default." }), field({ description: "Or `y`." })),
+    ).toEqual(["body: `a` no longer has the default `x`"]);
+  });
+});
+
 describe("a request's body", () => {
   it("may get optional fields, not required ones", () => {
     expect(requests(object({}), object({ a: text }, []))).toEqual([]);

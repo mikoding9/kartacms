@@ -7,6 +7,10 @@
  * Reads the documents that document.ts writes, and treats a keyword it doesn't
  * know as a break when it changes. Imports nothing, so that CI runs it with
  * plain Node (cli/api-guard.ts).
+ *
+ * Two promised parts are not in those documents, and tests guard them instead:
+ * webhook messages (webhooks/triggers.integration.test.ts pins each exactly),
+ * and /ogc (its own tests, and the OGC conformance suites in CI).
  */
 
 type Json = Record<string, unknown>;
@@ -85,6 +89,36 @@ const HANDLED = new Set([
 const LOWER = ["minLength", "minimum", "exclusiveMinimum", "minItems", "minProperties"];
 const UPPER = ["maxLength", "maximum", "exclusiveMaximum", "maxItems", "maxProperties"];
 const LIMITS = new Set([...LOWER, ...UPPER, "pattern"]);
+
+/**
+ * What a parameter or field is when left out: `default`, or else "50 by default"
+ * in its description, which is how most of ours say it.
+ */
+function defaultOf(...described: unknown[]): string | undefined {
+  const found = described.map(asObject).find((d) => d.default !== undefined);
+  if (found) {
+    return typeof found.default === "string" ? found.default : JSON.stringify(found.default);
+  }
+  return described
+    .map((d) => /(?:`([^`]+)`|\b(\d+)) by default/i.exec(String(asObject(d).description ?? "")))
+    .map((match) => match?.[1] ?? match?.[2])
+    .find((value) => value !== undefined);
+}
+
+/**
+ * A default that is changed, or no longer named. One that is new breaks nothing:
+ * the documents left open what it was.
+ */
+function defaultBreaks(before: unknown[], after: unknown[]): string[] {
+  const was = defaultOf(...before);
+  const is = defaultOf(...after);
+  if (was === undefined || was === is) return [];
+  return [
+    is === undefined
+      ? `no longer has the default ${show(was)}`
+      : `has another default: ${show(is)}, was ${show(was)}`,
+  ];
+}
 
 /** One alternative of a schema: a single type, or `any`. */
 interface Variant {
@@ -347,6 +381,11 @@ class SchemaComparison {
       if (direction === "request" && !oldRequired.has(name) && newRequired.has(name)) {
         breaks.push(line(field, "is required now"));
       }
+      if (direction === "request" && !newRequired.has(name)) {
+        breaks.push(
+          ...defaultBreaks([oldFields[name]], [newFields[name]]).map((what) => line(field, what)),
+        );
+      }
       breaks.push(
         ...this.compare(
           oldFields[name] ?? before.additionalProperties ?? {},
@@ -541,7 +580,11 @@ function compareParameters(
       const now = newOnes.get(where);
       if (!now) return [`${where}: is gone`];
       return [
-        ...(now.required && !was.required ? [`${where}: is required now`] : []),
+        ...(now.required
+          ? was.required
+            ? []
+            : [`${where}: is required now`]
+          : defaultBreaks([was.schema, was], [now.schema, now]).map((what) => `${where}: ${what}`)),
         ...schemas.compare(was.schema, now.schema, "request", { where, path: "" }),
       ];
     }),

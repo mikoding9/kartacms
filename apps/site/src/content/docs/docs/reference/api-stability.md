@@ -21,6 +21,7 @@ These keep working until the next major version, such as 2.0.0:
 - A value that an answer can have today, such as a job's status `succeeded`, keeps its name.
 - An error keeps its `error` code and its status.
 - What you may send today is accepted tomorrow. No parameter or field becomes required.
+- What you leave out keeps its default, where the reference names one.
 
 ## What can be added
 
@@ -52,4 +53,6 @@ There is one exception. If something is a security hole, we may close it at once
 
 ## How we keep it
 
-Each change to Karta is checked against the last release. A change that would break a script fails the check, unless it was decided on and written down.
+Each change to Karta's `/api` and `/pub` is checked against the last release. A change that would break a script fails the check, unless it was decided on and written down.
+
+Webhooks and `/ogc` are promised just the same. Tests hold them in place: one for the exact body of each message, and the official OGC test suites.

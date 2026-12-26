@@ -2233,6 +2233,8 @@ Reason: an empty Karta shows nothing of what it can do, and people take a finish
 - **CI compares the committed documents with those of the highest version tag.** Not the nearest one, because a release can be on a branch of its own. Internal operations are left out.
 - **A break needs a line in `openapi/breaking.md`,** with its decision's number, exactly as the check prints it. A line that matches no break fails too, so the list is emptied after a release.
 - **In answers, a value that is gone is a break,** although every answer is still valid: a script that waits for `succeeded` would wait forever. So is a new status for success, and a way to sign in that is no longer taken.
+- **A default is promised where the reference names one,** in the schema or as "50 by default" in the description. Naming one that was left open is no break.
+- **Webhook messages and `/ogc` are promised, but not in the documents compared.** Tests pin the exact body of each message, and the OGC suites check `/ogc`.
 - **A guide may not name an internal operation:** then either the guide or the mark is wrong.
 - **It is our own script** (`src/openapi/breaks.ts`), without a dependency. oasdiff reads our documents, but doesn't see error codes, which stand in the descriptions, lets an optional field of an answer go, and calls each new enum value in an answer an error.
 
