@@ -54,6 +54,8 @@ export function LegendSection({
     if (block.kind !== "rows") continue;
     for (const row of block.rows) {
       if (row.key === "single" || row.defaultLabel === null) continue;
+      // A graded size says its value; the server keeps no label for it.
+      if (row.key.startsWith("size:")) continue;
       if (row.key.length <= MAX_KEY && !rows.has(row.key)) rows.set(row.key, row);
     }
   }
