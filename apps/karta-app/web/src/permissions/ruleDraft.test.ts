@@ -1,11 +1,14 @@
 import { validateRowRule } from "@karta/job-types/row-rule";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   checkDraft,
   draftToRule,
   errorsByNode,
   type GroupDraft,
+  instantOfLocal,
+  localTime,
   newGroup,
+  ruleInWords,
   ruleToDraft,
   unwrapGeoJson,
 } from "./ruleDraft.ts";
@@ -135,5 +138,93 @@ describe("ruleDraft", () => {
     const checked = checkDraft(root, ATTRS);
     expect(checked.ok).toBe(false);
     expect(checked.errors.get("area")).toEqual(["This is not valid JSON."]);
+  });
+});
+
+describe("a time in a rule (the server reads a time without a zone as UTC)", () => {
+  const TIMES = [
+    { name: "seen", type: "timestamp with time zone" },
+    { name: "logged", type: "timestamp without time zone" },
+  ];
+  // UTC+7 all year, so that the reader's time is never the server's.
+  beforeAll(() => {
+    vi.stubEnv("TZ", "Asia/Jakarta");
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends what was typed in the reader's zone as the instant", () => {
+    const root = newGroup([
+      { kind: "condition", id: "a", attr: "seen", op: "ge", value: "2026-05-01T12:00" },
+      { kind: "condition", id: "b", attr: "seen", op: "lt", value: "2026-05-02T00:30:15" },
+      // A column without a zone holds a clock's reading: sent as typed.
+      { kind: "condition", id: "c", attr: "logged", op: "ge", value: "2026-05-01T12:00" },
+    ]);
+    const { rule } = draftToRule(root, TIMES);
+    expect(rule).toEqual({
+      all: [
+        { attr: "seen", op: "ge", value: "2026-05-01T05:00:00Z" },
+        { attr: "seen", op: "lt", value: "2026-05-01T17:30:15Z" },
+        { attr: "logged", op: "ge", value: "2026-05-01T12:00" },
+      ],
+    });
+    expect(validateRowRule(rule, TIMES).ok).toBe(true);
+    // What is no time is left for the validator to refuse.
+    expect(instantOfLocal("tomorrow")).toBeNull();
+  });
+
+  it("shows a stored time in the reader's zone, and one without a zone as the UTC it means", () => {
+    expect(localTime("2026-05-01T05:00:00Z")).toBe("2026-05-01T12:00:00");
+    expect(localTime("2026-05-01T12:00:00+07:00")).toBe("2026-05-01T12:00:00");
+    expect(localTime("2026-05-01 12:00:00+0700")).toBe("2026-05-01T12:00:00");
+    expect(localTime("2026-05-01T12:00:00.250-03")).toBe("2026-05-01T22:00:00.250");
+    // As rules stored before this, or through the API: UTC to the server.
+    expect(localTime("2026-05-01T12:00:00")).toBe("2026-05-01T19:00:00");
+    expect(localTime("2026-05-01")).toBe("2026-05-01T07:00:00");
+    expect(localTime("soon")).toBe("soon");
+  });
+
+  it("says a rule's times in the reader's zone, and names the zone once", () => {
+    const rule = {
+      all: [
+        { attr: "seen", op: "ge", value: "2026-05-01T05:00:00Z" },
+        { attr: "seen", op: "lt", value: "2026-05-01T17:30:15Z" },
+        { attr: "seen", op: "in", values: ["2026-05-02T00:00:00Z"] },
+        // A clock's reading, and text that only looks like a time: as they are.
+        { attr: "logged", op: "ge", value: "2026-05-01T12:00:00" },
+        { attr: "note", op: "eq", value: "2026-05-01T05:00:00Z" },
+      ],
+    } as never;
+    const words = ruleInWords(rule, [...TIMES, { name: "note", type: "text" }]);
+    expect(words).toBe(
+      "seen ≥ “2026-05-01 12:00” and seen < “2026-05-02 00:30:15” and " +
+        "seen is one of “2026-05-02 07:00” and logged ≥ “2026-05-01T12:00:00” and " +
+        "note is “2026-05-01T05:00:00Z” (times in Asia/Jakarta)",
+    );
+    expect(words.match(/Asia\/Jakarta/g)).toHaveLength(1);
+    // No time with a zone: no zone is named.
+    expect(ruleInWords({ attr: "note", op: "eq", value: "a" } as never, TIMES)).toBe("note is “a”");
+  });
+
+  it("keeps a stored rule's meaning through the builder", () => {
+    const stored = {
+      all: [
+        { attr: "seen", op: "ge", value: "2026-05-01T12:00:00" },
+        { attr: "logged", op: "ge", value: "2026-05-01T12:00:00" },
+      ],
+    } as const;
+    const draft = ruleToDraft(stored as never, TIMES);
+    expect(draft.items.map((item) => (item.kind === "condition" ? item.value : null))).toEqual([
+      "2026-05-01T19:00:00",
+      "2026-05-01T12:00:00",
+    ]);
+    // The same moment, now said with its zone.
+    expect(draftToRule(draft, TIMES).rule).toEqual({
+      all: [
+        { attr: "seen", op: "ge", value: "2026-05-01T12:00:00Z" },
+        { attr: "logged", op: "ge", value: "2026-05-01T12:00:00" },
+      ],
+    });
   });
 });

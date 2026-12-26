@@ -122,6 +122,8 @@ The restore refuses:
 
 Database passwords in `.env` take effect only when the `postgres-data` volume is first created, which a restore onto a fresh machine does. To change one later, see [Replace a secret](#replace-a-secret).
 
+After a restore, a registered table that an admin had unlocked for editing (D-192) is locked again when the dump made the table anew: this is so for your own tables in a full backup, and not for a `--karta-only` one that left them in place. The unlock is for one table, and one made again under its name is another. An admin unlocks it again on the layer's page; nothing else is lost.
+
 CI runs this whole round trip on every change: it backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
 
 ## Upgrade
@@ -151,6 +153,13 @@ From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading fro
 6. Check: `curl -s https://<app>/api/health` reports the new version, and the panel's Jobs page shows the worker picking up work. `scripts/prod-smoke.sh <app-url> <storage-url>` checks the whole stack; it creates and deletes its own test data.
 
 **A new PostgreSQL major version** (the changelog says so when the PostgreSQL image moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), take the new version's files, and restore.
+
+## Many visitors at once
+
+A live tile is a query in PostgreSQL. With the default of 10 database connections, 7 are for what visitors ask, and a fast laptop gave about 150 live tiles a second at any load: more visitors wait longer, and after 15 seconds in the queue they get `503`. Cached tiles came at about 3,000 a second and published ones at about 3,900. All of it is measured in [`speed.md`](speed.md#tiles-under-load).
+
+- For a layer that many people read, choose cached or published mode. A large layer says so itself on its page.
+- `KARTA_DB_POOL_MAX` raises the number of connections, where PostgreSQL has cores to spare. On a server with fewer cores, the live tiles a second fall with them.
 
 ## Storage keys
 
@@ -222,7 +231,7 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 
 `karta-app` and `karta-worker` refuse to start while a secret still has its value from `.env.example`, unless `KARTA_PUBLIC_APP_URL` is an address of this machine: `localhost`, a name under `.localhost`, or a loopback address such as `127.0.0.1` (D-223). Those values are public. The log names the settings, never a value. `deploy/hatchet/create-token.sh` also checks those that only Compose uses, such as `HATCHET_ADMIN_PASSWORD`.
 
-**Before the first start,** `scripts/fill-secrets.sh` gives each of them a random value. It changes nothing when there is data: when `HATCHET_CLIENT_TOKEN` is set, or Docker has a data volume of this Compose project. To replace them later, or any other secret:
+**Before the first start,** `scripts/fill-secrets.sh` gives each of them a random value, and makes `KARTA_SECRETS_KEY`. It changes nothing when there is data: when `HATCHET_CLIENT_TOKEN` is set, or Docker has a data volume of this Compose project. To replace them later, or any other secret:
 
 1. Back up: `scripts/backup.sh`.
 2. For a database password, change it in PostgreSQL first. PostgreSQL asks for the new one twice, and neither shows nor logs it:

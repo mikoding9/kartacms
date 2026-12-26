@@ -58,6 +58,8 @@ If your PostgreSQL runs elsewhere, the script stops and says so. Use your provid
 
 4. Start Karta: `docker compose up -d`.
 
+If you had unlocked a registered table for editing, and the backup held that table, it is locked again after the restore. Unlock it again on the layer's page.
+
 **This replaces the database.** Jobs that were running when the backup was made are marked as failed, and you can start them again on the Jobs page.
 
 Try a restore on another machine once, before you need it.

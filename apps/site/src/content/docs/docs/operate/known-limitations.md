@@ -14,27 +14,17 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - A Helm chart for Kubernetes.
 - Styles in the SLD format.
 
-## To be fixed before version 1.0
+## To be checked before version 1.0
 
-These are small, and they catch people. Until they are fixed, here is what to do.
-
-- The browser's Back button leaves a page without asking about unsaved changes. Save first.
-- A new installation has no `KARTA_SECRETS_KEY`. Without it, a webhook, a remote layer with a secret and a schedule with a header are refused. Set it as [Settings](/docs/operate/settings/) says.
-- A row rule added to a layer does not close public maps that show the layer. They still show all of it. Make those maps private, or take the layer off them.
-- A large live layer, from about a million features, can stay empty when seen whole. Zoom in, or publish the layer.
-- A CSV file must be UTF-8. Save it as "CSV UTF-8" first.
-- Only admins see Duplicate on a map.
-- **Files**, **Exports** hides Download without a reason when an export has expired or your access has changed.
-- A time in a row rule has no time zone shown.
-- For a database view, Karta does not check that the key column is unique. A key that repeats gives wrong popups.
-- An earlier version of a map cannot be deleted by hand. It goes by age.
-- The map viewer was tested in three browser engines and at phone sizes, but not yet on a real phone.
+- The map viewer was tested in three browser engines and at phone sizes, but not yet on a real phone or in Safari itself.
 
 ## Data
 
 - In a registered table, features can be corrected, not added or deleted.
 - A replaced or reloaded file removes the edits, photos and PDFs of the layer. Karta asks first.
 - Excel files are not read. Save them as CSV.
+- A CSV file that is not UTF-8 is read as Windows-1252. You cannot choose another encoding. If letters look wrong, save the file as UTF-8.
+- For a large database view, Karta may not be able to check that the key column is unique, and says so. A key that repeats gives wrong popups.
 - From KML, only the name, the description and the shape are read.
 - A file with several tables needs the table's name, typed by hand, when it replaces a layer's data.
 - One export holds one layer. Remote layers cannot be exported.
@@ -45,7 +35,9 @@ These are small, and they catch people. Until they are fixed, here is what to do
 ## Serving
 
 - Row rules work on live layers only, and cannot refer to the person who is looking.
+- A row rule does not close public maps that show the layer. Karta names them and offers to make them private. If you leave them public, they show every row.
 - Live tiles are database queries. For many visitors at once, use cached or published mode.
+- A large live layer, from about a million features, can stay empty when seen whole. Karta says so and offers to publish the layer.
 - Each edit of a published layer builds the whole file again.
 - Remote and raster layers have no cached mode.
 - The tile cache has no size limit. It empties by age.
@@ -65,6 +57,7 @@ These are small, and they catch people. Until they are fixed, here is what to do
 - Numbers and charts of a published layer come from its table, which can be newer than the map.
 - There is no time slider, and no chart of two fields against each other.
 - Two people cannot edit one map at the same time.
+- Earlier versions of a map are deleted one at a time.
 
 ## People
 
@@ -80,5 +73,7 @@ These are small, and they catch people. Until they are fixed, here is what to do
 - The included PostgreSQL, storage and Hatchet do not encrypt their connections. Keep them on one machine or a private network.
 - Karta limits sign-in attempts, password guesses, bad API keys and the searches of the map viewer. Each copy of `karta-app` counts for itself. For tiles and everything else, use what stands in front of Karta.
 - Email that cannot be sent is not tried again.
+- An installation from before 0.9.0 has no `KARTA_SECRETS_KEY` unless you set it. Without it, a webhook, a remote layer with a secret and a schedule with a header are refused. Set it as [Settings](/docs/operate/settings/) says.
+- After a restore, a registered table that you had unlocked for editing can be locked again. Unlock it again.
 - [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits, not on a rented server. There are no figures for processor use.
 - Before version 1.0.0, a release can change the API. The changelog says how.

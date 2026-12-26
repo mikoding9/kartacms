@@ -15,7 +15,9 @@ import {
 } from "@karta/job-types/row-rule";
 import {
   errorsByNode,
+  instantOfLocal,
   kindOf,
+  localTime,
   newId,
   OP_LABEL,
   parseValue,
@@ -128,13 +130,9 @@ function constant(kind: AttributeKind, text: string): Constant {
     }
     return { value: number };
   }
-  if (kind === "timestamptz" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
-    // The input is in the reader's time zone; the rule names the instant.
-    const date = new Date(trimmed);
-    if (!Number.isNaN(date.getTime())) {
-      return { value: date.toISOString().replace(".000Z", "Z") };
-    }
-  }
+  // The input is in the reader's time zone; the rule names the instant.
+  const instant = kind === "timestamptz" ? instantOfLocal(trimmed) : null;
+  if (instant !== null) return { value: instant };
   return { value: parseValue(kind, trimmed) };
 }
 
@@ -232,20 +230,6 @@ export function filterRule(filters: Filters, attributes: readonly RuleAttribute[
   if (check.ok) return { rule, errors, problem: null };
   const message = check.errors[0]?.message ?? "are not valid";
   return { rule: null, errors, problem: `Too many filters: the filter ${message}.` };
-}
-
-const pad = (n: number, length = 2) => String(n).padStart(length, "0");
-
-/** An instant as the time inputs show it: in the reader's time zone. */
-function localTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const ms = date.getMilliseconds();
-  return (
-    `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
-    (ms > 0 ? `.${pad(ms, 3)}` : "")
-  );
 }
 
 /**

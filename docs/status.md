@@ -9,15 +9,15 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 ## What Karta does today
 
 **Data in**
-- Register an existing PostGIS table or view as a layer, without changing it. Refresh reads its columns again (D-132).
-- Upload GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV with coordinates or WKT, KML and KMZ, straight to storage, in parts (D-058, D-119). A layer can also start empty (D-179).
+- Register an existing PostGIS table or view as a layer, without changing it. Refresh reads its columns again (D-132). A view whose key repeats is refused at registration.
+- Upload GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV with coordinates or WKT, KML and KMZ, straight to storage, in parts (D-058, D-119). A CSV that is not UTF-8 is read as Windows-1252, and the job says so. A layer can also start empty (D-179).
 - Upload rasters: GeoTIFF, JPEG 2000, Erdas Imagine, ASCII grid. The worker builds a Web Mercator COG and raster tiles (D-102 to D-107).
 - Replace a layer's data with a new file; styles, permissions, maps and addresses stay (D-116). Reload it from a web address on a schedule, and refresh registered tables on the same schedules (D-176).
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
 - Sample data: one click makes a finished map, one click removes it (D-219).
 
 **Layers and their fields**
-- Three ways to serve a vector layer: live tiles from PostGIS, tiles cached in PostgreSQL, or a published PMTiles file (D-074 to D-081).
+- Three ways to serve a vector layer: live tiles from PostGIS, tiles cached in PostgreSQL, or a published PMTiles file (D-074 to D-081). A large live layer says why its map is slow or empty, and offers to publish it.
 - Fields have labels, descriptions, an order and a format; they can show as links, images or Markdown (D-158, D-188, D-189). Fields of uploaded layers can be added, renamed and removed (D-178), and can have form rules (D-180).
 - Photos and PDFs on features of uploaded layers, one by one or many from a zip (D-186 to D-190).
 - Exports to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML, in a chosen coordinate system, narrowed by area, rows and attributes; rasters as COG (D-097 to D-101, D-105).
@@ -28,12 +28,12 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - In a registered table that an admin unlocked and whose owner granted `UPDATE`, existing features can be corrected (D-192, D-193).
 
 **Styling and maps**
-- Several MapLibre styles per layer, edited visually or as JSON, with icon sets, bundled and uploaded fonts, colour relief and hillshade (D-062 to D-066, D-107, D-149).
+- Several MapLibre styles per layer, edited visually or as JSON, with icon sets, bundled and uploaded fonts, colour relief and hillshade (D-062 to D-066, D-107, D-149). In the style form a size can follow a field and grow when zooming in.
 - Legends read from the style (D-160, D-161).
-- Maps of several layers over a basemap, with groups and a display filter per layer (D-067, D-174, D-175).
+- Maps of several layers over a basemap, with groups and a display filter per layer (D-067, D-174, D-175). Everyone can duplicate a map they see.
 - A full-screen map builder: a page around the map with panels, texts, pictures, a look, own CSS, saved views, a globe or 3D terrain (D-202 to D-208).
 - Numbers, charts and filters on a map's page (D-211 to D-214).
-- Earlier versions of a map can be looked at, named and restored (D-217).
+- Earlier versions of a map can be looked at, named, restored and deleted (D-217, D-228).
 
 **Sharing and delivery**
 - A map is private, public, shared with teams, or shared with a map key. It opens in the viewer at `/m/{slug}`, which can be embedded (D-071 to D-073, D-133).
@@ -44,7 +44,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 
 **People and access**
 - Four fixed roles (Admin, Publisher, Editor, Viewer) and any number of teams. Teams hold layer permissions, row rules and map shares (D-165 to D-168).
-- Row rules are compiled into the tile and data SQL, in live mode (D-043, D-084).
+- Row rules are compiled into the tile and data SQL, in live mode (D-043, D-084). Before a rule is stored, the panel names the public maps that show the layer whole and offers to make them private (D-225).
 - Publishers upload into their teams and manage those layers without being admins (D-169 to D-171).
 - Personal API keys read, or read and write, with their person's rights ([`automation.md`](automation.md), D-172, D-173). Map keys open one map.
 - Sign-in with email and password, and with one provider: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194). Invitations and reset links, by email when SMTP is set (D-120).
@@ -52,7 +52,8 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - An audit log for admins.
 
 **The panel**
-- A dashboard with first steps, a command palette, sortable and paged tables, live job updates, a dark theme, and controls on Base UI (D-140 to D-145, D-198).
+- A dashboard with first steps, a command palette, sortable and paged tables, live job updates, a dark theme, and controls on Base UI (D-140 to D-145, D-198). The list of maps comes in pages (D-226).
+- Links, and the browser's Back and Forward buttons, ask before unsaved changes are lost.
 - An API reference at `/docs/api`, generated from the routes (D-108 to D-110).
 
 **Running it**
@@ -61,7 +62,8 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Backup, restore and upgrade scripts ([`operations.md`](operations.md), D-130, D-131). Metrics for Prometheus (D-183).
 - Several instances can share one PostgreSQL server (D-209, D-210).
 - Images and deploy bundles are signed from 0.9.0, and the storage keys of the app, the worker and the backup can be separate (D-221, D-222).
-- How much memory it needs is measured in [`benchmarks.md`](benchmarks.md).
+- How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.6.0 database to the current version for every change.
+- A new installation gets its `KARTA_SECRETS_KEY` from `scripts/fill-secrets.sh`.
 
 ## Known limitations and open items
 
@@ -75,26 +77,17 @@ The three groups:
 
 ### Fix before 1.0
 
-1. **The browser's Back button leaves a page without the unsaved-changes warning.** Links in the panel and closing the tab do warn. Style editors, the Data tab, Fields and the catalogue settings lose what was typed. [`web/ui/useUnsavedChangesGuard.tsx`]
-2. **A new install has no `KARTA_SECRETS_KEY`.** It is commented out in `.env.example`, and `scripts/fill-secrets.sh` fills only values that begin with `change-me`. The first webhook, the first remote layer with a secret and the first schedule with a header are refused with `secrets_key_missing`. [`.env.example`, `server/secrets.ts`]
-3. **A row rule that an admin adds to a layer doesn't close the public maps that open it.** They still read the layer whole, for everyone, until they are made private or the layer is taken off. The panel names those maps only after the rule is stored. [D-071, D-170; `server/routes/layers.ts`, `web/permissions/PermissionsTab.tsx`]
-4. **A large live layer shows nothing when seen whole.** From some hundred thousand features, the tiles of the low zooms take seconds; from about a million they are stopped after 15 seconds and the map stays empty until someone zooms in. This is the state right after an upload. Published, the same layer is fast. [measured in Milestone 46; `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`]
-5. **A CSV that is not UTF-8 fails its job.** There is no encoding option. The message says to save it as UTF-8. [D-119; `worker/tasks/vector_ingest.py`]
-6. **The viewer was not opened on a real phone or in Safari itself.** The journeys run in Chromium, Firefox and WebKit, and at the sizes of a Pixel 7 and an iPhone 15, all emulated (D-216). [`apps/karta-app/browser-tests/playwright.config.ts`]
-7. **The panel shows Duplicate to admins only,** although the API lets anyone duplicate a map they can read. [`web/maps/MapsHomePage.tsx`, `server/routes/maps.ts`]
-8. **Files › Exports hides Download without saying why,** when the export expired, a permission was lost or a row rule changed. [`web/exports/MyExportsPage.tsx`, `server/exports/service.ts`]
-9. **Replacing a layer's data checks late.** That the layer can't be replaced now (a replace already runs, or photos would go) is said only after the whole file was sent. [D-116; `web/layers/ReplaceDataDialog.tsx`, `server/uploads/service.ts`]
-10. **Timestamps in the row-rule builder carry no time zone** (`datetime-local`), and nothing says which one applies. A rule can be hours off. The Data tab's filter does say it. [`web/permissions/RuleBuilder.tsx`]
-11. **For a view, kartaCMS does not check that the chosen key column is unique.** A key that repeats gives wrong feature ids, so wrong popups and selections, without a message. [`server/registry/introspect.ts`]
-12. **An earlier version of a map can't be deleted by hand.** A text or a picture saved by mistake stays visible to those who may edit the map until the version goes by age. [D-217; `server/routes/map-versions.ts`]
-13. **An unexpected error (500) under `/ogc` is plain text.** Under `/api` and `/pub` it is JSON since 0.9.0. [`server/app.ts`]
+1. **The viewer was not opened on a real phone or in Safari itself.** The journeys run in Chromium, Firefox and WebKit, and at the sizes of a Pixel 7 and an iPhone 15, all emulated (D-216). A check by hand, and then whatever it finds. [`apps/karta-app/browser-tests/playwright.config.ts`]
+
+Twelve more were on this list in December 2026 and are done in 0.9.0: the Back button, the secrets key of a new installation, a row rule and public maps, the large live layer, a CSV that is not UTF-8, Duplicate for everyone, the reason an export has no Download, the check before a replace is sent, a row rule's time zone, a view's key, deleting a version of a map, and errors under `/ogc`. What each of them left open is in the two groups below.
 
 ### After 1.0
 
 **Data and processing**
 - Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
+- A CSV upload has no encoding option. One that is not UTF-8 and has no byte order mark is read as Windows-1252, so a file in another code page (Windows-1250, Shift JIS…) loads with wrong letters until it is saved as UTF-8. UTF-16 without a byte order mark is not recognised. [D-119; `worker/tasks/vector_ingest.py`]
 - KML uploads keep only each placemark's name, description and shape: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
-- A file with several tables needs the table's name when it replaces a layer's data, and the panel asks for it as text, not from a list. A replace whose content doesn't fit fails its job, not before; the layer is untouched. So does a publisher's replace that would drop a row rule. [D-116, D-117, D-169]
+- A file with several tables needs the table's name when it replaces a layer's data, and the panel asks for it as text, not from a list. What doesn't depend on the file's contents is refused before the file is sent. Nothing looks into the file before the upload, so a replace refused for its contents fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule. [D-116, D-117, D-169]
 - One layer per export; a whole map in one file is not built. [D-097]
 - Raster exports are the build's COG only: no clipping, reprojection or other formats. [D-105]
 - Raster uploads refuse NetCDF, HDF and other subdatasets. [D-106]
@@ -106,6 +99,7 @@ The three groups:
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
 - A job cancelled and retried at once can briefly overlap with its old run, because the old run checks only that the job is running. If Hatchet was slow to confirm the first run, the retried job can instead stay queued until maintenance fails it, about 15 minutes later; retrying again works. [D-155; `worker/jobs.py`, `server/jobs/service.ts`]
 - An upload's team can't be changed afterwards. [D-169]
+- A view's key is checked for at most 3 seconds, at registration and at refresh only: a large view is registered unchecked (`keyCheck: "not_checked"`), and values that start to repeat between refreshes are not noticed until the next one. [`server/registry/key-check.ts`]
 
 **Serving and APIs**
 - CQL2 filters cover comparisons with a constant, `LIKE`, `BETWEEN`, `IN`, `IS NULL` and `S_INTERSECTS`: no functions (`CASEI` included), arithmetic, comparisons of two attributes, or temporal and array functions. There is no sorting on `/ogc`, because OGC's sorting part is a draft. [D-162, D-164]
@@ -115,14 +109,16 @@ The three groups:
 - A remote PMTiles file changed upstream is re-read only after an edit or within 10 minutes; there is no ETag check on range reads. [`server/remote/pmtiles-source.ts`]
 - The OGC API Tiles test suite has not been run against an imagery raster; the conformance fixture has no raster. [`scripts/ogc-conformance.sh`, `scripts/ogc-conformance-fixture.sql`]
 - Client SDKs are not part of version 1. [D-110]
-- The first map on a slow phone: first paint in 3.8 s and data in 6.5 s, against goals of 1.8 s and 4 s. Two thirds of what is downloaded is MapLibre. [measured in Milestone 46]
-- `GET /api/maps` sends every map, unpaged, and the map editor asks for each layer's styles one by one. Neither is felt at 200 maps or 100 layers. [measured in Milestone 46]
+- The first map on a slow phone: first paint in 3.8 s and data in 6.5 s, against goals of 1.8 s and 4 s. Two thirds of what is downloaded is MapLibre. [[`speed.md`](speed.md#first-map-on-a-slow-phone)]
 
 **Admin panel and viewer**
 - There is no time slider, and no chart of two fields against each other. [D-211, D-212]
 - Several people can't edit one draft of a map together. [D-207]
 - Pictures (raster images, remote WMS and raster layers) have no legend, and a colour rule the legend cannot read shows as one neutral swatch. A category that the style's own filter leaves out still has a row. [D-160, D-161]
-- A row rule's description in words uses column names, not labels, and a field's description in a popup shows only on hover. [D-158]
+- A row rule's description in words uses column names, not labels, and shows a time as it is stored, in UTC, where the builder shows it in the browser's zone. A field's description in a popup shows only on hover. [D-158; `web/permissions/ruleDraft.ts`]
+- In the viewer, a popup's close button lies over a short text. [`web/viewer`]
+- On the dashboard, the labels of the tiles are cut off in a window 1280 px wide, and the page asks twice for `/api/stats` and for the failed jobs. [`web/dashboard`]
+- On Files › Exports, the admin's "Requested by" column runs out of the table. [`web/exports/MyExportsPage.tsx`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. The Add dialog has a list for WMS. [`web/layers/RemoteSections.tsx`]
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
@@ -164,16 +160,21 @@ By design. The reason is at the end of each item.
 - The storage limit counts what people send: uploads, files their schedules fetch, photos, PDFs and pictures on maps' pages. Tables, tiles, exports, the smaller versions of photos and thumbnails come on top: roughly, plan for 3 to 5 times the files. *Only what a person chooses is counted (D-196).*
 - Around the limit: files sent again after they were aborted or deleted are not in the number people see until the clean-up removes them, within about an hour and a half, and with them someone can store up to 3 times the limit for that time. A schedule keeps the present file and the one before, and needs room for a third while it fetches; near the limit a run can fail although the file hasn't changed, when the server sends no `ETag` or `Last-Modified`. A broken-off upload or refused photo counts for about a day. A file whose person was deleted counts for nobody, and a file in a team that someone has left still counts for them. *The limit is checked without locking storage (D-196).*
 - A file held open for more than a day after its sending began could stay in storage with nothing that names it. *Only a store that lets a request run that long makes it possible (D-196).*
-- Live tiles are queries: with the default of 10 database connections, about 150 a second on a fast laptop, whatever the load. *Cached and published modes are the answer, and `KARTA_DB_POOL_MAX` the setting.* [measured in Milestone 46]
+- Live tiles are queries: with the default of 10 database connections, about 150 a second on a fast laptop, whatever the load. *Cached and published modes are the answer, and `KARTA_DB_POOL_MAX` the setting.* [[`speed.md`](speed.md#tiles-under-load)]
+- A large live layer seen whole is slow, and from about a million features its low-zoom tiles are stopped after 15 seconds and the map stays empty there. From 32 MB of table the panel says so and offers Publish; nothing changes without a click. *A live tile is read from the table each time.* [[`speed.md`](speed.md#an-upload-of-1-gb); `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`]
+- After a dump and restore of the database, an unlocked registered table is locked again, and an admin unlocks it again. *The unlock is for one table (`pg_class.oid`); one made again under its name is another (D-192).* [`server/registry/table-check.ts`]
 
 **Serving and APIs**
 - Row rules apply in live mode only. *A cached tile is shared, and a signed URL grants the whole file (rule 12, D-043).*
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale. *No database round trip per tile (rule 2, D-044, D-166).*
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. *Map libraries can't always send headers (D-044).*
 - A key placed in a basemap URL is sent to every viewer's browser. *The browser fetches the basemap itself (D-070).*
+- A row rule that an admin adds to a layer doesn't close the public maps that open it by itself. The panel names them before it stores the rule and offers to make them private in the same step; a script does that with `publicMaps: "makePrivate"`, and without it the maps stay public and the answer names them. A map key on a private map reads the layer whole too. *Karta never makes a map private by itself (D-071, D-170, D-225).*
 - When a publisher loses the right to make a layer on their public map public, the map stays public and still opens the layer. They can no longer change it, only make it private or delete it. [D-170] *A team's change never silently breaks someone's public map.*
 - When a team makes its public layer private, a publisher's public map leaves the layer out. The map's layer count still counts it, and its owner must take it off before changing anything else. An admin's public map keeps showing the layer. *A map opens only what its owner may open (D-170).*
 - An export can be downloaded while its owner may still export the whole layer, or by every row rule it was made with; losing or changing one of them blocks it. *It fails closed (D-113, D-166).*
+- A non-admin can't duplicate a map that shows a layer none of their teams reads (a public map with a private layer, or one an admin shared); the panel says why. *A copy never opens more than its owner reads (D-085).*
+- Files › Exports says why a finished export has no Download, and a deleted layer and one that is closed to the person read the same. An expired export is not listed at all. *Nobody learns whether a layer still exists (D-223).*
 - A key's access level can't be changed; make a new key. *A key that reads never quietly becomes one that writes (D-172).*
 - A tile outside the layer's extent at a valid zoom answers 204, not 404. *The stored extent can be stale, and a 404 would hide real tiles.* [`server/routes/ogc.ts`]
 - An unknown `/api` path answers 401 when signed out; whoever is signed in gets 404. *Nobody signed out learns which paths exist (D-220).*
@@ -193,6 +194,9 @@ By design. The reason is at the end of each item.
 - A map has a globe or 3D terrain, not both. The parts of a basemap are told apart by the names of its layers, as in OpenMapTiles, Protomaps, Shortbread and Mapbox Streets; a part of another basemap may not change. Road signs keep their colours. *MapLibre's limits, and basemaps have no common schema (D-205).*
 - Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. It loads nothing but `data:` addresses and pictures of the page, and a browser without `@scope` shows the page without it. Panels stand in nine places and at the edges, not at free positions. *The author answers for their CSS; the rest keeps pages safe and readable (D-203, D-204, D-223).*
 - Numbers and charts are added up from the table at each new view, within 3 seconds by default: on layers of many millions of rows the larger charts are refused. Those of a published layer come from its table, which can be newer than the map. *They count what the visitor may see, now (D-211).*
+- The browser's Back and Forward buttons ask before unsaved changes are lost when the step stays inside the panel. A step that loads another page (another site, the viewer, or an entry from before the address was typed) gets the browser's own question, and a step that changes only the query string or the fragment doesn't ask. *The browser allows no own dialog there.* [`web/ui/historyTraversal.ts`]
+- A row rule's time on a column with a time zone is typed and shown in the browser's zone and stored as the moment (`…Z`); a rule stored without a zone, through the API or before 0.9.0, means UTC, and the builder shows it so. *A stored rule keeps its meaning.* [`web/permissions/ruleDraft.ts`]
+- Earlier versions of a map are deleted one at a time. A picture that only a deleted version used can be read for about a day more by those who may edit the map and know its name, and someone else's unsaved changes may still hold what a deleted version held. *Files go after a grace period, as everywhere (D-228).*
 - There is no limit to versions of a map with a name, and a version's pictures count in their sender's storage. A renamed field isn't renamed in earlier versions: a restored filter that names it shows nothing of its layer, and the panel says why; a style, a popup text or a chart that names it must be changed by hand. *A version is what was saved, unchanged (D-178, D-217).*
 - While another map uses a layer of the sample data, that part stays and new sample data can't be loaded. A style that was changed and put back counts as changed. The sample map's texts are in English. [D-219]
 - A legend is the same on every map that uses the style. *It is read from the style (D-160).*
@@ -205,6 +209,7 @@ By design. The reason is at the end of each item.
 
 **Operations, deployment and sign-in**
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only. [D-144]
+- An installation from before 0.9.0 has a `KARTA_SECRETS_KEY` only if its operator set it, and answers 409 `secrets_key_missing` for remote layers with a secret, schedules with a header and webhooks until then. *Karta never writes `.env` of a running installation.* [`.env.example`, `server/config.ts`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`operations.md`](operations.md#replace-a-secret)). *PostgreSQL's way.*
 - An install from before D-221 goes on using RustFS's root key for everything until its operator [moves it over](operations.md#move-an-existing-install-to-limited-keys). Cloudflare R2 can't limit a key to a prefix or to single actions. *Karta never changes keys by itself (D-221).*
 - Each of several instances needs its own Hatchet tenant, and its own bucket or its own prefix and keys. [D-209, D-221]

@@ -146,6 +146,13 @@ export interface Layer {
   canDownloadOriginal: boolean;
   /** The teams with `manage`: all of them for admins, for others only their own. */
   managedBy: TeamRef[];
+  /**
+   * The table's size as PostgreSQL last estimated it; null where there is no table or
+   * nothing is known. Absent from older servers.
+   */
+  dataSize?: { features: number; bytes: number } | null;
+  /** A team has a row rule on it; only said to who manages the layer. */
+  hasRowRules?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock?: EditBlock | null;
   /** What an edit may do (D-192); null while `editBlock` is set. Says nothing of the caller: `canEdit` does. */
@@ -662,7 +669,7 @@ export interface Job {
   /** In lists: its layer's title, or else its file's name. */
   subject?: string | null;
   /**
-   * For a finished vector ingest: `{ tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
+   * For a finished vector ingest: `{ tables }`, plus `skipped_features` and maybe `read_as` for a CSV. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
    * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
    */
@@ -685,6 +692,8 @@ export interface Job {
     bytes?: number;
     /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
     skipped_features?: number;
+    /** A CSV ingest: the encoding guessed for a file that is not UTF-8 (`windows-1252`). */
+    read_as?: string;
     /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
     team_gone?: boolean;
     [key: string]: unknown;
@@ -703,6 +712,10 @@ export interface CreateUploadInput {
   contentType: string;
   /** The team the upload and its layers belong to; only admins may leave it out (D-169). */
   teamId?: string;
+  /** The layer whose data the file replaces: only checked here, and sent again at /complete. */
+  replaceLayerId?: string;
+  /** With `replaceLayerId`: don't refuse for the photos and files that are lost (D-186). */
+  dropAttachments?: boolean;
 }
 
 /** POST /api/uploads answers one of these. */
@@ -768,6 +781,8 @@ export interface ReingestResult {
   rebuild_job_id?: string | null;
   /** A CSV: the rows left out because they had no coordinates (D-119). */
   skipped_features?: number;
+  /** A CSV: the encoding guessed for a file that is not UTF-8 (`windows-1252`). */
+  read_as?: string;
   /** A raster replace: where the processing settings came from. */
   settings_source?: "given" | "kept" | "proposed";
 }
@@ -1440,6 +1455,14 @@ export interface ExportJson {
   /** The layer's revision moved on since the export ran. */
   stale: boolean;
   downloadable: boolean;
+  /** Why a built export can't be downloaded; null when it can, and while there is no file. */
+  downloadBlocked:
+    | "expired"
+    | "requester_gone"
+    | "layer_unavailable"
+    | "not_allowed"
+    | "access_changed"
+    | null;
   /** Who asked for it; in the admin list (`?all=true`). */
   requestedBy?: PersonRef | null;
 }

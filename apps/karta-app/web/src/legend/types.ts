@@ -32,7 +32,10 @@ export type LegendSymbol =
   | { kind: "unknown" };
 
 export interface LegendRow {
-  /** `value:<value>`, `other`, `class:<start>` (`class:` for the first), `nodata`, `layer:<style layer id>`, or `single`. */
+  /**
+   * `value:<value>`, `other`, `class:<start>` (`class:` for the first), `nodata`,
+   * `layer:<style layer id>`, `size:<value>` for a graded size, or `single`.
+   */
   key: string;
   /** Null when the layer's title says it all: one swatch beside it. */
   label: string | null;

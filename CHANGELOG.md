@@ -6,6 +6,16 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.8.2
+
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations 0060 to 0063. They add what map versions and the sample data need, rename `job_type` to `type` in the `job.failed` webhook messages that are still kept, and shorten names of people over 100 characters.
+- **Take this version's files in `deploy/` too,** as every upgrade does: the worker's container has a new volume and limits, and the bundled Caddy changed.
+- **Upgrade `karta-app` and the worker together.**
+- **Before the start,** look for values that begin with `change-me` in `.env` (`grep change-me .env`): on a public address Karta no longer starts with them. Read the points on `KARTA_WORKER_MEMORY` and `KARTA_HSTS_SECONDS` under [Security](#security).
+- **Renew Hatchet's token:** `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+- **Go through the table below with your scripts.**
+- Coming from 0.6.0 or later, read the steps of each version between, and go straight to this one. CI upgrades a database of 0.6.0 this way for every change (`scripts/upgrade-test/run.sh`).
+
 ### Breaking changes for scripts
 
 The last changes of this kind before 1.0 (D-220). Old names are gone, not kept beside the new ones. Go through the table with your scripts; the panel, the viewer and the worker need nothing.
@@ -56,30 +66,50 @@ Error codes and statuses:
 - **Try it with sample data** (D-219): one click gives you a finished map of earthquakes with two layers, to look at and to change, and one click removes it all. It is on the dashboard and on the empty Maps and Layers pages, and always in the command palette, for admins and for publishers in a team. Nothing is downloaded. What another map uses stays when you remove it.
 - **Storage keys with fewer rights** (D-221). karta-app, the worker and the backup can each have a key that may do only what its work needs: `KARTA_WORKER_STORAGE_*` and `KARTA_BACKUP_STORAGE_*` beside `KARTA_STORAGE_*`. A new install with the bundled RustFS gets them by itself, and RustFS's root key (`KARTA_STORAGE_ADMIN_*`) stays with the set-up. Policies for AWS are in `deploy/storage/`. Existing installs go on with their one key and need no change; [how to move over](docs/operations.md#move-an-existing-install-to-limited-keys).
 - **Webhooks of someone who stops being an admin** (D-224). When you take the admin role from a person, disable or delete them, Karta lists the webhooks they set up and offers to turn them off with the same click. Otherwise they keep sending, as before. The webhooks page shows who set up each one, and marks those whose person is no active admin any more. In the API: `turnOffWebhooks` on `PATCH` and `DELETE /api/users/{id}`, and `createdBy` and `createdByActiveAdmin` on a webhook.
+- **A large layer says why its map is slow or empty, and offers the way out.** A live layer is read from the table for every tile, and seen whole a large one answers slowly or not at all (measured: 2.5 million polygons ran into the 15 second limit). From 32 MB of table, about 100,000 polygons, the layer's page, the job of its upload and the map editor now say so in a line, with **Publish this layer** for whoever manages it. A layer with row rules is sent to the Publishing tab, which asks about each team first. Nothing changes without a click. In the API a layer has `dataSize` (`features` and `bytes`, PostgreSQL's estimate) and `hasRowRules`.
 - `GET /api/health` and `/pub/health` say under `storage` whether karta-app's key may do what it needs, and what is missing. The worker says it in its log.
 - `?page` at the end of a map's address in the panel opens the editor with the visitor's page shown.
+- **Size from a field** in the style form: a circle's radius and a line's width can follow a number, from a smallest to a largest size. Karta takes the range from the data, and you can change both ends. Circles are sized by area, lines in proportion. Small circles are drawn over large ones. The legend shows three graded circles or lines with their values, in the panel and for visitors.
+- **Grow when zooming in** in the style form: circles, lines, outlines and icons are drawn larger from one zoom to another, by a factor you choose. It works together with size from a field and with every colouring. Both are stored as plain MapLibre expressions.
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
+- **Delete an earlier version of a map** (D-228). If a text or a picture was saved to a map by mistake, whoever may edit the map can now delete the versions that hold it, under **History**. It can't be undone, and the map itself stays as it is. A picture that only that version used is deleted a day later. In the API: `DELETE /api/maps/{id}/versions/{versionId}`.
 - **You can check a release before you run it** (D-222). The images and the deploy bundle are signed by the workflow that built them, and each image has a signed list of what is in it. [How to check them](docs/operations.md#check-a-release-before-running-it), and what that proves.
 - **A weekly look for known vulnerabilities** in Karta's dependencies, in the images of the latest release and in the other images of the Compose files (D-222). The result is in one public issue.
+- **Upgrades are tested.** CI takes a database as 0.6.0 left it, with content of every kind, runs this version's migrations on it and asks the API for all of it again: every layer, map, key, permission and person.
 - **The size of the visitor's page is watched.** `pnpm size` measures what a browser downloads to show a map at `/m/…`: 552 kB after gzip now, most of it MapLibre, and 42 kB more that comes only when a map needs it. CI warns when a change adds more than 5%.
+- `GET /api/layers` takes `id`, one or up to 100 ids, and `include=styles`, which adds each layer's styles to it (D-226). You get only the layers you read, as before.
+- `GET /api/maps` pages, searches, filters and sorts (D-226): `limit` and `offset`, `q`, `sort`, and `owner`, `visibility`, `listed` and `editable`. The answer has `total`, the maps that match. Without `limit` you get every map, as before.
 
 ### Changed
 
+- **A new installation has a `KARTA_SECRETS_KEY`.** `.env.example` has it as a `change-me` value, and `scripts/fill-secrets.sh` makes the key with the other secrets, so the first webhook, remote layer with a secret or schedule with a header no longer answers `409 secrets_key_missing`. On a public address Karta doesn't start with the example, as with the other secrets. An installation that has no key works as before, and one that has a key keeps it.
+- **A row rule on a layer that public maps show** (D-225). A row rule is for one team, and a public map goes on showing every row to everyone. The panel now names those maps before it saves the rule, and you choose: make them private with the same click, leave them public, or cancel. Before, it named them only after the rule was saved. Karta never makes a map private by itself. In the API: `publicMaps: "makePrivate"` on `PUT /api/layers/{id}/permissions/{teamId}`, with `madePrivate` in the answer; a request without it works as before. `GET /api/layers/{id}/maps` is promised now.
+- **The map editor asks for the styles of all its layers in one request,** not in one for each (D-226). A map with 100 layers made 100 requests when it opened.
+- **The Maps page shows 50 maps at a time,** as grid or list, and the server searches, filters and sorts them (D-226). The dashboard, the command palette and the sample data's offer ask for the few maps they show; before, each took the whole list. The command palette now finds a map by its description and keywords too. In the address of the Maps page the sort is `-updated` or `-created`; an address with the old `-updatedAt` shows the usual order.
+- **A map opens about a second sooner on a slow phone.** Its page now asks for the viewer's files at once, not only after the first script has run. Measured with a slowed processor on slow 4G: something to see after 3.8 s instead of 4.7 s. All the numbers, and what is not fast enough yet, are in [`docs/speed.md`](docs/speed.md).
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
 - `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.
 - **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. Which codes and statuses changed is in the table above. An answer that something doesn't exist has the id that was sent in a field `id`.
 - An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
+- Under `/ogc` too, in its own shape: an error that happened before the request reached an `/ogc` route answers `{ "code": "ServerError", "description" }`, or `ServerBusy` with `503`. It was plain text.
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
 - **The Getting started list on the dashboard has four steps** for everyone who can add data: add data, style it, make a map, share it. Each is ticked by what you did yourself. Before, a new layer's own style ticked "Style it", and other people's uploads and maps ticked steps too. `GET /api/stats` has them as `firstSteps`.
 - **Messages in the panel and on maps say what to do next,** for example when the server fails, an upload doesn't arrive or a map can't be shown. The one for a failed PNG download no longer blames the layers.
 
 ### Fixed
 
+- **A view whose key repeats is refused when you register it** (`422 key_not_unique`), with the number of rows. It was registered, and popups and selections showed the wrong feature. A refresh warns when the key repeats by then, and goes on. When counting takes more than 3 seconds, the view is registered and Karta says that it wasn't checked. `POST /api/layers` and `POST /api/layers/{id}/refresh` answer with a new field, `keyCheck`. Your tables are only read.
+- **Files › Exports says why a finished export has no Download:** the layer is deleted or closed to you, you may no longer export it, your access changed after it was made, or who asked for it is gone. An export has the reason in a new field, `downloadBlocked`. It doesn't tell a deleted layer from one you can't read any more.
+- **A CSV file that is not UTF-8 loads.** One that Excel saved as UTF-16 is read as it is. Any other is read as Windows-1252, the western default of Excel and of the web, and the job says so: if letters look wrong, save the file as UTF-8 and upload it again. Before, the job failed.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- **Everyone can duplicate a map they see,** from its ⋯ menu on the Maps page; the copy is their own private map. Only admins had the item, although the API copied a map for anyone. When the map shows a layer that none of your teams reads, the panel says so.
+- **Replacing a layer's data says no before the file is sent.** That another replace or build of the layer runs, that photos would be lost or that the file is of the wrong kind was said only after the whole file had arrived. In the API: `replaceLayerId` and `dropAttachments` on `POST /api/uploads` ask for the same checks there; `/complete` still makes them.
+- **A row rule's time is the time you typed.** The builder took a time without saying in which zone, and the server read it as UTC: in Jakarta, “from 12:00” let a team see rows from 19:00 on. Now the builder says “In your time zone (…)”, and keeps the moment. A rule saved before means what it meant, UTC, and the builder shows that moment in your zone: look at the rules on columns with a time zone, and set the time you meant. A column without a time zone is compared as its data is written, and the builder says so.
+- **The browser's Back and Forward buttons ask before unsaved changes are lost**, in the same dialog as a link does: in the style editor, the fields, the data table, the catalogue settings, the map editor and the photo import. Staying keeps the page as it was, with its own address; "Leave" goes where you wanted, however far. Before, the change was gone without a question.
 
 ### Security
 

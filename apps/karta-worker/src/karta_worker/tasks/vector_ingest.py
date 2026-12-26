@@ -30,8 +30,10 @@ columns by name, WKT by name, types detected); its coordinate system is WGS84
 unless the payload's ``source_srid`` names another, and with the default an
 extent outside longitude and latitude is refused. After the load, rows without
 geometry are deleted and counted (``skipped_features`` in the result), and a WKT
-column gets the one type its rows have. KML is loaded in 2D, one table per
-folder; a KMZ is read through ``/vsizip/`` on its ``doc.kml``.
+column gets the one type its rows have. A CSV that is not UTF-8 is loaded from a
+UTF-8 copy in the worker's temporary files (:mod:`karta_worker.text_encoding`), and
+``read_as`` in the result names the encoding when it was guessed. KML is loaded in 2D,
+one table per folder; a KMZ is read through ``/vsizip/`` on its ``doc.kml``.
 """
 
 from __future__ import annotations
@@ -41,12 +43,14 @@ import json
 import logging
 import os
 import re
+import shutil
+import tempfile
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import psycopg
@@ -55,7 +59,16 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import attachment_imports, attachments, gdal, grants, loads, messages, teams
+from karta_worker import (
+    attachment_imports,
+    attachments,
+    gdal,
+    grants,
+    loads,
+    messages,
+    teams,
+    text_encoding,
+)
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
@@ -300,6 +313,8 @@ class LayerPlan:
     """CSV: rows without coordinates, deleted after the load."""
     title: str = ""
     table: str = ""
+    read_as: str | None = None
+    """CSV: the encoding guessed for a file that is not UTF-8 (``windows-1252``)."""
 
 
 def flat_geometry_type(geometry_type: str) -> str:
@@ -691,10 +706,12 @@ _GDAL_ERROR = re.compile(r"^ERROR \d+:\s*(.+)$", re.MULTILINE)
 _REMOTE_PATH = re.compile(r"/vsi(?:zip|s3)/\S*")
 
 
-def gdal_message(stderr: str, filename: str) -> str:
-    """The first GDAL error line, without storage paths, for people."""
+def gdal_message(stderr: str, filename: str, local: str | None = None) -> str:
+    """The first GDAL error line, without storage paths or the worker's own, for people."""
     match = _GDAL_ERROR.search(stderr)
     text = match.group(1) if match else (stderr.strip().splitlines() or [""])[-1]
+    if local:
+        text = text.replace(local, filename)
     text = _REMOTE_PATH.sub(filename, text).strip(" `'")
     return safe_error(text, limit=300)
 
@@ -711,6 +728,8 @@ class IngestDeps:
     environ: dict[str, str] = field(default_factory=lambda: dict(os.environ))
     queue: JobQueue | None = None
     """Enqueues the rebuild a re-ingest of a published layer records (D-118)."""
+    tmp_root: str | None = None
+    """Where the UTF-8 copy of a CSV in another encoding goes; the system's by default."""
 
     @classmethod
     def from_env(cls, run_task: RunTask | None = None) -> IngestDeps:
@@ -756,6 +775,9 @@ class _Ingest:
         self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
         self.created: list[str] = []
         self.filename = ""
+        self.key = ""
+        self.tmp: Path | None = None
+        """A directory of this run, for the UTF-8 copy of a CSV; removed at the end."""
         self.comment = table_comment(self.upload_id, self.job_id)
 
     # Stop checks: the app's cancel (through the job row) or Hatchet's.
@@ -789,7 +811,14 @@ class _Ingest:
             log.exception("vector_ingest %s failed", self.job_id)
             self._failed(messages.internal_error("The file could not be loaded."))
             raise IngestError("internal error") from e
+        finally:
+            self._remove_tmp()
         return result
+
+    def _remove_tmp(self) -> None:
+        if self.tmp is not None:
+            shutil.rmtree(self.tmp, ignore_errors=True)
+            self.tmp = None
 
     def _run(self) -> dict[str, Any]:
         if self.layer_id is not None:
@@ -797,7 +826,7 @@ class _Ingest:
                 self._check_layer(self._read_layer(conn))
         upload = self._claim_upload()
         self.filename = str(upload["filename"])
-        key = str(upload["storage_key"])
+        key = self.key = str(upload["storage_key"])
         self.drop_leftovers()
         self.check_stop()
 
@@ -1098,12 +1127,51 @@ class _Ingest:
             return str(row["srtext"])
         raise IngestError(f"PostGIS has no definition for the coordinate system with SRID {srid}.")
 
+    def _as_utf8(self, key: str) -> tuple[str, str] | None:
+        """A CSV that is not UTF-8: its encoding and the path of a UTF-8 copy, else None.
+
+        The file is read from storage a chunk at a time, once to find the encoding (up to
+        the first byte that is not UTF-8) and once more to write the copy. The copy is in
+        this run's temporary directory, which ``run`` removes.
+        """
+        storage = self.deps.storage
+        size = int(storage.head(key)["size"])
+
+        def chunks() -> Iterator[bytes]:
+            for chunk in text_encoding.read_chunks(
+                lambda start, end: storage.get_range(key, start, end), size
+            ):
+                self.check_stop()
+                self.remaining()
+                yield chunk
+
+        encoding = text_encoding.detect(chunks())
+        if encoding == text_encoding.UTF8:
+            return None
+        self.tmp = Path(tempfile.mkdtemp(prefix="karta-ingest-", dir=self.deps.tmp_root))
+        # GDAL names a CSV's table after its file: keep the name the upload has in storage.
+        path = self.tmp / local_name(key)
+        with path.open("wb") as out:
+            written = text_encoding.convert(chunks(), encoding, out)
+        log.info(
+            "job %s: %s read as %s (%d bytes as UTF-8)",
+            self.job_id,
+            self.filename,
+            encoding,
+            written,
+        )
+        return encoding, str(path)
+
+    def _local(self) -> str | None:
+        return str(self.tmp) if self.tmp is not None else None
+
     def _probe(self, key: str) -> list[LayerPlan]:
         driver = input_driver(self.filename)
         remote = self.deps.storage.vsis3_path(key)
         config = self._gdal_config(key)
         env = gdal.tool_environment(config, base=self.deps.environ)
         csv_srs = None
+        read_as = None
         if driver == "CSV":
             csv_srs = self._csv_srs()
         elif self.payload.source_srid is not None:
@@ -1135,6 +1203,9 @@ class _Ingest:
             if unzipped > MAX_UNZIPPED_BYTES:
                 raise IngestError(UNPACKS_TOO_LARGE)
             sources = [f"/vsizip/{remote}/{member}" for member in shapefiles]
+        elif driver == "CSV" and (recoded := self._as_utf8(key)) is not None:
+            read_as, local = recoded
+            sources = [local]
         else:
             sources = [remote]
         plans: list[LayerPlan] = []
@@ -1147,9 +1218,8 @@ class _Ingest:
                     should_stop=self.should_stop,
                 )
             except gdal.ToolFailed as e:
-                raise IngestError(
-                    f"{unreadable(driver)} Details: {gdal_message(e.result.stderr, self.filename)}"
-                ) from e
+                details = gdal_message(e.result.stderr, self.filename, self._local())
+                raise IngestError(f"{unreadable(driver)} Details: {details}") from e
             except gdal.ToolTimeout as e:
                 raise IngestError(READ_TOO_SLOW) from e
             except gdal.ToolCancelled as e:
@@ -1166,6 +1236,9 @@ class _Ingest:
                 "The file has no points, lines or areas in it. Check that you chose the right file."
             )
         name_layers(plans, self.filename)
+        if read_as == text_encoding.FALLBACK:  # a guess; UTF-16 and UTF-32 say what they are
+            for plan in plans:
+                plan.read_as = read_as
         return plans
 
     def _choose_tables(self, plans: list[LayerPlan]) -> None:
@@ -1221,7 +1294,7 @@ class _Ingest:
             except gdal.ToolFailed as e:
                 if _NOT_UTF8.search(e.result.stderr):
                     raise IngestError(NOT_UTF8) from e
-                message = gdal_message(e.result.stderr, self.filename)
+                message = gdal_message(e.result.stderr, self.filename, self._local())
                 if "spatial_ref_sys" in e.result.stderr:
                     message = "its coordinate reference system is not known to PostGIS"
                 raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
@@ -1281,6 +1354,9 @@ class _Ingest:
         plan.geometry_type = target
 
     def _gdal_config_for(self, plan: LayerPlan) -> dict[str, str]:
+        if not plan.source.startswith("/vsi"):
+            # The UTF-8 copy on the worker's disk: the upload stays the only remote object.
+            return self._gdal_config(self.key)
         return gdal.hardened_read_config(self.deps.storage, _vsis3_object(plan.source))
 
     def _complete(self, plans: list[LayerPlan]) -> dict[str, Any]:
@@ -1374,11 +1450,24 @@ class _Ingest:
         return {"status": "stopped"}
 
 
-def skipped_result(plans: list[LayerPlan]) -> dict[str, int]:
-    """``skipped_features`` for a CSV upload (D-119); nothing for other files."""
+def skipped_result(plans: list[LayerPlan]) -> dict[str, Any]:
+    """For a CSV upload (D-119): ``skipped_features``, and ``read_as`` when the encoding
+    was guessed, which the panel tells the person. Nothing for other files."""
     if not any(p.driver == "CSV" for p in plans):
         return {}
-    return {"skipped_features": sum(p.skipped for p in plans)}
+    result: dict[str, Any] = {"skipped_features": sum(p.skipped for p in plans)}
+    read_as = next((p.read_as for p in plans if p.read_as), None)
+    if read_as:
+        result["read_as"] = read_as
+    return result
+
+
+def local_name(key: str) -> str:
+    """The file name for the copy of an upload on the worker's disk."""
+    name = PurePosixPath(key).name
+    if not name or name in {".", ".."} or "\x00" in name or len(name.encode()) > 200:
+        return "data.csv"
+    return name
 
 
 _ZIP_MEMBER = re.compile(r"\.(?:zip|kmz)/", re.I)

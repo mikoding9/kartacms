@@ -1,6 +1,6 @@
 # Benchmarks: how much memory kartaCMS needs
 
-Measured on 26 December 2026 with the released images of kartaCMS 0.7.0. The question was how small a server can be, not how fast kartaCMS is.
+Measured on 26 December 2026 with the released images of kartaCMS 0.7.0. The question was how small a server can be, not how fast kartaCMS is. For that, see [Speed](speed.md).
 
 ## Results
 

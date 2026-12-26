@@ -104,7 +104,23 @@ export interface ExportJson {
   stale: boolean;
   /** The caller can download it now. */
   downloadable: boolean;
+  /** Why a built export can't be downloaded; null when it can, and while there is no file. */
+  downloadBlocked: DownloadBlocked | null;
 }
+
+/**
+ * Why the caller can't download an export that was built. `layer_unavailable` is one answer
+ * for a layer that is deleted and one that is closed to the caller, who may not learn which
+ * (D-223).
+ */
+export const DOWNLOAD_BLOCKED = [
+  "expired",
+  "requester_gone",
+  "layer_unavailable",
+  "not_allowed",
+  "access_changed",
+] as const;
+export type DownloadBlocked = (typeof DOWNLOAD_BLOCKED)[number];
 
 export interface ExportEstimate {
   /** The planner's estimate of the rows; null when it has none, and under a row rule. */
@@ -406,12 +422,18 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const layer = r.layerId ? snapshot.layersById.get(r.layerId) : undefined;
       const status: JobStatus = r.jobStatus ?? "failed";
       const access = layer ? canExport(user, layer, permissions) : undefined;
-      const downloadable =
-        status === "succeeded" &&
-        !r.expired &&
-        r.requestedBy !== null &&
-        access?.ok === true &&
-        stillAllowed(user, r.accessRule, access.rule);
+      // The first that holds. Nothing here says more than `layer` and `expiresAt` already do
+      // of a layer that is closed to the caller (D-223).
+      const blocked = (): DownloadBlocked | null => {
+        if (status !== "succeeded") return null;
+        if (r.expired) return "expired";
+        if (r.requestedBy === null) return "requester_gone";
+        if (!access || r.closed) return "layer_unavailable";
+        if (!access.ok) return "not_allowed";
+        return stillAllowed(user, r.accessRule, access.rule) ? null : "access_changed";
+      };
+      const downloadBlocked = blocked();
+      const downloadable = status === "succeeded" && downloadBlocked === null;
       return {
         id: r.id,
         layer:
@@ -436,6 +458,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         expiresAt: r.expiresAt,
         stale: !r.closed && r.currentRevision !== null && r.currentRevision > r.layerRevision,
         downloadable,
+        downloadBlocked,
       };
     });
   }

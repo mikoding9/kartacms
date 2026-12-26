@@ -448,7 +448,7 @@ describe("Add layer, for publishers", () => {
 describe("Empty pages, for a publisher", () => {
   const routes: StubRoutes = {
     "GET /api/layers": { body: { layers: [], total: 0 } },
-    "GET /api/maps": { body: { maps: [] } },
+    "GET /api/maps": { body: { maps: [], total: 0 } },
     "GET /api/uploads": { body: { uploads: [], total: 0 } },
   };
   const pages: [string, ReactNode, string][] = [

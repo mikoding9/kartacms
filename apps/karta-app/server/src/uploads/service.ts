@@ -233,6 +233,11 @@ export interface NewUpload {
   contentType: string;
   /** The team that gets the new layers (D-169): a publisher's own; an admin's choice, or none. */
   teamId?: string | null | undefined;
+  /**
+   * The layer whose data the file is to replace (D-116): refused now, before
+   * the file is sent, for what `complete` would refuse. Nothing of it is kept.
+   */
+  replace?: { layerId: string; dropAttachments?: boolean | undefined } | undefined;
 }
 
 export interface UploadPlan {
@@ -356,7 +361,8 @@ const replacedNotFound = (layerId: string) => notAChoice("layer", layerId);
 export async function checkReplace(
   tx: DbOrTx,
   layerId: string,
-  kind: UploadKind,
+  /** Undefined while it isn't known: a .zip before it is completed. */
+  kind: UploadKind | undefined,
   options: { lock?: boolean; dropAttachments?: boolean | undefined } = {},
 ): Promise<void> {
   const query = tx
@@ -372,7 +378,7 @@ export async function checkReplace(
       "Only a layer made from an upload can have its data replaced. Use Refresh for a registered table.",
     );
   }
-  if (layer.kind !== kind) {
+  if (kind !== undefined && layer.kind !== kind) {
     throw new ApiError(
       400,
       "kind_mismatch",
@@ -1188,6 +1194,21 @@ export function createUploadService(
         // Before the file is sent for nothing; checked again when it is complete.
         await jobs.refuseMoreLoads(tx, user.id);
       };
+      const { replace } = input;
+      if (replace) {
+        // What `complete` asks before it touches storage, in its order. A .zip
+        // says what it holds only there.
+        const zip = extensionOf(input.filename) === ".zip";
+        const kind = zip ? undefined : uploadKind(input.filename);
+        if (kind === "raster" && replace.dropAttachments) {
+          throw new ApiError(400, "invalid_body", "`dropAttachments` is for vector data only.");
+        }
+        if (!UUID.test(replace.layerId)) throw notAChoice("layer", replace.layerId);
+        if (!user.isAdmin) await checkManagesReplaced(replace.layerId, user.id);
+        await checkReplace(db, replace.layerId, kind, {
+          dropAttachments: replace.dropAttachments,
+        });
+      }
       const { upload } = await begin(planUpload(input, settings), user, { teamId }, { may });
       return upload;
     },

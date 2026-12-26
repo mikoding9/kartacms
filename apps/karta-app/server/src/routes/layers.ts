@@ -31,11 +31,14 @@ import {
   popupTitleProblem,
   readersFields,
 } from "../registry/fields.js";
+import { KEY_CHECKS } from "../registry/key-check.js";
 import type { Editing, Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
+import { hasSizedTable, type TableSize } from "../registry/table-size.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
+import type { StyleService } from "../styles/service.js";
 import type { UploadService } from "../uploads/service.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
 import { JobSchema, tooManyLoads } from "./jobs.js";
@@ -50,6 +53,10 @@ import {
   sortParam,
   Total,
 } from "./list-query.js";
+import { StyleSchema } from "./style-schema.js";
+
+/** The most ids `GET /api/layers` takes: the most layers a map has. */
+const MAX_LAYER_IDS = 100;
 
 /** What `GET /api/layers` sorts by (D-143). */
 const LAYER_SORTS = ["title", "updated", "created", "kind", "mode"] as const;
@@ -59,6 +66,23 @@ const LayerListQuery = z.strictObject({
   mode: anyOf(["live", "cached", "published"], "layers in this mode").optional(),
   visibility: anyOf(["private", "public"], "layers with this visibility").optional(),
   source: anyOf(["postgis_table", "upload", "remote"], "layers from this source").optional(),
+  id: z
+    .string()
+    .transform((text) =>
+      text
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.uuid()).min(1).max(MAX_LAYER_IDS))
+    .optional()
+    .meta({
+      description: `Only the layers with these ids: one, or up to ${MAX_LAYER_IDS} separated by commas. One the caller doesn't read, or that doesn't exist, is left out.`,
+    }),
+  include: anyOf(["styles"], "what to add to each layer").optional().meta({
+    description:
+      "What to add to each layer: `styles`, its styles as `GET /api/layers/{id}/styles` gives them (D-226).",
+  }),
   q: Search("the title, slug or keywords").optional(),
   sort: sortParam(LAYER_SORTS, "title").optional(),
   limit: Limit.optional().meta({
@@ -211,6 +235,10 @@ const PermissionBody = z.strictObject({
   write: z.boolean().optional(),
   // The manage permission (D-169); needs the whole layer. Absent as for write.
   manage: z.boolean().optional(),
+  publicMaps: z.enum(["keep", "makePrivate"]).optional().meta({
+    description:
+      "With a row rule: what to do with the public maps that show the layer whole to everyone (D-225), as `GET /layers/{id}/maps` names them with `opensLayer`. `makePrivate` makes them private together with the rule or not at all, and the answer lists them in `madePrivate`. `keep`, or nothing, leaves them public: everyone still sees every row there, and the answer lists them in `publicMaps`. With `rowFilter: null` it changes nothing.",
+  }),
 });
 
 /** Stands in when no permission service is given: nothing readable, nothing to change. */
@@ -300,6 +328,10 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   /** The teams with `manage`: all of them for admins, their own for others. */
   managedBy: { id: string; name: string }[];
   canDownloadOriginal: boolean;
+  /** The table's size by the planner's figures; null where there is none or it is unknown. */
+  dataSize: TableSize | null;
+  /** A team has a row rule on it: said only to who manages it. */
+  hasRowRules: boolean;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -328,7 +360,7 @@ const NO_SOURCE = {
  * manage the layer (D-220).
  */
 export function layerPresenter(
-  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates">,
+  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates" | "tableSizes" | "rowRuled">,
   permissions: Pick<
     PermissionService,
     "access" | "managers" | "openUploads" | "downloadableOriginals"
@@ -357,6 +389,16 @@ export function layerPresenter(
       user,
       readable.filter((l) => l.uploadId).map((l) => l.id),
     );
+    // One look at the catalogs for all of them, and none without such a layer.
+    const sized = readable.filter(hasSizedTable);
+    const sizes =
+      sized.length > 0 ? await registry.tableSizes(sized) : new Map<string, TableSize>();
+    // Row rules exist in live mode only (D-043), and are for who manages the layer to know of.
+    const ruleCandidates = sized
+      .filter((l) => l.mode === "live" && (access?.get(l.id)?.manage ?? user.isAdmin))
+      .map((l) => l.id);
+    const ruled =
+      ruleCandidates.length > 0 ? await registry.rowRuled(ruleCandidates) : new Set<string>();
     return readable.map((l) => {
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
@@ -382,6 +424,9 @@ export function layerPresenter(
         canMakePublic: mine ? mine.makePublic : user.isAdmin,
         managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
         canDownloadOriginal: originals.has(l.id),
+        // Like the extent, it covers every row: not for a caller under a row rule (D-113).
+        dataSize: mine?.read === "rows" ? null : (sizes.get(l.id) ?? null),
+        hasRowRules: ruled.has(l.id),
       };
     });
   }
@@ -471,6 +516,7 @@ export function layerRoutes(
   remote?: Pick<RemoteService, "forLayers"> | undefined,
   uploads?: Pick<UploadService, "checkUnused" | "tryDelete"> | undefined,
   people: NamePeople = nameOwn,
+  styles?: Pick<StyleService, "listFor"> | undefined,
 ): Hono<AuthEnv> {
   // Without the service a non-admin reads no layer (fail closed).
   const permissions = permissionService ?? noPermissions;
@@ -494,8 +540,21 @@ export function layerRoutes(
   routes.get("/layers", async (c) => {
     const parsed = parseListQuery(c, LayerListQuery);
     if ("response" in parsed) return parsed.response;
-    const readable = await present.many(await registry.list(), c.var.user);
-    return c.json(listLayers(readable, parsed.data));
+    const { id, include } = parsed.data;
+    const wanted = id && new Set(id);
+    const all = await registry.list();
+    const readable = await present.many(
+      wanted ? all.filter((layer) => wanted.has(layer.id)) : all,
+      c.var.user,
+    );
+    const page = listLayers(readable, parsed.data);
+    if (!include?.includes("styles")) return c.json(page);
+    // Only of the layers the caller reads: the page holds no other (D-085).
+    const found = await styles?.listFor(page.layers);
+    return c.json({
+      ...page,
+      layers: page.layers.map((layer) => ({ ...layer, styles: found?.get(layer.id) ?? [] })),
+    });
   });
 
   routes.post("/layers", async (c) => {
@@ -503,8 +562,8 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const layer = await registry.registerTable(body.data);
-    return c.json({ layer: await presentChanged(present, layer, c.var.user) }, 201);
+    const { layer, keyCheck } = await registry.registerTableChecked(body.data);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user), keyCheck }, 201);
   });
 
   routes.get("/layers/:id", async (c) => {
@@ -677,8 +736,12 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const { layer, columns } = await registry.refresh(c.req.param("id"), c.var.user, body.data);
-    return c.json({ layer: await presentChanged(present, layer, c.var.user), columns });
+    const { layer, columns, keyCheck } = await registry.refresh(
+      c.req.param("id"),
+      c.var.user,
+      body.data,
+    );
+    return c.json({ layer: await presentChanged(present, layer, c.var.user), columns, keyCheck });
   });
 
   // The tile cache (D-075, D-076).
@@ -723,18 +786,21 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const permission = await permissions.put(
+    const { permission, madePrivate } = await permissions.put(
       c.req.param("id"),
       c.req.param("teamId"),
       body.data.rowFilter,
       body.data.export,
       body.data.write,
       body.data.manage,
+      body.data.publicMaps === "makePrivate"
+        ? { id: c.var.user.id, email: c.var.user.email }
+        : undefined,
     );
     // Read after the rule is stored: a map made public since had to be an admin's to open it.
     const publicMaps =
       permission.rowFilter === null ? [] : await permissions.publicMapsOpening(c.req.param("id"));
-    return c.json({ permission, publicMaps });
+    return c.json({ permission, publicMaps, madePrivate });
   });
 
   routes.delete("/layers/:id/permissions/:teamId", async (c) => {
@@ -991,6 +1057,26 @@ export const LayerSchema = named(
       description:
         "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded.",
     }),
+    styles: z.array(StyleSchema).optional().meta({
+      description:
+        "The layer's styles, the default first: only in the list, and only with `include=styles` (D-226).",
+    }),
+    dataSize: z
+      .strictObject({
+        features: z.number().int().meta({ description: "Rows of the table, so features." }),
+        bytes: z.number().int().meta({
+          description: "What the rows take on disk, without the table's indexes.",
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          "How large the table of a vector layer is, as PostgreSQL last estimated it (the figures of ANALYZE, never a count). A large layer in `live` mode is slow or empty when seen whole; publishing it makes it fast. Null for raster and remote layers, for a table that was never analysed, a view or a foreign table, and for a caller whom row rules limit.",
+      }),
+    hasRowRules: z.boolean().meta({
+      description:
+        "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else.",
+    }),
   }),
 );
 
@@ -1130,8 +1216,25 @@ export const layerDocs: RouteDoc[] = [
         primaryKey: "zone_id",
       },
     },
-    responses: { 201: { description: "The new layer.", schema: LayerBody } },
+    responses: {
+      201: {
+        description:
+          "The new layer. `keyCheck` says whether the `primaryKey` of a view was found unique.",
+        schema: z.strictObject({
+          layer: LayerSchema,
+          keyCheck: z.enum(["unique", "not_checked"]).nullable().meta({
+            description:
+              "For a view, materialized view or foreign table: `unique` when no value of `primaryKey` repeats, `not_checked` when counting took too long, so that it may still repeat. Null for a table, whose primary key says so.",
+          }),
+        }),
+      },
+    },
     errors: [
+      {
+        status: 422,
+        code: "key_not_unique",
+        when: "The `primaryKey` named for a view, materialized view or foreign table repeats a value or is empty in a row; `message` says in how many.",
+      },
       {
         status: 400,
         code: "geometry_column_required",
@@ -1404,7 +1507,14 @@ export const layerDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The layer, with its new revision, and what changed in its columns.",
-        schema: z.strictObject({ layer: LayerSchema, columns: RefreshedColumnsSchema }),
+        schema: z.strictObject({
+          layer: LayerSchema,
+          columns: RefreshedColumnsSchema,
+          keyCheck: z.enum(KEY_CHECKS).nullable().meta({
+            description:
+              "For a layer read from a view, materialized view or foreign table: whether its key still tells the rows apart. `repeats` is a warning: popups and selections can show the wrong feature until the view is corrected. `not_checked`: counting took too long. Null for other layers.",
+          }),
+        }),
       },
     },
     errors: [
@@ -1651,7 +1761,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Let a team read a layer",
     description:
-      "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
+      'Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nA row rule is for that team only. A public map that shows the layer goes on showing every row to everyone (D-170). `GET /layers/{id}/maps` names those maps beforehand (`opensLayer`), and `publicMaps: "makePrivate"` makes them private in the same step (D-225). Karta never does that by itself.',
     auth: "admin",
     stability: "stable",
     params: { ...LAYER_ID, teamId: "The team's id." },
@@ -1666,6 +1776,12 @@ export const layerDocs: RouteDoc[] = [
             .meta({
               description:
                 "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule.",
+            }),
+          madePrivate: z
+            .array(z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }))
+            .meta({
+              description:
+                'The maps that `publicMaps: "makePrivate"` made private with the rule (D-225). Empty otherwise.',
             }),
         }),
       },
