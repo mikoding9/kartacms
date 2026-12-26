@@ -20,8 +20,9 @@
  * The number of entries is bounded by the number of basemaps admins define,
  * so there is no eviction.
  */
-import { type StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import type { SafeFetcher } from "../net/types.js";
+import { checkStyle } from "./style-check.js";
 import type { BasemapStyleCache } from "./types.js";
 
 export interface BasemapStyleCacheOptions {
@@ -42,7 +43,8 @@ interface Entry {
   inflight?: Promise<Result | undefined>;
 }
 
-const MAX_LOGGED_ERRORS = 3;
+/** An address as the log names it: its query may hold a key (D-223). */
+const named = (url: string) => url.split("?")[0];
 
 export function createBasemapStyleCache(
   fetcher: Pick<SafeFetcher, "fetchJson">,
@@ -61,7 +63,7 @@ export function createBasemapStyleCache(
   async function load(url: string, e: Entry): Promise<Result | undefined> {
     try {
       const { url: finalUrl, json } = await fetcher.fetchJson(url);
-      const problem = checkStyle(json);
+      const problem = await checkStyle(json);
       if (problem) throw new Error(problem);
       e.value = { style: json as StyleSpecification, styleUrl: finalUrl };
       e.fetchedAt = now();
@@ -72,7 +74,7 @@ export function createBasemapStyleCache(
       e.failedUntil = t + negativeTtlMs;
       const fallback = stale(e, t);
       log(
-        `basemap style ${url}: ${err instanceof Error ? err.message : String(err)}` +
+        `basemap style ${named(url)}: ${err instanceof Error ? err.message : String(err)}` +
           (fallback ? "; serving the last good copy" : ""),
       );
       return fallback;
@@ -102,35 +104,9 @@ export function createBasemapStyleCache(
         entry.inflight = p;
         return p;
       } catch (err) {
-        log(`basemap style ${url}: ${err instanceof Error ? err.message : String(err)}`);
+        log(`basemap style ${named(url)}: ${err instanceof Error ? err.message : String(err)}`);
         return Promise.resolve(undefined);
       }
     },
   };
-}
-
-/** Why `json` is not a usable style, or undefined when it is. */
-export function checkStyle(json: unknown): string | undefined {
-  if (typeof json !== "object" || json === null || Array.isArray(json)) {
-    return "not a JSON object";
-  }
-  const s = json as Record<string, unknown>;
-  if (s.version !== 8) return "not a version 8 style";
-  if (typeof s.sources !== "object" || s.sources === null || Array.isArray(s.sources)) {
-    return "no sources object";
-  }
-  if (!Array.isArray(s.layers)) return "no layers array";
-  let errors: { message: string }[];
-  try {
-    errors = validateStyleMin(json as StyleSpecification);
-  } catch (err) {
-    return `validation failed: ${err instanceof Error ? err.message : String(err)}`;
-  }
-  if (errors.length > 0) {
-    const shown = errors.slice(0, MAX_LOGGED_ERRORS).map((e) => e.message);
-    const more =
-      errors.length > MAX_LOGGED_ERRORS ? ` (+${errors.length - MAX_LOGGED_ERRORS} more)` : "";
-    return `invalid style: ${shown.join("; ")}${more}`;
-  }
-  return undefined;
 }

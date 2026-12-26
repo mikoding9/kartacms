@@ -350,7 +350,7 @@ describe("remote PMTiles through the proxy", () => {
     });
   }
 
-  function pmtilesProxy(file: Uint8Array) {
+  function pmtilesProxy(file: Uint8Array, logs: string[] = []) {
     const { calls, fetcher } = fileFetcher(file);
     const reader = createArchiveReader({ cacheBytes: 1024 * 1024 });
     const proxy = createRemoteProxy({
@@ -358,7 +358,7 @@ describe("remote PMTiles through the proxy", () => {
       secrets: box,
       pmtiles: reader,
       maxBytes: 1024 * 1024,
-      log: () => {},
+      log: (m) => logs.push(m),
     });
     return { calls, proxy, reader };
   }
@@ -430,6 +430,30 @@ describe("remote PMTiles through the proxy", () => {
     expect(res.status).toBe(200);
     expect(res.headers["Content-Type"]).toBe("image/png");
     expect(res.body).toEqual(PNG);
+  });
+
+  it("reads no directory over its limit, and says so in the log (D-223)", async () => {
+    const said = "Remote layer pm: the PMTiles file's directory is too large (over 4 MB).";
+    // By the length that the header gives: nothing more is read.
+    const long = mvtArchive.slice();
+    new DataView(long.buffer).setBigUint64(16, 5n * 1024n * 1024n, true);
+    // Small in the file, large once decompressed.
+    const packed = gzipSync(new Uint8Array(5 * 1024 * 1024));
+    const bomb = new Uint8Array(127 + packed.byteLength);
+    bomb.set(mvtArchive.subarray(0, 127));
+    bomb.set(packed, 127);
+    const v = new DataView(bomb.buffer);
+    v.setBigUint64(8, 127n, true);
+    v.setBigUint64(16, BigInt(packed.byteLength), true);
+    v.setUint8(97, 2);
+    for (const file of [long, bomb]) {
+      const logs: string[] = [];
+      const { calls, proxy, reader } = pmtilesProxy(file, logs);
+      expect((await proxy.tile(pmRequest())).status).toBe(502);
+      expect(logs).toEqual([said]);
+      expect(calls).toHaveLength(1);
+      expect(reader.cache.bytes).toBe(0);
+    }
   });
 
   it("answers 502 for something that is not a PMTiles file", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OutboundError } from "../net/types.js";
-import { checkStyle, createBasemapStyleCache } from "./basemap-cache.js";
+import { createBasemapStyleCache } from "./basemap-cache.js";
+import { checkStyle } from "./style-check.js";
 
 const URL_A = "https://basemaps.example.test/a/style.json";
 
@@ -179,15 +180,36 @@ describe("createBasemapStyleCache", () => {
 });
 
 describe("checkStyle", () => {
-  it("accepts a valid style", () => {
-    expect(checkStyle(style())).toBeUndefined();
+  it("accepts a valid style", async () => {
+    expect(await checkStyle(style())).toBeUndefined();
   });
-  it("summarises at most three validation errors", () => {
+
+  it("summarises at most three validation errors", async () => {
     const bad = {
       version: 8,
       sources: {},
       layers: [1, 2, 3, 4, 5].map((i) => ({ id: `l${i}`, type: "fill", source: "missing" })),
     };
-    expect(checkStyle(bad)).toMatch(/^invalid style: .*\(\+2 more\)$/);
+    expect(await checkStyle(bad)).toMatch(/^invalid style: .*\(\+2 more\)$/);
   });
+
+  it("gives up on a style that takes too long, and holds nobody up meanwhile (D-223)", async () => {
+    const slow = { ...style(), layers: Array.from({ length: 100_000 }, () => ({})) };
+    let longest = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 10);
+    expect(await checkStyle(slow, 1500)).toBe("checking it takes too long");
+    clearInterval(beat);
+    expect(longest).toBeLessThan(1000);
+  });
+});
+
+it("leaves an address's query out of the log: it may hold a key (D-223)", async () => {
+  const t = setup();
+  t.fail();
+  await t.cache.get(`${URL_A}?key=abc`);
+  expect(t.logs).toEqual([`basemap style ${URL_A}: timed out`]);
 });

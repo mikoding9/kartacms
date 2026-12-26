@@ -79,6 +79,9 @@ Error codes and statuses:
 - **The secret of a remote layer goes only where an admin said.** If a TileJSON names tiles on another server, Karta asks before that server gets the secret (`options.secretOrigin` in the API). The secret is forgotten when the layer's address moves to another server, so enter it again then.
   - Layers you have already keep working; their Proxy section says if the secret goes to another server.
   - **One kind stops:** a TileJSON on https whose tiles are http, with a secret. Karta no longer sends the secret unencrypted. Its Proxy section says so.
+- Azure's and Google Cloud's platform addresses `168.63.129.16` and `fd20:ce::254` are refused for outgoing requests, also when `KARTA_PROXY_ALLOW_PRIVATE` covers them.
+- Remote PMTiles files with a directory over 4 MB and WMS services with more than 50,000 layers and styles are refused, with a message that says so.
+- A basemap whose style takes longer than five seconds to check is refused. Before, such a style could hold up the server.
 
 ## [0.8.1] - 2026-12-26
 

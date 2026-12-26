@@ -2263,5 +2263,8 @@ Requests to other servers:
 - **A remote layer's secret goes to the server of the address it was entered for.** When a TileJSON says that the tiles are on another server, that one gets it only after an admin confirmed it: `options.secretOrigin` names it, and the panel asks. An address on https never leads to sending the secret over http, confirmed or not.
 - **The stored secret is forgotten when the address moves to another server,** as with schedules, and a test of another server never uses it. A secret has to be sent again before a further server can be confirmed.
 - **Layers from before this** go on when their tiles are on another https server: that server has had the secret since an admin added the layer, and the stored address can't change by itself. The Proxy section names it, and the next save asks. A layer whose tiles are http under an https address stops loading, and its Proxy section says why.
+- **Two more platform addresses are always refused,** whatever the operator allows: Azure's 168.63.129.16 and Google Cloud's fd20:ce::254.
+- **What another server sends has limits of its own.** A remote PMTiles file's directory may take 4 MB decompressed (published builds keep 64 MB), and a WMS may list 50,000 layers and styles, inherited ones counted for each layer. Names over 200 characters are left out. Test connection says which limit was passed; for a layer that exists, the log does.
+- **A basemap's style is checked in a thread of its own,** for five seconds at most. MapLibre's check can take minutes on a document within the size limit, and held up every request meanwhile.
 
 Reason: comparing domains instead of asking would need a list of who owns which domain, and would still trust neighbours on shared ones.

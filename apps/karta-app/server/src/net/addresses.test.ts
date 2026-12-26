@@ -68,7 +68,8 @@ describe("parseAllowPrivate (KARTA_PROXY_ALLOW_PRIVATE, D-094)", () => {
 
   it("never allows metadata addresses, whatever is listed", () => {
     const list = parseAllowPrivate(
-      "metadata.google.internal, 169.254.0.0/16, 0.0.0.0/0, ::/0, 100.100.100.200, fd00:ec2::/32",
+      "metadata.google.internal, 169.254.0.0/16, 0.0.0.0/0, ::/0, 100.100.100.200, fd00:ec2::/32, " +
+        "168.63.129.16, fd20:ce::254",
     );
     for (const a of [
       "169.254.169.254",
@@ -79,6 +80,11 @@ describe("parseAllowPrivate (KARTA_PROXY_ALLOW_PRIVATE, D-094)", () => {
       "192.0.0.192",
       "fd00:ec2::254",
       "fd00:ec2::23",
+      "168.63.129.16",
+      "::ffff:168.63.129.16",
+      "64:ff9b::a83f:8110",
+      "fd20:ce::254",
+      "fd20:ce:0:0:0:0:0:254%eth0",
       "::ffff:169.254.169.254",
       "::ffff:a9fe:a9fe",
       "64:ff9b::a9fe:a9fe",
@@ -124,11 +130,13 @@ describe("isMetadataAddress", () => {
       "::ffff:169.254.169.254",
       "fd00:ec2::254",
       "100.100.100.200",
+      "168.63.129.16",
+      "fd20:ce::254",
     ]) {
       expect(isMetadataAddress(a), a).toBe(true);
       expect(isAllowedAddress(a, true), a).toBe(false);
     }
-    for (const a of ["169.254.1.1", "10.0.0.1", "8.8.8.8", "not-an-ip"]) {
+    for (const a of ["169.254.1.1", "10.0.0.1", "8.8.8.8", "168.63.129.17", "not-an-ip"]) {
       expect(isMetadataAddress(a), a).toBe(false);
     }
   });
