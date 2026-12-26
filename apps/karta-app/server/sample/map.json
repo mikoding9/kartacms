@@ -36,8 +36,7 @@
             "labels": {
               "value:Shallow": "Less than 70 km",
               "value:Intermediate": "70 to 300 km",
-              "value:Deep": "300 km and more",
-              "other": "Not known"
+              "other": "300 km and more"
             }
           }
         },
@@ -54,9 +53,7 @@
                 "#fbbf24",
                 "Intermediate",
                 "#fb7185",
-                "Deep",
-                "#818cf8",
-                "#94a3b8"
+                "#818cf8"
               ],
               "circle-opacity": 0.75,
               "circle-radius": [

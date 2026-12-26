@@ -30,7 +30,8 @@ test("try it with sample data, take the map apart, and remove it all", async ({ 
 
   const map = page.getByRole("region", { name: `Map: ${TITLE}` });
   await test.step("one click loads it, and opens the map", async () => {
-    await page.goto("/maps");
+    // The Maps page offers it only while it is empty, and other tests make public maps.
+    await page.goto("/");
     await page.getByRole("button", { name: "Try it with sample data" }).click();
     await expect(page.getByRole("dialog", { name: "Try it with sample data" })).toBeVisible();
     // The worker loads the file, and the map is made after that.
@@ -52,6 +53,8 @@ test("try it with sample data, take the map apart, and remove it all", async ({ 
   });
 
   await test.step("one click removes it all", async () => {
+    const { sample } = await theirs.call("GET", "/api/sample");
+    expect(sample.layers).toHaveLength(2);
     await page.getByRole("button", { name: "Remove the sample data" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Remove the sample data?" });
     const goes = dialog.getByRole("list", { name: "Goes" }).getByRole("listitem");
@@ -60,10 +63,14 @@ test("try it with sample data, take the map apart, and remove it all", async ({ 
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "Try it with sample data" })).toBeVisible();
+    expect(await theirs.call("GET", "/api/sample")).toEqual({ sample: null });
+    // The lists also have what others made public.
     const [{ maps }, { layers }, { uploads }] = await Promise.all(
       ["maps", "layers", "uploads"].map((what) => theirs.call("GET", `/api/${what}`)),
     );
-    expect([maps, layers, uploads]).toEqual([[], [], []]);
+    const left = [...maps, ...layers].map((item: { id: string }) => item.id);
+    for (const { id } of [sample.map, ...sample.layers]) expect(left).not.toContain(id);
+    expect(uploads).toEqual([]);
   });
   await context.close();
 });
