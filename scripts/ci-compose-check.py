@@ -4,6 +4,8 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 
 - Every file a service bind-mounts exists.
 - karta-background (D-185) does background work only: no published port, no migrations.
+- karta-app and karta-worker get neither the storage's root key nor the backup's, and
+  with the keys of .env.example not the same one (D-221).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
 """
@@ -34,10 +36,34 @@ def background_problems(service: dict) -> list[str]:
     return problems
 
 
+def key_problems(services: dict) -> list[str]:
+    """The storage keys: which service holds which. Never prints one."""
+    problems: list[str] = []
+    held: dict[str, str] = {}
+    for name, service in services.items():
+        if not name.startswith("karta-"):
+            continue
+        env = service.get("environment", {})
+        for setting in env:
+            if re.match("KARTA_(STORAGE_ADMIN|BACKUP_STORAGE|WORKER_STORAGE)_", setting):
+                problems.append(f"{name} gets {setting}")
+        if "KARTA_STORAGE_SECRET_KEY" in env:
+            held[name] = env["KARTA_STORAGE_SECRET_KEY"]
+    root = services.get("rustfs", {}).get("environment", {}).get("RUSTFS_SECRET_KEY")
+    for name, secret in held.items():
+        if secret == root:
+            problems.append(f"{name} uses the storage's root key")
+        if "worker" in name and secret == held.get("karta-app"):
+            problems.append(f"{name} uses the storage key of karta-app")
+    return problems
+
+
 def main(where: str) -> int:
     problems: list[str] = []
     refused = refused_by_restore()
-    for name, service in json.load(sys.stdin)["services"].items():
+    services = json.load(sys.stdin)["services"]
+    problems += key_problems(services)
+    for name, service in services.items():
         for volume in service.get("volumes", []):
             if volume["type"] == "bind" and not os.path.exists(volume["source"]):
                 problems.append(f"{name} mounts {volume['source']}, which does not exist")
