@@ -42,6 +42,7 @@ import { Toaster } from "../ui/toast.tsx";
 import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
 import { Decoration } from "./Decoration.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
+import { VersionLabel } from "./VersionLabel.tsx";
 
 interface NavItem {
   label: string;
@@ -162,6 +163,10 @@ const NAV: NavSection[] = [
   },
 ];
 
+/** The dashboard and the pages that the sidebar opens: not a single map, layer or job. */
+const isFirstLevel = (path: string) =>
+  path === "/" || NAV.some((section) => section.items.some((item) => item.href === path));
+
 /** Screens that fill the content area edge to edge (the map editor), without padding or scrolling. */
 const isFullBleed = (path: string) => /^\/maps\/[^/]+$/.test(path);
 
@@ -243,6 +248,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <ThemeSpinner shape="corner" className="max-md:hidden" />
               <div className="p-6 md:p-8">{children}</div>
             </main>
+            {isFirstLevel(location) && (
+              // Over the decoration, so with a ground of its own. Narrow screens have it in the menu.
+              <VersionLabel
+                link
+                className="absolute right-3 bottom-3 z-10 rounded-full border border-neutral-200 bg-surface/90 px-2.5 py-0.5 text-xs text-neutral-500 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600 max-md:hidden"
+              />
+            )}
           </div>
         )}
         <CommandPalette />
@@ -394,6 +406,7 @@ function SidebarContent({
             {!collapsed && (signingOut ? "Signing out…" : "Sign out")}
           </BaseButton>
         </Tooltip>
+        {onClose && <VersionLabel className="mt-2 px-3 text-xs text-neutral-500" />}
       </div>
     </div>
   );
