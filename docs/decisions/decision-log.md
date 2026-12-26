@@ -2206,3 +2206,18 @@ Reason: all of it was only ever tried by hand, in Chrome.
 - **A migration that changes the form of a design or of a map's layers must convert `map_versions.doc` too.**
 
 Reason: undo ends with the tab, and a map that several people edit needs a way back. Restoring sharing with the content would open data by a click that nobody reads as sharing.
+
+## Decisions on sample data (2026-12-26)
+
+<a id="d-219"></a>
+**D-219. "Try it with sample data" gives a person a finished map with two layers, and one click removes it all. Extends [D-145](#d-145) and [D-169](#d-169).**
+- **The data comes with the image:** earthquakes of the U.S. Geological Survey and cities of Natural Earth, both in the public domain, in one GeoPackage under 1 MB. Nothing is downloaded, so it works without internet. `scripts/build-sample-data.py` makes it again; sources and terms are beside it (`apps/karta-app/server/sample/README.md`).
+- **It is an ordinary upload with an ordinary load,** by the person and for one of their teams, so rights and the storage limit hold as for any file. Admins and publishers in a team may load it, each once.
+- **The map is made once the load has succeeded, in the background role:** the panel may be closed by then. `uploads.sample` says how far it is (`loading`, `ready`, `removing`) rather than only yes or no, so the map is made once, isn't made again after the person deleted it, and never after a removal has begun.
+- **What belongs to it is told by ids, never by names:** the upload's mark, the layers whose data still comes from that upload, and the map that names it, while it is that person's. A copy of the map and a layer whose data was replaced are the person's own.
+- **Removing deletes nothing that another map uses,** whoever's it is and also for an admin: that layer and the file stay, and the removal can be done again later. Until then no new sample data can be loaded.
+- **It is refused as a whole, before anything goes,** where the person may not delete a part: a map that an admin gave a key or shared, or a layer with a row rule. It goes through the services that delete a map, a layer and a file, each a transaction of its own. One that stopped goes on when it is sent again.
+- **A changed map can be kept:** the dialog offers a copy, which keeps the layers. Only what is saved is copied.
+- **It counts for none of the first steps,** which are about the person's own work. An audit entry names the sample's layers, so changing their style doesn't count either, also after they are gone.
+
+Reason: an empty Karta shows nothing of what it can do, and people take a finished map apart sooner than they read. They only try what they can undo.

@@ -42,6 +42,11 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PATCH", "/me", user],
   ["GET", "/me/storage", user],
   ["GET", "/stats", user, "read"],
+  // The sample data (D-219), one's own: for the panel, so closed to keys.
+  ["GET", "/sample", publisher],
+  ["POST", "/sample", publisher],
+  ["DELETE", "/sample", publisher],
+  ["GET", "/sample/removal", publisher],
   // Whether the background work stands still (D-185).
   ["GET", "/background", admin, "read"],
   // The stream sends each person the jobs they may see (D-145, D-169).

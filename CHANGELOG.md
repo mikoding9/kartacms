@@ -8,6 +8,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **Try it with sample data** (D-219): one click gives you a finished map of earthquakes with two layers, to look at and to change, and one click removes it all. It is on the dashboard and on the empty Maps and Layers pages, and always in the command palette, for admins and for publishers in a team. Nothing is downloaded. What another map uses stays when you remove it.
+- `?page` at the end of a map's address in the panel opens the editor with the visitor's page shown.
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 
 ### Changed

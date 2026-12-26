@@ -225,6 +225,11 @@ const EXPECTED: Record<string, string> = {
   downloadUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   abortUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   deleteUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
+  // One's own sample data (D-219), loaded for the team Planners.
+  getSample: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  loadSample: "ability_required ability_required 2xx not_in_team 2xx 2xx",
+  getSampleRemoval: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  removeSample: "ability_required ability_required 2xx 2xx 2xx 2xx",
   listJobs: "ability_required ability_required 2xx 2xx 2xx 2xx",
   getJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",
   cancelJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",
@@ -742,6 +747,17 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     }
     const [, group] = route.path.split("/");
     switch (group) {
+      case "sample":
+        // Whoever asks has some of their own, but to load it.
+        if (!person) return {};
+        await sql("update karta.uploads set sample = null where uploaded_by = $1", [
+          people[person],
+        ]);
+        if (route.operationId !== "loadSample") {
+          const id = await newUpload("done", { by: people[person], team: teamOf(person) });
+          await sql("update karta.uploads set sample = 'ready' where id = $1", [id]);
+        }
+        return {};
       case "layers": {
         if (!route.path.includes(":id")) return {};
         const id = await newLayer(person);
@@ -976,6 +992,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         contentType: "application/geo+json",
         teamId: planners.id,
       },
+      loadSample: { teamId: planners.id },
       signUploadParts: { partNumbers: [1] },
       completeUpload: {},
       checkBasemap: { type: "raster_tiles", url: TILES },

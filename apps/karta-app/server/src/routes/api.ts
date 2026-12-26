@@ -44,6 +44,7 @@ import type { FieldChangeService } from "../registry/field-changes.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { TableEditingService } from "../registry/table-editing.js";
 import type { RemoteService } from "../remote/service.js";
+import type { SampleService } from "../sample/service.js";
 import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
 import type { Storage } from "../storage/types.js";
@@ -74,6 +75,7 @@ import { mapImageRoutes } from "./map-images.js";
 import { mapVersionRoutes } from "./map-versions.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
+import { sampleRoutes } from "./sample.js";
 import { scheduleRoutes } from "./schedules.js";
 import { settingsRoutes } from "./settings.js";
 import { statsRoutes } from "./stats.js";
@@ -109,6 +111,8 @@ export interface ApiDeps {
   mapDrafts?: MapDraftService | undefined;
   /** Earlier versions of maps (D-217); without them, their routes answer 503. */
   mapVersions?: MapVersionService | undefined;
+  /** "Try it with sample data" (D-219); without it, its routes answer 503. */
+  sample?: SampleService | undefined;
   draftEvents?: DraftEventSource | undefined;
   /** Numbers and charts on a map's page (D-211). */
   totals?: TotalsService | undefined;
@@ -308,6 +312,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       now: deps.now,
     }),
   );
+  api.route("/", sampleRoutes(deps.sample, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));
   api.route("/", backgroundRoutes(deps.background));

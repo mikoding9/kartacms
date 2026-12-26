@@ -19,16 +19,25 @@ function make(values: Partial<BackgroundOptions> = {}) {
     stop: vi.fn(async () => {}),
   };
   const recordWorking = vi.fn(async () => {});
+  const finishSamples = vi.fn(async () => {});
   const worker = { check: vi.fn(async () => {}), stop: vi.fn(async () => {}) };
   let connected = () => {};
   const background = startBackground(
-    { runner, recordWorking, downloadTimeoutMs: 1_000, log, ...values },
+    { runner, finishSamples, recordWorking, downloadTimeoutMs: 1_000, log, ...values },
     (_, onConnected) => {
       connected = onConnected;
       return worker;
     },
   );
-  return { background, runner, recordWorking, worker, log, connect: () => connected() };
+  return {
+    background,
+    runner,
+    finishSamples,
+    recordWorking,
+    worker,
+    log,
+    connect: () => connected(),
+  };
 }
 
 describe("the task for Hatchet", () => {
@@ -72,6 +81,23 @@ describe("the rounds of a replica", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("make the maps of loaded sample data, whatever fails beside it (D-219)", async () => {
+    const { background, runner, finishSamples, log } = make();
+    runner.round.mockRejectedValueOnce(new Error("no schedules"));
+    finishSamples.mockRejectedValueOnce(new Error("no map"));
+    background.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(finishSamples).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls.map(([line]) => line)).toEqual([
+      expect.stringContaining("no schedules"),
+      expect.stringContaining("no map"),
+    ]);
+    background.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runner.round).toHaveBeenCalledTimes(2);
+    expect(finishSamples).toHaveBeenCalledTimes(2);
   });
 
   it("come every 15 seconds, and at once when it is connected or woken", async () => {

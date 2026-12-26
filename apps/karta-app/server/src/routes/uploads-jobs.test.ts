@@ -101,6 +101,7 @@ function make(
     abortAbandoned: record("abortAbandoned", 0),
     receive: record("receive", null),
     recordReplace: record("recordReplace", JOB),
+    storeSample: record("storeSample", undefined),
     discard: record("discard", undefined),
     tidyScheduled: record("tidyScheduled", 0),
     deleteLeftScheduled: record("deleteLeftScheduled", 0),

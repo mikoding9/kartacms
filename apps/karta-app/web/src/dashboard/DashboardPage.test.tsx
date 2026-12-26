@@ -99,6 +99,7 @@ function adminRoutes(overrides: StubRoutes = {}): StubRoutes {
   return {
     "GET /api/stats": { body: ADMIN_STATS },
     "GET /api/maps": { body: { maps: [map()] } },
+    "GET /api/sample": { body: { sample: null } },
     "GET /api/uploads": { body: { uploads: [upload], total: 1 } },
     "GET /api/layers": { body: { layers: [makeLayer({ title: "Roads" })], total: 1 } },
     "GET /api/jobs": ({ url }) =>

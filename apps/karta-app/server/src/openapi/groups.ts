@@ -26,6 +26,7 @@ import { mapVersionDocs } from "../routes/map-versions.js";
 import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
+import { sampleDocs } from "../routes/sample.js";
 import { scheduleDocs } from "../routes/schedules.js";
 import { settingsDocs } from "../routes/settings.js";
 import { statsDocs } from "../routes/stats.js";
@@ -228,6 +229,7 @@ export const API_GROUP: DocGroup = {
       ...auditDocs,
       ...thumbnailDocs,
       ...mapImageDocs,
+      ...sampleDocs,
       ...statsDocs,
       ...backgroundDocs,
     ];

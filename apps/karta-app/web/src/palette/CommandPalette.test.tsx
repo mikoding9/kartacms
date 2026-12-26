@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
+import { useSampleDialog } from "../sample/sample.ts";
 import { ADMIN, EDITOR, makeLayer, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { useTheme } from "../theme/theme.ts";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
@@ -119,6 +120,32 @@ describe("CommandPalette", () => {
     await userEvent.keyboard("basem");
     await waitFor(() => expect(optionNames()).toContain("Assets › Basemaps"));
     expect(optionNames()).not.toContain("Layers");
+  });
+
+  it("offers the sample data, or to remove it, as it is now", async () => {
+    let state: string | null = null;
+    stubFetch({
+      "GET /api/sample": () => ({
+        body: { sample: state && { state, progress: 1, map: null, layers: [], kept: true } },
+      }),
+    });
+    const { unmount } = renderPalette(PUBLISHER);
+    pressCtrlK();
+    await waitForPalette();
+    expect(optionNames()).toContain("Try it with sample data");
+    expect(optionNames()).not.toContain("Remove the sample data");
+    unmount();
+    act(() => usePalette.setState({ open: false }));
+    // Also when the dashboard is quiet about what other maps still use.
+    state = "removing";
+    renderPalette(PUBLISHER);
+    pressCtrlK();
+    await waitForPalette();
+    await waitFor(() => expect(optionNames()).toContain("Remove the sample data"));
+    expect(optionNames()).not.toContain("Try it with sample data");
+    await userEvent.click(screen.getByRole("option", { name: "Remove the sample data" }));
+    expect(useSampleDialog.getState().open).toBe("remove");
+    useSampleDialog.setState({ open: null });
   });
 
   it("hides admin-only pages and actions from other users", async () => {

@@ -475,6 +475,11 @@ export const maps = karta.table(
     groups: jsonb("groups").$type<MapGroup[]>().notNull().default(sql`'[]'::jsonb`),
     // How the map's page looks (D-202); null: as a map without a design.
     design: jsonb("design").$type<MapDesign>(),
+    // The upload of the sample data it was made for (D-219); null for every other map, a
+    // copy of this one too.
+    sampleUploadId: uuid("sample_upload_id").references((): AnyPgColumn => uploads.id, {
+      onDelete: "set null",
+    }),
     // Catalogue metadata and thumbnail, as on layers (D-122, D-123).
     keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
     thumbnailId: uuid("thumbnail_id"),
@@ -483,7 +488,10 @@ export const maps = karta.table(
     revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
-  (t) => [uniqueIndex("maps_slug_key").on(t.slug)],
+  (t) => [
+    uniqueIndex("maps_slug_key").on(t.slug),
+    uniqueIndex("maps_sample_upload_id_key").on(t.sampleUploadId),
+  ],
 );
 
 /**
@@ -919,6 +927,8 @@ export const attachmentImportFiles = karta.table(
 
 // --- Uploads and jobs -------------------------------------------------------
 
+export type SampleState = "loading" | "ready" | "removing";
+
 /** A file a browser uploads straight to storage (D-060). The original is kept. */
 export const uploads = karta.table(
   "uploads",
@@ -952,10 +962,19 @@ export const uploads = karta.table(
     scheduleLayerId: uuid("schedule_layer_id"),
     // The zip of an import of photos (D-190): not data, and never listed as a file.
     forAttachments: boolean("for_attachments").notNull().default(false),
+    // The sample data someone tries Karta with (D-219), and how far it is; null: any
+    // other file. `loading` until its map is made, once; `removing` once its removal
+    // has begun, which may stay so while another map uses one of its layers.
+    sample: text("sample").$type<SampleState>(),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("uploads_storage_key_key").on(t.storageKey),
+    check("uploads_sample", sql`${t.sample} in ('loading', 'ready', 'removing')`),
+    // One each, also with two clicks at the same moment. A file that never arrived is none.
+    uniqueIndex("uploads_sample_key")
+      .on(t.uploadedBy)
+      .where(sql`${t.sample} is not null and ${t.status} <> 'aborted'`),
     index("uploads_created_at_idx").on(t.createdAt),
     index("uploads_team_id_idx").on(t.teamId),
     // For the storage limit (D-196).

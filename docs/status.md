@@ -285,6 +285,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Each save of a map keeps a version. Whoever may edit the map can look at one, name it and restore it.
 - A restore leaves sharing and the address as they are. It leaves out layers that are gone, or that it may not open, and says how many. It asks before it opens a private layer to others.
 
+**Milestone 46, under way: sample data** (D-219)
+- One click loads a file that comes with the image and makes a finished map of it: a legend, a number, a chart, a filter, popups and what to try.
+- One click removes the map, the layers and the file. What another map uses stays, and the dialog says so before.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -361,6 +365,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. Panels stand in nine places and at the edges, not at free positions. Several people can't edit one draft together. [D-203, D-204, D-207]
 - Numbers and charts are added up from the table at each new view, within 3 seconds by default: on layers of many millions of rows the larger charts are refused. Those of a published layer come from its table, which can be newer than the map. A whole number too large for a browser can't be chosen in a filter. There is no time slider yet, and no chart of two fields against each other. [D-211, D-212, D-213]
 - An earlier version of a map can't be deleted by hand: a text or a picture saved by mistake stays visible to those who may edit the map until the version goes by age, and its pictures count in their sender's storage. There is no limit to versions with a name. [D-217]
+- While another map uses a layer of the sample data, also a copy of its own map, that part stays and new sample data can't be loaded. Only what the sample came with is told from what the person changed by times and revisions, so a style that was changed and put back counts as changed. The map's texts are in English. [D-219]
 - A renamed field isn't renamed in earlier versions of maps. A restored filter that names it shows nothing of its layer, and the panel says why; a style, a popup text or a chart that names it must be changed by hand. [D-178, D-217]
 - The map builder was checked in Chrome only, in windows as narrow as a phone's. [D-202]
 - A colour rule the legend cannot read shows as one neutral swatch, and pictures (raster images, remote WMS and raster layers) have no legend. A category that the style's own filter leaves out still has a row. A legend is the same on every map that uses the style. [D-160, D-161]

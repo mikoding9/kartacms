@@ -55,6 +55,7 @@ import { createLayerRegistry } from "./registry/layers.js";
 import { createTableEditingService } from "./registry/table-editing.js";
 import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
+import { createSampleService } from "./sample/service.js";
 import { createScheduleRunner } from "./schedules/runner.js";
 import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
@@ -258,6 +259,8 @@ async function main(): Promise<void> {
     audit,
     log,
   });
+  // "Try it with sample data" (D-219).
+  const sample = createSampleService(db, { uploads, jobs, registry, maps, audit, log });
   let background: Background | undefined;
   // For the operator's Prometheus (D-183): nothing is counted without a token.
   const metrics = config.metricsToken
@@ -287,6 +290,7 @@ async function main(): Promise<void> {
       maps,
       mapDrafts,
       mapVersions,
+      sample,
       totals,
       draftEvents,
       // As /pub builds them for visitors.
@@ -476,6 +480,7 @@ async function main(): Promise<void> {
     background = startBackground(
       {
         runner: scheduleRunner,
+        finishSamples: () => sample.finish(),
         recordWorking: () => recordRound(db),
         downloadTimeoutMs: config.scheduleTimeoutMs,
         log,
@@ -500,9 +505,12 @@ async function main(): Promise<void> {
     : undefined;
   if (role.background) {
     webhookSender.start();
-    // A run ends with its job, which nobody started: no need to wait for the next round.
+    // What waits for a job that has ended needn't wait for the next round: a schedule's
+    // run, whose job nobody started, and perhaps sample data, which is loaded from a file.
     jobEvents.subscribe((job) => {
-      if (job.createdBy === null && job.layerId !== null && job.finishedAt !== null) {
+      if (job.finishedAt === null) return;
+      const ofSchedule = job.createdBy === null && job.layerId !== null;
+      if (ofSchedule || (job.type === "vector_ingest" && job.uploadId !== null)) {
         background?.wake();
       }
     });

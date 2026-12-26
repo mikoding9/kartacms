@@ -16,6 +16,7 @@ import {
 import { failWaitingImport, refuseImporting, refuseLosing } from "../attachments/data.js";
 import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notAChoice } from "../errors.js";
@@ -474,6 +475,14 @@ export interface IncomingFile {
   knownSha256: string | null;
 }
 
+/** The sample data, which comes with the server (D-219). */
+export interface SampleFile {
+  filename: string;
+  contentType: string;
+  body: Uint8Array;
+  teamId: string | null;
+}
+
 /** How a file that the server fetched replaces a layer's data. */
 export interface SystemReplace {
   layerId: string;
@@ -553,6 +562,12 @@ export interface UploadService {
    * rule or a setting. Enqueue the job after the commit.
    */
   recordReplace(tx: DbOrTx, id: string, replace: SystemReplace): Promise<JobRow>;
+  /**
+   * Stores the sample data as the person's own upload, and records and starts its load
+   * (D-219), with the checks of `create` and `complete`. 409 sample_exists when they have
+   * some already, also with two requests at once.
+   */
+  storeSample(file: SampleFile, user: UploadUser): Promise<void>;
   /** Gives up a received upload that no job will read. Never throws. */
   discard(id: string): Promise<void>;
   /**
@@ -567,9 +582,10 @@ export interface UploadService {
   /**
    * Deletes the stored file and the record (D-156): 409 upload_in_use while a
    * layer came from it or a job that reads it is queued or running, and 409
-   * upload_pending while the browser may still be sending the file.
+   * upload_pending while the browser may still be sending the file. `user` null: the
+   * server itself, which has checked whose file it is.
    */
-  delete(id: string, user: UploadUser, options?: Within): Promise<void>;
+  delete(id: string, user: UploadUser | null, options?: Within): Promise<void>;
   /**
    * The upload, if nothing but `exceptLayer` uses it; 409 upload_in_use
    * otherwise, and 403 not_in_team when it isn't a file of the person's teams.
@@ -639,6 +655,13 @@ function notPending(upload: UploadRow): ApiError {
     { status: upload.status },
   );
 }
+
+export const sampleExists = () =>
+  new ApiError(
+    409,
+    "sample_exists",
+    "You have the sample data already. Remove it first to load it again.",
+  );
 
 /** The body, until it is more than what the person may still store (D-196). */
 async function* whileItFits(
@@ -1416,6 +1439,59 @@ export function createUploadService(
         sourceSrid,
         createdBy: null,
       });
+    },
+
+    async storeSample({ filename, contentType, body, teamId }, user) {
+      const id = randomUUID();
+      const storageKey = `uploads/${id}/${cleanFilename(filename)}`;
+      const size = body.byteLength;
+      const may = async (tx: Tx) => assertUploadTeam(tx, await uploadRights(tx, user), teamId);
+      try {
+        await transact(db, async (tx) => {
+          await may(tx);
+          await tx.insert(schema.uploads).values({
+            id,
+            storageKey,
+            filename,
+            size,
+            contentType,
+            status: "pending",
+            uploadedBy: user.id,
+            countsFor: user.id,
+            teamId,
+            sample: "loading",
+          });
+          await assertRoom(tx, options, { userId: user.id, adding: size, reader: "self" });
+        });
+      } catch (e) {
+        if (pgError(e)?.constraint === "uploads_sample_key") throw sampleExists();
+        throw e;
+      }
+      let job: JobRow;
+      try {
+        await storage.put(storageKey, body, { contentType });
+        const head = await storage.head(storageKey);
+        if (head?.size !== size) {
+          throw new Error(`Storage has ${head?.size ?? "no"} bytes of a file of ${size}.`);
+        }
+        job = await transact(db, async (tx) => {
+          await may(tx);
+          const done = await markUploaded(tx, id);
+          if (!done) throw notPending(await load(id));
+          return recordLoad(tx, jobs, done, {
+            kind: "vector",
+            replace: undefined,
+            keepRowRules: false,
+            sourceSrid: undefined,
+            createdBy: user.id,
+          });
+        });
+      } catch (e) {
+        await discard(id);
+        throw e;
+      }
+      // After commit (D-061). A failure is recorded on the job.
+      await jobs.enqueue(job);
     },
 
     discard,

@@ -32307,6 +32307,407 @@
         ]
       }
     },
+    "/sample": {
+      "get": {
+        "operationId": "getSample",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get your sample data",
+        "description": "Null without any.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "The sample data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sample": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Sample"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sample"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "loadSample",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Load the sample data",
+        "description": "Stores a file that comes with the server as an upload of the caller and loads it (D-219). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "teamId": {
+                    "description": "The team that gets the layers, as for an upload: one of the caller's own. An admin may leave it out.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "It is being loaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sample": {
+                      "$ref": "#/components/schemas/Sample"
+                    }
+                  },
+                  "required": [
+                    "sample"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "removeSample",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Remove the sample data",
+        "description": "Deletes the map, the layers and the file, and stops a load under way (D-219). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "What went, and what is left.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "object",
+                      "properties": {
+                        "map": {
+                          "type": "boolean"
+                        },
+                        "layers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "file": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "map",
+                        "layers",
+                        "file"
+                      ]
+                    },
+                    "sample": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Sample"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "removed",
+                    "sample"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`admin_required`: An admin made a key for the map or shared it, and the caller is no admin. Nothing is removed.\n\n`row_rule_admin_only`: A row rule is on one of the layers, and the caller is no admin. Nothing is removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`sample_not_found`: The caller has no sample data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`sample_starting`: The file is just being stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`sample_removal_stopped`: Something failed half-way. The same request goes on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/sample/removal": {
+      "get": {
+        "operationId": "getSampleRemoval",
+        "tags": [
+          "Account"
+        ],
+        "summary": "See what removing the sample data would do",
+        "description": "Changes nothing.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "What would go and what would stay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removal": {
+                      "$ref": "#/components/schemas/SampleRemoval"
+                    }
+                  },
+                  "required": [
+                    "removal"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`sample_not_found`: The caller has no sample data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/schedules/failures": {
       "get": {
         "operationId": "listScheduleFailures",
@@ -46019,6 +46420,222 @@
           "proxy"
         ],
         "description": "What a user who is not an admin, or any API key (D-172), sees of a remote layer's source."
+      },
+      "Sample": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "loading",
+              "failed",
+              "ready",
+              "removing"
+            ],
+            "description": "`loading` until the map is made; `failed`: it can be loaded again; `removing`: a removal has begun, and something is left."
+          },
+          "error": {
+            "description": "Why it could not be loaded.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Of the load."
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: not made yet, or deleted."
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            }
+          },
+          "kept": {
+            "type": "boolean",
+            "description": "A removal left only layers that other maps use: there is nothing more to remove now."
+          }
+        },
+        "required": [
+          "state",
+          "error",
+          "progress",
+          "map",
+          "layers",
+          "kept"
+        ],
+        "description": "The caller's sample data (D-219): an upload, its layers and a finished map."
+      },
+      "SampleRemoval": {
+        "type": "object",
+        "properties": {
+          "map": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "public": {
+                    "type": "boolean"
+                  },
+                  "shared": {
+                    "type": "boolean",
+                    "description": "With a team, or by a key."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "public",
+                  "shared"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "public": {
+                  "type": "boolean"
+                },
+                "stays": {
+                  "type": "boolean",
+                  "description": "Another map uses it. The file stays with it."
+                },
+                "usedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title"
+                    ]
+                  },
+                  "description": "The caller's other maps that use it."
+                },
+                "usedByOthers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "How many maps of other people do."
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "public",
+                "stays",
+                "usedBy",
+                "usedByOthers"
+              ]
+            }
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "The map was saved, or a layer's styles, rows or attachments changed, since it was made."
+          },
+          "unsaved": {
+            "type": "boolean",
+            "description": "The map has changes that nobody saved."
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why nothing can be removed now, as `DELETE` would answer."
+          }
+        },
+        "required": [
+          "map",
+          "layers",
+          "changed",
+          "unsaved",
+          "refused"
+        ],
+        "description": "What removing the sample data would do now."
       },
       "ShownUpload": {
         "type": "object",

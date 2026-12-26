@@ -45,6 +45,7 @@ import { createTableEditingService } from "../registry/table-editing.js";
 import { createRemoteService } from "../remote/service.js";
 import { apiRoutes } from "../routes/api.js";
 import { pubRoutes } from "../routes/pub.js";
+import { createSampleService } from "../sample/service.js";
 import { createScheduleService } from "../schedules/service.js";
 import { createSecretBox } from "../secrets.js";
 import { createStatsService } from "../stats/service.js";
@@ -96,6 +97,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   });
   const mapVersions = createMapVersionService(db, maps);
   const teams = createTeamService(db);
+  const audit = createAuditService(db);
   const data = createDataService(db);
   const totals = createTotalsService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
@@ -105,6 +107,14 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     jobs,
     endImports: createImportEnder(jobs, uploads, () => {}),
     dropThumbnail: thumbnailDropper(storage),
+  });
+  const sample = createSampleService(db, {
+    uploads,
+    jobs,
+    registry,
+    maps,
+    audit,
+    log: () => {},
   });
   // Read fresh for each request: no NOTIFY needed.
   const catalog = { listening: true, current: () => loadCatalog(db) };
@@ -158,6 +168,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       maps,
       mapDrafts: createMapDraftService(db, maps),
       mapVersions,
+      sample,
       totals,
       draftEvents,
       mapStyles: createMapStyles({
@@ -285,6 +296,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     draftEvents,
     mapImages,
     mapVersions,
+    sample,
     jobs,
     uploads,
     registry,

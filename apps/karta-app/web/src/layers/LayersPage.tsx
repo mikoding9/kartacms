@@ -8,6 +8,7 @@ import { can, canAddData, NEEDS_TEAM } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
+import { WithSample } from "../sample/SampleOffer.tsx";
 import { BulkAction, type BulkFailure, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
@@ -290,7 +291,7 @@ export function LayersPage() {
           searchPlaceholder="Search title, table or keyword"
           skeletonColumns={5}
           empty={
-            <EmptyState title="No layers yet" action={addButton}>
+            <EmptyState title="No layers yet" action={<WithSample>{addButton}</WithSample>}>
               {canAdminister
                 ? "Add a layer from a PostGIS table or an uploaded file to publish it as tiles and features."
                 : canAdd

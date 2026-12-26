@@ -27,7 +27,7 @@ import {
   LuUndo2,
 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type {
   Basemap,
@@ -257,7 +257,11 @@ function MapEditor({
   const [saved, setSaved] = useState(initial);
   const history = useDraftHistory<MapDraft>(() => draftFromMap(initial));
   const { draft } = history;
-  const [drawer, setDrawer] = useState<DrawerId | null>(() => (isNarrow() ? null : "layers"));
+  /** `?page` opens the map as visitors see it: a finished one explains itself that way (D-219). */
+  const asPage = new URLSearchParams(useSearch()).has("page");
+  const [drawer, setDrawer] = useState<DrawerId | null>(() =>
+    isNarrow() || asPage ? null : "layers",
+  );
   const savedDraft = useMemo(() => draftFromMap(saved), [saved]);
   /** Bottom first. */
   const draftLayers = useMemo(() => layersOf(draft.items), [draft.items]);
@@ -692,7 +696,7 @@ function MapEditor({
     ...(readOnly ? [] : [{ id: "history" as const, label: "History", icon: LuHistory }]),
   ];
   /** The visitor's page shows while it is worked on, or when asked for. */
-  const [pageOpen, setPageOpen] = useState(false);
+  const [pageOpen, setPageOpen] = useState(asPage);
   const [phone, setPhone] = useState(false);
   const [part, setPart] = useState<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
