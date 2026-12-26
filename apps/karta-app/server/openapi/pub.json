@@ -359,6 +359,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -411,6 +421,16 @@
           },
           "404": {
             "description": "`catalogue_off`: The catalogue is off (D-122).\n\n`image_not_found`: The catalogue doesn't show such a picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -683,6 +703,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -755,6 +785,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -820,6 +860,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "502": {
             "description": "`geocoder_failed`: The geocoder failed or did not answer GeoJSON.",
             "content": {
@@ -866,6 +916,16 @@
                     "status",
                     "catalog"
                   ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -941,6 +1001,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or the caller cannot read the whole layer.\n\n`build_not_found`: The layer is not published as PMTiles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1064,6 +1134,16 @@
           },
           "429": {
             "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1357,6 +1437,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1441,6 +1531,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, not a data raster, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1578,6 +1678,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or the caller cannot read it (a row rule for the caller counts as unreadable).\n\n`tile_not_found`: The layer is readable but has no such tile here: not a data raster or proxied remote layer, out of its zoom range, or missing upstream.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1747,6 +1857,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
             "content": {
@@ -1845,6 +1965,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1927,6 +2057,16 @@
           },
           "404": {
             "description": "`image_not_found`: The caller can't read the map, or its design doesn't name the picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2066,6 +2206,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2162,6 +2312,16 @@
           },
           "429": {
             "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5365,6 +5525,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5400,6 +5570,16 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -5489,6 +5669,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -5541,6 +5731,16 @@
           },
           "404": {
             "description": "`thumbnail_not_found`: No public map or layer points at this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
