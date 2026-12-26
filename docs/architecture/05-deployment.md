@@ -163,6 +163,7 @@ Each version tag (`vX.Y.Z`) publishes two images to GHCR, for linux/amd64 and li
 - The workflow refuses a tag that doesn't match `package.json`'s `version` or has no section in `CHANGELOG.md`. It runs the worker's tool check on both architectures before tagging anything.
 - The packages must be public for an anonymous `docker compose pull`.
 - To release: set `version` in `package.json`, move the *Unreleased* lines of `CHANGELOG.md` into a section for the version, commit, then push an annotated tag `vX.Y.Z`. The workflow can also be run by hand for an existing tag.
+- After a release, empty the list in `apps/karta-app/server/openapi/breaking.md` (D-220): it names the breaks since the last release, and CI fails on `main` until those lines are gone.
 
 ## Local development
 

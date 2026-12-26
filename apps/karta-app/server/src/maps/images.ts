@@ -31,7 +31,7 @@ const GRACE = sql`interval '1 day'`;
 export const mapImageKey = (name: string): string => `map-images/${name}`;
 
 export const mapImageTooLarge = () =>
-  new ApiError(413, "image_too_large", "The picture is larger than 2 MB.");
+  new ApiError(413, "file_too_large", "The picture is larger than 2 MB.");
 
 export const mapImageNotFound = () =>
   new ApiError(404, "image_not_found", "This map has no such picture.");

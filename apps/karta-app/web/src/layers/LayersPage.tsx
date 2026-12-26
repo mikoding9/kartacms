@@ -66,7 +66,11 @@ const COLUMNS: TableColumn<Layer>[] = [
         ? protocolLabel(layer.remote?.protocol)
         : isUploadedRaster(layer)
           ? "Uploaded raster"
-          : sourceName(layer),
+          : layer.sourceTable
+            ? sourceName(layer)
+            : layer.sourceType === "upload"
+              ? "Uploaded file"
+              : "Database table",
   },
   {
     id: "kind",

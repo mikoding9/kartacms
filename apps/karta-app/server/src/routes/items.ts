@@ -285,7 +285,6 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     try {
       const q = query(read, new URL(c.req.url).searchParams, true);
       q.editable = read.editable;
-      const started = performance.now();
       // The table's own statistics count every row: not for a caller under a row rule (D-113).
       const [page, sorting, estimatedCount] = await Promise.all([
         data.items(q),
@@ -293,14 +292,13 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
         read.rowFilter === null ? data.estimateCount(read.layer) : null,
       ]);
       return c.json({
-        rows: page.rows,
+        items: page.rows,
         next: page.next ?? null,
         prev: page.prev ?? null,
         estimatedCount,
         sorting,
         featureId: featureIdOf(read.layer) ?? null,
         ...itemToken(read.layer),
-        elapsedMs: Math.round(performance.now() - started),
       });
     } catch (e) {
       return bad(c, e);
@@ -314,9 +312,8 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     const data = deps.data;
     try {
       const q = query(read, new URL(c.req.url).searchParams, false);
-      const started = performance.now();
       const count = await data.count(q);
-      return c.json({ count, elapsedMs: Math.round(performance.now() - started) });
+      return c.json({ count });
     } catch (e) {
       return bad(c, e);
     }
@@ -710,14 +707,14 @@ export const itemDocs: RouteDoc[] = [
     summary: "List a layer's rows",
     description: `A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. ${FILTERS}`,
     auth: "user",
-    internal: true,
+    stability: "stable",
     params: { id: "The layer's id." },
     query: ItemsQuery,
     responses: {
       200: {
         description: "A page of rows.",
         schema: z.strictObject({
-          rows: z.array(
+          items: z.array(
             z.strictObject({
               id: z.union([z.string(), z.number()]).nullable().meta({
                 description: "The feature id; null when the layer has none.",
@@ -755,7 +752,6 @@ export const itemDocs: RouteDoc[] = [
             .meta({ description: "Which columns `sort` takes (D-164)." }),
           featureId: z.string().nullable().meta({ description: "The feature id column." }),
           data: Data,
-          elapsedMs: z.number().int(),
         }),
       },
     },
@@ -788,13 +784,13 @@ export const itemDocs: RouteDoc[] = [
     summary: "Count a layer's rows",
     description: `The exact count under the caller's row rule and the filters. ${FILTERS}`,
     auth: "user",
-    internal: true,
+    stability: "stable",
     params: { id: "The layer's id." },
     query: CountQuery,
     responses: {
       200: {
         description: "The count.",
-        schema: z.strictObject({ count: z.number().int(), elapsedMs: z.number().int() }),
+        schema: z.strictObject({ count: z.number().int() }),
       },
     },
     errors: [...queryErrors, ...brokenErrors, notReadable],
@@ -808,7 +804,7 @@ export const itemDocs: RouteDoc[] = [
     description:
       "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.",
     auth: "user",
-    internal: true,
+    stability: "stable",
     params: ITEM_PARAMS,
     responses: {
       200: {
@@ -833,7 +829,7 @@ export const itemDocs: RouteDoc[] = [
     summary: "Add a feature",
     description: `Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with \`write\` (admins always); the new feature must be inside the rows those teams allow. ${AFTER_EDIT}`,
     auth: "user",
-    internal: true,
+    stability: "stable",
     params: { id: "The layer's id." },
     body: InsertBody,
     bodyExamples: {
@@ -855,7 +851,7 @@ export const itemDocs: RouteDoc[] = [
     summary: "Change a feature",
     description: `Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in \`If-Match\`: the change is made only if the feature is unchanged since. ${AFTER_EDIT}`,
     auth: "user",
-    internal: true,
+    stability: "stable",
     params: ITEM_PARAMS,
     body: PatchBody,
     bodyExamples: { attributes: { properties: { capacity: 320 } } },
@@ -872,7 +868,7 @@ export const itemDocs: RouteDoc[] = [
     summary: "Delete a feature",
     description: `Deletes the feature if it is unchanged since the etag in \`If-Match\` (D-125). Its attachments go with it, and come back when it is restored within 30 days (D-186). ${AFTER_EDIT}`,
     auth: "user",
-    internal: true,
+    stability: "stable",
     params: ITEM_PARAMS,
     responses: {
       200: {
@@ -891,7 +887,7 @@ export const itemDocs: RouteDoc[] = [
     description:
       "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.",
     auth: "manage",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     query: EditsQuery,
     responses: {
@@ -918,7 +914,7 @@ export const itemDocs: RouteDoc[] = [
     description:
       "One feature's edits, newest first, for whoever may edit it (D-181). Only edits made since the layer's data was last replaced, only the fields the layer has now, and, under a row rule, only edits whose values before and after are within it.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: ITEM_PARAMS,
     query: EditsQuery,
     responses: {
@@ -955,7 +951,7 @@ export const itemDocs: RouteDoc[] = [
     description:
       "What putting the feature back to its state before the edit would do now (D-181), and the etag to send with it. Changes nothing.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: EDIT_PARAMS,
     responses: {
       200: {
@@ -1004,7 +1000,7 @@ export const itemDocs: RouteDoc[] = [
     summary: "Restore a feature",
     description: `Puts the feature back to its state before the edit (D-181): its values and exact geometry; a deleted feature comes back with its id, an added one is removed. Fields added to the layer since keep their value. Send the feature's etag in \`If-Match\`, or \`If-None-Match: *\` when it is gone. A restore is an edit like any other, so it can be restored too. ${AFTER_EDIT}`,
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: EDIT_PARAMS,
     body: RestoreBody,
     bodyOptional: true,

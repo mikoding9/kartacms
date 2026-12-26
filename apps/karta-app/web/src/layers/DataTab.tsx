@@ -118,15 +118,7 @@ import { useFieldChanges, useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes, distinctLabel } from "./fieldText.ts";
 import { type Filters, filterRule, NO_FILTERS, renameInFilters, withoutChip } from "./filters.ts";
 import { layerRules } from "./formRules.ts";
-import {
-  countUrl,
-  formatElapsed,
-  itemsUrl,
-  nextSort,
-  type RowQuery,
-  type Sort,
-  type ViewBox,
-} from "./items.ts";
+import { countUrl, itemsUrl, nextSort, type RowQuery, type Sort, type ViewBox } from "./items.ts";
 import { Card, cx, useReloadLayerData } from "./shared.tsx";
 import { EDITING_ANCHOR, isRegisteredTable } from "./tableEditing.ts";
 
@@ -343,7 +335,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   const columns = useMemo(() => displayAttributes(layer, featureId), [layer, featureId]);
   const fields = useMemo(() => fieldViews(layer), [layer]);
   const rows = useMemo<FeatureRow[]>(() => {
-    const all = (pages ?? []).flatMap((page) => page.rows);
+    const all = (pages ?? []).flatMap((page) => page.items);
     return all.map((row, index) => ({
       key: row.id !== null ? keyOf(row.id) : `row:${index}`,
       index,
@@ -901,7 +893,6 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
           <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-neutral-200 px-3 py-1.5 text-xs text-neutral-500">
             <p className="flex items-center gap-2">
               {rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"} loaded
-              {first && ` · ${formatElapsed(first.elapsedMs)}`}
               {isValidating && !isLoading && <Spinner className="size-3.5 text-neutral-400" />}
             </p>
             <p className="hidden sm:block">
@@ -1172,7 +1163,6 @@ function CountRows({ layerId, query }: { layerId: string; query: RowQuery }) {
       {current && "count" in current && (
         <span role="status" className="text-sm text-neutral-700">
           {current.count.count.toLocaleString()} {current.count.count === 1 ? "row" : "rows"}
-          <span className="text-neutral-500"> · {formatElapsed(current.count.elapsedMs)}</span>
         </span>
       )}
       {current && "error" in current && (

@@ -230,7 +230,7 @@ describe("Reprocess", () => {
       createdAt: "2026-12-21T10:00:00Z",
       startedAt: null,
       finishedAt: null,
-      createdBy: "u1",
+      createdBy: { id: "u1", name: "Ada" },
     };
     const { calls } = renderLayer(dem, {
       [`POST ${PATH}/reprocess`]: { status: 202, body: { job } },

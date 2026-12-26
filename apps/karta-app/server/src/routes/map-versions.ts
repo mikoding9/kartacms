@@ -5,7 +5,7 @@ import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import { MAX_MAP_LAYERS, type MapService, mapToWorkOn } from "../maps/service.js";
 import type { MapVersionService } from "../maps/versions.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { forCaller, MapSchema } from "./maps.js";
 
@@ -81,7 +81,7 @@ const MapVersion = named(
     id: Uuid.meta({ description: "Also opens its preview, as a draft's id does." }),
     name: z.string().nullable(),
     createdAt: Timestamp,
-    by: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
+    by: Person.nullable().meta({
       description:
         "Who saved it; null for a change outside the editor, such as a renamed field or a deleted layer, or once that person is deleted.",
     }),
@@ -119,7 +119,7 @@ export const mapVersionDocs: RouteDoc[] = [
     description:
       "What the map was after each save (D-217), 50 at a time, newest first. For whoever may edit the map; not for API keys. A change made outside the editor is kept with the next save. Versions without a name go after 30 days, but for the map's newest 50, and there are at most 500 of them.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     query: z.object({
       cursor: z.string().optional().meta({ description: "`next` of the page before." }),
     }),
@@ -147,7 +147,7 @@ export const mapVersionDocs: RouteDoc[] = [
     summary: "Name a version of a map",
     description: "A version with a name is kept until the map is deleted (D-217).",
     auth: "user",
-    internal: true,
+    stability: "internal",
     body: RenameBody,
     responses: {
       200: { description: "The version.", schema: z.strictObject({ version: MapVersion }) },
@@ -171,7 +171,7 @@ export const mapVersionDocs: RouteDoc[] = [
       "What is gone is replaced: a style by the layer's default one, the basemap by the instance's. A filter that no longer fits stays, and the map shows nothing of its layer (`filterProblem`).",
     ].join("\n"),
     auth: "user",
-    internal: true,
+    stability: "internal",
     body: RestoreBody,
     responses: {
       200: {

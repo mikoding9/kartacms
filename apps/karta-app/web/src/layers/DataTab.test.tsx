@@ -92,13 +92,12 @@ const row = (gid: number, overrides: Partial<ItemRow> = {}): ItemRow => ({
 });
 
 const page = (overrides: Partial<ItemPage> = {}): ItemPage => ({
-  rows: [row(1), row(2)],
+  items: [row(1), row(2)],
   next: "c-next",
   prev: null,
   estimatedCount: 1234,
   featureId: "gid",
   sorting: { columns: ["gid", "name", "open"], limited: null },
-  elapsedMs: 12,
   ...overrides,
 });
 
@@ -184,7 +183,7 @@ describe("DataTab", () => {
     const long = "x".repeat(200);
     const { itemCalls } = renderTab(() => ({
       body: page({
-        rows: [
+        items: [
           row(1, { properties: { name: null, gid: 1, open: false, tags: { list: [1, 2, 3] } } }),
           row(2, { properties: { name: long, gid: 2, open: true, tags: null } }),
         ],
@@ -223,7 +222,7 @@ describe("DataTab", () => {
     const { itemCalls } = renderTab((request) => {
       const cursor = params(request).get("cursor");
       if (cursor === "c-next")
-        return { body: page({ rows: [row(3)], next: null, prev: "c-prev" }) };
+        return { body: page({ items: [row(3)], next: null, prev: "c-prev" }) };
       return { body: page() };
     });
     await screen.findByText("Place 1");
@@ -353,7 +352,7 @@ describe("DataTab", () => {
   it("counts the rows with the current filters on request", async () => {
     const { calls } = renderTab(() => ({ body: page() }), {
       routes: {
-        [`GET ${ITEMS}/count`]: { body: { count: 42, elapsedMs: 15 } },
+        [`GET ${ITEMS}/count`]: { body: { count: 42 } },
       },
     });
     await screen.findByText("Place 1");
@@ -362,7 +361,6 @@ describe("DataTab", () => {
     await waitFor(() => expect(screen.queryByText("About 1,234 rows")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Count rows" }));
     expect(await screen.findByText("42 rows")).toBeInTheDocument();
-    expect(screen.getByText("· 15 ms")).toBeInTheDocument();
     const count = calls.find((call) => call.path === `${ITEMS}/count`) as StubRequest;
     expect(ruleOf(count)).toEqual({ attr: "name", op: "contains", value: "P" });
   });
@@ -465,7 +463,7 @@ describe("DataTab", () => {
   });
 
   it("moves the selection with the keyboard, and Esc clears it", async () => {
-    renderTab(() => ({ body: page({ rows: [row(1), row(2), row(3)], next: null }) }));
+    renderTab(() => ({ body: page({ items: [row(1), row(2), row(3)], next: null }) }));
     await screen.findByText("Place 1");
     screen.getByRole("grid", { name: "Rows" }).focus();
     const selectedRow = () =>
@@ -495,7 +493,7 @@ describe("DataTab", () => {
 
   it("keeps only the rows in the map view on request, also when counting", async () => {
     const { itemCalls, calls } = renderTab(() => ({ body: page() }), {
-      routes: { [`GET ${ITEMS}/count`]: { body: { count: 2, elapsedMs: 3 } } },
+      routes: { [`GET ${ITEMS}/count`]: { body: { count: 2 } } },
     });
     await screen.findByText("Place 1");
     await userEvent.click(screen.getByRole("button", { name: "Fake map move" }));
@@ -535,9 +533,10 @@ describe("DataTab", () => {
       const { itemCalls } = renderTab(
         (request) => ({
           body: params(request).has("cursor")
-            ? page({ rows: [row(3)], next: null })
+            ? page({ items: [row(3)], next: null })
             : page({
-                rows: params(request).get("sort") === "-name" ? [row(2), row(1)] : [row(1), row(2)],
+                items:
+                  params(request).get("sort") === "-name" ? [row(2), row(1)] : [row(1), row(2)],
               }),
         }),
         { routes: { [`GET ${ITEMS}/2`]: { body: { item: item(2) } } } },
@@ -645,7 +644,7 @@ describe("DataTab", () => {
 
   it("explains rows without an id, linking admins to the fields", async () => {
     renderTab(() => ({
-      body: page({ featureId: null, rows: [row(1, { id: null }), row(2, { id: null })] }),
+      body: page({ featureId: null, items: [row(1, { id: null }), row(2, { id: null })] }),
     }));
     await screen.findByText("Place 1");
     expect(screen.getByText(/Rows have no id: pick a feature id column in/)).toBeInTheDocument();
@@ -680,7 +679,7 @@ describe("DataTab", () => {
 
     it("shows a row outside the write rule as read-only, with the reason, and E does nothing (D-166)", async () => {
       const { calls } = renderTab(
-        () => ({ body: page({ rows: [row(1), row(2, { editable: false })] }) }),
+        () => ({ body: page({ items: [row(1), row(2, { editable: false })] }) }),
         {
           layer: editable,
           canAdminister: false,
@@ -1114,7 +1113,7 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
     photo: "https://example.org/a.jpg",
   };
   const show = () =>
-    renderTab(() => ({ body: page({ rows: [row(1, { properties })], next: null }) }), {
+    renderTab(() => ({ body: page({ items: [row(1, { properties })], next: null }) }), {
       layer: labelled,
       routes: { [`GET ${ITEMS}/1`]: { body: { item: item(1, { properties }) } } },
     });
@@ -1160,7 +1159,7 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
 
   it("draws Markdown in the feature panel, and gives the cell its first line (D-189)", async () => {
     const properties = { gid: 1, name: "## The **oak**\n\n- old" };
-    renderTab(() => ({ body: page({ rows: [row(1, { properties })], next: null }) }), {
+    renderTab(() => ({ body: page({ items: [row(1, { properties })], next: null }) }), {
       layer: { ...labelled, fields: [{ name: "name", display: "markdown" }] },
       routes: { [`GET ${ITEMS}/1`]: { body: { item: item(1, { properties }) } } },
     });
@@ -1175,7 +1174,7 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
       { name: "site", label: "Address" },
       { name: "photo", label: "Address" },
     ];
-    renderTab(() => ({ body: page({ rows: [row(1, { properties })], next: null }) }), {
+    renderTab(() => ({ body: page({ items: [row(1, { properties })], next: null }) }), {
       layer: { ...labelled, fields },
     });
     await screen.findByText("Place 1");
@@ -1203,7 +1202,7 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
 });
 
 describe("a layer that starts empty (D-179)", () => {
-  const empty = () => ({ body: page({ rows: [], next: null, estimatedCount: 0 }) });
+  const empty = () => ({ body: page({ items: [], next: null, estimatedCount: 0 }) });
   const drawable = { ...layer, geometryType: "MultiPoint", canEdit: true };
 
   it("opens with a first feature to draw, once", async () => {
@@ -1276,7 +1275,7 @@ describe("a field renamed meanwhile (D-178)", () => {
       row(gid, { properties: { [named]: `Place ${gid}`, gid, open: true, tags: null } });
     const { calls } = stubFetch({
       [`GET /api/layers/${layer.id}`]: () => ({ body: { layer: target } }),
-      [`GET ${ITEMS}`]: () => ({ body: page({ rows: [rowNow(1)], next: null }) }),
+      [`GET ${ITEMS}`]: () => ({ body: page({ items: [rowNow(1)], next: null }) }),
       [`GET ${ITEMS}/1`]: () => ({
         body: { item: item(1, { properties: rowNow(1).properties }) },
       }),
@@ -1335,13 +1334,13 @@ describe("the rows that break a rule (D-180)", () => {
       },
     ],
   };
-  const COUNT = { [`GET ${ITEMS}/count`]: { body: { count: 1, elapsedMs: 3 } } };
+  const COUNT = { [`GET ${ITEMS}/count`]: { body: { count: 1 } } };
 
   it("are shown on request, with their count", async () => {
     const { itemCalls, calls } = renderTab(
       (request) => ({
         body: page({
-          rows: params(request).get("broken") ? [row(2)] : [row(1), row(2)],
+          items: params(request).get("broken") ? [row(2)] : [row(1), row(2)],
           next: null,
         }),
       }),
@@ -1423,7 +1422,7 @@ describe("a registered table (D-192)", () => {
   });
 
   it("doesn't start a new feature from ?draw=1", async () => {
-    stubFetch({ [`GET ${ITEMS}`]: { body: page({ rows: [], next: null }) } });
+    stubFetch({ [`GET ${ITEMS}`]: { body: page({ items: [], next: null }) } });
     renderAt(
       `/layers/${layer.id}/data?draw=1`,
       <CurrentUserProvider user={ADMIN}>

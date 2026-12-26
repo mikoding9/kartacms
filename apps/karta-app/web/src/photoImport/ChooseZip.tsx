@@ -195,7 +195,7 @@ export function ChooseZip({
       </Step>
     );
   }
-  if (items.data.rows.length === 0) {
+  if (items.data.items.length === 0) {
     return (
       <Alert tone="info" title="This layer has no features yet">
         <p>Photos are added to features, so add those first.</p>

@@ -28,7 +28,7 @@ const UPLOAD: UploadJson = {
   error: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
-  uploadedBy: ADMIN.id,
+  uploadedBy: { id: ADMIN.id, name: null },
   team: null,
 };
 const SHOWN = { ...UPLOAD, canDownload: false, inUse: null };
@@ -194,9 +194,10 @@ describe("deleting a layer with its file (D-156)", () => {
   });
   const names = () => calls.map((c) => c.name);
 
-  it("without the parameter deletes the layer only, with 204", async () => {
+  it("without the parameter deletes the layer only", async () => {
     const res = await req(make({ registry: layer(UPLOAD.id) }), "DELETE", path);
-    expect(res.status).toBe(204);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({ uploadDeleted: null });
     expect(names()).toEqual(["removeLayer"]);
   });
 
@@ -552,6 +553,7 @@ describe("job routes", () => {
         "status",
         "progress",
         "layerId",
+        "layerIds",
         "uploadId",
         "result",
         "error",

@@ -87,7 +87,7 @@ export function createTableEditingService(
     const [layer] = UUID.test(id) ? await (lock ? query.for("no key update") : query) : [];
     if (!layer) throw notThere("layer", id);
     if (!isRegisteredTable(layer, dataSchema)) {
-      throw new ApiError(400, "not_registered", "This layer isn't a registered table.");
+      throw new ApiError(409, "not_registered", "This layer isn't a registered table.");
     }
     return layer;
   }

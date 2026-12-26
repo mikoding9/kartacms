@@ -1,7 +1,8 @@
 /**
  * What every `/api` route behind the session needs (D-171), in one table:
  * signed in, an ability, `manage` on the layer in the path, or admin.
- * `guardApi` applies it. A route that is not here is for admins only.
+ * `guardApi` applies it. A route that is not here is closed to all but admins,
+ * and answers them 404 (D-220).
  *
  * This is the first check, not the only one: what depends on the body, on a
  * map's owner or on an upload's team is the service's, and services that
@@ -282,9 +283,15 @@ function decoded(value: string): string {
   }
 }
 
+/** What is served before the guard; no key opens it. */
+const BEFORE_THE_GUARD =
+  /^\/api\/(auth|health|invitations|metrics|openapi\.json|password-resets)(\/|$)/;
+
+export const isBeforeTheGuard = (path: string): boolean => BEFORE_THE_GUARD.test(path);
+
 /**
  * What the request needs, with the path's parameters. Undefined when no row
- * matches: the caller then asks for an admin. HEAD is judged as GET.
+ * matches: `guardApi` then lets only admins through. HEAD is judged as GET.
  */
 export function requirementFor(
   method: string,

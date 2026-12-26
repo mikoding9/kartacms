@@ -438,7 +438,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
       const { rows: before } = await sql("select upload_id from karta.layers where id = $1", [
         imageryId,
       ]);
-      expect((await api("DELETE", `/layers/${imageryId}`)).status).toBe(204);
+      expect((await api("DELETE", `/layers/${imageryId}`)).status).toBe(200);
       const { rows } = await sql(
         "select layer_id, superseded_at from karta.builds where storage_key like $1",
         [`builds/${imageryId}/%`],

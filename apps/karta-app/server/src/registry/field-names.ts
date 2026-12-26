@@ -47,9 +47,9 @@ export function checkedName(given: string): string {
   return name;
 }
 
-export const nameTaken = (message: string) => new ApiError(422, "field_name_taken", message);
+export const nameTaken = (message: string) => new ApiError(409, "field_name_taken", message);
 
-/** 422 field_name_taken when one of the names is the same but for its case. */
+/** 409 field_name_taken when one of the names is the same but for its case. */
 export function refuseTaken(name: string, names: Iterable<string>): void {
   const lower = name.toLowerCase();
   for (const other of names) {

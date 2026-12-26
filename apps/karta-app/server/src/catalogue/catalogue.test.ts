@@ -75,7 +75,7 @@ describe("thumbnail checks (D-123)", () => {
     expect(failure(() => checkThumbnail("image/svg+xml", PNG))).toBe("400 invalid_image");
     const big = new Uint8Array(512 * 1024 + 1);
     big.set(PNG);
-    expect(failure(() => checkThumbnail("image/png", big))).toBe("413 image_too_large");
+    expect(failure(() => checkThumbnail("image/png", big))).toBe("413 file_too_large");
     expect(failure(() => checkThumbnail("image/png", big.subarray(0, 512 * 1024)))).toBe(
       "no error",
     );

@@ -29,7 +29,7 @@ function setup(
   const server = { item };
   const stub = stubFetch({
     [`GET /api/layers/${layer.id}`]: { body: { layer } },
-    [`GET /api/layers/${layer.id}/items`]: { body: { rows: [{}], data: "token-1" } },
+    [`GET /api/layers/${layer.id}/items`]: { body: { items: [{}], data: "token-1" } },
     "GET /api/uploads/settings": { body: { maxBytes: 1000 } },
     "GET /api/attachments/settings": {
       body: { maxBytes: 2048, perFeature: 20, importMaxFiles: 5000 },
@@ -70,12 +70,10 @@ describe("choosing a zip", () => {
             status: 201,
             body: {
               import: view.server.item,
-              upload: {
-                upload: { id: "up1" },
-                method: "single",
-                url: "https://s3.test/zip",
-                headers: {},
-              },
+              upload: { id: "up1" },
+              method: "single",
+              url: "https://s3.test/zip",
+              headers: {},
             },
           };
         },

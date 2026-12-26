@@ -68,7 +68,7 @@ export interface PermissionService {
    * layer. `exportAllowed` and `writeAllowed` add or remove the export
    * (D-099) and write (D-125) permissions beside it, `manageAllowed` the
    * manage one (D-169); undefined leaves each as it is. Write on a layer that
-   * cannot be edited is 400 not_editable. Manage needs the whole layer: with a
+   * cannot be edited is 409 not_editable. Manage needs the whole layer: with a
    * row rule it is 409 manage_needs_whole_read, and a new rule takes it away.
    */
   put(
@@ -205,7 +205,7 @@ export function createPermissionService(
     const managed = marked("manage");
     const reads = rows.filter((r) => r.action === "read");
     const live = await liveAttributesFor(tx, reads);
-    return reads.map((r) => ({
+    return reads.map(({ action: _, ...r }) => ({
       ...r,
       rowFilter: (r.rowFilter ?? null) as RowRule | null,
       export: exported.has(`${r.teamId}/${r.layerId}`),
@@ -430,7 +430,7 @@ export function createPermissionService(
                   ),
                 )
             ).length > 0;
-          if (block && !keeps) throw new ApiError(400, "not_editable", EDIT_BLOCK_MESSAGES[block]);
+          if (block && !keeps) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
         }
         // No rule of their own: the read rule applies to exports and edits (D-099, D-125).
         const besideRead = async (

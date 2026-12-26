@@ -72,8 +72,16 @@ export async function checkFilter(
   filter: RowRule,
   layer: MapFilterLayer & { id: string },
 ): Promise<void> {
-  const refuse = (error: string, path: string, reason: string) =>
-    new ApiError(422, error, reason, { layerId: layer.id, path, reason });
+  const refuse = (
+    error: Extract<MapFilterResult, { ok: false }>["error"],
+    path: string,
+    reason: string,
+  ) =>
+    new ApiError(error === "invalid_filter" ? 400 : 422, error, reason, {
+      layerId: layer.id,
+      path,
+      reason,
+    });
   const result = translateFilter(filter, layer);
   if (!result.ok) throw refuse(result.error, result.path, result.reason);
   const problem = constantProblem(filter, layer.attributes);

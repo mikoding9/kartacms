@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AuthEnv } from "../auth/guard.js";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
-import { jobToJson } from "../jobs/service.js";
+import { type JobRow, jobToJson } from "../jobs/service.js";
 import { Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import {
@@ -11,6 +11,7 @@ import {
   USAGE_SETTINGS,
 } from "../registry/field-changes.js";
 import { FIELD_TYPES, MAX_FIELDS, MAX_NAME_BYTES } from "../registry/field-names.js";
+import { type NamePeople, nameOwn } from "../users/names.js";
 import { JobSchema } from "./jobs.js";
 
 // What a name may be is `invalid_field_name`'s to say; this only bounds the text.
@@ -47,8 +48,16 @@ const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyE
  * The fields of an uploaded layer (D-178) and layers that start empty (D-179),
  * under /api. The worker makes each change: an answer holds its job.
  */
-export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
+export function layerFieldRoutes(
+  fields: FieldChangeService,
+  people: NamePeople = nameOwn,
+): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
+  const accepted = async (job: JobRow, user: CurrentUser) => {
+    const json = jobToJson(job, user);
+    await people(user, [json.createdBy]);
+    return { job: json };
+  };
   routes.onError(apiErrorResponse);
 
   routes.post("/layers/empty", async (c) => {
@@ -58,7 +67,7 @@ export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
     const job = await fields.createEmpty({ ...rest, teamId }, c.var.user);
     // The layer has no id until the worker makes it.
     c.set("audit", { title: body.data.title, entityId: null, details: { empty: true } });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.post("/layers/:id/fields", async (c) => {
@@ -67,7 +76,7 @@ export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
     const job = await fields.add(c.req.param("id"), body.data, c.var.user);
     const name = body.data.name.trim();
     c.set("audit", { title: name, entityId: name, details: { type: body.data.type } });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.patch("/layers/:id/fields/:name", async (c) => {
@@ -81,14 +90,14 @@ export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
       entityId: name,
       details: { newName: body.data.name.trim() },
     });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.delete("/layers/:id/fields/:name", async (c) => {
     const name = c.req.param("name");
     const job = await fields.remove(c.req.param("id"), name, c.var.user);
     c.set("audit", { title: name, entityId: name });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.get("/layers/:id/fields/:name/usage", async (c) =>
@@ -151,7 +160,7 @@ const invalidName = {
   when: "The name is empty, too long, reserved, or has a character it can't have.",
 } as const;
 const taken = {
-  status: 422,
+  status: 409,
   code: "field_name_taken",
   when: "Another column has the name (case ignored), or a row rule still uses it.",
 } as const;
@@ -182,6 +191,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_create` job that makes a table with these fields, and a private, live layer in WGS84 with the starting style (D-179). When it succeeds, the job's `layerId` holds the layer. Features are then added through the item API; a file can replace the layer's data later.",
     auth: "publisher",
+    stability: "stable",
     body: EmptyBody,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
     errors: [
@@ -206,6 +216,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_fields` job that adds a column to an uploaded layer's table, empty for every feature (D-178). Values that an earlier, removed field of that name left in the edit log are deleted. A published layer is then built again.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     body: AddBody,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
@@ -229,6 +240,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_fields` job that renames the column and, in the same transaction, everything that names it: styles, settings, the filters of maps, row rules and the edit log, where values that an earlier, removed field left under the new name are deleted (D-178). To change only what people read, give the field a label instead (`PATCH /layers/{id}`, `fields`).",
     auth: "manage",
+    stability: "stable",
     params: FIELD_PARAMS,
     body: RenameBody,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
@@ -257,6 +269,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_fields` job that drops the column with its values, for good (D-178). Settings that name it are cleared, and exports made under a row rule on it can't be downloaded any more; its earlier values stay in the edit log, and styles stay, and the job's result lists those that name it. A published layer is then built again.",
     auth: "manage",
+    stability: "stable",
     params: FIELD_PARAMS,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
     errors: [
@@ -282,6 +295,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "What names the field, to show before it is renamed or removed (D-178). Maps the caller can't open are only counted.",
     auth: "manage",
+    stability: "stable",
     params: FIELD_PARAMS,
     responses: { 200: { description: "What uses it.", schema: UsageJson } },
     errors: [manageRequired, layerNotFound, fieldNotFound, notSupported],

@@ -12,13 +12,13 @@ import { addressProblem } from "../layers/schedule.ts";
 export const WEBHOOKS_KEY = "/api/webhooks";
 export const webhookPath = (id: string) => `${WEBHOOKS_KEY}/${encodeURIComponent(id)}`;
 
-/** GET /api/webhooks/:id/deliveries, a page at a time; `cursor` is the page before's `nextCursor`. */
+/** GET /api/webhooks/:id/deliveries, a page at a time; `cursor` is the page before's `next`. */
 export const deliveriesUrl = (id: string, cursor?: string) =>
   `${webhookPath(id)}/deliveries${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`;
 
 export interface DeliveriesPage {
   deliveries: WebhookDelivery[];
-  nextCursor: string | null;
+  next: string | null;
 }
 
 export const EVENT_GROUPS: {

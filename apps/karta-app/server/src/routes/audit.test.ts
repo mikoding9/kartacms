@@ -41,7 +41,7 @@ describe("GET /api/audit (D-145)", () => {
   it("passes the list query on, with several values per filter", async () => {
     filters.length = 0;
     const res = await get(
-      `/api/audit?action=create,delete&entity_type=layer&actor=${ACTOR}&q=%20roads%20&sort=at&limit=10&offset=20`,
+      `/api/audit?action=create,delete&entityType=layer&actor=${ACTOR}&q=%20roads%20&sort=at&limit=10&offset=20`,
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ events: [], total: 7 });

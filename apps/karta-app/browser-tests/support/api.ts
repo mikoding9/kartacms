@@ -32,12 +32,12 @@ export class Api {
     return text ? JSON.parse(text) : null;
   }
 
-  /** Waits until a job has succeeded, and gives its result. */
-  async job(id: string): Promise<{ layer_ids?: string[] }> {
+  /** Waits until a job has succeeded, and gives it. */
+  async job(id: string): Promise<{ layerIds: string[] }> {
     const end = Date.now() + 60_000;
     while (Date.now() < end) {
       const { job } = await this.call("GET", `/api/jobs/${id}`);
-      if (job.status === "succeeded") return job.result ?? {};
+      if (job.status === "succeeded") return job;
       if (job.status === "failed" || job.status === "cancelled")
         throw new Error(`Job ${job.type} ${job.status}: ${JSON.stringify(job.error)}`);
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -57,7 +57,7 @@ export class Api {
     const put = await this.request.put(sent.url, { data: body, headers: sent.headers });
     if (!put.ok()) throw new Error(`PUT to storage: ${put.status()}`);
     const { job } = await this.call("POST", `/api/uploads/${sent.upload.id}/complete`, {});
-    const id = (await this.job(job.id)).layer_ids?.[0];
+    const id = (await this.job(job.id)).layerIds[0];
     if (!id) throw new Error("The upload made no layer");
     return (await this.call("PATCH", `/api/layers/${id}`, { title })).layer;
   }

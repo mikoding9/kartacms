@@ -418,7 +418,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       const map = await json(await call(hal.cookie, "POST", "/maps", { title: "Hal's" }));
       expect(map.map).toMatchObject({ owner: { id: hal.user.id, name: "Hal" }, canEdit: true });
       expect(map.map).not.toHaveProperty("ownerId");
-      expect((await asAdmin("DELETE", `/users/${hal.user.id}`)).status).toBe(204);
+      expect((await asAdmin("DELETE", `/users/${hal.user.id}`)).status).toBe(200);
       const after = await json(await asAdmin("GET", `/maps/${map.map.id}`));
       expect(after.map).toMatchObject({ owner: null, canEdit: true });
       expect((await asAdmin("DELETE", `/users/${hal.user.id}`)).status).toBe(404);
@@ -538,7 +538,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
         ]);
       }
       await testDb.query("karta_app", "delete from karta.teams where name like 'Race %'");
-      expect((await asAdmin("DELETE", `/users/${b}`)).status).toBe(204);
+      expect((await asAdmin("DELETE", `/users/${b}`)).status).toBe(200);
     });
   });
 
@@ -693,7 +693,6 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
           layerId: parks.id,
           layerSlug: parks.slug,
           layerTitle: "Parks",
-          action: "read",
           rowFilter: { attr: "name", op: "eq", value: "A" },
           rowFilterText: expect.stringContaining("name"),
         },
@@ -921,14 +920,17 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       const made = await call(max.cookie, "POST", "/api-keys", { name: "QGIS" });
       expect(made.status).toBe(201);
       const key = (await json(made)).key;
-      expect(key).toMatchObject({ kind: "personal", userName: "Max" });
+      expect(key).toMatchObject({ kind: "personal", user: { name: "Max" } });
       await asAdmin("POST", "/api-keys", { name: "Admin's" });
 
       const own = (await json(await call(max.cookie, "GET", "/api-keys"))).keys;
       expect(own.map((k: { id: string }) => k.id)).toEqual([key.id]);
       expect((await json(await call(ned.cookie, "GET", "/api-keys"))).keys).toEqual([]);
       const all = (await json(await asAdmin("GET", "/api-keys"))).keys;
-      expect(all.map((k: { userName: string }) => k.userName).sort()).toEqual(["Ada", "Max"]);
+      expect(all.map((k: { user: { name: string } }) => k.user.name).sort()).toEqual([
+        "Ada",
+        "Max",
+      ]);
 
       expect((await call(ned.cookie, "POST", `/api-keys/${key.id}/revoke`)).status).toBe(404);
       const revoked = await call(max.cookie, "POST", `/api-keys/${key.id}/revoke`);

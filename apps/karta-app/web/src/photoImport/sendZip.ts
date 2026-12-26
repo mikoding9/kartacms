@@ -38,19 +38,19 @@ export async function sendZip(
   options: SendFileOptions & { signal: AbortSignal },
 ): Promise<PhotoImport> {
   const { signal } = options;
-  const { import: created, upload } = await api<CreateImportResponse>(importsKey(layerId), {
+  const answer = await api<CreateImportResponse>(importsKey(layerId), {
     method: "POST",
     body: { data, filename: file.name, size: file.size, contentType: "application/zip" },
   });
-  const path = importKey(layerId, created.id);
+  const path = importKey(layerId, answer.import.id);
   try {
-    const parts = await sendFile(file, upload, options);
+    const parts = await sendFile(file, answer, options);
     const done = await complete(path, parts ? { parts } : {});
     if (signal.aborted) throw abortError();
     return done;
   } catch (error) {
     // Best effort: what stays behind is cleaned up after a day, and can be ended by hand.
-    const uploadPath = `/api/uploads/${encodeURIComponent(upload.upload.id)}`;
+    const uploadPath = `/api/uploads/${encodeURIComponent(answer.upload.id)}`;
     await api(`${uploadPath}/abort`, { method: "POST" }).catch(() => undefined);
     await api(`${path}/stop`, { method: "POST" }).catch(() => undefined);
     throw signal.aborted ? abortError() : error;

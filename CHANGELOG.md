@@ -6,6 +6,51 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Breaking changes for scripts
+
+The last changes of this kind before 1.0 (D-220). Old names are gone, not kept beside the new ones. Go through the table with your scripts; the panel, the viewer and the worker need nothing.
+
+| Where | Old | New |
+| --- | --- | --- |
+| `GET /api/layers/{id}/items` | `rows` | `items` |
+| `GET /api/layers/{id}/items`, `…/items/count` | `elapsedMs` | gone |
+| A job | `result.layer_ids` | `layerIds`, always a list. `result` is internal now and can change |
+| A job | `createdBy`: an id | `{ id, name }` or null |
+| An upload | `uploadedBy`: an id | `{ id, name }` or null |
+| A person's `name`, there | | null when you may not see it |
+| An export | `sizeBytes` | `size` |
+| A personal API key | `userName` | `user.name` |
+| A layer's permission | `action` | gone; it always said `read` |
+| A layer, for who can't manage it | `sourceSchema`, `sourceTable`, `geometryColumn` | null |
+| `POST /api/layers/{id}/attachment-imports` | `upload.upload`, `upload.method`, `upload.url`, … | `upload`, `method`, `url`, …, as `POST /api/uploads` answers |
+| `DELETE /api/layers/{id}` | 204, or 200 with `deleteUpload` | always 200 with `{ uploadDeleted }`, null when you didn't ask for it |
+| `DELETE /api/users/{id}` | 204, or 200 with `data=true` | 200 with `{ status: "deleted", deleted }`. Still 202 while it isn't finished |
+| `GET /api/audit` | `?entity_type=` | `?entityType=` |
+| `GET /api/webhooks/{id}/deliveries` | `nextCursor` | `next` |
+| Webhook message `job.failed` | `data.job_type` | `data.type` |
+| A path under `/api` that doesn't exist, for who isn't an admin or with a key | 403 | 404 `route_not_found` |
+| A path under `/ogc` that doesn't exist | `{ "error": "not_found" }` | `{ "code": "NotFound", "description" }` |
+
+Error codes and statuses:
+
+| Where | Old | New |
+| --- | --- | --- |
+| Tiles, `/ogc`, `/pub`, `POST /api/tile-tokens` with a bad key | `invalid_key` | `invalid_api_key` |
+| Exports | `invalid_filters` | `invalid_filter` |
+| `PUT /api/maps/{id}` | 422 `invalid_filter` | 400 `invalid_filter` |
+| Pictures of maps, layers and the catalogue | `image_too_large` | `file_too_large` |
+| Numbers and charts of a map | `totals_too_slow` | `totals_timed_out` |
+| `POST /api/layers` | 404 `table_not_found` | 422 `table_not_found` |
+| `POST /api/layers` | 400 `geometry_column_not_found` | 422 `geometry_column_not_found` |
+| `PATCH /api/layers/{id}`, `POST …/publish` | 400 `mode_not_supported` | 409 `mode_not_supported` |
+| `PATCH /api/layers/{id}` | 422 `fields_too_large` | 413 `fields_too_large` |
+| Adding or renaming a field, `POST /api/layers/empty` | 422 `field_name_taken` | 409 `field_name_taken` |
+| `PUT /api/layers/{id}/permissions/{teamId}` | 400 `not_editable` | 409 `not_editable` |
+| Editing of a registered table | 400 `not_registered` | 409 `not_registered` |
+| Import of photos, preview and start | 404 `field_not_found` | 422 `field_not_found` |
+| `PATCH /api/settings/catalogue` | 400 `image_not_found` | 422 `image_not_found` |
+| `GET /api/webhooks/{id}/deliveries` | `invalid_query` for a bad cursor | `invalid_cursor` |
+
 ### Added
 
 - **Try it with sample data** (D-219): one click gives you a finished map of earthquakes with two layers, to look at and to change, and one click removes it all. It is on the dashboard and on the empty Maps and Layers pages, and always in the command palette, for admins and for publishers in a team. Nothing is downloaded. What another map uses stays when you remove it.
@@ -14,7 +59,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
-- **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. The codes and statuses are the same. An answer that something doesn't exist has the id that was sent in a field `id`.
+- **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. Which codes and statuses changed is in the table above. An answer that something doesn't exist has the id that was sent in a field `id`.
 - An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
 - **The Getting started list on the dashboard has four steps** for everyone who can add data: add data, style it, make a map, share it. Each is ticked by what you did yourself. Before, a new layer's own style ticked "Style it", and other people's uploads and maps ticked steps too. `GET /api/stats` has them as `firstSteps`.

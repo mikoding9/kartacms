@@ -194,12 +194,11 @@ export function MyExportsPage() {
     {
       id: "size",
       header: "Size",
-      accessorFn: (item) => item.sizeBytes ?? -1,
+      accessorFn: (item) => item.size ?? -1,
       enableSorting: true,
       sortDescFirst: true,
       meta: { className: "whitespace-nowrap align-top" },
-      cell: ({ row: { original: item } }) =>
-        item.sizeBytes === null ? "—" : formatBytes(item.sizeBytes),
+      cell: ({ row: { original: item } }) => (item.size === null ? "—" : formatBytes(item.size)),
     },
     {
       id: "features",

@@ -47,7 +47,7 @@ const UPLOAD: Upload = {
   error: null,
   createdAt: "2026-12-21T10:00:00Z",
   updatedAt: "2026-12-21T10:00:00Z",
-  uploadedBy: "u1",
+  uploadedBy: { id: "u1", name: "Ada" },
   team: null,
 };
 
@@ -57,6 +57,7 @@ const JOB: Job = {
   status: "queued",
   progress: 0,
   layerId: layer.id,
+  layerIds: [],
   uploadId: "up1",
   result: null,
   error: null,
@@ -64,7 +65,7 @@ const JOB: Job = {
   createdAt: "2026-12-21T10:00:00Z",
   startedAt: null,
   finishedAt: null,
-  createdBy: "u1",
+  createdBy: { id: "u1", name: "Ada" },
 };
 
 const fileEntry = (n: number, overrides: Partial<LayerFile> = {}): LayerFile => ({
@@ -252,7 +253,6 @@ describe("Replace data dialog", () => {
 
   it("uploads for the layer, follows the job and summarises the result", async () => {
     const result = {
-      layer_ids: [layer.id],
       tables: ["roads_2"],
       replaced_table: "roads_1",
       columns_added: ["surface"],
@@ -393,7 +393,6 @@ describe("Replace data dialog", () => {
 
   it("takes a CSV's coordinate system and says how many rows were skipped", async () => {
     const result = {
-      layer_ids: [layer.id],
       tables: ["roads_2"],
       columns_added: [],
       columns_removed: [],
@@ -526,7 +525,7 @@ describe("Replace data dialog", () => {
       {
         "GET /api/jobs/job1": {
           body: {
-            job: succeeded({ layer_ids: [raster.id], settings_source: "kept" }),
+            job: succeeded({ settings_source: "kept" }),
           },
         },
       },

@@ -293,9 +293,7 @@ describe.skipIf(!adminUrl)("the storage limit (integration, D-196)", () => {
       contentType: "application/zip",
     });
     await sql("delete from karta.attachment_imports where id = $1", [zip.body.import.id]);
-    await sql("update karta.uploads set status = 'aborted' where id = $1", [
-      zip.body.upload.upload.id,
-    ]);
+    await sql("update karta.uploads set status = 'aborted' where id = $1", [zip.body.upload.id]);
     expect(await used(pia)).toBe(0);
     // Late are 210. A photo may come again to its address while it is there, so it counts there too.
     expect((await beginPhoto(pia, layer, 46)).body.message).toBe(tooMuchLate);
@@ -473,7 +471,7 @@ describe.skipIf(!adminUrl)("the storage limit (integration, D-196)", () => {
 
     const made = await zip(80);
     const { id } = made.body.import;
-    const uploadId = made.body.upload.upload.id;
+    const uploadId = made.body.upload.id;
     api.storage.objects.set(await keyOf(uploadId), 80);
     options.userStorageMaxBytes = 70;
     expect(code(await post(pia, `${at}/${id}/complete`))).toBe(refused);

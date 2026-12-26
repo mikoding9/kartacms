@@ -11,6 +11,7 @@ import { setupDatabase } from "../db/setup.js";
 import { addUploadLayer, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase, type TestRole } from "../testing/pg.js";
+import { expectWebhookBody } from "../testing/webhooks.js";
 
 describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
   let testDb: TestDatabase;
@@ -32,14 +33,16 @@ describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
     );
     return row.id;
   }
-  /** The events told so far, oldest first, and then forgotten. */
+  /** The events told so far, oldest first, and then forgotten. Each body must be exact. */
   async function told(webhookId?: string): Promise<string[]> {
     const rows = await sql(
       `with gone as (delete from karta.webhook_deliveries
-         where $1::uuid is null or webhook_id = $1 returning event, created_at)
-       select event from gone order by created_at, event`,
+         where $1::uuid is null or webhook_id = $1 returning event, created_at, subject_id, payload)
+       select event, subject_id, payload from gone order by created_at, event`,
       [webhookId ?? null],
     );
+    // The cleanup's test makes up rows of its own, which are no messages.
+    for (const row of rows) if (row.subject_id !== null) expectWebhookBody(row);
     return rows.map((r) => r.event);
   }
   async function connect(role: TestRole): Promise<pg.Client> {
@@ -93,6 +96,7 @@ describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
     const rows = await sql("select * from karta.webhook_deliveries");
     expect(rows).toHaveLength(1);
     const [layer] = await sql("select slug, title from karta.layers where id = $1", [id]);
+    expectWebhookBody(rows[0]);
     expect(rows[0]).toMatchObject({
       event: "layer.created",
       subject_id: id,
@@ -205,6 +209,13 @@ describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
       title: "Town",
       layerIds: layers.map((l) => l.id),
     });
+    const [created] = await sql("select payload from karta.webhook_deliveries");
+    expect(created.payload.data).toEqual({
+      id: map.id,
+      slug: map.slug,
+      title: "Town",
+      visibility: "private",
+    });
     expect(await told()).toEqual(["map.created"]);
     const save = (revision: number, layerIds: string[]) =>
       ask("PUT", `/maps/${map.id}`, {
@@ -261,11 +272,11 @@ describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
     expect(rows[0].subject_id).toBe(failed);
     expect(rows[0].payload.data).toEqual({
       id: failed,
-      job_type: "vector_ingest",
+      type: "vector_ingest",
       layer: expect.objectContaining({ id: layerId, visibility: "private" }),
     });
     expect(JSON.stringify(rows)).not.toMatch(/secret|Ada/);
-    await told();
+    expect(await told()).toEqual(["job.failed"]);
     await end(await job(layerId), "succeeded");
     await end(await job(layerId), "cancelled");
     expect(await told()).toEqual([]);

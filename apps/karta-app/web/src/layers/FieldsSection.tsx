@@ -961,7 +961,7 @@ function PopupPreview({
   );
   // The feature with the most values first: popups leave empty ones out.
   const samples = useMemo(
-    () => (data?.rows ?? []).map((row) => row.properties).sort((a, b) => filled(b) - filled(a)),
+    () => (data?.items ?? []).map((row) => row.properties).sort((a, b) => filled(b) - filled(a)),
     [data],
   );
   const [step, setStep] = useState(0);

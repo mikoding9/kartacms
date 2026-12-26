@@ -26,6 +26,13 @@ export const Timestamp = z.iso.datetime();
 /** A UUID. */
 export const Uuid = z.uuid();
 
+/** A person in an answer (`PersonRef`, D-220). */
+export const Person = named(
+  "Person",
+  "Someone who did something. `name` is null when the caller may not see it. Null instead of the object: the system did it, or the person was deleted since.",
+  z.strictObject({ id: Uuid, name: z.string().nullable() }),
+);
+
 /** Every 4xx and 5xx answer of /api and /pub: a code, a message, sometimes details (D-111). */
 export const ErrorBody = named(
   "Error",

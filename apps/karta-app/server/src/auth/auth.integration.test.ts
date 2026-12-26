@@ -166,7 +166,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     });
   });
 
-  it("requires an admin for changes, and refuses cross-origin changes", async () => {
+  it("knows no unlisted route, and refuses cross-origin changes", async () => {
     // A viewer, inserted directly; the users API is tested in src/users.
     const ctx = await auth.$context;
     const hash = await ctx.password.hash("editor password 1");
@@ -181,14 +181,14 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
 
     const editor = cookieOf(await signIn("ed@example.test", "editor password 1"));
     const admin = cookieOf(await signIn(ADMIN.email, ADMIN.password));
-    // No change routes exist yet: an allowed change reaches the router and gets 404.
+    // No such route: 404 for whoever is signed in (D-220).
     const post = (cookie: string, origin?: string) =>
       app.request("/api/anything", {
         method: "POST",
         headers: { cookie, ...(origin ? { origin } : {}) },
       });
     expect((await app.request("/api/me", { headers: { cookie: editor } })).status).toBe(200);
-    expect((await post(editor, APP_URL)).status).toBe(403);
+    expect((await post(editor, APP_URL)).status).toBe(404);
     expect((await post(admin, APP_URL)).status).toBe(404);
     expect((await post(admin, "https://evil.example")).status).toBe(403);
   });

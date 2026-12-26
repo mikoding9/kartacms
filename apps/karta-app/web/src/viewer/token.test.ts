@@ -49,7 +49,7 @@ describe("exchangeKey", () => {
   });
 
   it("turns a 401 into KeyRejectedError and keeps the key out of errors", async () => {
-    const { fetch } = fakeFetch([{ status: 401, body: { error: "invalid_key" } }]);
+    const { fetch } = fakeFetch([{ status: 401, body: { error: "invalid_api_key" } }]);
     const error = await exchangeKey(KEY, fetch).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(KeyRejectedError);
     expect(String((error as Error).message)).not.toContain(KEY);

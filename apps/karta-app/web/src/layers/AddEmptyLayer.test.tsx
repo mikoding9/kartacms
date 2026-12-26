@@ -13,6 +13,7 @@ const JOB: Job = {
   status: "queued",
   progress: 0,
   layerId: null,
+  layerIds: [],
   uploadId: null,
   result: null,
   error: null,
@@ -20,7 +21,7 @@ const JOB: Job = {
   createdAt: "2026-12-24T10:00:00Z",
   startedAt: null,
   finishedAt: null,
-  createdBy: "u1",
+  createdBy: { id: "u1", name: "Ada" },
 };
 
 beforeEach(() => {
@@ -94,7 +95,7 @@ describe("Start empty", () => {
       ]),
     );
     expect(await screen.findByText(/Making the layer/)).toBeInTheDocument();
-    server.job = { ...JOB, status: "succeeded", layerId: "l1", result: { layer_ids: ["l1"] } };
+    server.job = { ...JOB, status: "succeeded", layerId: "l1", layerIds: ["l1"] };
     await act(() => vi.advanceTimersByTimeAsync(2100));
     await waitFor(() => expect(location.history.at(-1)).toBe("/layers/l1/data?draw=1"));
   });

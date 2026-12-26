@@ -4,7 +4,7 @@ import type { AuthEnv } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { MAX_FAILURES, type ScheduleService } from "../schedules/service.js";
 import { LayerRefSchema } from "./layers.js";
@@ -129,7 +129,7 @@ const ScheduleSchema = named(
     lastError: z.string().nullable(),
     failures: z.number().int().meta({ description: "In a row." }),
     jobId: Uuid.nullable().meta({ description: "The job of the last run, if it started one." }),
-    setBy: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
+    setBy: Person.nullable().meta({
       description: "Who saved it last. It goes on when they leave.",
     }),
   }),
@@ -156,6 +156,7 @@ export const scheduleDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Get a layer's schedule",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: {
       200: {
@@ -177,6 +178,7 @@ export const scheduleDocs: RouteDoc[] = [
       "Row rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.",
     ].join("\n"),
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     body: PutBody,
     bodyExamples: {
@@ -237,6 +239,7 @@ export const scheduleDocs: RouteDoc[] = [
     description:
       "Also ends a download under way. A job it has already started goes on. The answer is the same when there is no schedule.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: { 204: { description: "Removed." } },
     errors: [layerNotFound, unavailable],
@@ -250,6 +253,7 @@ export const scheduleDocs: RouteDoc[] = [
     description:
       "Asks for a run now, also when the schedule is off. The answer comes at once; `lastStatus` is `running` until the run has ended.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: {
       202: {
@@ -283,7 +287,7 @@ export const scheduleDocs: RouteDoc[] = [
     description:
       "The layers the caller manages whose schedule failed at its last run, newest first, at most 20. One that a person turned off is left out.",
     auth: "publisher",
-    internal: true,
+    stability: "internal",
     responses: {
       200: {
         description: "The failures.",

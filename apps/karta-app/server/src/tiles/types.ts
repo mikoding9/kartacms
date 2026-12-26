@@ -28,7 +28,7 @@ export type TileCaller =
   /** An API key presented directly (D-072), resolved from the catalog cache. */
   | { kind: "key"; key: CachedApiKey };
 
-export type TileAuthError = "invalid_token" | "expired_token" | "invalid_key";
+export type TileAuthError = "invalid_token" | "expired_token" | "invalid_api_key";
 
 /** The caller, or why the presented credential was refused (always 401). */
 export type TileAuthResult = { ok: true; caller: TileCaller } | { ok: false; error: TileAuthError };

@@ -29,6 +29,7 @@ export const backgroundDocs: RouteDoc[] = [
     description:
       "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that Hatchet has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role, and Hatchet.",
     auth: "admin",
+    stability: "stable",
     responses: {
       200: {
         description: "The state.",

@@ -280,9 +280,9 @@ describe("createApp: the body limit", () => {
   it.each([
     ["/api/maps", "POST", "body_too_large", /1 MB/],
     ["/api/layers/l1/styles", "POST", "body_too_large", /2 MB/],
-    ["/api/maps/m1/thumbnail", "PUT", "image_too_large", /./],
-    ["/api/maps/m1/images", "POST", "image_too_large", /2 MB/],
-    ["/api/settings/catalogue/images/logo", "POST", "image_too_large", /./],
+    ["/api/maps/m1/thumbnail", "PUT", "file_too_large", /./],
+    ["/api/maps/m1/images", "POST", "file_too_large", /2 MB/],
+    ["/api/settings/catalogue/images/logo", "POST", "file_too_large", /./],
     ["/api/fonts", "POST", "file_too_large", /font/],
     ["/api/sprite-sets/s1/icons", "POST", "file_too_large", /icons/],
   ])("leaves %s its own limit", async (path, method, error, message) => {
@@ -307,7 +307,9 @@ describe("createApp: the background role (D-185)", () => {
     ]) {
       const res = await app.request(path);
       expect(res.status, path).toBe(404);
-      expect(((await res.json()) as { error: string }).error, path).toBe(
+      // /ogc answers in the standard's own shape (D-220).
+      const body = (await res.json()) as { error?: string; code?: string };
+      expect(path.startsWith("/ogc") ? body.code : body.error, path).toBe(
         "not_served_by_this_replica",
       );
     }
@@ -566,9 +568,18 @@ describe("createApp: /api guards (D-045)", () => {
     expect((await as("editor")).status).toBe(200);
   });
 
-  it("needs an admin for any change, and the app's own origin", async () => {
-    expect((await as("editor", "POST")).status).toBe(403);
-    expect((await as("admin", "POST")).status).toBe(404); // allowed; no such route
+  it("answers 404 for a route that doesn't exist, whoever asks (D-220)", async () => {
+    for (const who of ["editor", "admin"]) {
+      const res = await as(who, "POST");
+      expect(res.status, who).toBe(404);
+      expect(((await res.json()) as { error: string }).error, who).toBe("route_not_found");
+    }
+    const ogc = await app.request("/ogc/nothing/here");
+    expect(ogc.status).toBe(404);
+    expect(await ogc.json()).toEqual({ code: "NotFound", description: expect.any(String) });
+  });
+
+  it("refuses a change from another origin", async () => {
     expect((await as("admin", "DELETE", "http://localhost:5173")).status).toBe(404);
     expect((await as("admin", "POST", "http://elsewhere.test")).status).toBe(403);
   });

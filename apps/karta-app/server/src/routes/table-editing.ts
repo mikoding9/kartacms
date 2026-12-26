@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import type { TableEditingService } from "../registry/table-editing.js";
 
@@ -137,14 +137,14 @@ const TableEditingSchema = named(
       .array(z.strictObject({ id: Uuid, name: z.string(), rows: z.boolean() }))
       .meta({ description: "Teams that can edit once it is unlocked; `rows`: within a row rule." }),
     unlockedAt: Timestamp.nullable(),
-    unlockedBy: z.strictObject({ id: Uuid, name: z.string() }).nullable(),
+    unlockedBy: Person.nullable(),
     fingerprint: z.string().meta({ description: "Of these findings, for the unlock." }),
   }),
 );
 
 const Answer = z.strictObject({ editing: TableEditingSchema });
 const layerErrors: ErrorDoc[] = [
-  { status: 400, code: "not_registered", when: "The layer isn't a registered table." },
+  { status: 409, code: "not_registered", when: "The layer isn't a registered table." },
   { status: 404, code: "layer_not_found", when: "No such layer." },
 ];
 
@@ -158,7 +158,7 @@ export const tableEditingDocs: RouteDoc[] = [
     description:
       "What the table allows, read from PostgreSQL's catalogs now: which fields can be changed and why the others can't, the triggers that would run, and what the database owner has to grant (D-192, D-193).",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     responses: { 200: { description: "The state and the findings.", schema: Answer } },
     errors: layerErrors,
@@ -172,7 +172,7 @@ export const tableEditingDocs: RouteDoc[] = [
     description:
       "Unlocked, people whose team has `write` on the layer can change its existing features, never add or delete any (D-192). The database owner must have granted `UPDATE` first. Locking works at once and keeps the teams' `write` for the next time.",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     body: PutBody,
     responses: { 200: { description: "The state now.", schema: Answer } },

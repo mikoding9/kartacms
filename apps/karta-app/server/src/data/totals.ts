@@ -41,7 +41,7 @@ import {
 } from "./totals-sql.js";
 
 export interface TotalsService {
-  /** Refused with `totals_too_slow` or `totals_busy` (503). */
+  /** Refused with `totals_timed_out` or `totals_busy` (503). */
   of(block: DataBlock, q: TotalsSource): Promise<BlockData>;
 }
 
@@ -61,7 +61,7 @@ export interface TotalsOptions {
 const tooSlow = () =>
   new ApiError(
     503,
-    "totals_too_slow",
+    "totals_timed_out",
     "There is too much data to add up here in time. Zoom in, or choose fewer rows.",
   );
 const busy = () =>
@@ -292,7 +292,7 @@ export function createTotalsService(db: Db, options: TotalsOptions = {}): Totals
       }
       answer.catch((e: unknown) => {
         // Too slow will be so again; any other failure may pass.
-        if (e instanceof ApiError && e.code === "totals_too_slow") return;
+        if (e instanceof ApiError && e.code === "totals_timed_out") return;
         if (answers.get(key)?.answer === answer) answers.delete(key);
       });
       return answer;

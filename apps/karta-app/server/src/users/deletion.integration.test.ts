@@ -341,8 +341,12 @@ describe.skipIf(!adminUrl)("deleting a person with their data (integration, D-19
 
   it("without the data, deletes the account alone and leaves the team", async () => {
     const w = await newWorld();
-    const { status } = await call(bench, "DELETE", `/users/${w.vi.id}`);
-    expect(status).toBe(204);
+    const { status, json } = await call(bench, "DELETE", `/users/${w.vi.id}`);
+    expect(status).toBe(200);
+    expect(json).toEqual({
+      status: "deleted",
+      deleted: { layers: 0, maps: 0, files: 0, fileBytes: 0 },
+    });
     expect(await count("karta.teams where id = $1", [w.team.id])).toBe(1);
     expect(await count("karta.maps where id = $1", [w.map])).toBe(1);
     expect(await count("karta.layers where id = $1", [w.own.id])).toBe(1);

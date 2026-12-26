@@ -268,7 +268,7 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
       expectDocumented("listWebhookDeliveries", 200, body);
       expect(body.deliveries[0]).toMatchObject({ title: "Roads", nextAttemptAt: null });
       seen.push(...body.deliveries.map((d: { id: string }) => d.id));
-      cursor = body.nextCursor;
+      cursor = body.next;
       pages++;
     } while (cursor);
     expect(pages).toBe(3);
@@ -281,7 +281,7 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
     );
     for (const bad of ["x", badTime]) {
       const { body } = await ask("GET", `/${id}/deliveries?cursor=${bad}`);
-      expect(body.error).toBe("invalid_query");
+      expect(body.error).toBe("invalid_cursor");
     }
   });
 
@@ -448,7 +448,11 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
     });
     receiver = () => 200;
     expect((await ask("POST", `/${id}/test`)).body.delivery.status).toBe("delivered");
-    expect(JSON.parse(sent[0]?.body ?? "")).toMatchObject({ type: "test" });
+    expect(JSON.parse(sent[0]?.body ?? "")).toEqual({
+      type: "test",
+      timestamp: expect.any(String),
+      data: { message: "A test from Karta." },
+    });
     // A failed test doesn't count against the webhook.
     expect((await webhook(id)).failing_since).toBeNull();
     expect(audit.at(-1)).toMatchObject({ action: "test", entityType: "webhook", title: "Hook" });

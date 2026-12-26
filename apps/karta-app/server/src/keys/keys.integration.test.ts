@@ -246,7 +246,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
     await eventually((s) => !s.apiKeysByHash.has(hashKey(secret)));
     const refused = await tile(parks, "", bearer(secret));
     expect(refused.status).toBe(401);
-    expect(((await refused.json()) as { error: string }).error).toBe("invalid_key");
+    expect(((await refused.json()) as { error: string }).error).toBe("invalid_api_key");
   });
 
   it("makes a private layer readable anonymously through a public map, only with ?map=", async () => {

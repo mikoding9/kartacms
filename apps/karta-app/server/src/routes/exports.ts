@@ -11,7 +11,7 @@ import {
 } from "../exports/service.js";
 import { INEXACT, inexactPath, parseSourceJson } from "../filters/json.js";
 import { JOB_STATUSES } from "../jobs/service.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { RowRuleJson } from "./layers.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
@@ -24,7 +24,7 @@ const FilterFields = {
     .strictObject({ bbox: z.tuple([finite, finite, finite, finite]) })
     .nullable()
     .optional(),
-  // Checked against the layer by the service: 400 invalid_filters.
+  // Checked against the layer by the service: 400 invalid_filter.
   filter: RowRuleJson.nullable().optional(),
 };
 
@@ -60,7 +60,7 @@ const ListQuery = z.strictObject({
   offset: Offset.optional(),
 });
 
-/** The body; 400 invalid_filters for a number in the filter that a rule would round (D-163). */
+/** The body; 400 invalid_filter for a number in the filter that a rule would round (D-163). */
 async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string> } }) {
   const text = await c.req.text();
   let raw: unknown;
@@ -75,7 +75,7 @@ async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string
   const source = raw && typeof raw === "object" && "filter" in raw ? exactSource(text) : undefined;
   const path = inexactPath(source);
   if (path !== undefined) {
-    throw new ApiError(400, "invalid_filters", "The filters do not fit this layer.", {
+    throw new ApiError(400, "invalid_filter", "The filters do not fit this layer.", {
       errors: [{ path, message: INEXACT }],
     });
   }
@@ -86,7 +86,7 @@ function exactSource(text: string): unknown {
   try {
     return (parseSourceJson(text) as { filter?: unknown }).filter;
   } catch (e) {
-    if (e instanceof ParamError) throw new ApiError(400, "invalid_filters", e.message);
+    if (e instanceof ParamError) throw new ApiError(400, "invalid_filter", e.message);
     throw e;
   }
 }
@@ -184,16 +184,13 @@ export const ExportSchema = named(
     filtersText: z.string().nullable().meta({ description: "The filters in plain words." }),
     attributes: z.array(z.string()).nullable().meta({ description: "Null: all of them." }),
     filename: z.string(),
-    sizeBytes: z.number().int().nullable(),
+    size: z.number().int().nullable().meta({ description: "Bytes; null until it is built." }),
     featureCount: z.number().int().nullable(),
     status: z.enum(JOB_STATUSES).meta({ description: "Its job's status." }),
     progress: z.number().meta({ description: "From 0 to 1." }),
     error: z.string().nullable(),
     jobId: Uuid.nullable(),
-    requestedBy: z
-      .strictObject({ id: Uuid, name: z.string() })
-      .nullable()
-      .meta({ description: "Null once the user is deleted." }),
+    requestedBy: Person.nullable().meta({ description: "Null once the user is deleted." }),
     createdAt: Timestamp,
     expiresAt: Timestamp,
     stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
@@ -231,7 +228,7 @@ const redirect = (what: string) => ({
 const exportErrors = [
   {
     status: 400,
-    code: "invalid_filters",
+    code: "invalid_filter",
     when: "The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.",
   },
   notAllowed,
@@ -260,7 +257,7 @@ export const exportDocs: RouteDoc[] = [
     bodyOptional: true,
     lenientQuery: true,
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: LAYER_ID,
     query: EstimateQuery,
     body: EstimateBody,
@@ -301,6 +298,7 @@ export const exportDocs: RouteDoc[] = [
       "- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
     ].join("\n"),
     auth: "user",
+    stability: "stable",
     params: LAYER_ID,
     body: ExportBody,
     bodyExamples: {
@@ -347,6 +345,7 @@ export const exportDocs: RouteDoc[] = [
     description:
       "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: redirect("the original file"),
     errors: [
@@ -366,6 +365,7 @@ export const exportDocs: RouteDoc[] = [
     description:
       "The file as it was uploaded, also when no layer uses it any more (D-198). A publisher gets a file of their teams when they manage every layer made from it, as `canDownload` says; 403 `manage_required` otherwise.",
     auth: "publisher",
+    stability: "stable",
     params: { id: "The upload's id." },
     responses: redirect("the uploaded file"),
     errors: [
@@ -387,6 +387,7 @@ export const exportDocs: RouteDoc[] = [
     description:
       "An uploaded raster's current build, named `<slug>.tif` (D-105). For anyone who may export the layer.",
     auth: "user",
+    stability: "stable",
     params: LAYER_ID,
     responses: redirect("the COG"),
     errors: [
@@ -404,6 +405,7 @@ export const exportDocs: RouteDoc[] = [
     description:
       "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.",
     auth: "user",
+    stability: "stable",
     query: ListQuery,
     responses: {
       200: {
@@ -419,6 +421,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Get an export",
     auth: "user",
+    stability: "stable",
     params: EXPORT_ID,
     responses: { 200: { description: "The export.", schema: ExportBodySchema } },
     errors: [exportNotFound],
@@ -430,6 +433,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Cancel an export",
     auth: "user",
+    stability: "stable",
     params: EXPORT_ID,
     responses: { 200: { description: "The cancelled export.", schema: ExportBodySchema } },
     errors: [
@@ -450,6 +454,7 @@ export const exportDocs: RouteDoc[] = [
     description:
       "Ends downloads at once: the export expires now, and cleanup deletes the file. An unfinished one is cancelled.",
     auth: "user",
+    stability: "stable",
     params: EXPORT_ID,
     responses: { 204: { description: "Deleted." } },
     errors: [exportNotFound],
@@ -463,6 +468,7 @@ export const exportDocs: RouteDoc[] = [
     description:
       "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).",
     auth: "user",
+    stability: "stable",
     params: EXPORT_ID,
     responses: redirect("the file, named as `filename`"),
     errors: [

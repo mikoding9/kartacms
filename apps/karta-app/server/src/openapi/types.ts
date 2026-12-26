@@ -25,6 +25,9 @@ export type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
  */
 export type RouteAuth = "public" | "user" | "publisher" | "manage" | "admin" | "tile";
 
+/** Whether a route is promised (D-220). */
+export type Stability = "stable" | "internal";
+
 /** One response of a route. */
 export interface ResponseDoc {
   description: string;
@@ -78,8 +81,12 @@ export interface RouteDoc {
   /** Markdown. Say what it does and what it changes, in short plain sentences. */
   description?: string | undefined;
   auth: RouteAuth;
-  /** Used only by the admin panel: tagged "Internal: may change without notice" (D-109). */
-  internal?: boolean | undefined;
+  /**
+   * `stable`: promised to whoever writes against it (D-220, docs/api-stability.md);
+   * CI refuses a breaking change that openapi/breaking.md doesn't name.
+   * `internal`: serves the admin panel, and may change without notice (D-109).
+   */
+  stability: Stability;
   /** Path parameters: name → description. Every `:name` in the path must be here. */
   params?: Record<string, string> | undefined;
   /** The query, as the zod object the handler parses. */

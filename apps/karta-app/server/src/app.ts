@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
 import type { ServerRoles } from "./config.js";
-import { errorJson } from "./errors.js";
+import { errorJson, noSuchRoute } from "./errors.js";
 import type { Metrics } from "./metrics/metrics.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
@@ -79,12 +79,14 @@ export function createApp(options: AppOptions): Hono {
   for (const [prefix, routes, served] of groups) {
     if (served) app.route(prefix, routes);
     // Unknown paths under a prefix get a JSON 404, never the SPA's index.html.
-    // /ogc keeps its plain `not_found`; /api and /pub name what is missing (D-111).
-    const notFound = served
-      ? prefix === "/ogc"
-        ? { error: "not_found" }
-        : errorJson("route_not_found", `No such route under ${prefix}.`)
+    // /ogc answers in OGC's own shape, as for its other errors (D-111, D-220).
+    const missing = served
+      ? noSuchRoute(prefix)
       : errorJson("not_served_by_this_replica", `This replica does not serve ${prefix}.`);
+    const notFound =
+      prefix === "/ogc"
+        ? { code: served ? "NotFound" : missing.error, description: missing.message }
+        : missing;
     app.all(prefix, (c) => c.json(notFound, 404));
     app.all(`${prefix}/*`, (c) => c.json(notFound, 404));
   }

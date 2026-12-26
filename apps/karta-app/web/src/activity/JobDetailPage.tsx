@@ -217,13 +217,9 @@ function JobResult({ job }: { job: Job }) {
   const isFieldChange = job.type === "layer_fields";
   const isCleanup = job.type === "cleanup";
   const succeeded = job.status === "succeeded";
-  // A raster's new layer may be named in the result rather than on the job (M12).
-  const resultLayer =
-    typeof job.result?.layer_id === "string" ? (job.result.layer_id as string) : null;
-  const layerIds = succeeded
-    ? (job.result?.layer_ids ?? (resultLayer && !job.layerId ? [resultLayer] : []))
-    : [];
-  const ownLayerId = job.layerId ?? ((isRaster || isCreate) && succeeded ? resultLayer : null);
+  const layerIds = succeeded ? job.layerIds : [];
+  // A raster's new layer may be named among the layers it made rather than on the job (M12).
+  const ownLayerId = job.layerId ?? (isRaster || isCreate ? (layerIds[0] ?? null) : null);
   // A purge or build names its layer only by id: fetch the title (the layer may be gone).
   const namedLayer = useSWR<{ layer: Layer }, ApiError>(
     (isPurge || isBuild || isRaster || isCreate || isFieldChange) && ownLayerId

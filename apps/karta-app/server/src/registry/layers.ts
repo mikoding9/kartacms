@@ -438,9 +438,9 @@ export function nextFreeSlug(base: string, taken: Iterable<string>): string {
 /** SQLSTATE of the errors karta.register_layer raises; DETAIL holds the code. */
 const REGISTRY_SQLSTATE = "KA001";
 const REGISTRY_STATUS: Record<string, RegistryStatus> = {
-  table_not_found: 404,
+  table_not_found: 422,
   geometry_column_required: 400,
-  geometry_column_not_found: 400,
+  geometry_column_not_found: 422,
   primary_key_mismatch: 400,
   primary_key_required: 400,
   srid_unknown: 422,
@@ -851,7 +851,7 @@ export function createLayerRegistry(
       });
       if (!source) {
         throw new RegistryError(
-          404,
+          422,
           "table_not_found",
           `No table ${input.schema}.${input.table} with a geometry column that ${APP_NAME} can read. ` +
             "The database owner grants access (USAGE on the schema, SELECT on the table).",
@@ -951,7 +951,7 @@ export function createLayerRegistry(
         }
         if (changes.mode === "cached" && current.mode !== "cached" && !isCacheable(current)) {
           throw new RegistryError(
-            400,
+            409,
             "mode_not_supported",
             "Only vector layers from a table or an upload can be cached.",
           );
@@ -1264,7 +1264,7 @@ export function createLayerRegistry(
         if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
         if (!isPublishable(layer)) {
           throw new RegistryError(
-            400,
+            409,
             "mode_not_supported",
             "Only vector layers from a table or an upload can be published.",
           );

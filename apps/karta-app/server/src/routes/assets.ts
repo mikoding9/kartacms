@@ -8,8 +8,11 @@ import { MAX_SVG_BYTES } from "../assets/svg.js";
 import type { AuthEnv } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
+import type { JobJson } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { type NamePeople, nameOwn } from "../users/names.js";
+import { JobSchema } from "./jobs.js";
 import { fontAnswer, imageResponse } from "./thumbnails.js";
 
 const NameBody = z.strictObject({ name: z.string().trim().min(1).max(100) });
@@ -61,13 +64,38 @@ async function formFiles(
  * Sprite sets, icons and fonts (D-063, D-064), under /api. Reads need a
  * signed-in user; changes need an admin (the /api guards).
  */
-export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono<AuthEnv> {
+export function assetRoutes(
+  sprites: SpriteSetService,
+  fonts: FontService,
+  people: NamePeople = nameOwn,
+): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
+  /** The answer, with the names of who started its jobs. */
+  const withNames = async <T>(
+    c: Context<AuthEnv>,
+    answer: T,
+    jobs: (JobJson | null)[],
+  ): Promise<T> => {
+    await people(
+      c.var.user,
+      jobs.map((job) => job?.createdBy),
+    );
+    return answer;
+  };
   routes.onError(apiErrorResponse);
 
   // ---------------------------------------------------------------- sprite sets
 
-  routes.get("/sprite-sets", async (c) => c.json({ spriteSets: await sprites.list() }));
+  routes.get("/sprite-sets", async (c) => {
+    const spriteSets = await sprites.list();
+    return c.json(
+      await withNames(
+        c,
+        { spriteSets },
+        spriteSets.map((set) => set.job),
+      ),
+    );
+  });
 
   routes.post("/sprite-sets", async (c) => {
     const body = NewSetBody.safeParse(await c.req.json().catch(() => undefined));
@@ -78,9 +106,8 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
   routes.patch("/sprite-sets/:id", async (c) => {
     const body = SetChangesBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({
-      spriteSet: await sprites.update(c.req.param("id"), body.data, c.var.user.id),
-    });
+    const spriteSet = await sprites.update(c.req.param("id"), body.data, c.var.user.id);
+    return c.json(await withNames(c, { spriteSet }, [spriteSet.job]));
   });
 
   routes.delete("/sprite-sets/:id", async (c) => {
@@ -113,7 +140,7 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
         names[0]?.trim() || undefined,
         c.var.user.id,
       );
-      return c.json(result, 201);
+      return c.json(await withNames(c, result, [result.job]), 201);
     },
   );
 
@@ -134,23 +161,33 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
   routes.patch("/sprite-sets/:id/icons/:iconId", async (c) => {
     const body = IconNameBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json(
-      await sprites.renameIcon(
-        c.req.param("id"),
-        c.req.param("iconId"),
-        body.data.name,
-        c.var.user.id,
-      ),
+    const result = await sprites.renameIcon(
+      c.req.param("id"),
+      c.req.param("iconId"),
+      body.data.name,
+      c.var.user.id,
     );
+    return c.json(await withNames(c, result, [result.job]));
   });
 
-  routes.delete("/sprite-sets/:id/icons/:iconId", async (c) =>
-    c.json(await sprites.removeIcon(c.req.param("id"), c.req.param("iconId"), c.var.user.id)),
-  );
+  routes.delete("/sprite-sets/:id/icons/:iconId", async (c) => {
+    const { id, iconId } = c.req.param();
+    const result = await sprites.removeIcon(id, iconId, c.var.user.id);
+    return c.json(await withNames(c, result, [result.job]));
+  });
 
   // ---------------------------------------------------------------- fonts
 
-  routes.get("/fonts", async (c) => c.json({ fonts: await fonts.list() }));
+  routes.get("/fonts", async (c) => {
+    const list = await fonts.list();
+    return c.json(
+      await withNames(
+        c,
+        { fonts: list },
+        list.map((font) => font.job),
+      ),
+    );
+  });
 
   routes.post(
     "/fonts",
@@ -171,7 +208,8 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
       if (!file || rest.length > 0) {
         throw new ApiError(400, "invalid_body", 'Send exactly one font in a "file" field.');
       }
-      return c.json(await fonts.upload(file, c.var.user.id), 201);
+      const added = await fonts.upload(file, c.var.user.id);
+      return c.json(await withNames(c, added, [added.job, added.font.job]), 201);
     },
   );
 
@@ -187,27 +225,6 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
 }
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
-
-/** A sprite or glyph build job (`JobJson`), as these routes return it. */
-const AssetJobSchema = named(
-  "AssetJob",
-  "The job that builds a sprite set's sheets or an uploaded font's glyphs. The same record as in the Jobs routes.",
-  z.strictObject({
-    id: Uuid,
-    type: z.enum(["sprite_build", "glyph_build"]),
-    status: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),
-    progress: z.number(),
-    layerId: Uuid.nullable(),
-    uploadId: Uuid.nullable(),
-    result: z.unknown(),
-    error: z.string().nullable(),
-    attempts: z.number().int(),
-    createdAt: Timestamp,
-    startedAt: Timestamp.nullable(),
-    finishedAt: Timestamp.nullable(),
-    createdBy: Uuid.nullable(),
-  }),
-);
 
 /** An icon of a sprite set (`IconJson`). */
 const SpriteIconSchema = named(
@@ -231,7 +248,7 @@ export const SpriteSetSchema = named(
       description: "The /pub URL of the current build, without extension; null until built.",
     }),
     icons: z.array(SpriteIconSchema),
-    job: AssetJobSchema.nullable().meta({ description: "The set's latest build job." }),
+    job: JobSchema.nullable().meta({ description: "The set's latest build job." }),
   }),
 );
 
@@ -248,7 +265,7 @@ export const FontSchema = named(
     status: z.enum(["ready", "pending", "failed"]),
     error: z.string().nullable(),
     filename: z.string().nullable(),
-    job: AssetJobSchema.nullable().meta({ description: "The font's latest glyph build job." }),
+    job: JobSchema.nullable().meta({ description: "The font's latest glyph build job." }),
   }),
 );
 
@@ -285,6 +302,7 @@ export const assetDocs: RouteDoc[] = [
     tag: "Sprites and fonts",
     summary: "List sprite sets",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The sprite sets by name, with their icons.",
@@ -300,6 +318,7 @@ export const assetDocs: RouteDoc[] = [
     summary: "Make a sprite set",
     description: "An empty set; its slug comes from the name. Add icons to build it.",
     auth: "admin",
+    stability: "stable",
     body: NewSetBody,
     responses: { 201: { description: "The set.", schema: OneSpriteSet } },
     errors: [setNameTaken],
@@ -313,6 +332,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id." },
     body: SetChangesBody,
     responses: { 200: { description: "The set.", schema: OneSpriteSet } },
@@ -326,6 +346,7 @@ export const assetDocs: RouteDoc[] = [
     summary: "Delete a sprite set",
     description: "Deletes the set and its icons. Styles that name them lose those icons.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id." },
     responses: { 204: { description: "Deleted." } },
     errors: [
@@ -342,6 +363,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id." },
     rawBody: multipart(
       "One or more `file` fields with SVG files (at most 100, 256 KB each), and optionally one `name` field when there is a single file: 1 to 64 of a-z, 0-9, `_` and `-`.",
@@ -349,7 +371,7 @@ export const assetDocs: RouteDoc[] = [
     responses: {
       201: {
         description: "The new icons and the build job.",
-        schema: z.strictObject({ icons: z.array(SpriteIconSchema), job: AssetJobSchema }),
+        schema: z.strictObject({ icons: z.array(SpriteIconSchema), job: JobSchema }),
       },
     },
     errors: [
@@ -381,6 +403,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.",
     auth: "user",
+    stability: "stable",
     params: { id: "The set's id.", iconId: "The icon's id." },
     responses: { 200: { description: "The SVG.", contentType: "image/svg+xml" } },
     errors: [setNotFound, iconNotFound],
@@ -393,12 +416,13 @@ export const assetDocs: RouteDoc[] = [
     summary: "Rename an icon",
     description: "Starts a `sprite_build` job. Styles that use the old name lose the icon.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id.", iconId: "The icon's id." },
     body: IconNameBody,
     responses: {
       200: {
         description: "The icon and the build job.",
-        schema: z.strictObject({ icon: SpriteIconSchema, job: AssetJobSchema }),
+        schema: z.strictObject({ icon: SpriteIconSchema, job: JobSchema }),
       },
     },
     errors: [
@@ -420,9 +444,10 @@ export const assetDocs: RouteDoc[] = [
     summary: "Delete an icon",
     description: "Starts a `sprite_build` job that rebuilds the sheets without it.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id.", iconId: "The icon's id." },
     responses: {
-      200: { description: "The build job.", schema: z.strictObject({ job: AssetJobSchema }) },
+      200: { description: "The build job.", schema: z.strictObject({ job: JobSchema }) },
     },
     errors: [setNotFound, iconNotFound],
   },
@@ -433,6 +458,7 @@ export const assetDocs: RouteDoc[] = [
     tag: "Sprites and fonts",
     summary: "List fonts",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The bundled fonts, then the uploaded ones, oldest first.",
@@ -449,6 +475,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "The TrueType or OpenType file, for the map editor. Visitors get the fonts a map's page uses from `/pub/maps/{slug}/fonts/{id}`.",
     auth: "user",
+    stability: "stable",
     params: { id: "The font's id." },
     responses: fontAnswer,
     errors: [
@@ -464,11 +491,12 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.",
     auth: "admin",
+    stability: "stable",
     rawBody: multipart("Exactly one `file` field: a .ttf or .otf file of at most 20 MB."),
     responses: {
       201: {
         description: "The font (pending) and its build job.",
-        schema: z.strictObject({ font: FontSchema, job: AssetJobSchema }),
+        schema: z.strictObject({ font: FontSchema, job: JobSchema }),
       },
     },
     errors: [
@@ -494,6 +522,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The font's id." },
     responses: { 204: { description: "Deleted." } },
     errors: [{ status: 404, code: "font_not_found", when: "No uploaded font with this id." }],

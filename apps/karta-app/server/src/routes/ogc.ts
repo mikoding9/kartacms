@@ -206,7 +206,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const description =
       auth.error === "expired_token"
         ? "The token has expired."
-        : auth.error === "invalid_key"
+        : auth.error === "invalid_api_key"
           ? "The API key is not valid."
           : "The token is not valid.";
     c.header(

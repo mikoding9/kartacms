@@ -78,7 +78,6 @@ function permission(overrides: Partial<PermissionJson>): PermissionJson {
     layerId: layer.id,
     layerSlug: layer.slug,
     layerTitle: layer.title,
-    action: "read",
     manage: false,
     rowFilter: null,
     rowFilterText: null,

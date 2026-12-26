@@ -39,7 +39,7 @@ const Payload = z.looseObject({
 
 const INVALID: TileAuthResult = { ok: false, error: "invalid_token" };
 const EXPIRED: TileAuthResult = { ok: false, error: "expired_token" };
-const INVALID_KEY: TileAuthResult = { ok: false, error: "invalid_key" };
+const INVALID_KEY: TileAuthResult = { ok: false, error: "invalid_api_key" };
 
 /**
  * Short-lived signed tile tokens (D-044). Verification is signature and

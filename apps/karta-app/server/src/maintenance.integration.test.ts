@@ -914,7 +914,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect((await registry.get(roads)).id).toBe(roads);
 
       // The other layer goes without its file; then a job is in the way.
-      expect((await call(`/layers/${parks}`, "DELETE")).status).toBe(204);
+      expect((await call(`/layers/${parks}`, "DELETE")).status).toBe(200);
       expect((await uploadRow(id)).status).toBe("done");
       const job = await ingest(id);
       const busy = await call(`/layers/${roads}?deleteUpload=${id}`, "DELETE");
@@ -971,7 +971,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect(await uploadRow(shown)).toBeDefined();
       expect(await uploadRow(newer)).toBeDefined();
       // Deleting without a file drops the table the layer has now.
-      expect((await call(`/layers/${layerId}`, "DELETE")).status).toBe(204);
+      expect((await call(`/layers/${layerId}`, "DELETE")).status).toBe(200);
       expect(queue.enqueued.map((e) => e.input.table)).toEqual([table]);
     });
 

@@ -391,44 +391,42 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       expect(res.status).toBe(200);
       const body = await json(res);
       expectDocumented("listLayerItems", 200, body);
-      expect(body.rows).toHaveLength(10);
-      expect(body.rows[0]).toMatchObject({ id: 1, geometryType: "Point" });
-      expect(body.rows[0].bbox).toHaveLength(4);
+      expect(body.items).toHaveLength(10);
+      expect(body.items[0]).toMatchObject({ id: 1, geometryType: "Point" });
+      expect(body.items[0].bbox).toHaveLength(4);
       expect(body.featureId).toBe("id");
       expect(body.estimatedCount).toBe(25);
       expect(typeof body.next).toBe("string");
       expect(body.prev).toBeNull();
-      expect(typeof body.elapsedMs).toBe("number");
       const second = await json(
         await api("GET", `/layers/${ids.places}/items?limit=10&cursor=${body.next}`),
       );
-      expect(second.rows[0].id).toBe(11);
+      expect(second.items[0].id).toBe(11);
       expectDocumented("listLayerItems", 200, second);
     });
 
     it("filters with eq and contains, and counts", async () => {
       const eq = await json(await api("GET", `/layers/${ids.places}/items?eq.region=East`));
-      expect(eq.rows.map((r: { id: number }) => r.id)).toEqual([5, 10, 15, 20, 25]);
+      expect(eq.items.map((r: { id: number }) => r.id)).toEqual([5, 10, 15, 20, 25]);
       const contains = await json(
         await api("GET", `/layers/${ids.places}/items?contains.name=ace%202`),
       );
-      expect(contains.rows.map((r: { id: number }) => r.id)).toEqual([2, 20, 21, 22, 23, 24, 25]);
+      expect(contains.items.map((r: { id: number }) => r.id)).toEqual([2, 20, 21, 22, 23, 24, 25]);
       const count = await json(
         await api("GET", `/layers/${ids.places}/items/count?contains.name=ace%202`),
       );
       expect(count).toMatchObject({ count: 7 });
       expectDocumented("countLayerItems", 200, count);
-      expect(typeof count.elapsedMs).toBe("number");
     });
 
     it("keeps the rows in a bbox, also when counting (D-153)", async () => {
       const box = "bbox=13.4025,52,13.4055,53";
       const page = await json(await api("GET", `/layers/${ids.places}/items?${box}`));
-      expect(page.rows.map((r: { id: number }) => r.id)).toEqual([3, 4, 5]);
+      expect(page.items.map((r: { id: number }) => r.id)).toEqual([3, 4, 5]);
       const both = await json(
         await api("GET", `/layers/${ids.places}/items?${box}&eq.region=East`),
       );
-      expect(both.rows.map((r: { id: number }) => r.id)).toEqual([5]);
+      expect(both.items.map((r: { id: number }) => r.id)).toEqual([5]);
       expect(
         await json(await api("GET", `/layers/${ids.places}/items/count?${box}`)),
       ).toMatchObject({ count: 3 });
@@ -440,7 +438,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
     it("applies the viewer's row rule", async () => {
       const res = await api("GET", `/layers/${ids.places}/items`, undefined, "viewer");
       expect(res.status).toBe(200);
-      expect((await json(res)).rows.map((r: { id: number }) => r.id)).toEqual([5, 10, 15, 20, 25]);
+      expect((await json(res)).items.map((r: { id: number }) => r.id)).toEqual([5, 10, 15, 20, 25]);
       const count = await json(
         await api("GET", `/layers/${ids.places}/items/count`, undefined, "viewer"),
       );
@@ -479,7 +477,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
           columns: ["id", "code", "name", "region", "seen"],
           limited: null,
         });
-        seen.push(...body.rows.map((r: { id: number }) => r.id));
+        seen.push(...body.items.map((r: { id: number }) => r.id));
         cursor = body.next ?? "";
       } while (cursor);
       const down = Array.from({ length: 25 }, (_, i) => 25 - i);
@@ -494,7 +492,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
           "viewer",
         ),
       );
-      expect(ruled.rows.map((r: { id: number }) => r.id)).toEqual([25, 20]);
+      expect(ruled.items.map((r: { id: number }) => r.id)).toEqual([25, 20]);
       expect(ruled.estimatedCount).toBeNull();
     });
 
@@ -533,7 +531,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       const list = async (params: URLSearchParams, who = "admin") => {
         const res = await api("GET", `/layers/${ids.places}/items?${params}`, undefined, who);
         expect(res.status, String(params)).toBe(200);
-        return (await json(res)).rows.map((r: { id: number }) => r.id);
+        return (await json(res)).items.map((r: { id: number }) => r.id);
       };
 
       it("takes CQL2 text, CQL2 JSON and a rule, and counts the same rows", async () => {

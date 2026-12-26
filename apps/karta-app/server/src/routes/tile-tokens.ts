@@ -166,6 +166,7 @@ export const tileTokenDocs: RouteDoc[] = [
     ].join("\n"),
     bodyOptional: true,
     auth: "user",
+    stability: "stable",
     body: ExchangeBody,
     bodyExamples: {
       "Everything the caller may read": {},

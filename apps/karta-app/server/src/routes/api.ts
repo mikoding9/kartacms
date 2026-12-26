@@ -54,6 +54,7 @@ import type { TeamService } from "../teams/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
 import type { PersonDataService } from "../users/deletion.js";
+import type { NamePeople } from "../users/names.js";
 import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
 import type { WebhookService } from "../webhooks/service.js";
@@ -155,6 +156,8 @@ export interface ApiDeps {
   schedules?: ScheduleService | undefined;
   /** When the background work last ran (D-185); without it, its route answers 503. */
   background?: BackgroundStatusService | undefined;
+  /** The names of people that a caller may see (D-220); without it, only their own. */
+  people?: NamePeople | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
@@ -276,14 +279,14 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const present = layerPresenter(deps.registry, deps.permissions, deps.remote);
   if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));
   if (deps.exports) api.route("/", exportRoutes(deps.exports));
-  if (deps.fields) api.route("/", layerFieldRoutes(deps.fields));
+  if (deps.fields) api.route("/", layerFieldRoutes(deps.fields, deps.people));
   if (deps.tableEditing) api.route("/", tableEditingRoutes(deps.tableEditing));
   // Before the map routes: the thumbnail's own body limit applies first (D-123).
   api.route("/", mapImageRoutes(deps.mapImages, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route(
     "/",
-    layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote, deps.uploads),
+    layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote, deps.uploads, deps.people),
   );
   api.route("/", scheduleRoutes(deps.schedules));
   api.route("/", styleRoutes(deps.styles, present));
@@ -317,9 +320,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));
   api.route("/", backgroundRoutes(deps.background));
   api.route("/", basemapRoutes(deps.basemaps));
-  api.route("/", assetRoutes(deps.spriteSets, deps.fonts));
-  api.route("/", uploadRoutes(deps.uploads));
-  api.route("/", jobRoutes(deps.jobs));
+  api.route("/", assetRoutes(deps.spriteSets, deps.fonts, deps.people));
+  api.route("/", uploadRoutes(deps.uploads, deps.people));
+  api.route("/", jobRoutes(deps.jobs, deps.people));
   api.route("/", auditRoutes(deps.audit));
   api.route(
     "/",

@@ -369,7 +369,7 @@ export const mapDraftDocs: RouteDoc[] = [
     description:
       "What the caller changed in the editor and has not saved (D-207). For whoever may edit the map; not for API keys.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     responses: {
       200: {
         description: "The draft, or null when there is none.",
@@ -399,7 +399,7 @@ export const mapDraftDocs: RouteDoc[] = [
     description:
       "Replaces the caller's draft (D-207) and tells open previews. Visitors see nothing of it until the map is saved with `PUT /maps/{id}`. Drafts nobody touched for 30 days are deleted.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     body: DraftBody,
     responses: {
       200: {
@@ -429,7 +429,7 @@ export const mapDraftDocs: RouteDoc[] = [
     description:
       "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`). The id may also be that of an earlier version (`GET /maps/{id}/versions`, D-217): `kept` then has its `name` and `createdAt`. A version has a style, block data and events, but no camera.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     responses: { 200: { description: "A MapLibre style.", schema: z.looseObject({}) } },
     errors: [draftNotFound, unreadable],
   },
@@ -443,7 +443,7 @@ export const mapDraftDocs: RouteDoc[] = [
     description:
       "As `/pub/maps/{slug}/data/{block}` says it of the saved map (D-211), with the caller's own rights.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     query: z.object(blockDataQuery),
     responses: { 200: { description: "By `kind`.", schema: BlockDataBody } },
     errors: [
@@ -453,7 +453,7 @@ export const mapDraftDocs: RouteDoc[] = [
       unreadable,
       { status: 404, code: "block_not_found", when: "No such block, or its layer can't be read." },
       { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
-      { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
+      { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
     ],
   },
@@ -467,7 +467,7 @@ export const mapDraftDocs: RouteDoc[] = [
     description:
       "For the editor: a block that isn't saved, worked out as `/pub/maps/{slug}/data/{block}` does (D-211), with the caller's own rights. For whoever may edit the map.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     body: BlockDataAsk,
     responses: { 200: { description: "By `kind`.", schema: BlockDataBody } },
     errors: [
@@ -477,7 +477,7 @@ export const mapDraftDocs: RouteDoc[] = [
       notEditable,
       { status: 404, code: "block_not_found", when: "The layer can't be read." },
       { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
-      { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
+      { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
     ],
   },
@@ -491,7 +491,7 @@ export const mapDraftDocs: RouteDoc[] = [
     description:
       "Server-sent events (`text/event-stream`, D-207). `event: draft` has the draft's `version`, at the start and after every change; read the style again then. `event: camera` is where its editor looks, while they share it. `event: gone`: the draft was deleted or the caller may no longer edit its map. `event: ping` comes every 25 seconds. The server ends a stream after 15 minutes; browsers connect again.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     responses: {
       200: {
         description: "The event stream; it stays open.",
@@ -509,7 +509,7 @@ export const mapDraftDocs: RouteDoc[] = [
     summary: "Show previews where the editor looks",
     description: "Passed on to open previews of the caller's own draft (D-207); it is not kept.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     body: CameraBody,
     responses: { 204: { description: "Passed on." } },
     errors: [invalidBody, draftNotFound],

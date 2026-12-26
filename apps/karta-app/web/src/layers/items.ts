@@ -119,10 +119,6 @@ export function orderColumns(attributes: LayerAttribute[], featureId: string | n
   return id ? [id, ...attributes.filter((attribute) => attribute !== id)] : attributes;
 }
 
-export function formatElapsed(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
 // The feature form (D-129).
 
 export type FieldInput =

@@ -43,6 +43,7 @@ import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
+import { type PersonRef, personRef } from "../users/names.js";
 import {
   assertMayCancel,
   assertMayRetry,
@@ -157,6 +158,8 @@ export interface JobJson {
   status: JobStatus;
   progress: number;
   layerId: string | null;
+  /** The layers it made, or whose data it loaded; empty until there are any (D-220). */
+  layerIds: string[];
   uploadId: string | null;
   result: unknown;
   error: string | null;
@@ -164,7 +167,7 @@ export interface JobJson {
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;
-  createdBy: string | null;
+  createdBy: PersonRef | null;
 }
 
 /**
@@ -180,6 +183,13 @@ function resultFor(user: JobUser | undefined, result: unknown): unknown {
   return rest;
 }
 
+/** From the result, which the worker writes with the layers themselves. */
+function layerIdsOf(result: unknown): string[] {
+  const ids = (result as { layer_ids?: unknown } | null)?.layer_ids;
+  return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+}
+
+/** Without the name of who started it: the routes fill it in (`NamePeople`). */
 export function jobToJson(job: JobRow, user?: JobUser): JobJson {
   return {
     id: job.id,
@@ -187,6 +197,7 @@ export function jobToJson(job: JobRow, user?: JobUser): JobJson {
     status: job.status,
     progress: job.progress,
     layerId: job.layerId,
+    layerIds: layerIdsOf(job.result),
     uploadId: job.uploadId,
     result: resultFor(user, job.result),
     error: job.error,
@@ -194,7 +205,7 @@ export function jobToJson(job: JobRow, user?: JobUser): JobJson {
     createdAt: job.createdAt,
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
-    createdBy: job.createdBy,
+    createdBy: personRef(job.createdBy),
   };
 }
 

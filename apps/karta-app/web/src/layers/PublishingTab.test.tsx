@@ -69,6 +69,7 @@ function purgeJob(overrides: Partial<Job> = {}): Job {
     status: "succeeded",
     progress: 1,
     layerId: ID,
+    layerIds: [],
     uploadId: null,
     result: { deleted: 1234, layers: 1 },
     error: null,
@@ -76,7 +77,7 @@ function purgeJob(overrides: Partial<Job> = {}): Job {
     createdAt: "2026-12-21T10:00:00Z",
     startedAt: "2026-12-21T10:00:01Z",
     finishedAt: "2026-12-21T10:00:02Z",
-    createdBy: "u1",
+    createdBy: { id: "u1", name: "Ada" },
     ...overrides,
   };
 }
@@ -103,6 +104,7 @@ function buildJob(overrides: Partial<Job> = {}): Job {
     status: "queued",
     progress: 0,
     layerId: ID,
+    layerIds: [],
     uploadId: null,
     result: null,
     error: null,
@@ -110,7 +112,7 @@ function buildJob(overrides: Partial<Job> = {}): Job {
     createdAt: "2026-12-21T10:00:00Z",
     startedAt: null,
     finishedAt: null,
-    createdBy: "u1",
+    createdBy: { id: "u1", name: "Ada" },
     ...overrides,
   };
 }

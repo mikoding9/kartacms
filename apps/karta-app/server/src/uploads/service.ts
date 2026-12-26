@@ -36,6 +36,7 @@ import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-q
 import { createSemaphore } from "../semaphore.js";
 import { chunked } from "../storage/storage.js";
 import type { Storage, UploadedPart } from "../storage/types.js";
+import { type PersonRef, personRef } from "../users/names.js";
 import {
   assertUpload,
   assertUploadTeam,
@@ -158,7 +159,8 @@ export interface UploadJson {
   error: string | null;
   createdAt: Date;
   updatedAt: Date;
-  uploadedBy: string | null;
+  /** Without the name: the routes fill it in (`NamePeople`). */
+  uploadedBy: PersonRef | null;
   /** The team that gets the layers made from it (D-169); null: for admins only. */
   team: { id: string; name: string } | null;
 }
@@ -181,7 +183,7 @@ export function uploadToJson(u: UploadRow, team: UploadJson["team"]): UploadJson
     error: u.error,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
-    uploadedBy: u.uploadedBy,
+    uploadedBy: personRef(u.uploadedBy),
     team,
   };
 }

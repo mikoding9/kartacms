@@ -163,7 +163,6 @@ const TeamPermissionSchema = z.strictObject({
   layerId: Uuid,
   layerSlug: z.string(),
   layerTitle: z.string(),
-  action: z.literal("read"),
   rowFilter: z.record(z.string(), z.unknown()).nullable().meta({
     description:
       "The row rule (`row_rule.schema.json` in the schemas package), or null for the whole layer.",
@@ -205,6 +204,7 @@ export const teamDocs: RouteDoc[] = [
     tag: "Teams",
     summary: "List teams",
     auth: "admin",
+    stability: "stable",
     responses: {
       200: {
         description: "Every team, by name.",
@@ -221,6 +221,7 @@ export const teamDocs: RouteDoc[] = [
     description:
       "A new team has no members, and reads no layers until it is given permissions on them.",
     auth: "admin",
+    stability: "stable",
     body: CreateBody,
     bodyExamples: { "A team": { name: "Forestry", description: "Field staff and planners" } },
     responses: {
@@ -236,6 +237,7 @@ export const teamDocs: RouteDoc[] = [
     summary: "Read a team",
     description: "The team with its members and the maps shared with it.",
     auth: "admin",
+    stability: "stable",
     params: TEAM_ID,
     responses: {
       200: { description: "The team.", schema: z.strictObject({ team: TeamDetailSchema }) },
@@ -251,6 +253,7 @@ export const teamDocs: RouteDoc[] = [
     description:
       "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.",
     auth: "admin",
+    stability: "stable",
     params: TEAM_ID,
     body: PatchBody,
     responses: {
@@ -267,6 +270,7 @@ export const teamDocs: RouteDoc[] = [
     description:
       "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.",
     auth: "admin",
+    stability: "stable",
     params: TEAM_ID,
     responses: { 204: { description: "Deleted." } },
     errors: [teamNotFound],
@@ -280,6 +284,7 @@ export const teamDocs: RouteDoc[] = [
     description:
       "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.",
     auth: "admin",
+    stability: "stable",
     params: TEAM_ID,
     responses: {
       200: {
@@ -298,6 +303,7 @@ export const teamDocs: RouteDoc[] = [
     description:
       "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.",
     auth: "admin",
+    stability: "stable",
     params: { ...TEAM_ID, userId: "The user's id." },
     responses: {
       200: {
@@ -323,6 +329,7 @@ export const teamDocs: RouteDoc[] = [
     summary: "Take someone out of a team",
     description: "Nothing changes when they are not in it.",
     auth: "admin",
+    stability: "stable",
     params: { ...TEAM_ID, userId: "The user's id." },
     responses: { 204: { description: "They are no longer in the team." } },
     errors: [teamNotFound, userNotFound],

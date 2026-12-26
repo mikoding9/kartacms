@@ -17,7 +17,7 @@ export interface ExportFilterInput {
   filter?: unknown;
 }
 
-/** A request whose filters do not fit the layer: 400 invalid_filters. */
+/** A request whose filters do not fit the layer: 400 invalid_filter. */
 export class ExportFilterError extends Error {
   constructor(
     message: string,

@@ -129,7 +129,7 @@ export const sampleDocs: RouteDoc[] = [
     summary: "Get your sample data",
     description: "Null without any.",
     auth: "publisher",
-    internal: true,
+    stability: "internal",
     responses: {
       200: {
         description: "The sample data.",
@@ -146,7 +146,7 @@ export const sampleDocs: RouteDoc[] = [
     description:
       "Stores a file that comes with the server as an upload of the caller and loads it (D-219). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.",
     auth: "publisher",
-    internal: true,
+    stability: "internal",
     body: StartBody,
     responses: {
       201: {
@@ -171,7 +171,7 @@ export const sampleDocs: RouteDoc[] = [
     summary: "See what removing the sample data would do",
     description: "Changes nothing.",
     auth: "publisher",
-    internal: true,
+    stability: "internal",
     responses: {
       200: {
         description: "What would go and what would stay.",
@@ -189,7 +189,7 @@ export const sampleDocs: RouteDoc[] = [
     description:
       "Deletes the map, the layers and the file, and stops a load under way (D-219). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.",
     auth: "publisher",
-    internal: true,
+    stability: "internal",
     responses: {
       200: {
         description: "What went, and what is left.",

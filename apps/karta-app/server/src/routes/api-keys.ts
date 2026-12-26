@@ -42,7 +42,6 @@ export const ApiKeySchema = named(
     }),
     map: z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }).nullable(),
     user: z.strictObject({ id: Uuid, name: z.string(), email: z.string() }).nullable(),
-    userName: z.string().nullable().meta({ description: "Null once the user is deleted." }),
     prefix: z.string().meta({ description: "The start of the key, to recognise it." }),
     access: z.enum(["read", "write"]).meta({
       description:
@@ -83,6 +82,7 @@ export const apiKeyDocs: RouteDoc[] = [
     description:
       "An admin sees every key and can filter them. Any other user sees only their own personal keys.",
     auth: "user",
+    stability: "stable",
     query: ListQuery,
     responses: {
       200: {
@@ -100,6 +100,7 @@ export const apiKeyDocs: RouteDoc[] = [
     description:
       "A personal key acts as its user, with that user's role and teams as they are at each request. Send it as `Authorization: Bearer karta_…` on /api, /ogc and /pub. On /api, `access` decides what it does, and each operation here says which key it takes (D-172).",
     auth: "user",
+    stability: "stable",
     body: CreatePersonalBody,
     bodyExamples: {
       "Reads, for a year": { name: "QGIS on my laptop", expiresAt: "2027-12-31T00:00:00Z" },
@@ -131,6 +132,7 @@ export const apiKeyDocs: RouteDoc[] = [
     description:
       "The key stops working at once. Tile tokens and signed storage URLs already given for it stay valid until they expire: minutes, or up to an hour for the URLs a file is uploaded to.",
     auth: "user",
+    stability: "stable",
     params: { id: "The key's id." },
     responses: {
       200: { description: "The revoked key.", schema: z.object({ key: ApiKeySchema }) },
@@ -148,6 +150,7 @@ export const apiKeyDocs: RouteDoc[] = [
     description:
       "A map key reads one map and its layers, for embedding the map in a site. It is not tied to a user.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The map's id." },
     body: CreateBody,
     responses: {

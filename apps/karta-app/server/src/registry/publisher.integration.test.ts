@@ -188,7 +188,7 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
       await givePermission(testDb, planners.id, table.id, ["read", "manage"]);
       expect(await said("PATCH", `/layers/${table.id}`, { title: "Pipes" })).toBe("200 ok");
       expect(await said("DELETE", `/layers/${table.id}`)).toBe("409 not_uploaded");
-      expect(await said("DELETE", `/layers/${table.id}`, undefined, admin)).toBe("204 ok");
+      expect(await said("DELETE", `/layers/${table.id}`, undefined, admin)).toBe("200 ok");
     });
 
     it("is refused while someone else's map uses it, saying only how many", async () => {
@@ -210,7 +210,7 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
       expect(res).toMatchObject({ said: "409 layer_in_use", body: { otherMaps: 2 } });
       expect(JSON.stringify(res.body)).not.toContain("Secret plan");
       await sql("delete from karta.maps where id = any($1)", [[theirs, orphan]]);
-      expect(await said("DELETE", `/layers/${layer.id}`)).toBe("204 ok");
+      expect(await said("DELETE", `/layers/${layer.id}`)).toBe("200 ok");
       const [job] = await sql(
         "select created_by from karta.jobs where type = 'drop_uploaded_table' and payload->>'table' = $1",
         [layer.table],
@@ -606,6 +606,60 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
     expect(await found("mine.geo", mia)).toEqual([jobs.ownFile]);
     expect(await found("secret", mia)).toEqual([]);
     expect(await found("secret", admin)).toEqual([jobs.lostLayer]);
+  });
+
+  it("names people only to those who see their names elsewhere (D-220)", async () => {
+    const leaver = (await addPerson(testDb, "Leah", "publisher", [planners])).id;
+    const made = async (by: string) =>
+      (
+        await sql(
+          `insert into karta.jobs (type, status, layer_id, payload, result, created_by)
+           values ('vector_ingest', 'succeeded', $1, '{}', $2, $3) returning id`,
+          [layer.id, JSON.stringify({ layer_ids: [layer.id], tables: ["t"] }), by],
+        )
+      )[0].id;
+    const [own, theirs, gone] = [await made(mia), await made(admin), await made(leaver)];
+    await sql("delete from karta.users where id = $1", [leaver]);
+    const starters = async (who: string) => {
+      const { body } = await call("GET", "/jobs?limit=200", undefined, who);
+      expectDocumented("listJobs", 200, body);
+      return [own, theirs, gone].map(
+        (id) => body.jobs.find((j: { id: string }) => j.id === id)?.createdBy,
+      );
+    };
+    expect(await starters(mia)).toEqual([
+      { id: mia, name: "Mia" },
+      { id: admin, name: null },
+      null,
+    ]);
+    expect(await starters(admin)).toEqual([
+      { id: mia, name: "Mia" },
+      { id: admin, name: "Ada" },
+      null,
+    ]);
+    const one = (await call("GET", `/jobs/${theirs}`)).body.job;
+    expect(one).toMatchObject({ createdBy: { id: admin, name: null }, layerIds: [layer.id] });
+  });
+
+  it("tells only a layer's managers which table it reads (D-220)", async () => {
+    await givePermission(testDb, readers.id, layer.id, ["read"]);
+    const names = ["sourceSchema", "sourceTable", "geometryColumn"];
+    for (const who of [mia, admin, vic]) {
+      const one = await call("GET", `/layers/${layer.id}`, undefined, who);
+      expectDocumented("getLayer", 200, one.body);
+      const all = await call("GET", "/layers", undefined, who);
+      expectDocumented("listLayers", 200, all.body);
+      const listed = all.body.layers.find((l: { id: string }) => l.id === layer.id);
+      for (const found of [one.body.layer, listed]) {
+        expect(found.effectiveFeatureId, who).toBe("karta_fid");
+        // The tiles have it as the feature id: whoever filters a layer in a map needs its name.
+        expect(found.primaryKey, who).toBe("karta_fid");
+        for (const name of names) {
+          if (who === vic) expect(found[name], name).toBeNull();
+          else expect(found[name], name).toEqual(expect.any(String));
+        }
+      }
+    }
   });
 
   it("streams the jobs of layers they manage, until they no longer do (D-145)", async () => {

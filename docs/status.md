@@ -289,6 +289,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - One click loads a file that comes with the image and makes a finished map of it: a legend, a number, a chart, a filter, popups and what to try.
 - One click removes the map, the layers and the file. What another map uses stays, and the dialog says so before.
 
+**Milestone 46, under way: the API before 1.0** (D-220)
+- The last breaking changes to names, answers and error codes, in one table in the changelog.
+- A layer's place in the database is shown only to those who manage it, and people's names only to those who see them elsewhere.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -344,8 +348,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A remote PMTiles file changed upstream is re-read only after an edit or within 10 minutes; there is no ETag check on range reads. [`server/remote/pmtiles-source.ts:39`]
 - After the operator re-points an allowlisted host name, pooled proxy sockets may keep the old address for up to 30 s idle. [`server/net/safe-fetch.ts:558`]
 - Unexpected errors (500) are Hono's plain text, not the JSON `{error, message}` body. [`server/errors.ts:22` rethrows]
-- An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
-- `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
+- An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. Whoever is signed in gets 404 (D-220). [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
 - A row rule that an admin adds to a layer doesn't close the public maps that open it: they still read the layer whole, for everyone, until they are made private or the layer is taken off. Storing the rule names those maps. [D-071, D-170]
 - When a publisher loses the right to make a layer on their public map public, the map stays public and still opens the layer. They can no longer change it, only make it private or delete it. [D-170]

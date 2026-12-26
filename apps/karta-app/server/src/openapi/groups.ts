@@ -55,6 +55,7 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
       ? 'Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer "Forgot password?"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).'
       : "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.",
   auth: "public",
+  stability: "stable",
   responses: {
     200: {
       description: "The server is up.",
@@ -96,6 +97,7 @@ const metricsDoc: RouteDoc = {
   description:
     "For whoever runs the server (D-183): there only when `KARTA_METRICS_TOKEN` is set, and only with that token as `Authorization: Bearer`. The numbers are this replica's own, except those of jobs, schedules and webhooks. See the operations guide.",
   auth: "public",
+  stability: "stable",
   responses: {
     200: {
       description: "The Prometheus text format, version 0.0.4.",
@@ -114,6 +116,7 @@ const documentDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
   summary: "This document",
   description: "The OpenAPI 3.1 document of these routes, generated from the code (D-109).",
   auth: "public",
+  stability: "stable",
   responses: {
     200: { description: "An OpenAPI 3.1 document.", schema: z.record(z.string(), z.unknown()) },
   },
@@ -129,9 +132,7 @@ export const API_GROUP: DocGroup = {
     "- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.",
     "- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.",
     "- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.",
-    "- Routes marked **Internal** serve the admin panel and may change without notice.",
-    "",
-    "The API is not stable before version 1.0.0.",
+    "- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Internal** serve the admin panel and may change without notice.",
   ].join("\n"),
   tags: [
     { name: "Service", description: "Health and this document." },
@@ -243,6 +244,8 @@ export const PUB_GROUP: DocGroup = {
     `${APP_NAME}'s own delivery endpoints, beside the OGC API on \`/ogc\`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.`,
     "",
     "Public layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+    "",
+    "All of it is part of the [API promise](https://kartacms.com/docs/reference/api-stability/), which holds from version 1.0.0 on.",
   ].join("\n"),
   tags: [
     { name: "Service", description: "Health and this document." },

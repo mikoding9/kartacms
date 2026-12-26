@@ -9,11 +9,12 @@ import {
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { nameOwn } from "../users/names.js";
 import { DataToken } from "./attachments.js";
 import { anyOf, Offset, parseListQuery, Total } from "./list-query.js";
-import { SentParts, STILL_OVER, StartedUploadSchema, storageLimitDoc } from "./uploads.js";
+import { SentParts, STARTED_UPLOADS, STILL_OVER, storageLimitDoc } from "./uploads.js";
 
 const Field = z.string().min(1).max(63).meta({
   description: "A text or whole-number field of the layer.",
@@ -87,7 +88,10 @@ export function attachmentImportRoutes(
     c.set("audit", false);
     // It holds a signed address.
     c.header("Cache-Control", "no-store");
-    return c.json(await service().create(c.var.user, c.req.param("id"), input), 201);
+    const created = await service().create(c.var.user, c.req.param("id"), input);
+    // It is the caller's own.
+    await nameOwn(c.var.user, [created.sending.upload.uploadedBy]);
+    return c.json({ import: created.import, ...created.sending }, 201);
   });
 
   routes.get(`${at}/:iid`, async (c) => {
@@ -185,7 +189,7 @@ export const AttachmentImportSchema = named(
     }),
     undoUntil: Timestamp.nullable().meta({ description: "Null when it can't be undone." }),
     createdAt: Timestamp,
-    createdBy: z.strictObject({ id: Uuid, name: z.string() }).nullable(),
+    createdBy: Person.nullable(),
     finishedAt: Timestamp.nullable(),
   }),
 );
@@ -310,7 +314,7 @@ const notReady: ErrorDoc = {
 };
 const badField: ErrorDoc[] = [
   { status: 400, code: "invalid_field", when: "`field` is neither text nor whole numbers." },
-  { status: 404, code: "field_not_found", when: "The layer has no such field." },
+  { status: 422, code: "field_not_found", when: "The layer has no such field." },
 ];
 const slow: ErrorDoc = {
   status: 503,
@@ -337,6 +341,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     summary: "List imports of photos",
     description: "The last 20, newest first. They are kept for 30 days after they end.",
     auth: "manage",
+    stability: "stable",
     params: LAYER,
     responses: {
       200: {
@@ -355,7 +360,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description: [
       "The first step of an import (D-190); one at a time for a layer.",
       "",
-      "1. Send the zip as `upload` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.upload.id` is the upload's id.",
+      "1. Send the zip as `method` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.id` is the upload's id.",
       "2. `…/complete`. A job reads the zip; the import is then a `preview`.",
       "3. `…/preview` says which files find which features, by a field Karta suggests or you choose.",
       "4. `…/start` with that preview's `fingerprint`. A job adds the files.",
@@ -363,6 +368,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       "Files are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.",
     ].join("\n"),
     auth: "manage",
+    stability: "stable",
     params: LAYER,
     body: CreateBody,
     bodyExamples: {
@@ -376,7 +382,10 @@ export const attachmentImportDocs: RouteDoc[] = [
     responses: {
       201: {
         description: "The import, and how to send its zip.",
-        schema: z.strictObject({ import: AttachmentImportSchema, upload: StartedUploadSchema }),
+        schema: z.union([
+          STARTED_UPLOADS[0].extend({ import: AttachmentImportSchema }),
+          STARTED_UPLOADS[1].extend({ import: AttachmentImportSchema }),
+        ]),
       },
     },
     errors: [
@@ -404,6 +413,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Get an import of photos",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     responses: { 200: { description: "The import.", schema: One } },
     errors: [layerGone, importGone],
@@ -417,6 +427,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "Checks that the zip has arrived and starts the job that reads it. A zip sent in parts lists every part's ETag. Asking twice is harmless.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     body: CompleteBody,
     bodyOptional: true,
@@ -446,6 +457,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds the most.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     query: PreviewQuery,
     responses: {
@@ -473,6 +485,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "By path. While the import is a preview, `field` and `way` say how the files are matched; without them, as `…/preview` would. Once it has started they are ignored. Empty until the zip has been read.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     query: FilesQuery,
     responses: {
@@ -502,6 +515,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "Matches the files again and starts the job that adds them, if the result is exactly the preview's. While it runs, the layer's data can't be replaced, nor its attachments turned off.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     body: StartBody,
     bodyExamples: {
@@ -538,6 +552,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "One that has not started is deleted with its zip, and `import` is null. One that is adding files stops at the next; what was added stays, and can be undone. Asking twice is harmless.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     responses: {
       200: {
@@ -556,6 +571,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "Deletes what the import added, also while attachments are turned off. Each can be restored for 30 days, as after a delete by hand. What others added stays.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     responses: {
       200: {

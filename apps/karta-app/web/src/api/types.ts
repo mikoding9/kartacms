@@ -75,6 +75,7 @@ export interface Layer {
   slug: string;
   kind: "vector" | "raster";
   sourceType: "postgis_table" | "upload" | "remote";
+  /** With the three below, null for whoever doesn't manage the layer, and for one without a table (D-220). */
   sourceSchema: string | null;
   sourceTable: string | null;
   geometryColumn: string | null;
@@ -495,7 +496,7 @@ export interface ItemDeleteResult {
 
 /** GET /api/layers/:id/items */
 export interface ItemPage {
-  rows: ItemRow[];
+  items: ItemRow[];
   /** Opaque cursors; absent or null at either end. `prev` is null when sorted. */
   next?: string | null;
   prev?: string | null;
@@ -506,7 +507,6 @@ export interface ItemPage {
   /** Where attachments are on: which data the rows are of (D-186). */
   data?: string;
   sorting: ItemSorting;
-  elapsedMs: number;
 }
 
 /** What the rows can be sorted by now (D-164). */
@@ -519,7 +519,6 @@ export interface ItemSorting {
 /** GET /api/layers/:id/items/count */
 export interface ItemCount {
   count: number;
-  elapsedMs: number;
 }
 
 /**
@@ -610,8 +609,7 @@ export interface Upload {
   error: string | null;
   createdAt: string;
   updatedAt: string;
-  /** The user id, or null. */
-  uploadedBy: string | null;
+  uploadedBy: PersonRef | null;
   /** The team it belongs to (D-169); null: none, so only admins see it. */
   team: TeamRef | null;
 }
@@ -642,6 +640,12 @@ export type JobType =
   | "attachment_import";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
+/** A person named in an answer; the name is null for whoever may not see it (D-220). */
+export interface PersonRef {
+  id: string;
+  name: string | null;
+}
+
 export interface Job {
   id: string;
   /** A known JobType, or a newer type this SPA does not know yet. */
@@ -650,16 +654,17 @@ export interface Job {
   /** 0 to 1. */
   progress: number;
   layerId: string | null;
+  /** The layers it made, or whose data it loaded. */
+  layerIds: string[];
   uploadId: string | null;
   /** In lists: its layer's title, or else its file's name. */
   subject?: string | null;
   /**
-   * For a finished vector ingest: `{ layer_ids, tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
+   * For a finished vector ingest: `{ tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
    * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
    */
   result: {
-    layer_ids?: string[];
     tables?: string[];
     deleted?: number;
     layers?: number;
@@ -687,7 +692,7 @@ export interface Job {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
-  createdBy: string | null;
+  createdBy: PersonRef | null;
 }
 
 export interface CreateUploadInput {
@@ -749,7 +754,6 @@ export interface LayerFile {
 
 /** A finished re-ingest's `job.result` (D-117, D-118); every field may be absent. */
 export interface ReingestResult {
-  layer_ids?: string[];
   tables?: string[];
   replaced_table?: string;
   columns_added?: string[];
@@ -1126,8 +1130,6 @@ export interface ApiKey {
   map: { id: string; slug: string; title: string } | null;
   /** The owner of a personal key (or who made a map key); null when that user was deleted. */
   user: { id: string; name: string; email: string } | null;
-  /** The owner's name (M8). */
-  userName?: string | null;
   /** The part of the key after `karta_`, safe to show and log. */
   prefix: string;
   status: ApiKeyStatus;
@@ -1343,7 +1345,6 @@ export interface PermissionJson {
   layerId: string;
   layerSlug: string;
   layerTitle: string;
-  action: "read";
   /** The team may also export the layer (D-099); it needs read, and uses this row rule. */
   export?: boolean;
   /** The team may also edit the layer's features (D-125); it needs read, and uses this row rule. */
@@ -1424,7 +1425,7 @@ export interface ExportJson {
   /** Null: every attribute. */
   attributes: string[] | null;
   filename: string;
-  sizeBytes: number | null;
+  size: number | null;
   featureCount: number | null;
   status: JobStatus;
   /** 0 to 1. */
@@ -1436,7 +1437,7 @@ export interface ExportJson {
   stale: boolean;
   downloadable: boolean;
   /** Who asked for it; in the admin list (`?all=true`). */
-  requestedBy?: { id: string; name: string } | null;
+  requestedBy?: PersonRef | null;
 }
 
 /** PUT /api/{maps|layers|basemaps}/:id/thumbnail (D-123, D-198). */
@@ -1514,7 +1515,7 @@ export interface LayerSchedule {
   failures: number;
   /** The job the last run started, if any. */
   jobId: string | null;
-  setBy: { id: string; name: string } | null;
+  setBy: PersonRef | null;
 }
 
 /** GET /api/schedules/failures: a layer the caller manages whose last run failed. */

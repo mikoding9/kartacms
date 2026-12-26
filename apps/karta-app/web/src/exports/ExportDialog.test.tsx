@@ -48,7 +48,7 @@ const created: ExportJson = {
   filtersText: null,
   attributes: null,
   filename: "country-borders-20261221.gpkg",
-  sizeBytes: null,
+  size: null,
   featureCount: null,
   status: "queued",
   progress: 0,

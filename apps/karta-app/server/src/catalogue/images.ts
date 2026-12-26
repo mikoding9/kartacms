@@ -41,7 +41,7 @@ export const catalogueImageUrl = (name: string | null): string | null =>
 export const catalogueImageTooLarge = (use: ImageUse) =>
   new ApiError(
     413,
-    "image_too_large",
+    "file_too_large",
     `The image is larger than ${MAX_IMAGE_BYTES[use] / 1024} KiB.`,
   );
 

@@ -186,12 +186,20 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
     });
 
     it("reaches no route that the guard's table doesn't open", async () => {
-      for (const path of ["/auth/get-session", "/invitations/x", "/nothing", "/maps/x/keys/y"]) {
+      for (const path of ["/auth/get-session", "/invitations/x"]) {
         expect(await answer("GET", path, undefined, { key: adminKey }), path).toBe(
           "key_not_allowed",
         );
       }
-      expect(await answer("OPTIONS", "/me", undefined, { key: adminKey })).toBe("key_not_allowed");
+      for (const [method, path] of [
+        ["GET", "/nothing"],
+        ["GET", "/maps/x/keys/y"],
+        ["OPTIONS", "/me"],
+      ] as const) {
+        expect(await answer(method, path, undefined, { key: adminKey }), path).toBe(
+          "route_not_found",
+        );
+      }
       const head = await api.app.request("/api/me", {
         method: "HEAD",
         headers: { authorization: `Bearer ${adminKey}` },
@@ -423,7 +431,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
     );
     await sql("delete from karta.api_keys where prefix = $1", [prefix]);
     await vi.waitFor(async () => {
-      const { json } = await send("GET", "/audit?entity_type=map", undefined, { session: admin });
+      const { json } = await send("GET", "/audit?entityType=map", undefined, { session: admin });
       const of = (id: string) => json.events.find((e: { entityId: string }) => e.entityId === id);
       expect(of(map.json.map.id)).toMatchObject({
         actor: { id: publisher.id },
@@ -508,7 +516,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       expect(await answer("PATCH", `/layers/${id}`, { mode: "cached" }, { key: adminKey })).toBe(
         200,
       );
-      expect(await answer("DELETE", `/layers/${id}`, undefined, { key: adminKey })).toBe(204);
+      expect(await answer("DELETE", `/layers/${id}`, undefined, { key: adminKey })).toBe(200);
     });
 
     it("is replaced without removing a row rule, when a failed replace is retried too", async () => {

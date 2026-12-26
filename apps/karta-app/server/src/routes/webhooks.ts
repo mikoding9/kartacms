@@ -40,7 +40,7 @@ export const UpdateWebhookBody = z
 
 const DeliveriesQuery = z.strictObject({
   cursor: z.string().min(1).max(500).optional().meta({
-    description: "`nextCursor` of the page before.",
+    description: "`next` of the page before.",
   }),
 });
 
@@ -187,6 +187,7 @@ export const webhookDocs: RouteDoc[] = [
     tag: "Webhooks",
     summary: "List webhooks",
     auth: "admin",
+    stability: "stable",
     responses: {
       200: {
         description: "All of them, by name.",
@@ -209,6 +210,7 @@ export const webhookDocs: RouteDoc[] = [
     description:
       "Karta then sends a signed POST to the address for each event (D-177), as the Standard Webhooks specification says. The message has the event, the time, and the id, slug, title and visibility of the thing. Data changes of a layer within a minute are one message. At most 50 webhooks.",
     auth: "admin",
+    stability: "stable",
     body: CreateWebhookBody,
     bodyExamples: {
       "Every data change": {
@@ -235,6 +237,7 @@ export const webhookDocs: RouteDoc[] = [
     description:
       "`enabled: true` also clears a stop. While it is off nothing is recorded for it, and what was waiting is marked failed.",
     auth: "admin",
+    stability: "stable",
     params: id,
     body: UpdateWebhookBody,
     responses: {
@@ -249,6 +252,7 @@ export const webhookDocs: RouteDoc[] = [
     tag: "Webhooks",
     summary: "Delete a webhook and its deliveries",
     auth: "admin",
+    stability: "stable",
     params: id,
     responses: { 204: { description: "Deleted." } },
     errors: [missing],
@@ -262,6 +266,7 @@ export const webhookDocs: RouteDoc[] = [
     description:
       "The old one stops at once: messages sent from now on are signed with the new one.",
     auth: "admin",
+    stability: "stable",
     params: id,
     responses: {
       200: { description: "The webhook, and its new secret (shown once).", schema: WithSecret },
@@ -277,6 +282,7 @@ export const webhookDocs: RouteDoc[] = [
     description:
       "Sends one message of type `test` now and waits up to 10 seconds for the answer: the outcome is in the delivery. It is not tried again. Works while the webhook is off.",
     auth: "admin",
+    stability: "stable",
     params: id,
     responses: {
       200: {
@@ -294,6 +300,7 @@ export const webhookDocs: RouteDoc[] = [
     summary: "List a webhook's deliveries",
     description: "Newest first, 50 a page, of the last 30 days.",
     auth: "admin",
+    stability: "stable",
     params: id,
     query: DeliveriesQuery,
     responses: {
@@ -301,11 +308,17 @@ export const webhookDocs: RouteDoc[] = [
         description: "One page.",
         schema: z.object({
           deliveries: z.array(DeliverySchema),
-          nextCursor: z.string().nullable().meta({ description: "Null on the last page." }),
+          next: z
+            .string()
+            .nullable()
+            .meta({ description: "The cursor of the next page; null on the last." }),
         }),
       },
     },
-    errors: [missing],
+    errors: [
+      { status: 400, code: "invalid_cursor", when: "`cursor` is not one of this list." },
+      missing,
+    ],
   },
   {
     method: "post",
@@ -316,6 +329,7 @@ export const webhookDocs: RouteDoc[] = [
     description:
       "The same message with the same `webhook-id`, within seconds. If it fails, what is left of its retries follows.",
     auth: "admin",
+    stability: "stable",
     params: { ...id, deliveryId: "The delivery's id." },
     responses: {
       202: {

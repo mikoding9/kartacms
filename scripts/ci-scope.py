@@ -18,6 +18,11 @@ SITE_READS = re.compile(
     r"docs/brand/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs"
     r"|\.node-version|biome\.json|\.github/workflows/ci\.yml|scripts/ci-scope\.py"
 )
+# What `pnpm api:guard` reads (D-220): the API's documents, its own code, and the guides,
+# which nothing else runs for.
+API = re.compile(
+    r"apps/karta-app/server/.*|docs/.*\.md|\.github/workflows/ci\.yml|scripts/ci-scope\.py"
+)
 
 
 def scope(files: list[str]) -> dict[str, bool]:
@@ -32,6 +37,7 @@ def scope(files: list[str]) -> dict[str, bool]:
         "worker": worker or shared,
         "shared": shared,
         "site": any(SITE.fullmatch(f) or SITE_READS.fullmatch(f) for f in files) or not files,
+        "api": any(API.fullmatch(f) or SITE.fullmatch(f) for f in files) or not files,
     }
 
 
