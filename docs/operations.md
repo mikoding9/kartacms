@@ -2,6 +2,51 @@
 
 This page is for whoever runs kartaCMS with Compose ([deployment option A](architecture/05-deployment.md#option-a-one-machine-docker-compose-production), `deploy/compose.yaml`, from a checkout or a release's deploy bundle, or a [split setup](architecture/05-deployment.md#option-a-split-services-elsewhere)). Run every command from the directory that holds the Compose files and `.env`; `COMPOSE_FILE` in `.env` says which services run there. The scripts back up and restore the bundled PostgreSQL, and storage wherever it is; a PostgreSQL someone else runs is backed up with their tools (below). Decisions D-130 and D-131 explain the reasoning.
 
+## Check a release before running it
+
+From 0.9.0 on, the workflow that builds a release also signs a statement for each image and for the deploy bundle: which repository, commit and workflow run it comes from. It signs a list of what is in each image too (an SBOM). Decision D-222 explains the reasoning.
+
+You need the [GitHub CLI](https://cli.github.com), 2.49 or newer, signed in with any account (`gh auth login`). Put in the version you want. An answer without an error means that it is right.
+
+```sh
+version=X.Y.Z
+repo=mikoding9/kartacms
+
+# The bundle, before you unpack it
+curl -LO "https://github.com/$repo/releases/download/v$version/kartacms-deploy-$version.tar.gz"
+gh attestation verify "kartacms-deploy-$version.tar.gz" --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version"
+
+# The images
+for image in karta-app karta-worker; do
+  gh attestation verify "oci://ghcr.io/$repo/$image:$version" --repo "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version"
+done
+```
+
+- **Run what you checked.** A tag can be moved after the check, a digest can't. `docker buildx imagetools inspect ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z` prints the digest; put it in `.env` as `KARTA_APP_IMAGE=ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z@sha256:…`, and the same for `KARTA_WORKER_IMAGE`. Change them at each upgrade: `KARTA_VERSION` no longer chooses the image then.
+- **What is in an image:** add `--predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[].verificationResult.statement.predicate'` to the image's command. It prints two lists in the SPDX format, for amd64 and arm64, which scanners such as Grype and Trivy read.
+- **Without a GitHub account,** [cosign](https://docs.sigstore.dev/cosign/) 3 checks the images, because the statements are in the registry too:
+
+  ```sh
+  cosign verify-attestation --type slsaprovenance1 \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity "https://github.com/mikoding9/kartacms/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+    ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z >/dev/null
+  ```
+
+**What it proves:** kartaCMS's release workflow made this file or image on GitHub, from the commit that the tag named then, and nobody has changed it since.
+
+**What it doesn't prove:**
+
+- That the code is good, or free of vulnerabilities. Someone who can change the repository can also release from it.
+- Anything about what the build downloaded. The base images, the lockfiles and tippecanoe are pinned; the packages of the operating system are those of the day.
+- Anything about the other images of the Compose files (PostgreSQL, RustFS, Hatchet, Caddy). They are pinned by digest there, so they are the ones that kartaCMS was tested with.
+
+The list of contents leaves out what is compiled in without a trace: tippecanoe, spreet, build_pbf_glyphs, and the libraries inside the panel's JavaScript. Their versions are in the Dockerfiles and `pnpm-lock.yaml`.
+
+**Known vulnerabilities:** a weekly scan of `main`, of the latest release and of the images in the Compose files keeps its result in [one issue](https://github.com/mikoding9/kartacms/issues?q=label%3Avulnerability-scan). `docker compose pull` alone brings no fix, since every version is fixed: upgrade to the next release.
+
 ## What holds state
 
 | What | Where | Back it up? |
@@ -90,7 +135,7 @@ From 0.3.0, the first start turns roles into teams (D-165), which can't be undon
 From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading from 0.4.0" in the changelog.
 
 1. Read the version's section of [`CHANGELOG.md`](../CHANGELOG.md), and every section between your version and it.
-2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or unpack the release's deploy bundle over the old one's files (it holds no `.env`, so yours stays). Running containers do not change yet.
+2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or [check](#check-a-release-before-running-it) the release's deploy bundle and unpack it over the old one's files (it holds no `.env`, so yours stays). Running containers do not change yet.
 3. Back up: `scripts/backup.sh`.
 4. Set `KARTA_VERSION` in `.env` to the new version (see [published images](architecture/05-deployment.md#published-images)) and add any new settings the changelog names. The PostgreSQL image comes with the files; a `KARTA_POSTGRES_IMAGE` of your own stays.
 5. Pull and start:

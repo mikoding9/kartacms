@@ -16,8 +16,13 @@ Run Karta on a server, on one machine. For a trial on your own computer, the [qu
 Download the Compose files and scripts of the release. The Karta images come later, from `ghcr.io`.
 
 ```sh
-curl -L https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/kartacms-deploy-KARTA_RELEASE.tar.gz \
-  | tar -xz
+curl -LO https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/kartacms-deploy-KARTA_RELEASE.tar.gz
+```
+
+Before you unpack it, [check where it comes from](/docs/operate/check-a-release/). Then:
+
+```sh
+tar -xzf kartacms-deploy-KARTA_RELEASE.tar.gz
 cd kartacms-KARTA_RELEASE
 cp .env.example .env
 scripts/fill-secrets.sh

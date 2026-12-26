@@ -108,6 +108,7 @@ export default defineConfig({
           items: [
             "docs/operate/requirements",
             "docs/operate/docker-compose",
+            "docs/operate/check-a-release",
             "docs/operate/settings",
             "docs/operate/email",
             "docs/operate/single-sign-on",

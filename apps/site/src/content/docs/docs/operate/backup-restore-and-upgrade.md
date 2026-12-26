@@ -68,7 +68,7 @@ There is no way back to an older version except a restore, so make a backup firs
 
 1. Read the [changelog](https://github.com/mikoding9/kartacms/blob/main/CHANGELOG.md) for every version between yours and the new one. "Upgrading from" says what you must do.
 2. Back up.
-3. Unpack the new version's files over the old ones. Your `.env` stays.
+3. Download the new version's files, [check them](/docs/operate/check-a-release/), and unpack them over the old ones. Your `.env` stays.
 4. Set `KARTA_VERSION` in `.env` to the new version, and add the settings the changelog names.
 5. Start it:
 

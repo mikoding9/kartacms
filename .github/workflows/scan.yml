@@ -1,0 +1,106 @@
+name: Vulnerabilities
+
+# Looks for known vulnerabilities in the lockfiles and the images (D-222).
+#
+# A pull request is checked only when it changes what is installed, so that a
+# hole found today doesn't stop work that has nothing to do with it. For the
+# same reason this must not become a required check: a workflow that `paths`
+# leaves out never reports. Once a week it also looks at main, the latest
+# release and the images of others, and keeps the result in one issue.
+on:
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - uv.lock
+      - apps/karta-app/Dockerfile
+      - apps/karta-worker/Dockerfile
+      - .github/tools/Dockerfile
+      - .github/vulnerability-exceptions.toml
+      - .github/workflows/scan.yml
+      - scripts/vulnerability-scan.py
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    name: Known vulnerabilities (lockfiles and images)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      ours: ${{ steps.weekly.outputs.ours }}
+      third_party: ${{ steps.weekly.outputs.third_party }}
+      fingerprint: ${{ steps.weekly.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # First, because it takes seconds and the images take many minutes.
+      - name: Scan the lockfiles
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -I scripts/vulnerability-scan.py --lockfiles --report "$RUNNER_TEMP/lockfiles.md" || code=$?
+          cat "$RUNNER_TEMP/lockfiles.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "${code:-0}"
+      - name: Build the images
+        run: docker compose -f deploy/compose.build.yaml build
+      - name: Scan the images
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -I scripts/vulnerability-scan.py --image kartacms/karta-app:local --image kartacms/karta-worker:local \
+            --report "$RUNNER_TEMP/images.md" || code=$?
+          cat "$RUNNER_TEMP/images.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "${code:-0}"
+      - name: Scan main, the latest release and the images of others
+        id: weekly
+        if: github.event_name != 'pull_request'
+        run: |
+          released=()
+          for image in karta-app karta-worker; do
+            docker pull --quiet "ghcr.io/$GITHUB_REPOSITORY/$image:latest"
+            released+=(--image "ghcr.io/$GITHUB_REPOSITORY/$image:latest")
+          done
+          python3 -I scripts/vulnerability-scan.py --lockfiles \
+            --image kartacms/karta-app:local --image kartacms/karta-worker:local \
+            "${released[@]}" --compose \
+            --report "$RUNNER_TEMP/report.md" --outputs "$GITHUB_OUTPUT" || code=$?
+          # Findings (1) go to the issue. Anything else is a scan that broke.
+          [ "${code:-0}" -le 1 ] || exit "$code"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: vulnerability-report
+          path: ${{ runner.temp }}/report.md
+          if-no-files-found: error
+
+  # Apart from the scan, so that only this job can write, and only issues.
+  issue:
+    name: Open or update the issue
+    needs: scan
+    if: ${{ always() && github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.scan.result == 'success'
+        with:
+          name: vulnerability-report
+          path: ${{ runner.temp }}
+      - run: scripts/vulnerability-issue.sh "$RUNNER_TEMP/report.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.scan.result }}
+          OURS: ${{ needs.scan.outputs.ours }}
+          THIRD_PARTY: ${{ needs.scan.outputs.third_party }}
+          FINGERPRINT: ${{ needs.scan.outputs.fingerprint }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

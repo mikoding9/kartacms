@@ -403,7 +403,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools (D-144). [`scripts/backup-lib.sh`]
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only (D-144).
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
-- Published images (GHCR, from 0.1.0) are not signed, and carry no SBOM: only BuildKit's default provenance. [`.github/workflows/release.yml`]
+- Images and deploy bundles before 0.9.0 are not signed, and carry no SBOM. From 0.9.0 they are (D-222), but the SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. [`.github/workflows/release.yml`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`docs/operations.md`](operations.md#restore)).
 - Backups are scripted for the Compose deployment only: a database outside Compose is dumped by hand, the scripts do not upload, rotate or encrypt backups, and there is no point-in-time recovery. [`scripts/backup.sh`, D-130]
 - The OGC conformance images are amd64-only; on arm64 they run under emulation. [`scripts/ogc-conformance.sh:62, 120`]
