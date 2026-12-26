@@ -5,6 +5,15 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.8.0
+
+26 December 2026. Numbers, charts and filters on a map's page.
+
+- [Add numbers and charts](/docs/guides/design-a-map/#add-numbers-charts-and-filters) of a layer to a map's page: bars, a pie, a ring, one bar in parts, a histogram or a line over time. They follow what is in view.
+- Visitors can filter the map by values, numbers, dates or a switch, or with a click on a part of a chart, and send the filtered map as a link.
+- The ready-made page Dashboard starts with a number, a chart and a filter of your layers.
+- Renaming a field renames it in the pages of maps too.
+
 ## 0.7.2
 
 26 December 2026. Fixes for the map builder.
