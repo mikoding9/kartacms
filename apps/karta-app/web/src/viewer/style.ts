@@ -219,7 +219,9 @@ export async function fetchDraftStyle(
   id: string,
   fetchImpl: typeof fetch,
   basemap: string | null = null,
-): Promise<Exclude<StyleResult, { kind: "unavailable" }> | { kind: "signed-out" | "gone" }> {
+): Promise<
+  Exclude<StyleResult, { kind: "unavailable" }> | { kind: "signed-out" | "gone" | "unreadable" }
+> {
   const result = await fetchStyle(
     `/api/map-drafts/${encodeURIComponent(id)}/style.json${basemapQuery(basemap)}`,
     { credentials: "same-origin", cache: "no-store" },
@@ -227,6 +229,8 @@ export async function fetchDraftStyle(
   );
   if (result.kind !== "refused") return result;
   if (result.status === 401) return { kind: "signed-out" };
+  // An earlier version with a design that this server can't read (D-217): it stays so.
+  if (result.status === 422) return { kind: "unreadable" };
   return result.status === 404 ? { kind: "gone" } : failed(result.status);
 }
 

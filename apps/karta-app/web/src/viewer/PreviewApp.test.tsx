@@ -110,6 +110,14 @@ describe("PreviewApp (D-207)", () => {
     expect(note).toHaveTextContent("2 layers are left out: deleted, or you can't read them.");
   });
 
+  it("says when a version can't be read, and doesn't ask again (D-217)", async () => {
+    answer = { status: 422, body: { error: "version_unreadable", message: "x" } };
+    render(<PreviewApp id="v1" fetch={fetchImpl} />);
+    await screen.findByRole("heading", { name: "This version can't be shown" });
+    expect(screen.getByRole("status")).toHaveTextContent("can't read the design of its page");
+    expect(stream().close).toHaveBeenCalled();
+  });
+
   it("goes where the editor looks", async () => {
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
     await opened();

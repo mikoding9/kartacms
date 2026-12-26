@@ -7,6 +7,7 @@
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuEye, LuX } from "react-icons/lu";
+import { APP_NAME } from "../brand/name.ts";
 import { openDraftStream } from "./draftStream.ts";
 import { type DraftNote, fetchDraftStyle, readDraftNote, readViewerMeta } from "./style.ts";
 import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
@@ -16,6 +17,7 @@ type Phase =
   | { kind: "loading" }
   | { kind: "signed-out" }
   | { kind: "gone" }
+  | { kind: "unreadable" }
   | { kind: "failed"; message: string }
   | { kind: "ready"; style: StyleSpecification };
 
@@ -40,7 +42,7 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
     let again = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stream = () => {};
-    const end = (kind: "signed-out" | "gone") => {
+    const end = (kind: "signed-out" | "gone" | "unreadable") => {
       if (stopped) return;
       stream();
       setPhase({ kind });
@@ -156,6 +158,15 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
             <p className="mt-2">
               It may have been deleted, or you may not edit its map. Open it again from the map's
               editor.
+            </p>
+          </>
+        )}
+        {phase.kind === "unreadable" && (
+          <>
+            <h1 className="text-lg font-semibold text-neutral-900">This version can't be shown</h1>
+            <p className="mt-2">
+              This version of {APP_NAME} can't read the design of its page, so it can't be restored
+              either. The map itself is as it was.
             </p>
           </>
         )}

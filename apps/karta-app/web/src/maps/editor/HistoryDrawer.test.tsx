@@ -159,8 +159,51 @@ describe("HistoryDrawer (D-217)", () => {
     expect(dialog).not.toHaveTextContent("Undo");
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "This version can't be read any more, so the map stays as it is.",
+      /can't read the design of its page, so it can't be restored\. The map stays as it is\./,
     );
+  });
+
+  it("asks before a restore shows private layers to visitors, again when there are more", async () => {
+    const roads = { id: "l-roads", title: "Roads" };
+    const lakes = { id: "l-lakes", title: "Lakes" };
+    const refuse = (layers: unknown[]) =>
+      new ApiError(409, "layers_would_open", "x", { error: "layers_would_open", layers });
+    const onRestore = vi
+      .fn(async (_version: MapVersion, _open?: string[]) => {})
+      .mockRejectedValueOnce(refuse([roads]))
+      .mockRejectedValueOnce(refuse([roads, lakes]));
+    setup(
+      { [`GET ${PATH}`]: { body: { versions: [version(8)], next: null } } },
+      { onRestore, hasVisitors: true },
+    );
+    const open = await screen.findByRole("button", { name: /^Restore/ });
+    await userEvent.click(open);
+    const dialog = await screen.findByRole("alertdialog", { name: "Restore this version?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    const names = () =>
+      within(within(dialog).getByRole("list", { name: "Private layers" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    const agree = await within(dialog).findByRole("button", { name: "Restore and show them" });
+    expect(names()).toEqual(["Roads"]);
+    expect(dialog).toHaveTextContent("Everyone who can open this map will see the data");
+    // The question has the focus, not the button: a second Enter agrees to nothing.
+    expect(agree).not.toHaveFocus();
+    expect(document.activeElement).toHaveTextContent("Roads");
+    await userEvent.click(agree);
+    await waitFor(() => expect(names()).toEqual(["Roads", "Lakes"]));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restore and show them" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(onRestore.mock.calls.map(([, ids]) => ids)).toEqual([
+      undefined,
+      ["l-roads"],
+      ["l-roads", "l-lakes"],
+    ]);
+    // The next restore starts afresh.
+    await userEvent.click(open);
+    const next = await screen.findByRole("alertdialog", { name: "Restore this version?" });
+    expect(within(next).getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(within(next).queryByRole("list")).not.toBeInTheDocument();
   });
 });
 

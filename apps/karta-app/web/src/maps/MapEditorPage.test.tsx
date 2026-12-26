@@ -937,6 +937,40 @@ describe("MapEditorPage", () => {
       await waitFor(() => expect(heading()).toHaveTextContent("City"));
     });
 
+    it("sends the layers that visitors may see, and is no conflict", async () => {
+      const { calls } = renderEditor(
+        {
+          ...restoreRoutes(),
+          "POST /api/maps/m1/versions/v1/restore": ({ body }) =>
+            (body as { openLayers?: string[] }).openLayers
+              ? { body: { map: earlier({ visibility: "public" }), leftOut: NOTHING } }
+              : {
+                  status: 409,
+                  body: {
+                    error: "layers_would_open",
+                    message: "x",
+                    layers: [{ id: "l-roads", title: "Roads" }],
+                  },
+                },
+        },
+        makeMap({ visibility: "public" }),
+      );
+      await ready();
+      await openDrawer("History");
+      await userEvent.click(await screen.findByRole("button", { name: "Restore “Launch”" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "Restore this version?" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+      await userEvent.click(
+        await within(dialog).findByRole("button", { name: "Restore and show them" }),
+      );
+      await findToast("Restored “Launch”.");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
+        { revision: 3 },
+        { revision: 3, openLayers: ["l-roads"] },
+      ]);
+    });
+
     it("asks for the basemap by name once another was restored, also after Undo", async () => {
       renderEditor(restoreRoutes(earlier({ basemapId: "bm-dark" })));
       await ready();

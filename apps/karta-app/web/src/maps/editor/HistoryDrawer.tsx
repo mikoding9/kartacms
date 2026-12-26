@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import useSWRInfinite from "swr/infinite";
 import { formatDateTime, Time } from "../../activity/shared.tsx";
 import { ApiError, api } from "../../api/client.ts";
-import type { MapVersion, MapVersionsPage } from "../../api/types.ts";
+import type { MapVersion, MapVersionsPage, NamedLayer } from "../../api/types.ts";
 import {
   Alert,
   Badge,
@@ -19,7 +19,9 @@ import {
   TextField,
 } from "../../ui/index.tsx";
 import { toast } from "../../ui/toast.tsx";
+import { UNSEEN_LAYER } from "../layerNames.ts";
 import {
+  layersToOpen,
   MAX_VERSION_NAME,
   versionLabel,
   versionMessage,
@@ -46,8 +48,11 @@ export function HistoryDrawer({
   dirty: boolean;
   /** A save is under way: a restore now would only conflict with it. */
   saving: boolean;
-  /** Restores a version; rejects with what the dialog should say. */
-  onRestore: (version: MapVersion) => Promise<void>;
+  /**
+   * Restores a version, showing visitors the private layers in `openLayers`, by id.
+   * Rejects with what the dialog should say.
+   */
+  onRestore: (version: MapVersion, openLayers?: string[]) => Promise<void>;
 }) {
   const { data, error, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite<
     MapVersionsPage,
@@ -79,6 +84,13 @@ export function HistoryDrawer({
   }, [versions.length]);
 
   const [restoring, setRestoring] = useState<MapVersion | null>(null);
+  /** Private layers that visitors would see: the restore asks again, with their names. */
+  const [opening, setOpening] = useState<NamedLayer[] | null>(null);
+  // Read out as it comes, and a second Enter doesn't agree to it.
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (opening) question.current?.focus();
+  }, [opening]);
   const [naming, setNaming] = useState<MapVersion | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,10 +106,17 @@ export function HistoryDrawer({
     setBusy(true);
     setProblem(null);
     try {
-      await onRestore(restoring);
+      await (opening
+        ? onRestore(
+            restoring,
+            opening.map((layer) => layer.id),
+          )
+        : onRestore(restoring));
       setRestoring(null);
     } catch (cause) {
-      failed(cause);
+      const layers = layersToOpen(cause);
+      if (layers) setOpening(layers);
+      else failed(cause);
     } finally {
       setBusy(false);
     }
@@ -159,6 +178,7 @@ export function HistoryDrawer({
                 saving={saving}
                 onRestore={() => {
                   setProblem(null);
+                  setOpening(null);
                   setRestoring(version);
                 }}
                 onName={() => {
@@ -191,7 +211,8 @@ export function HistoryDrawer({
         open={restoring !== null}
         onOpenChange={(open) => !open && !busy && setRestoring(null)}
         title="Restore this version?"
-        confirmLabel="Restore"
+        confirmLabel={opening ? "Restore and show them" : "Restore"}
+        tone={opening ? "danger" : "primary"}
         busy={busy}
         onConfirm={() => void restore()}
       >
@@ -200,6 +221,23 @@ export function HistoryDrawer({
             This saves the map as it was on {formatDateTime(restoring?.createdAt ?? null)}. Sharing
             and the address stay as they are.
           </p>
+          {opening && (
+            <div ref={question} tabIndex={-1} className="outline-none">
+              <p className="font-medium text-neutral-900">
+                Everyone who can open this map will see the data of these private layers, at every
+                zoom and over their whole extent:
+              </p>
+              <ul
+                aria-label="Private layers"
+                className="mt-1 list-disc space-y-1 pl-5 text-neutral-800"
+              >
+                {opening.map((layer) => (
+                  <li key={layer.id}>{layer.title ?? UNSEEN_LAYER}</li>
+                ))}
+              </ul>
+              <p className="mt-2">They stay private everywhere else.</p>
+            </div>
+          )}
           {hasVisitors && <p>Visitors see it at once.</p>}
           {dirty && <p>Undo brings your unsaved changes back.</p>}
           {problem && <Alert title="The version could not be restored">{problem}</Alert>}

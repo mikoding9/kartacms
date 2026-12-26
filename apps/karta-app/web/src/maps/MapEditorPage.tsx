@@ -620,14 +620,14 @@ function MapEditor({
   }
 
   /** Saves the map as an earlier version has it (D-217). Rejects with what the dialog should say. */
-  async function restore(version: MapVersion) {
+  async function restore(version: MapVersion, openLayers?: string[]) {
     let result: MapRestoreResult;
     try {
       // In the pictures' order: one of the map as it was must not reach the server after this.
       result = await inOrder(async () => {
         const answer = await api<MapRestoreResult>(`${versionUrl(saved.id, version.id)}/restore`, {
           method: "POST",
-          body: { revision: saved.revision },
+          body: { revision: saved.revision, ...(openLayers && { openLayers }) },
         });
         savedRevision.current = answer.map.revision;
         return answer;

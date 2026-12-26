@@ -146,6 +146,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - **History** (D-217, `HistoryDrawer.tsx`): the map's versions, newest first, for whoever may change the map. Each has its time or name, who made it, and View, Restore and Name.
     - View opens `/preview/<version>`, the same page as for a draft; its note says which version it is and how many layers are left out.
     - Restore asks first, saves the map as it was and says what could not come back. It is a step for Undo, so unsaved changes aren't lost. If someone saved meanwhile, nothing changes and the editor offers to reload.
+    - If visitors would then see private layers that they can't see now, the dialog names them and asks again.
     - A restore takes the map's picture away. The editor takes a new one when the canvas shows the saved map: styles loaded, layers drawn, tiles there (`captureSettled` in `MapCanvas.tsx`). With unsaved changes on the canvas it waits. If the editor is closed before that, the map has no picture until the next save.
   - **Ready-made pages** in the Layout drawer, and **Copy from another map**, which brings its pictures along and leaves out its saved views and layers.
   - Every change to the draft is a step for Undo (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z or Ctrl+Y; 100 steps, `src/maps/editor/useDraftHistory.ts`). In text fields the keys are the browser's own.
