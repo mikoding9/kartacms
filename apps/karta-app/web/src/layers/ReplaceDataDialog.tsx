@@ -129,6 +129,7 @@ export function ReplaceDataDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const helpId = useId();
+  const chosenId = useId();
   const allowHelpId = useId();
 
   // The job is followed while the dialog is closed too, so its end still refreshes the layer.
@@ -360,8 +361,10 @@ export function ReplaceDataDialog({
                   id={inputId}
                   type="file"
                   accept={allowed.join(",")}
-                  aria-describedby={helpId}
-                  className="text-sm text-neutral-800 file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-neutral-800 hover:file:bg-neutral-50"
+                  aria-describedby={file ? `${helpId} ${chosenId}` : helpId}
+                  // The input is emptied after each choice, so that the same file can be chosen
+                  // again: its own "No file chosen" would contradict the name shown below.
+                  className="w-fit max-w-full text-sm text-transparent file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-neutral-800 hover:file:bg-neutral-50"
                   onChange={(event) => choose(event.target.files?.[0])}
                 />
                 <p id={helpId} className="text-xs text-neutral-500">
@@ -372,7 +375,7 @@ export function ReplaceDataDialog({
                 </p>
                 <StorageLine storage={storage} />
                 {file && (
-                  <p className="text-sm">
+                  <p id={chosenId} className="text-sm">
                     <span className="font-medium break-all text-neutral-900">{file.name}</span>{" "}
                     <span className="text-neutral-500">{formatBytes(file.size)}</span>
                   </p>

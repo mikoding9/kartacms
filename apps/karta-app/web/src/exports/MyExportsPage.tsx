@@ -125,7 +125,8 @@ export function MyExportsPage() {
       id: "layer",
       header: "Layer",
       enableHiding: false,
-      meta: { className: "align-top" },
+      // Wide enough for a title and for the line that says why there is no Download.
+      meta: { className: "min-w-40 align-top" },
       cell: ({ row: { original: item } }) => (
         <>
           {item.layer ? (
@@ -136,7 +137,13 @@ export function MyExportsPage() {
               {item.layer.title}
             </Link>
           ) : (
-            <span className="text-neutral-500">Deleted, or closed to you</span>
+            // The reason below says the same, when there is one.
+            item.downloadBlocked !== "layer_unavailable" && (
+              <span className="text-neutral-500">Deleted, or closed to you</span>
+            )
+          )}
+          {item.downloadBlocked && (
+            <div className="text-xs text-neutral-600">{DOWNLOAD_BLOCKED[item.downloadBlocked]}</div>
           )}
           {item.stale && (
             <div className="mt-1">
@@ -194,16 +201,11 @@ export function MyExportsPage() {
         <div className="flex flex-col gap-1">
           <JobStatusBadge status={item.status} />
           {item.status === "running" && (
-            <ProgressBar value={item.progress} label="Export progress" className="w-28" />
+            <ProgressBar value={item.progress} label="Export progress" className="w-20" />
           )}
           {item.error && (
             <span className="text-xs text-red-700" title={item.error}>
               {excerpt(item.error, 60)}
-            </span>
-          )}
-          {item.downloadBlocked && (
-            <span className="max-w-56 text-xs text-neutral-600">
-              {DOWNLOAD_BLOCKED[item.downloadBlocked]}
             </span>
           )}
         </div>
@@ -216,14 +218,17 @@ export function MyExportsPage() {
       enableSorting: true,
       sortDescFirst: true,
       meta: { className: "whitespace-nowrap align-top" },
-      cell: ({ row: { original: item } }) => (item.size === null ? "—" : formatBytes(item.size)),
-    },
-    {
-      id: "features",
-      header: "Features",
-      meta: { className: "whitespace-nowrap align-top" },
-      cell: ({ row: { original: item } }) =>
-        item.featureCount === null ? "—" : item.featureCount.toLocaleString(),
+      cell: ({ row: { original: item } }) => (
+        <>
+          {item.size === null ? "—" : formatBytes(item.size)}
+          {item.featureCount !== null && (
+            <div className="text-xs text-neutral-500">
+              {item.featureCount.toLocaleString()}{" "}
+              {item.featureCount === 1 ? "feature" : "features"}
+            </div>
+          )}
+        </>
+      ),
     },
     {
       id: "created",
@@ -231,7 +236,8 @@ export function MyExportsPage() {
       accessorFn: (item) => item.createdAt,
       enableSorting: true,
       sortDescFirst: true,
-      meta: { className: "whitespace-nowrap text-neutral-600 align-top" },
+      // The date and the time may take a line each, so that the table fits a laptop.
+      meta: { className: "min-w-24 text-neutral-600 align-top" },
       cell: ({ row }) => <Time iso={row.original.createdAt} />,
     },
     {
@@ -239,7 +245,7 @@ export function MyExportsPage() {
       header: "Expires",
       accessorFn: (item) => item.expiresAt,
       enableSorting: true,
-      meta: { className: "whitespace-nowrap text-neutral-600 align-top" },
+      meta: { className: "min-w-24 text-neutral-600 align-top" },
       cell: ({ row }) => <Time iso={row.original.expiresAt} />,
     },
     {
@@ -254,9 +260,10 @@ export function MyExportsPage() {
               href={`/api/exports/${encodeURIComponent(item.id)}/download`}
               className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-primary-50"
               aria-label={`Download ${item.filename}`}
+              title="Download"
             >
               <LuDownload className="size-4" aria-hidden />
-              Download
+              <span className="sr-only 2xl:not-sr-only">Download</span>
             </a>
           )}
           {isExportActive(item) && (
@@ -265,10 +272,11 @@ export function MyExportsPage() {
               className="px-2 py-1"
               busy={busy === item.id}
               aria-label={`Cancel ${item.filename}`}
+              title="Cancel"
               onClick={() => void cancel(item)}
             >
               <LuCircleStop className="size-4" aria-hidden />
-              Cancel
+              <span className="sr-only 2xl:not-sr-only">Cancel</span>
             </Button>
           )}
           <IconButton label={`Delete ${item.filename}`} onClick={() => setDeleting(item)}>

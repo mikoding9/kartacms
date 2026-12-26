@@ -8,6 +8,7 @@ import {
   instantOfLocal,
   localTime,
   newGroup,
+  ruleInWords,
   ruleToDraft,
   unwrapGeoJson,
 } from "./ruleDraft.ts";
@@ -182,6 +183,28 @@ describe("a time in a rule (the server reads a time without a zone as UTC)", () 
     expect(localTime("2026-05-01T12:00:00")).toBe("2026-05-01T19:00:00");
     expect(localTime("2026-05-01")).toBe("2026-05-01T07:00:00");
     expect(localTime("soon")).toBe("soon");
+  });
+
+  it("says a rule's times in the reader's zone, and names the zone once", () => {
+    const rule = {
+      all: [
+        { attr: "seen", op: "ge", value: "2026-05-01T05:00:00Z" },
+        { attr: "seen", op: "lt", value: "2026-05-01T17:30:15Z" },
+        { attr: "seen", op: "in", values: ["2026-05-02T00:00:00Z"] },
+        // A clock's reading, and text that only looks like a time: as they are.
+        { attr: "logged", op: "ge", value: "2026-05-01T12:00:00" },
+        { attr: "note", op: "eq", value: "2026-05-01T05:00:00Z" },
+      ],
+    } as never;
+    const words = ruleInWords(rule, [...TIMES, { name: "note", type: "text" }]);
+    expect(words).toBe(
+      "seen ≥ “2026-05-01 12:00” and seen < “2026-05-02 00:30:15” and " +
+        "seen is one of “2026-05-02 07:00” and logged ≥ “2026-05-01T12:00:00” and " +
+        "note is “2026-05-01T05:00:00Z” (times in Asia/Jakarta)",
+    );
+    expect(words.match(/Asia\/Jakarta/g)).toHaveLength(1);
+    // No time with a zone: no zone is named.
+    expect(ruleInWords({ attr: "note", op: "eq", value: "a" } as never, TIMES)).toBe("note is “a”");
   });
 
   it("keeps a stored rule's meaning through the builder", () => {

@@ -8,6 +8,7 @@
 import {
   type AttributeKind,
   attributeKind,
+  describeRowRule,
   operatorsFor,
   type RowRule,
   type RowRuleError,
@@ -136,6 +137,39 @@ export function instantOfLocal(text: string): string | null {
 
 /** "Asia/Jakarta": the zone the browser shows times in. */
 export const readerTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** "2026-12-26 08:00": a stored instant as people read it, in the reader's time zone. */
+function shownTime(value: string): string {
+  const local = localTime(value);
+  return local === value && !STORED_TIME.test(value.trim())
+    ? value
+    : local.replace("T", " ").replace(/^(\S+ \d{2}:\d{2}):00$/, "$1");
+}
+
+/**
+ * A rule in words, as describeRowRule says it, with the times of columns that have a zone
+ * in the reader's own, as the builder shows them. The zone is said once, at the end.
+ */
+export function ruleInWords(rule: RowRule, attributes: readonly RuleAttribute[]): string {
+  let zoned = false;
+  const zonedColumn = (name: string) => kindOf(attributes, name) === "timestamptz";
+  const shown = <T>(value: T): T | string => {
+    if (typeof value !== "string") return value;
+    const text = shownTime(value);
+    if (text !== value) zoned = true;
+    return text;
+  };
+  const local = (r: RowRule): RowRule => {
+    if ("all" in r) return { all: r.all.map(local) } as RowRule;
+    if ("any" in r) return { any: r.any.map(local) } as RowRule;
+    if ("not" in r) return { not: local(r.not) };
+    if (r.op === "intersects" || r.op === "contains" || !zonedColumn(r.attr)) return r;
+    if (r.op === "in" || r.op === "not_in") return { ...r, values: r.values.map(shown) } as RowRule;
+    return "value" in r ? { ...r, value: shown(r.value) } : r;
+  };
+  const words = describeRowRule(local(rule));
+  return zoned ? `${words} (times in ${readerTimeZone()})` : words;
+}
 
 function toNode(rule: RowRule, attributes: readonly RuleAttribute[]): NodeDraft {
   const toNodes = (rules: readonly RowRule[]) => rules.map((item) => toNode(item, attributes));
