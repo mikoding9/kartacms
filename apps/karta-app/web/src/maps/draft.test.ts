@@ -126,6 +126,7 @@ describe("map draft", () => {
     expect(basemapParam({ basemapId: null, noBasemap: true }, saved, "def")).toBe("none");
     expect(basemapParam({ basemapId: "bm", noBasemap: false }, saved, "def")).toBe("bm");
     expect(basemapParam(saved, { basemapId: "bm", noBasemap: false }, "def")).toBe("def");
+    expect(basemapParam(saved, null, "def")).toBe("def");
     expect(mapStyleUrl("my map", "none")).toBe(
       "/pub/maps/my%20map/style.json?plain=true&basemap=none",
     );
