@@ -57,7 +57,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import attachment_imports, attachments, gdal, grants, teams
+from karta_worker import attachment_imports, attachments, gdal, grants, messages, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
@@ -124,7 +124,21 @@ CSV_PROJECTED = (
     "The coordinates look projected, not longitude and latitude. Upload the file again and "
     "choose its coordinate system."
 )
-CSV_NO_ROWS = "No row of the file has coordinates."
+CSV_NO_ROWS = (
+    "No row of the file has coordinates. Check its coordinate columns, then upload it again."
+)
+TOO_SLOW = (
+    "Loading took too long and was stopped. Split the file into smaller ones, or "
+    f"{messages.more_time('KARTA_INGEST_TIMEOUT_SECONDS')}."
+)
+READ_TOO_SLOW = (
+    "Reading the file took too long and was stopped. Retry the job. If that takes too long "
+    "again, split the file into smaller ones."
+)
+UNPACKS_TOO_LARGE = (
+    f"Unpacked, this file is larger than {APP_NAME} accepts "
+    f"({messages.size_text(MAX_UNZIPPED_BYTES)}). Split the data into smaller files."
+)
 KMZ_NO_DOCUMENT = "The KMZ file has no KML document (doc.kml) in it."
 NOT_UTF8 = "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
 # PostgreSQL's refusal of bad text, and GDAL's PostgreSQL driver's (it checks first).
@@ -284,6 +298,13 @@ class _RangeFile(io.RawIOBase):
         return len(data)
 
 
+def unreadable(driver: str) -> str:
+    return (
+        f"The file could not be read as {FORMAT_NAMES[driver]}. It may be damaged, or of "
+        "another kind. Save it again, for example as GeoPackage, and upload that."
+    )
+
+
 def list_zip(storage: Storage, key: str) -> list[zipfile.ZipInfo]:
     """The members of a zip in storage: reads only its central directory."""
     with io.BufferedReader(_RangeFile(storage, key), buffer_size=64 * 1024) as f:
@@ -291,7 +312,10 @@ def list_zip(storage: Storage, key: str) -> list[zipfile.ZipInfo]:
             with zipfile.ZipFile(f) as z:
                 return z.infolist()
         except zipfile.BadZipFile as e:
-            raise IngestError("The file is not a valid zip file.") from e
+            raise IngestError(
+                "The file can't be opened as a zip. It may be damaged. Make it again and upload "
+                "that."
+            ) from e
 
 
 # --- Layers ----------------------------------------------------------------------------
@@ -769,7 +793,7 @@ class _Ingest:
     def remaining(self, cap: float | None = None) -> float:
         left = self.deadline - time.monotonic()
         if left <= 0:
-            raise IngestError("Loading took too long and was stopped.")
+            raise IngestError(TOO_SLOW)
         return min(left, cap) if cap else left
 
     def run(self) -> dict[str, Any]:
@@ -787,7 +811,7 @@ class _Ingest:
             raise
         except Exception as e:
             log.exception("vector_ingest %s failed", self.job_id)
-            self._failed("Loading failed because of an internal error; see the worker log.")
+            self._failed(messages.internal_error("The file could not be loaded."))
             raise IngestError("internal error") from e
         return result
 
@@ -958,7 +982,7 @@ class _Ingest:
                     (self.upload_id,),
                 ).rowcount
                 if updated == 0:
-                    raise IngestError("The upload changed while it was being loaded.")
+                    raise IngestError(messages.UPLOAD_CHANGED)
 
                 rebuild_job_id: str | None = None
                 if layer["mode"] == "published":
@@ -983,7 +1007,10 @@ class _Ingest:
         except psycopg.Error as e:
             diag = getattr(e, "diag", None)
             if diag is not None and diag.sqlstate == "KA001" and diag.message_primary:
-                raise IngestError(f"Describing the new table failed: {diag.message_primary}") from e
+                log.warning("job %s: describe_table: %s", self.job_id, diag.message_primary)
+                raise IngestError(
+                    messages.internal_error("The layer could not take the new data.")
+                ) from e
             raise
         self.created.clear()  # the layer points at it now
         log.info("job %s: layer %s now reads %s (was %s)", self.job_id, layer_id, table, old_table)
@@ -1015,7 +1042,8 @@ class _Ingest:
             ).fetchone()
         if current is None:
             raise IngestError("The upload was not found.")
-        raise IngestError(f"The upload is {current['status']}; it cannot be loaded now.")
+        log.warning("job %s: upload %s is %s", self.job_id, self.upload_id, current["status"])
+        raise IngestError(messages.UPLOAD_NOT_WAITING)
 
     def drop_leftovers(self) -> list[str]:
         """Drop tables an earlier attempt of this job created (found by their comment)."""
@@ -1106,21 +1134,22 @@ class _Ingest:
             document = kmz_document([m.filename for m in members])
             size = next(m.file_size for m in members if m.filename == document)
             if size > MAX_UNZIPPED_BYTES:
-                raise IngestError(f"The KMZ file expands to more than {APP_NAME} accepts.")
+                raise IngestError(UNPACKS_TOO_LARGE)
             sources = [f"/vsizip/{remote}/{document}"]
         elif driver == "ESRI Shapefile":
             members = list_zip(self.deps.storage, key)
             shapefiles = zip_shapefiles([m.filename for m in members])
             if not shapefiles:
                 raise IngestError(
-                    "The zip file has no Shapefile in it (a .shp with its .shx and .dbf)."
+                    "The zip has no Shapefile in it. Put its .shp, .shx, .dbf and .prj files in "
+                    "one zip and upload that."
                 )
             wanted = {s[:-4].lower() for s in shapefiles}
             unzipped = sum(
                 m.file_size for m in members if m.filename.rsplit(".", 1)[0].lower() in wanted
             )
             if unzipped > MAX_UNZIPPED_BYTES:
-                raise IngestError(f"The zip file expands to more than {APP_NAME} accepts.")
+                raise IngestError(UNPACKS_TOO_LARGE)
             sources = [f"/vsizip/{remote}/{member}" for member in shapefiles]
         else:
             sources = [remote]
@@ -1135,22 +1164,23 @@ class _Ingest:
                 )
             except gdal.ToolFailed as e:
                 raise IngestError(
-                    f"The file could not be read as {FORMAT_NAMES[driver]}: "
-                    f"{gdal_message(e.result.stderr, self.filename)}"
+                    f"{unreadable(driver)} Details: {gdal_message(e.result.stderr, self.filename)}"
                 ) from e
             except gdal.ToolTimeout as e:
-                raise IngestError("Reading the file took too long and was stopped.") from e
+                raise IngestError(READ_TOO_SLOW) from e
             except gdal.ToolCancelled as e:
                 raise Stopped from e
             try:
                 info = json.loads(result.stdout)
             except ValueError as e:
-                raise IngestError(f"The file could not be read as {FORMAT_NAMES[driver]}.") from e
+                raise IngestError(unreadable(driver)) from e
             plans += plan_layers(
                 info, source=source, driver=driver, filename=self.filename, csv_srs=csv_srs
             )
         if not plans:
-            raise IngestError("The file has no tables with geometry.")
+            raise IngestError(
+                "The file has no points, lines or areas in it. Check that you chose the right file."
+            )
         name_layers(plans, self.filename)
         return plans
 
@@ -1212,7 +1242,7 @@ class _Ingest:
                     message = "its coordinate reference system is not known to PostGIS"
                 raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
             except gdal.ToolTimeout as e:
-                raise IngestError("Loading took too long and was stopped.") from e
+                raise IngestError(TOO_SLOW) from e
             except gdal.ToolCancelled as e:
                 raise Stopped from e
             with self.db.connect(load=True) as conn:
@@ -1296,7 +1326,7 @@ class _Ingest:
                     (self.upload_id,),
                 ).rowcount
                 if updated == 0:
-                    raise IngestError("The upload changed while it was being loaded.")
+                    raise IngestError(messages.UPLOAD_CHANGED)
                 result: dict[str, Any] = {"layer_ids": layer_ids, "tables": tables}
                 result.update(skipped_result(plans))
                 if team_gone:
@@ -1305,7 +1335,10 @@ class _Ingest:
         except psycopg.Error as e:
             diag = getattr(e, "diag", None)
             if diag is not None and diag.sqlstate == "KA001" and diag.message_primary:
-                raise IngestError(f"Registering the layer failed: {diag.message_primary}") from e
+                log.warning("job %s: register_layer: %s", self.job_id, diag.message_primary)
+                raise IngestError(
+                    messages.internal_error("No layer could be made from the file.")
+                ) from e
             raise
         self.created.clear()  # they belong to layers now
         log.info("job %s: loaded %s", self.job_id, ", ".join(tables))
@@ -1350,7 +1383,7 @@ class _Ingest:
             return {"status": "cancelled"}
         # Hatchet stopped the run (its timeout, or a cancel there) while the row
         # is still running: record it, so the job does not stay "running".
-        message = "The task runner stopped the job (timed out or cancelled)."
+        message = messages.stopped()
         self.job.fail(message)
         self._mark_upload_failed(message)
         return {"status": "stopped"}

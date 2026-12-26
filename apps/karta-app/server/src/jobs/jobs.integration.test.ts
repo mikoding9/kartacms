@@ -4,7 +4,7 @@ import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { createJobService, type JobService } from "./service.js";
+import { createJobService, type JobService, notStartedMessage } from "./service.js";
 
 /** The worker's first update of a run (contract): claims the job unless it was cancelled. */
 const WORKER_CLAIM = `
@@ -88,9 +88,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     queue.failWith = new Error("connect ECONNREFUSED 127.0.0.1:7077\n  at somewhere");
     const failed = await jobs.start({ type: "noop", payload: {} });
     expect(failed.status).toBe("failed");
-    expect(failed.error).toBe(
-      "Could not enqueue the job: connect ECONNREFUSED 127.0.0.1:7077 at somewhere",
-    );
+    expect(failed.error).toBe(notStartedMessage(failed));
     expect(failed.finishedAt).toBeInstanceOf(Date);
 
     queue.failWith = undefined;

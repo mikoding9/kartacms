@@ -37,7 +37,7 @@ from hatchet_sdk import Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import GlyphBuildJob
-from karta_worker import fonts, gdal
+from karta_worker import fonts, gdal, messages
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.storage import Storage
@@ -96,10 +96,16 @@ def check_clash(name: str, bundled: frozenset[str], *, taken_by_ready_font: bool
         raise GlyphError(clash_message(name))
 
 
+UNUSABLE = "This font can't be used on maps. Try another version of it (.ttf or .otf)."
+
+
 def tool_message(stderr: str) -> str:
     if "Unable to load font" in stderr or "UnknownFileFormat" in stderr:
-        return "The font file could not be read; it may be damaged or not a font."
-    return "build_pbf_glyphs could not build glyphs from this font."
+        return (
+            "The font file could not be read. It may be damaged, or not a font. "
+            "Upload another copy of it."
+        )
+    return UNUSABLE
 
 
 class GlyphBuild:
@@ -141,11 +147,14 @@ class GlyphBuild:
             self._failed(str(e))
             raise GlyphError(str(e)) from e
         except gdal.ToolTimeout as e:
-            self._failed("Building the glyphs took too long.")
+            self._failed(
+                "Preparing the font took too long. Retry the job, or upload a font with fewer "
+                "characters."
+            )
             raise GlyphError("timeout") from e
         except Exception as e:
             log.exception("glyph_build %s failed", self.job_id)
-            self._failed("Building the glyphs failed; see the worker log.")
+            self._failed(messages.internal_error("The font could not be prepared."))
             raise GlyphError("internal error") from e
 
     def _run(self, tmp: Path) -> dict[str, Any]:
@@ -165,7 +174,7 @@ class GlyphBuild:
         self._build(build_pbf_glyphs_args(font_dir, out_dir))
         outputs = [p for p in out_dir.iterdir() if p.is_dir()]
         if len(outputs) != 1:
-            raise GlyphError("build_pbf_glyphs did not produce one font.")
+            raise GlyphError(UNUSABLE)
         name, files = fonts.read_glyph_dir(outputs[0])
         fonts.check_font_name(name)
         bundled = fonts.bundled_font_names() if self.bundled is None else self.bundled
@@ -214,6 +223,7 @@ class GlyphBuild:
                 args, env=gdal.tool_environment(), timeout=remaining, should_stop=self.should_stop
             )
         except gdal.ToolFailed as e:
+            log.warning("job %s: build_pbf_glyphs: %s", self.job_id, e.result.stderr[-2000:])
             raise GlyphError(tool_message(e.result.stderr)) from e
 
     def _upload(self, prefix: str, files: dict[str, Path]) -> None:
@@ -259,7 +269,7 @@ class GlyphBuild:
             self._mark_font_failed("Building the glyphs was cancelled.")
             log.info("job %s was cancelled", self.job_id)
             return {"status": "cancelled"}
-        message = "The task runner stopped the job (timed out or cancelled)."
+        message = messages.stopped()
         self.job.fail(message)
         self._mark_font_failed(message)
         return {"status": "stopped"}

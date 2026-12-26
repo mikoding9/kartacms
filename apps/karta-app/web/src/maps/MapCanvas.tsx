@@ -301,8 +301,8 @@ export function MapCanvas({
         if (disposed) return;
         setStatus({
           kind: "error",
-          title: "Map access could not be renewed",
-          message: error instanceof Error ? error.message : undefined,
+          title: "The map could not be shown",
+          message: error instanceof Error ? error.message : "Reload the page.",
         });
         return;
       }
@@ -352,7 +352,11 @@ export function MapCanvas({
       } else if (error.status === 404) {
         setStatus({ kind: "error", title: "Map not found or not visible to you" });
       } else if (error.status === 401) {
-        setStatus({ kind: "error", title: "Map access was refused", message: error.message });
+        setStatus({
+          kind: "error",
+          title: "The map could not be shown",
+          message: "Reload the page. If it goes on, tell whoever runs this server.",
+        });
       } else {
         setStatus({ kind: "error", title: "The map could not be loaded", message: error.message });
       }
@@ -515,7 +519,7 @@ export function MapCanvas({
     overlay = (
       <div className="absolute inset-0 flex items-center justify-center bg-surface/80 p-4">
         <div className="max-w-sm">
-          <Alert title="Map access could not be obtained">{tokenError.message}</Alert>
+          <Alert title="The map could not be shown">{tokenError.message}</Alert>
         </div>
       </div>
     );

@@ -256,7 +256,11 @@ async function fetchStyle(
   if (!response.ok) return { kind: "refused", status: response.status };
   const style = (await response.json().catch(() => null)) as StyleSpecification | null;
   if (!isObject(style) || !Array.isArray(style.layers) || !isObject(style.sources)) {
-    return { kind: "failed", message: "The map's style was not understood." };
+    return {
+      kind: "failed",
+      message:
+        "The server's answer could not be read. Try again in a moment. If it goes on, tell whoever runs this site.",
+    };
   }
   return { kind: "ok", style };
 }

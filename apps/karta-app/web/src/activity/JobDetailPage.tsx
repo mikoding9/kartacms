@@ -2,7 +2,7 @@ import { useState } from "react";
 import { LuRotateCcw, LuX } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { Job, Layer, UploadDetail } from "../api/types.ts";
 import { Card } from "../layers/shared.tsx";
 import { isPhotoImport as isPhotoImportType, refusal } from "../photoImport/notices.ts";
@@ -63,9 +63,7 @@ export function JobDetailPage({ id }: { id: string }) {
     );
   }
   if (!data) {
-    return (
-      <Alert title="The job could not be loaded">{error?.message ?? "No data received."}</Alert>
-    );
+    return <Alert title="The job could not be loaded">{error?.message ?? NO_DATA}</Alert>;
   }
   return <JobDetail job={data.job} />;
 }

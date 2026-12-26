@@ -26,6 +26,9 @@ export interface AppOptions {
   metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
 
+const INTERNAL_ERROR =
+  "Something went wrong on the server. Try again in a moment. If it goes on, ask whoever runs this server to look in its log.";
+
 /**
  * Builds the HTTP application: three route prefixes, then the SPA fallback
  * mounted last (rule 11, D-053). The role flag decides which groups exist:
@@ -45,6 +48,17 @@ export function createApp(options: AppOptions): Hono {
       // A response whose headers can't be changed, such as one that was fetched.
       c.header("X-Content-Type-Options", "nosniff");
     }
+  });
+  // What nobody expected: ApiErrors and /ogc's errors are answered before this (rule 11).
+  app.onError((error, c) => {
+    if ("getResponse" in error && typeof error.getResponse === "function") {
+      const answer: Response = error.getResponse();
+      return c.newResponse(answer.body, answer);
+    }
+    console.error(error);
+    return /^\/(api|pub)(\/|$)/.test(c.req.path)
+      ? c.json(errorJson("internal_error", INTERNAL_ERROR), 500)
+      : c.text("Internal Server Error", 500);
   });
   if (options.metrics) {
     app.use("*", options.metrics.middleware);

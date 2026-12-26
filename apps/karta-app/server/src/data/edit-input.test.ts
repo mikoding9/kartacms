@@ -159,7 +159,7 @@ describe("checkProperties", () => {
   it("refuses unknown attributes, the feature id and the geometry column", () => {
     expect(() => checkProperties({ name: "x" }, layer, "karta_fid")).not.toThrow();
     expect(thrown(() => checkProperties({ colour: 1 }, layer, "karta_fid")).message).toBe(
-      "Unknown attribute colour.",
+      "The layer has no field “colour”. Its fields may have changed: reload the page.",
     );
     expect(thrown(() => checkProperties({ karta_fid: 1 }, layer, "karta_fid")).message).toBe(
       "karta_fid cannot be changed.",

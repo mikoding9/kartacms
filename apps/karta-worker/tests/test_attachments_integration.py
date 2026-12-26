@@ -358,7 +358,7 @@ def test_a_fault_of_ours_keeps_the_file(
     row, job = env.row(attachment_id), env.job_row()
     assert row is not None
     assert (row["status"], row["error"]) == ("failed", task.OUR_FAULT)
-    assert job["status"] == "failed" and "worker log" in job["error"]
+    assert job["status"] == "failed" and "the worker's log" in job["error"]
     assert env.files(attachment_id) == {"original"}
 
 

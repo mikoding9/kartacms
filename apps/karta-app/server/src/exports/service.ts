@@ -23,7 +23,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { JobService, JobStatus } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import { managesWholeUploadSql } from "../permissions/managed.js";
@@ -173,10 +173,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EPSG = /^EPSG:(\d{1,9})$/i;
 const UNFINISHED: JobStatus[] = ["queued", "running"];
 
-const layerNotFound = (id: string) =>
-  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
-const exportNotFound = (id: string) =>
-  new ApiError(404, "export_not_found", `No export with id ${id}.`);
+const layerNotFound = (id: string) => notThere("layer", id);
+const exportNotFound = (id: string) => notThere("export", id);
 const notAllowed = () =>
   new ApiError(403, "export_not_allowed", "You can read this layer but not export it.");
 const rightsChanged = () =>

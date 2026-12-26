@@ -22,7 +22,7 @@ import {
   usePolledSWR,
 } from "../activity/shared.tsx";
 import { useTeams } from "../api/access.ts";
-import { ApiError } from "../api/client.ts";
+import { ApiError, NO_DATA } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
 import { filesText } from "../attachments/files.ts";
 import { can } from "../auth/can.ts";
@@ -327,9 +327,7 @@ export function ReplaceDataDialog({
             </div>
           ) : !settings.data ? (
             <div className="mt-4">
-              <Alert title="Uploads are not available">
-                {settings.error?.message ?? "No settings received."}
-              </Alert>
+              <Alert title="Uploads are not available">{settings.error?.message ?? NO_DATA}</Alert>
             </div>
           ) : (
             <form

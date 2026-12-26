@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
+import { errorJson, notAChoiceMessage } from "../errors.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { IssueOptions, TileTokenClaims, TileTokenService } from "../tiles/types.js";
@@ -119,7 +120,10 @@ export function tileTokenRoutes(
       }
       const team = await teams?.team(body.asTeam);
       if (!team) {
-        return c.json({ error: "team_not_found", message: `No team with id ${body.asTeam}.` }, 422);
+        return c.json(
+          errorJson("team_not_found", notAChoiceMessage("team"), { id: body.asTeam }),
+          422,
+        );
       }
       return issueResponse(
         c,

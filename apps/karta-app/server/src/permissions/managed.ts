@@ -176,7 +176,7 @@ export const mapNotManaged = () =>
   new ApiError(
     403,
     "make_public_required",
-    "Every layer of a public map must be public, or managed by a team of yours that may make layers public.",
+    "To make a map public, be in a team that may make layers public. Each of its layers must be public already, or managed by such a team of yours.",
   );
 
 export const mapTakenDown = () =>

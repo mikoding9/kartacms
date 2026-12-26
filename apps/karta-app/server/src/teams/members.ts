@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { MAX_TEAMS_PER_USER } from "../auth/roles.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoice } from "../errors.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -51,7 +51,7 @@ export async function replaceTeams(
   const known = new Set(found.map((t) => t.id));
   const missing = unknown ?? [...wanted].find((id) => !known.has(id));
   if (missing !== undefined) {
-    throw new ApiError(422, "team_not_found", `No team with id ${missing}.`);
+    throw notAChoice("team", missing);
   }
   const current = await teamIdsOf(tx, userId);
   const added = [...wanted].filter((id) => !current.has(id));

@@ -27,9 +27,9 @@ import {
 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
-import { type ApiError, api } from "../api/client.ts";
+import { type ApiError, api, NO_DATA } from "../api/client.ts";
 import type { KartaMap, Layer, MapSummary } from "../api/types.ts";
-import { can } from "../auth/can.ts";
+import { can, canAddData } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { markdownLine } from "../fields/markdown.ts";
 import { formatDate } from "../layers/shared.tsx";
@@ -104,7 +104,7 @@ export function sharingLabel(
 export function MapsHomePage() {
   const user = useCurrentUser();
   const canAdminister = can(user, "administer");
-  const canAdd = can(user, "manage_layers");
+  const canAdd = canAddData(user);
   const [, navigate] = useLocation();
   const { data, error, isLoading, mutate } = useSWR<{ maps: MapSummary[] }, ApiError>(LIST);
   const empty = data !== undefined && data.maps.length === 0;
@@ -180,9 +180,7 @@ export function MapsHomePage() {
         <TableSkeleton label="Loading maps" columns={6} />
       );
   } else if (error || !data) {
-    content = (
-      <Alert title="The maps could not be loaded">{error?.message ?? "No data received."}</Alert>
-    );
+    content = <Alert title="The maps could not be loaded">{error?.message ?? NO_DATA}</Alert>;
   } else if (data.maps.length === 0) {
     content =
       layersData === undefined ? (
@@ -204,7 +202,11 @@ export function MapsHomePage() {
           </EmptyState>
         ) : (
           <EmptyState title="No maps yet">
-            <p>There are no layers you can read yet. Ask an admin.</p>
+            <p>
+              {can(user, "manage_layers")
+                ? "A map needs a layer. Once an admin adds you to a team, you can upload a file to make one."
+                : "There are no layers you can read yet. Ask an admin."}
+            </p>
           </EmptyState>
         )
       ) : (

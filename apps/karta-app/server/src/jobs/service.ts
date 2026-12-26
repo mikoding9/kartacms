@@ -39,7 +39,7 @@ import {
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
@@ -263,6 +263,13 @@ export function lostJobMessage(job: Pick<JobRow, "type" | "payload" | "hatchetRu
     : `The run was lost before it finished. ${instead ?? "Retry the job."}`;
 }
 
+/** The error of a job that could not be handed to Hatchet; why is the operator's, in the log. */
+export function notStartedMessage(job: Pick<JobRow, "type" | "payload">): string {
+  return `The job could not start, because the job service did not take it. ${
+    neverRetried(job) ?? "Retry the job in a few minutes."
+  } If it goes on, ask whoever runs this server to look up this job in the server's log.`;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** One line, no longer than max characters. */
@@ -286,7 +293,7 @@ export function createJobService(
           .from(schema.jobs)
           .where(and(eq(schema.jobs.id, id), visibleJobs(user)))
       : [];
-    if (!job) throw new ApiError(404, "job_not_found", `No job with id ${id}.`);
+    if (!job) throw notThere("job", id);
     return job;
   }
 
@@ -320,7 +327,7 @@ export function createJobService(
         .update(schema.jobs)
         .set({
           status: "failed",
-          error: `Could not enqueue the job: ${shortReason(e)}`,
+          error: notStartedMessage(job),
           finishedAt: new Date(),
         })
         .where(and(eq(schema.jobs.id, job.id), eq(schema.jobs.status, "queued")))

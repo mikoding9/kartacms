@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef } from "react";
 import type { CurrentUser } from "../api/types.ts";
-import { can } from "../auth/can.ts";
+import { can, canAddData } from "../auth/can.ts";
 import "driver.js/dist/driver.css";
 import "./tour.css";
 
@@ -64,7 +64,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
 ];
 
-type TourUser = Pick<CurrentUser, "id" | "abilities">;
+type TourUser = Pick<CurrentUser, "id" | "abilities" | "teams">;
 
 /** What a step says to someone who isn't an admin, where that differs. */
 const FOR_OTHERS: Record<string, string> = {
@@ -78,10 +78,16 @@ const FOR_PUBLISHERS: Record<string, string> = {
   "nav-/jobs": "Your uploads, builds and exports run here. Failed ones can be retried.",
 };
 
+const WITHOUT_TEAM: Record<string, string> = {
+  "nav-/layers": "The public layers. Once an admin adds you to a team, you can upload files too.",
+};
+
 /** The steps in this user's words. */
 export function tourSteps(user: TourUser): TourStep[] {
   if (can(user, "administer")) return TOUR_STEPS;
-  const own = can(user, "manage_layers") ? { ...FOR_OTHERS, ...FOR_PUBLISHERS } : FOR_OTHERS;
+  const own = can(user, "manage_layers")
+    ? { ...FOR_OTHERS, ...FOR_PUBLISHERS, ...(canAddData(user) ? {} : WITHOUT_TEAM) }
+    : FOR_OTHERS;
   return TOUR_STEPS.map((step) => ({
     ...step,
     description: own[step.target] ?? step.description,

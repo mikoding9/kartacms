@@ -15,7 +15,7 @@ import { matchesType, thumbnailType } from "../catalogue/thumbnails.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { Storage } from "../storage/types.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import { pictureNamesSql } from "./keep-version.js";
@@ -112,7 +112,7 @@ export function createMapImageService(
           .from(schema.maps)
           .where(eq(schema.maps.id, mapId))
           .for("key share");
-        if (!map) throw new ApiError(404, "map_not_found", `No map with id ${mapId}.`);
+        if (!map) throw notThere("map", mapId);
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`karta.map_images:${mapId}`}::text, 0))`,
         );

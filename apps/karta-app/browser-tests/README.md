@@ -14,6 +14,8 @@ scripts/browser-tests-stack.sh down
 
 The report is in `.browser-tests/results/report`.
 
+On Linux without a display, start the tests with `xvfb-run -a`, as CI does: Firefox has no WebGL otherwise, and no map draws.
+
 - **A test does in the browser what it is about,** and prepares the rest through the API (`support/api.ts`). It makes its own data with `unique()` names, so tests run beside each other and again on the same stack.
 - **Find things as people do:** by role, label and text. Never by class name, and no fixed waiting times.
 - **A map is checked by its pixels:** `expectColour` looks for the colour that the test gave its layer.

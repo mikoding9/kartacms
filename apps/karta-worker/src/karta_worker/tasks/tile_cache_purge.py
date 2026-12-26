@@ -38,6 +38,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import TileCachePurgeJob
+from karta_worker import messages
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.schedule import crons_from_env
@@ -144,6 +145,7 @@ def _purge_job(
 ) -> dict[str, Any]:
     """Run the purge for a started job and complete or fail its row."""
     layer_ids = [layer_id] if layer_id is not None else sweep_layer_ids
+    next_step = messages.RETRY if layer_id is not None else messages.NEXT_SWEEP
     try:
         outcome = purge(
             lambda: db.connect(),
@@ -155,7 +157,7 @@ def _purge_job(
         if not outcome["complete"]:
             log.info("job %s was cancelled after %d tiles", job.job_id, outcome["deleted"])
             if not job.cancelled:  # Hatchet stopped the run; the row still says running
-                job.fail("The purge was stopped before it finished.")
+                job.fail(messages.stopped(next_step))
             return {"status": "cancelled", "deleted": outcome["deleted"]}
         result = {"deleted": outcome["deleted"], "layers": outcome["layers"]}
         with db.transaction() as conn:
@@ -176,7 +178,7 @@ def _purge_job(
         raise
     except Exception as e:
         log.exception("tile_cache_purge %s failed", job.job_id)
-        job.fail("The tile-cache purge failed; see the worker log.")
+        job.fail(messages.internal_error("The stored tiles could not be cleared.", next_step))
         raise PurgeError("internal error") from e
     log.info(
         "job %s: deleted %d cached tiles of %d layers",

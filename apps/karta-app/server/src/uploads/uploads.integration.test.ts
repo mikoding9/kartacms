@@ -3,7 +3,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
-import { createJobService, type JobService } from "../jobs/service.js";
+import { createJobService, type JobService, notStartedMessage } from "../jobs/service.js";
 import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { jobRoutes } from "../routes/jobs.js";
@@ -284,7 +284,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     const done = await uploads.complete(created.upload.id, undefined, admin);
     expect(done.upload.status).toBe("uploaded");
     expect(done.job.status).toBe("failed");
-    expect(done.job.error).toMatch(/^Could not enqueue the job: UNAVAILABLE/);
+    expect(done.job.error).toBe(notStartedMessage({ type: "vector_ingest", payload: null }));
   });
 
   it("deletes an upload layer and starts the job that drops its table; registered tables stay", async () => {

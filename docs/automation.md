@@ -149,4 +149,6 @@ Answers are JSON with a stable `error` code.
 | 403 | `key_read_only` | A read key was used to change something. |
 | 403 | `key_not_allowed` | No key may do this: sign in. |
 | 400 | `api_key_in_url` | The key was in the address. |
+| 413 | `body_too_large` | The body is over the limit: 4 MB, or 64 MB for a feature. |
 | 429 | `rate_limited` | Too many bad keys from this address. Wait for `Retry-After`. |
+| 500 | `internal_error` | Something went wrong on the server. Its log has the error. |

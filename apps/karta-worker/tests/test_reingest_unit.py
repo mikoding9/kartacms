@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from karta_worker.queue import JobQueue, short_reason
+from karta_worker.queue import NOT_STARTED, JobQueue, short_reason
 from karta_worker.tasks import vector_ingest as vi
 from karta_worker.tasks.vector_ingest import IngestError, LayerPlan
 
@@ -274,7 +274,9 @@ def test_queue_stores_the_run_id() -> None:
     assert params == ("run-1", "j1")
 
 
-def test_queue_failure_marks_the_job_failed_while_queued() -> None:
+def test_queue_failure_marks_the_job_failed_while_queued(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     log: list[tuple[str, Any]] = []
 
     def run_task(task: str, payload: Any) -> str:
@@ -283,13 +285,15 @@ def test_queue_failure_marks_the_job_failed_while_queued() -> None:
     assert JobQueue(fake_connect(log), run_task).enqueue(JOB) is None
     ((query, params),) = log
     assert "status = 'failed'" in query and "status = 'queued'" in query
-    assert params == ("Could not enqueue the job: hatchet is down", "j1")
+    # The reason is the operator's: it goes to the log only.
+    assert params == (NOT_STARTED, "j1")
+    assert "hatchet is down" in caplog.text
 
 
 def test_queue_without_a_runner_records_the_failure() -> None:
     log: list[tuple[str, Any]] = []
     assert JobQueue(fake_connect(log), None).enqueue(JOB) is None
-    assert log[0][1][0].startswith("Could not enqueue the job: no task runner")
+    assert log[0][1] == (NOT_STARTED, "j1")
 
 
 def test_short_reason() -> None:

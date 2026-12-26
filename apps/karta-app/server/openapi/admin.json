@@ -193,6 +193,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -317,8 +327,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`expiry_required`: `access` is `write`, without `expiresAt`.\n\n`expiry_too_late`: `access` is `write`, and `expiresAt` is more than a year (366 days) ahead.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -402,6 +432,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -457,6 +497,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -630,6 +680,16 @@
           },
           "403": {
             "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1057,6 +1117,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`background_unavailable`: This replica has no background status.",
             "content": {
@@ -1110,6 +1180,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1239,8 +1319,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`invalid_basemap`: The URL does not give a valid MapLibre style, or is not a tile template whose tile 0/0/0 is an image.\n\n`basemap_unreachable`: The URL could not be fetched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1385,8 +1485,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`invalid_basemap`: The URL does not give a valid MapLibre style, or is not a tile template whose tile 0/0/0 is an image.\n\n`basemap_unreachable`: The URL could not be fetched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1463,6 +1583,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1532,6 +1662,16 @@
           },
           "404": {
             "description": "`basemap_not_found`: No such basemap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1649,6 +1789,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1714,6 +1864,16 @@
           },
           "404": {
             "description": "`basemap_not_found`: No such basemap.\n\n`thumbnail_not_found`: The basemap has no thumbnail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1828,8 +1988,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`invalid_basemap`: The URL does not give a valid MapLibre style, or is not a tile template whose tile 0/0/0 is an image.\n\n`basemap_unreachable`: The URL could not be fetched.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1869,6 +2049,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2031,6 +2221,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2100,6 +2300,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2155,6 +2365,16 @@
           },
           "404": {
             "description": "`export_not_found`: No such export that has not expired, or another user's (admins: any).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2244,6 +2464,16 @@
           },
           "409": {
             "description": "`export_not_cancellable`: The export is not queued or running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2343,6 +2573,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2387,6 +2627,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2496,6 +2746,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2550,6 +2810,16 @@
           },
           "404": {
             "description": "`font_not_found`: No uploaded font with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2623,6 +2893,16 @@
           },
           "404": {
             "description": "`font_not_found`: No such uploaded font, or it isn't ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2734,6 +3014,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -2803,6 +3093,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -2862,6 +3162,26 @@
           },
           "404": {
             "description": "`invalid_link`: The link is unknown, used or expired, or the user is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3191,6 +3511,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3263,6 +3593,16 @@
           },
           "404": {
             "description": "`job_not_found`: No such job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3359,6 +3699,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3441,6 +3791,16 @@
           },
           "409": {
             "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3608,6 +3968,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3749,8 +4119,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3820,6 +4210,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4251,8 +4651,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`fields_too_large`: `fields` take more than 256 KB as JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4371,6 +4791,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4446,6 +4876,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4669,7 +5109,7 @@
             }
           },
           "413": {
-            "description": "`file_too_large`: `size` is over `KARTA_UPLOAD_MAX_BYTES`.",
+            "description": "`body_too_large`: The body is too large.\n\n`file_too_large`: `size` is over `KARTA_UPLOAD_MAX_BYTES`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4680,6 +5120,16 @@
           },
           "415": {
             "description": "`unsupported_format`: The name doesn't end in .zip.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4768,6 +5218,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4913,6 +5373,26 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5095,6 +5575,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`query_timed_out`: Comparing the names with the layer took longer than a statement may.",
             "content": {
@@ -5230,6 +5720,16 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`no_field`: No `field` was given, and the layer has none that files can be matched by.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5404,6 +5904,26 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`query_timed_out`: Comparing the names with the layer took longer than a statement may.",
             "content": {
@@ -5508,6 +6028,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5601,6 +6131,16 @@
           },
           "409": {
             "description": "`import_active`: The import is not over yet.\n\n`undo_expired`: It ended more than 30 days ago.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5744,6 +6284,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5841,6 +6401,16 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5956,6 +6526,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6047,6 +6627,16 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6152,6 +6742,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6232,6 +6832,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6425,6 +7035,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).\n\n`attribute_not_found`: No such attribute, a layer without a source table, or the column is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6671,6 +7291,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6808,6 +7438,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6895,6 +7535,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6960,6 +7610,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`cog_not_found`: Not an uploaded raster with a build.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7050,6 +7710,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7189,6 +7859,26 @@
           },
           "409": {
             "description": "`table_busy`: Another program holds the table. Locking never waits for it.\n\n`cannot_unlock`: `problems` says what rules the table out.\n\n`findings_changed`: The table, or the teams that could edit it, changed since the admin read the findings: another fingerprint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7514,6 +8204,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7679,6 +8379,16 @@
           },
           "412": {
             "description": "`edit_conflict`: The feature is not as the caller saw it. `current` holds it as it is now, or null when it is gone or outside the caller's row rule. Under a row rule, a feature that is gone can be brought back only by whoever deleted it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7912,8 +8622,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "428": {
             "description": "`etag_required`: Neither `If-Match` nor `If-None-Match: *`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8149,6 +8879,26 @@
           },
           "409": {
             "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`layer_not_exportable`: Not a vector layer from a table or an upload.\n\n`too_many_exports`: The caller already has 3 unfinished exports.\n\n`layer_busy`: The layer's fields are being changed, or were a moment ago (D-178).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8399,6 +9149,26 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`count_timed_out`: The exact count took too long; `estimated` and `limit` are in the answer.",
             "content": {
@@ -8526,6 +9296,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8667,8 +9447,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`too_many_fields`: The layer would have more than 200 fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8806,8 +9606,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8911,6 +9731,16 @@
           },
           "422": {
             "description": "`fields_not_supported`: Not an uploaded vector layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9093,6 +9923,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9239,6 +10079,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9559,6 +10409,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`query_timed_out`: Finding the rows with `broken` took longer than the statement timeout.",
             "content": {
@@ -9769,8 +10629,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`rules_broken`: Values break rules of their fields (D-180). `problems` has them all: `{ field, rule, message }`, `rule` being `required`, `choices`, `min`, `max` or `maxLength`. On a change, only the values that change are checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9901,6 +10781,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).\n\n`item_not_found`: No feature with this id, one outside the caller's row rule, or a layer without a feature id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10117,6 +11007,16 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`rules_broken`: Values break rules of their fields (D-180). `problems` has them all: `{ field, rule, message }`, `rule` being `required`, `choices`, `min`, `max` or `maxLength`. On a change, only the values that change are checked.",
             "content": {
@@ -10129,6 +11029,16 @@
           },
           "428": {
             "description": "`etag_required`: No `If-Match` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10265,6 +11175,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10383,6 +11303,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: No feature with this id, or one outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10591,7 +11521,7 @@
             }
           },
           "413": {
-            "description": "`file_too_large`: `size` is over the limit.",
+            "description": "`body_too_large`: The body is too large.\n\n`file_too_large`: `size` is over the limit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10602,6 +11532,16 @@
           },
           "415": {
             "description": "`unsupported_format`: Another type of file.\n\n`heic_not_supported`: A HEIC, HEIF or AVIF photo: save it as JPEG first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10745,6 +11685,26 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`attachments_changed`: `ids` doesn't name each of them once: one was added or deleted since.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11084,6 +12044,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11225,6 +12195,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`query_timed_out`: Finding the rows with `broken` took longer than the statement timeout.",
             "content": {
@@ -11345,6 +12325,26 @@
           },
           "409": {
             "description": "`not_public`: The layer is private.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11473,6 +12473,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11578,6 +12588,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11741,6 +12761,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11802,6 +12842,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer.\n\n`team_not_found`: The team id is not a UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11925,6 +12975,26 @@
           },
           "409": {
             "description": "`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`layer_busy`: A change of the layer's fields is queued or running (D-178).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12147,6 +13217,26 @@
           },
           "409": {
             "description": "`columns_no_longer_fit`: A row rule, the feature-id column or the time attribute uses a column the table no longer has. With `allowDroppedColumns`, those permissions are deleted and the settings reset (fail closed).\n\n`geometry_family_changed`: The geometry column now holds another family (point, line, polygon).\n\n`source_unreadable`: The table or its geometry column is gone, or Karta's read access was revoked.\n\n`not_refreshable`: The layer is a remote layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12502,6 +13592,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -12678,6 +13788,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -12757,6 +13887,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12981,8 +14121,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`url_not_allowed`: A new address is not http(s), holds a user name or password, can't be found, or is a private one: only an admin may set those, and only on hosts in `KARTA_PROXY_ALLOW_PRIVATE`. Or the layer is a registered table, which has no address.\n\n`url_required`: An uploaded layer, and no address.\n\n`schedule_not_supported`: A remote layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13052,6 +14212,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13156,6 +14326,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`schedules_unavailable`: This replica has no schedules.",
             "content": {
@@ -13230,6 +14410,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13362,7 +14552,7 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is larger than 2 MB.",
+            "description": "`body_too_large`: The body is too large. The body is larger than 2 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13373,6 +14563,16 @@
           },
           "422": {
             "description": "`style_not_found`: `copyFrom` is not a style of this layer.\n\n`invalid_style`: `spec` does not validate as part of the layer's assembled style; `message` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13451,6 +14651,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13590,7 +14800,7 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is larger than 2 MB.",
+            "description": "`body_too_large`: The body is too large. The body is larger than 2 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13601,6 +14811,16 @@
           },
           "422": {
             "description": "`invalid_style`: `spec` does not validate as part of the layer's assembled style; `message` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13689,6 +14909,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -13770,6 +15000,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13890,6 +15130,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -13952,6 +15202,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, or one the user cannot read.\n\n`original_file_not_found`: Not an uploaded layer, or its file is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14104,8 +15364,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`team_required`: Not an admin, and no `teamId`.\n\n`team_not_found`: An admin's `teamId` is no team.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`too_many_fields`: The layer would have more than 200 fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14476,6 +15756,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -14609,6 +15909,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -14726,6 +16046,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
             "content": {
@@ -14815,6 +16145,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -14889,6 +16229,16 @@
           },
           "422": {
             "description": "`version_unreadable`: It is an earlier version (D-217) with a design that this Karta can't read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15152,6 +16502,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -15261,7 +16621,7 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15272,6 +16632,16 @@
           },
           "422": {
             "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15341,6 +16711,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18695,7 +20075,7 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18706,6 +20086,16 @@
           },
           "422": {
             "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.\n\n`group_not_found`: The `groupId` of the layer `layerId` is not in `groups`.\n\n`group_split`: The layers of the group `groupId` are not next to each other.\n\n`invalid_filter`: The filter of the layer `layerId` is not a row rule for it; `path` and `reason` say why.\n\n`filter_not_supported`: Map clients can't answer the filter of the layer `layerId` from its tiles as the database would, or it is a raster or remote layer; `path` and `reason` say why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18855,7 +20245,17 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18918,6 +20318,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21335,8 +22745,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`block_not_usable`: The field is gone or of another type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24623,6 +26053,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28012,7 +29452,17 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28126,7 +29576,7 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28137,6 +29587,16 @@
           },
           "422": {
             "description": "`layer_not_found`: A layer none of the caller's teams reads (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28266,6 +29726,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -28341,6 +29811,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or one the caller can't read.\n\n`image_not_found`: The map has no such picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28474,6 +29954,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -28591,7 +30091,17 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28758,6 +30268,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -28879,6 +30399,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -28955,6 +30495,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29072,6 +30622,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -29137,6 +30697,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`thumbnail_not_found`: The map has no thumbnail yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29247,6 +30817,16 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29372,6 +30952,26 @@
           },
           "404": {
             "description": "`map_not_found`: No such map, or one the caller cannot read.\n\n`version_not_found`: The map has no such version; it may be another map's, or deleted by age.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29544,8 +31144,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`version_unreadable`: The version's design is of a form that this Karta can't read. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29664,7 +31284,17 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is too large. The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29710,6 +31340,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29804,6 +31444,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -29876,6 +31536,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -29914,6 +31584,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -29938,6 +31618,16 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -30021,8 +31711,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "`rate_limited`: More than 10 requests in an hour from one address. `Retry-After` gives the seconds to wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30559,8 +32269,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`layer_not_found`: No layer with the id in `layerId`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30664,6 +32394,16 @@
           },
           "403": {
             "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31007,6 +32747,16 @@
           },
           "403": {
             "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31568,6 +33318,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -31645,6 +33415,16 @@
           },
           "404": {
             "description": "`image_not_found`: No such picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31741,6 +33521,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -31823,6 +33613,16 @@
           },
           "413": {
             "description": "`image_too_large`: The image is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32050,6 +33850,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32191,6 +34001,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32235,6 +34055,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32337,6 +34167,26 @@
           },
           "409": {
             "description": "`sprite_set_name_taken`: Another sprite set has this name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32462,6 +34312,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32524,6 +34394,16 @@
           },
           "409": {
             "description": "`sprite_set_is_default`: The Default set cannot be deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32666,6 +34546,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32796,6 +34686,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32879,6 +34789,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32947,6 +34867,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32966,7 +34896,7 @@
           "Account"
         ],
         "summary": "Dashboard figures",
-        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, and for admins the users, storage and jobs.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -32981,6 +34911,16 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33042,6 +34982,16 @@
           },
           "403": {
             "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33166,6 +35116,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -33235,6 +35205,16 @@
           },
           "404": {
             "description": "`team_not_found`: No such team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33369,6 +35349,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -33421,6 +35421,16 @@
           },
           "404": {
             "description": "`team_not_found`: No such team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33523,6 +35533,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -33584,6 +35604,16 @@
           },
           "404": {
             "description": "`team_not_found`: No such team.\n\n`user_not_found`: No such user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33760,6 +35790,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -33886,8 +35926,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`team_not_found`: No team with the `asTeam` id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34029,6 +36089,16 @@
           },
           "403": {
             "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34222,7 +36292,7 @@
             }
           },
           "413": {
-            "description": "`file_too_large`: `size` is above the limit.",
+            "description": "`body_too_large`: The body is too large.\n\n`file_too_large`: `size` is above the limit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34243,6 +36313,16 @@
           },
           "422": {
             "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34343,6 +36423,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -34408,6 +36498,16 @@
           },
           "409": {
             "description": "`upload_pending`: The upload is pending, or was aborted less than 65 minutes ago: the file may still arrive.\n\n`upload_in_use`: A layer's current data came from the file, or a job that reads it is queued or running. The answer lists the `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34497,6 +36597,16 @@
           },
           "409": {
             "description": "`upload_not_pending`: The upload is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34704,8 +36814,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`layer_not_found`: No layer with the `replaceLayerId` id, or one the caller can't read.\n\n`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34778,6 +36908,16 @@
           },
           "404": {
             "description": "`upload_not_found`: No such upload.\n\n`original_file_not_found`: The upload is pending or was aborted, or its file is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34927,6 +37067,26 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -35023,6 +37183,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -35091,6 +37261,16 @@
           },
           "403": {
             "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35248,8 +37428,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`team_not_found`: An id in `teamIds` names no team.\n\n`too_many_teams`: More than 20 teams in `teamIds`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35397,8 +37597,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`team_not_found`: An id in `teamIds` names no team.\n\n`too_many_teams`: More than 20 teams in `teamIds`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35623,6 +37843,16 @@
               }
             }
           },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`deletion_stopped`: With `data`: a step failed, named in `step`. The account is disabled. Send the same request again, with `continue=true`.",
             "content": {
@@ -35701,6 +37931,16 @@
           },
           "404": {
             "description": "`user_not_found`: No such user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35822,6 +38062,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -35878,6 +38128,16 @@
           },
           "403": {
             "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36040,8 +38300,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`url_not_allowed`: The address is private, or has a user name or password.\n\n`layer_not_found`: One of `layerIds` is no layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36198,8 +38478,28 @@
               }
             }
           },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`url_not_allowed`: The address is private, or has a user name or password.\n\n`layer_not_found`: One of `layerIds` is no layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36259,6 +38559,16 @@
           },
           "404": {
             "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36374,6 +38684,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -36462,6 +38782,16 @@
           },
           "409": {
             "description": "`webhook_off`: The webhook is off.\n\n`delivery_pending`: It is about to be sent, or being sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36560,6 +38890,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -36629,6 +38969,16 @@
           },
           "404": {
             "description": "`webhook_not_found`: No such webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43948,6 +46298,41 @@
               }
             ],
             "description": "Null for non-admins."
+          },
+          "firstSteps": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "boolean",
+                    "description": "Loaded a file, or added a layer another way."
+                  },
+                  "style": {
+                    "type": "boolean",
+                    "description": "Made or changed a style. The one a layer starts with doesn't count."
+                  },
+                  "map": {
+                    "type": "boolean",
+                    "description": "Made a map."
+                  },
+                  "share": {
+                    "type": "boolean",
+                    "description": "Made a map public that still is, shared one with a team, or gave one a key."
+                  }
+                },
+                "required": [
+                  "data",
+                  "style",
+                  "map",
+                  "share"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which of a newcomer's steps the caller has done themselves; null for who can't add layers."
           }
         },
         "required": [
@@ -43956,7 +46341,8 @@
           "styles",
           "users",
           "storageBytes",
-          "jobs"
+          "jobs",
+          "firstSteps"
         ]
       },
       "Style": {
