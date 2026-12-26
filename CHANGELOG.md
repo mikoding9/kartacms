@@ -65,6 +65,7 @@ Error codes and statuses:
 
 ### Changed
 
+- **A new installation has a `KARTA_SECRETS_KEY`.** `.env.example` has it as a `change-me` value, and `scripts/fill-secrets.sh` makes the key with the other secrets, so the first webhook, remote layer with a secret or schedule with a header no longer answers `409 secrets_key_missing`. On a public address Karta doesn't start with the example, as with the other secrets. An installation that has no key works as before, and one that has a key keeps it.
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
 - `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.

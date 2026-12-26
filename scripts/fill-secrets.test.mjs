@@ -75,12 +75,22 @@ test("fills in every example and nothing else, and says no value", () => {
       continue;
     }
     const value = now[i].slice(name.length + 1);
-    assert.match(value, name === "HATCHET_ADMIN_PASSWORD" ? /^[0-9a-f]{48}Aa1$/ : /^[0-9a-f]{48}$/);
+    if (name === "KARTA_SECRETS_KEY") {
+      // A key, not a password: karta-app wants 32 bytes in base64.
+      assert.match(value, /^[A-Za-z0-9+/]{43}=$/);
+      assert.equal(Buffer.from(value, "base64").length, 32);
+    } else {
+      assert.match(
+        value,
+        name === "HATCHET_ADMIN_PASSWORD" ? /^[0-9a-f]{48}Aa1$/ : /^[0-9a-f]{48}$/,
+      );
+    }
     assert.ok(!said.includes(value));
     assert.ok(said.includes(name));
     filled.add(value);
   }
   assert.equal(filled.size, examples.length);
+  assert.ok(examples.includes("KARTA_SECRETS_KEY"));
   assert.equal(it.mode(), 0o600);
 });
 
