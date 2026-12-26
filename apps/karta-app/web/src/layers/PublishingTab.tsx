@@ -44,6 +44,8 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
+import { LargeLayerHint } from "./LargeLayerHint.tsx";
+import { buildsKey } from "./largeLayer.ts";
 import { layerMessage } from "./messages.ts";
 import { Card, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
 import { ZoomSection } from "./ZoomSection.tsx";
@@ -163,7 +165,8 @@ export function RelativeTime({ iso }: { iso: string | null }) {
 }
 
 const cacheKey = (layerId: string) => `/api/layers/${layerId}/cache`;
-export const buildsKey = (layerId: string) => `/api/layers/${layerId}/builds`;
+
+export { buildsKey };
 
 const isBuilding = (data: LayerBuilds | undefined) =>
   data?.activeJob != null && isJobActive(data.activeJob);
@@ -204,6 +207,10 @@ export function PublishingTab({ layer, canManage }: { layer: Layer; canManage: b
   const showHistory = canManage && (builds.data?.builds.length ?? 0) > 0;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      {/* Before the modes: why this one should leave Live. With row rules, the Publish section asks. */}
+      <div className="empty:hidden lg:col-span-2">
+        <LargeLayerHint layer={layer} onReview={() => setMode("published")} />
+      </div>
       <ModeSection layer={layer} canManage={canManage} mode={mode} setMode={setMode} />
       {showPublish && (
         <PublishSection

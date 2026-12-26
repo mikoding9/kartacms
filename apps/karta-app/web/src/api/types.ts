@@ -146,6 +146,13 @@ export interface Layer {
   canDownloadOriginal: boolean;
   /** The teams with `manage`: all of them for admins, for others only their own. */
   managedBy: TeamRef[];
+  /**
+   * The table's size as PostgreSQL last estimated it; null where there is no table or
+   * nothing is known. Absent from older servers.
+   */
+  dataSize?: { features: number; bytes: number } | null;
+  /** A team has a row rule on it; only said to who manages the layer. */
+  hasRowRules?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock?: EditBlock | null;
   /** What an edit may do (D-192); null while `editBlock` is set. Says nothing of the caller: `canEdit` does. */
