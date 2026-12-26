@@ -31,6 +31,7 @@ const record =
 function make() {
   const styles: StyleService = {
     list: record("list", []),
+    listFor: record("listFor", new Map()),
     get: record("get", { id: "s" }) as StyleService["get"],
     create: record("create", { id: "s" }) as StyleService["create"],
     update: record("update", { id: "s" }) as StyleService["update"],

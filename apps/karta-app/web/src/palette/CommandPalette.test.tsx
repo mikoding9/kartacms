@@ -184,6 +184,29 @@ describe("CommandPalette", () => {
     expect(calls.some((call) => call.path === "/api/users")).toBe(false);
   });
 
+  it("lets the server search the maps, a few at a time (D-226)", async () => {
+    const { calls } = stubFetch({
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/maps": ({ url }) => ({
+        body: url.includes("q=flood")
+          ? // Found by a keyword: the title need not have the word.
+            { maps: [{ id: "m7", title: "Rivers in spring" }], total: 1 }
+          : { maps: [], total: 0 },
+      }),
+      "GET /api/users": { body: { users: [] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderPalette();
+    pressCtrlK();
+    await waitForPalette();
+    expect(calls.some((call) => call.path === "/api/maps")).toBe(false);
+    await userEvent.keyboard("flood");
+    await waitFor(() => expect(optionNames()).toContain("Rivers in spring"));
+    const asked = calls.filter((call) => call.path === "/api/maps").map((call) => call.url);
+    expect(asked.at(-1)).toMatch(/^\/api\/maps\?q=flood&limit=\d+$/);
+    expect(asked.every((url) => url.includes("limit="))).toBe(true);
+  });
+
   it("goes to the highlighted page on Enter and remembers it", async () => {
     stubFetch({
       "GET /api/layers": { body: { layers: [], total: 0 } },

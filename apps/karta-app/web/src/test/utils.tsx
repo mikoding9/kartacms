@@ -6,7 +6,7 @@ import { vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { fetcher } from "../api/client.ts";
-import type { CurrentUser, Layer } from "../api/types.ts";
+import type { CurrentUser, Layer, MapSummary } from "../api/types.ts";
 import { Toaster } from "../ui/toast.tsx";
 
 /** What a route answers: a JSON reply (status defaults to 200) or a network failure. */
@@ -56,6 +56,57 @@ export function stubFetch(routes: StubRoutes) {
   });
   vi.stubGlobal("fetch", fetchMock);
   return { fetchMock, calls };
+}
+
+/**
+ * `GET /api/maps` as the server answers it (D-226): the search, the filters, the
+ * sort and the page of the request, over `maps`, for the person `me`. `maps`
+ * can be a function, for a list that changes during a test.
+ */
+export function mapsList(maps: MapSummary[] | (() => MapSummary[]), me = "u1"): StubHandler {
+  return ({ url }) => {
+    const query = new URL(url, "http://localhost").searchParams;
+    const q = query.get("q")?.toLowerCase();
+    const flag = (name: string) => (query.has(name) ? query.get(name) === "true" : undefined);
+    const matches = (typeof maps === "function" ? maps() : maps).filter(
+      (map) =>
+        (!query.has("owner") || (map.owner?.id === me) === (query.get("owner") === "me")) &&
+        (!query.has("visibility") || map.visibility === query.get("visibility")) &&
+        (flag("listed") === undefined || (map.listed ?? true) === flag("listed")) &&
+        (flag("editable") === undefined || (map.canEdit ?? true) === flag("editable")) &&
+        (!q ||
+          [map.title, map.description ?? "", ...(map.keywords ?? [])].some((text) =>
+            text.toLowerCase().includes(q),
+          )),
+    );
+    const sort = query.get("sort") ?? "-updated";
+    const field = sort.replace(/^-/, "");
+    const key = (map: MapSummary) =>
+      field === "title"
+        ? map.title.toLowerCase()
+        : field === "layers"
+          ? map.layerCount
+          : field === "owner"
+            ? (map.owner?.name ?? "").toLowerCase()
+            : field === "created"
+              ? map.createdAt
+              : map.updatedAt;
+    const sign = sort.startsWith("-") ? -1 : 1;
+    // Equal keys stay as they came, whichever way the sort goes.
+    const sorted = query.has("sort")
+      ? matches
+          .map((map, index) => ({ map, index }))
+          .sort(
+            (a, b) =>
+              sign * (key(a.map) < key(b.map) ? -1 : key(a.map) > key(b.map) ? 1 : 0) ||
+              a.index - b.index,
+          )
+          .map((entry) => entry.map)
+      : matches;
+    const offset = Number(query.get("offset") ?? 0);
+    const limit = query.has("limit") ? Number(query.get("limit")) : sorted.length;
+    return { body: { maps: sorted.slice(offset, offset + limit), total: matches.length } };
+  };
 }
 
 /**
