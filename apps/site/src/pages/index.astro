@@ -287,31 +287,28 @@ const parts = [
   </section>
 
   <section class="band">
-    <div class="wrap halves">
-      <div>
-        <h2>Made to run on a small server</h2>
-        <blockquote>
-          <p>
-            I come from a place where efficiency is valued. I wanted a tool for maps that does not
-            waste computing power.
-          </p>
-          <footer>Miko (@mikoding), who makes Karta</footer>
-        </blockquote>
-        <p class="more"><a href={links.why}>Why I built Karta</a></p>
+    <div class="wrap">
+      <h2>What a team needs around a map</h2>
+      <div class="groups">
+        {
+          groups.map((group) => (
+            <div>
+              <h3>{group.title}</h3>
+              <dl>
+                {group.features.map((feature) => (
+                  <div class="pictured">
+                    <dt>
+                      <Icon name={feature.icon} />
+                      {feature.name}
+                    </dt>
+                    <dd>{feature.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))
+        }
       </div>
-      <figure class="memory">
-        <div class="frame"><Memory /></div>
-        <figcaption>
-          <p>
-            A 2 GB server, in squares of 128 MB. All of Karta takes about five of them after it
-            starts, with its database, storage and job queue.
-          </p>
-          <p>
-            In our test, every job finished within that much memory, with swap turned on. For daily
-            work, we recommend 4 GB. <a href={`${links.requirements}#memory`}>See the memory table</a>
-          </p>
-        </figcaption>
-      </figure>
     </div>
   </section>
 
@@ -341,32 +338,6 @@ const parts = [
     </div>
   </section>
 
-  <section class="band">
-    <div class="wrap">
-      <h2>What a team needs around a map</h2>
-      <div class="groups">
-        {
-          groups.map((group) => (
-            <div>
-              <h3>{group.title}</h3>
-              <dl>
-                {group.features.map((feature) => (
-                  <div class="pictured">
-                    <dt>
-                      <Icon name={feature.icon} />
-                      {feature.name}
-                    </dt>
-                    <dd>{feature.text}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ))
-        }
-      </div>
-    </div>
-  </section>
-
   <section class="band white">
     <div class="wrap halves">
       <div>
@@ -393,6 +364,35 @@ const parts = [
           ))
         }
       </dl>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap halves">
+      <div>
+        <h2>Made to run on a small server</h2>
+        <blockquote>
+          <p>
+            I come from a place where efficiency is valued. I wanted a tool for maps that does not
+            waste computing power.
+          </p>
+          <footer>Miko (@mikoding), who makes Karta</footer>
+        </blockquote>
+        <p class="more"><a href={links.why}>Why I built Karta</a></p>
+      </div>
+      <figure class="memory">
+        <div class="frame"><Memory /></div>
+        <figcaption>
+          <p>
+            A 2 GB server, in squares of 128 MB. All of Karta takes about five of them after it
+            starts, with its database, storage and job queue.
+          </p>
+          <p>
+            In our test, every job finished within that much memory, with swap turned on. For daily
+            work, we recommend 4 GB. <a href={`${links.requirements}#memory`}>See the memory table</a>
+          </p>
+        </figcaption>
+      </figure>
     </div>
   </section>
 
