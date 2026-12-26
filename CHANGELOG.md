@@ -76,6 +76,9 @@ Error codes and statuses:
 From our own review before 1.0 (D-223).
 
 - **The server of a vector basemap could put words, links and a design on maps that use it,** and be sent the short-lived token that reads tiles. Now it gives only the basemap, and the token goes to this Karta alone. If a basemap comes from a server that you don't trust, upgrade soon.
+- **A map's own CSS loads nothing from other addresses any more,** only `data:` addresses and pictures that the page shows in a picture block. Such a line is left out, and the Look drawer names it. If your CSS has a background picture from elsewhere, add it to the page as a picture.
+- **A map's own CSS can't reach beyond the map's page,** neither over the panel nor with its keyframes. A browser without `@scope` (Chrome before 118, Safari before 17.4, Firefox before 146) shows the page without own CSS.
+- `karta-app` sends `Referrer-Policy` with its pages, and `Cross-Origin-Opener-Policy` with the panel's, behind any proxy.
 
 ## [0.8.1] - 2026-12-26
 

@@ -448,6 +448,17 @@ describe("createApp: the shared map viewer (D-073)", () => {
     expect(asset.headers.get("content-security-policy")).toBeNull();
   });
 
+  it("gives other sites no address and no hold on the panel's window (D-223)", async () => {
+    for (const path of ["/", "/maps", "/index.html", "/preview/x", "/m/city", "/viewer.html"]) {
+      const { headers } = await app.request(path);
+      expect(headers.get("referrer-policy"), path).toBe("strict-origin-when-cross-origin");
+      // The viewer is for other sites, in frames and in windows that they open.
+      expect(headers.get("cross-origin-opener-policy"), path).toBe(
+        /^\/(m\/|viewer)/.test(path) ? null : "same-origin",
+      );
+    }
+  });
+
   it("answers /m/* with 404 text when the viewer is not built", async () => {
     const adminOnly = mkdtempSync(join(tmpdir(), "karta-web-"));
     writeFileSync(join(adminOnly, "index.html"), "<!doctype html><title>kartaCMS</title>");

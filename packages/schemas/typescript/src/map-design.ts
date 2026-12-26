@@ -468,7 +468,7 @@ export const MapDesignSchema = z
     look: Look.optional(),
     css: z.string().max(DESIGN_LIMITS.css).optional().meta({
       description:
-        "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+        "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
     }),
     basemap: BasemapLook.partial().optional().meta({
       description: "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
