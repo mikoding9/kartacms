@@ -8,7 +8,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
-- **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and opens no layer that its owner couldn't open.
+- **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 
 ### Fixed
 

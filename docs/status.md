@@ -283,7 +283,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 
 **Milestone 46, under way: earlier versions of a map** (D-217)
 - Each save of a map keeps a version. Whoever may edit the map can look at one, name it and restore it.
-- A restore leaves sharing and the address as they are. It leaves out layers that are gone, or that it may not open, and says how many.
+- A restore leaves sharing and the address as they are. It leaves out layers that are gone, or that it may not open, and says how many. It asks before it opens a private layer to others.
 
 ## Known limitations and open items
 

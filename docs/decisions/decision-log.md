@@ -2179,6 +2179,7 @@ Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task 
   - On a public map, or one with a map key: a layer that is public, that is open there already, or that both the owner and whoever restores may make public now ([D-170](#d-170)).
   - On any other map: a layer that is on it now, or that both may read.
   - The rest is left out. The answer says how many, not which or why ([D-113](#d-113)). Admin's shares grant nothing new ([D-168](#d-168)).
+- **It opens a private layer only when told to.** If visitors or a map key would read one that they don't now, nothing changes and the answer names those layers (409 `layers_would_open`). Whoever restores sends their ids back in `openLayers`. A list and not a yes, so that a layer that came up in between is asked about again. A public layer isn't named: everyone reads it already.
 - **An admin's restore asks for the owner too,** while an admin's save of a public map opens every layer on it. In a save the admin sees the layers; in a restore they come from the past.
 - **Repairs:** a style or basemap that is gone becomes the default one. A filter that no longer fits stays, and the map shows nothing of that layer: without it, people would see more rows than the author chose. A design that can't be read refuses the restore.
 - **The thumbnail is taken away,** since it shows the layers from before.
