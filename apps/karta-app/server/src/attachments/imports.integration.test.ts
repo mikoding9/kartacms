@@ -87,7 +87,7 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
   async function begun(l = layer): Promise<{ id: string; uploadId: string; key: string }> {
     const made = await create(l);
     expect(made.status, JSON.stringify(made.body)).toBe(201);
-    const uploadId = made.body.upload.upload.id;
+    const uploadId = made.body.upload.id;
     return { id: made.body.import.id, uploadId, key: await zipKey(made.body.import.id) };
   }
   const zipKey = async (importId: string): Promise<string> =>
@@ -226,7 +226,7 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
   it("goes from the zip to the photos, and tells what became of every file", async () => {
     const made = await create();
     expectDocumented("createAttachmentImport", 201, made.body);
-    const { import: one, upload } = made.body;
+    const { import: one, upload, method } = made.body;
     expect(one).toMatchObject({
       status: "uploading",
       filename: "trees.zip",
@@ -237,7 +237,7 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
       canUndo: false,
       createdBy: { id: eve.id, name: "Eve" },
     });
-    expect(upload.method).toBe("single");
+    expect(method).toBe("single");
     const path = at(layer, `/${one.id}`);
     expect(code(await post(`${path}/complete`))).toBe("409 upload_incomplete");
     expect(code(await send(`${path}/preview`))).toBe("409 import_not_ready");
@@ -321,7 +321,7 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
     await work(one.id);
     // The zip is gone; its row stays for what may still arrive.
     await worker("update karta.uploads set status = 'aborted' where id = $1 and for_attachments", [
-      upload.upload.id,
+      upload.id,
     ]);
     const done = await importOf(one.id);
     expect(done).toMatchObject({
@@ -379,8 +379,8 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
       way: "field_has_name",
       counts: { matched: 2 },
     });
-    expect(code(await send(at(layer, `/${next}/preview?field=nope`)))).toBe("404 field_not_found");
-    expect(code(await send(at(layer, `/${next}/preview?field=geom`)))).toBe("404 field_not_found");
+    expect(code(await send(at(layer, `/${next}/preview?field=nope`)))).toBe("422 field_not_found");
+    expect(code(await send(at(layer, `/${next}/preview?field=geom`)))).toBe("422 field_not_found");
   });
 
   describe("a photo never lands on another feature", () => {

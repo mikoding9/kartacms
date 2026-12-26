@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import {
   MAX_PARTS_PER_CALL,
@@ -12,6 +12,7 @@ import {
   UPLOAD_URLS_EXPIRED_MS,
   type UploadService,
 } from "../uploads/service.js";
+import { type NamePeople, nameOwn } from "../users/names.js";
 import { JobSchema } from "./jobs.js";
 import { LayerRefSchema } from "./layers.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
@@ -83,7 +84,7 @@ const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyE
  * Browser uploads straight to storage (D-060), under /api. Reads need a
  * signed-in user; changes need an admin (the /api guards).
  */
-export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
+export function uploadRoutes(uploads: UploadService, people: NamePeople = nameOwn): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
 
@@ -92,16 +93,27 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
   routes.get("/uploads", async (c) => {
     const parsed = parseListQuery(c, ListQuery);
     if ("response" in parsed) return parsed.response;
-    return c.json(await uploads.list(parsed.data, c.var.user));
+    const page = await uploads.list(parsed.data, c.var.user);
+    await people(
+      c.var.user,
+      page.uploads.map((u) => u.uploadedBy),
+    );
+    return c.json(page);
   });
 
   routes.post("/uploads", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json(await uploads.create(body.data, c.var.user), 201);
+    const created = await uploads.create(body.data, c.var.user);
+    await people(c.var.user, [created.upload.uploadedBy]);
+    return c.json(created, 201);
   });
 
-  routes.get("/uploads/:id", async (c) => c.json(await uploads.get(c.req.param("id"), c.var.user)));
+  routes.get("/uploads/:id", async (c) => {
+    const found = await uploads.get(c.req.param("id"), c.var.user);
+    await people(c.var.user, [found.upload.uploadedBy, ...found.jobs.map((j) => j.createdBy)]);
+    return c.json(found);
+  });
 
   routes.post("/uploads/:id/parts", async (c) => {
     const body = PartsBody.safeParse(await c.req.json().catch(() => undefined));
@@ -136,14 +148,17 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
     const replace = replaceLayerId
       ? { layerId: replaceLayerId, sourceTable, allowDroppedColumns, dropAttachments }
       : undefined;
-    return c.json(
-      await uploads.complete(c.req.param("id"), parts, c.var.user, kind, replace, sourceSrid),
-    );
+    const { id } = c.req.param();
+    const done = await uploads.complete(id, parts, c.var.user, kind, replace, sourceSrid);
+    await people(c.var.user, [done.upload.uploadedBy, done.job.createdBy]);
+    return c.json(done);
   });
 
-  routes.post("/uploads/:id/abort", async (c) =>
-    c.json({ upload: await uploads.abort(c.req.param("id"), c.var.user) }),
-  );
+  routes.post("/uploads/:id/abort", async (c) => {
+    const upload = await uploads.abort(c.req.param("id"), c.var.user);
+    await people(c.var.user, [upload.uploadedBy]);
+    return c.json({ upload });
+  });
 
   routes.delete("/uploads/:id", async (c) => {
     await uploads.delete(c.req.param("id"), c.var.user);
@@ -171,7 +186,9 @@ export const UploadSchema = named(
     error: z.string().nullable(),
     createdAt: Timestamp,
     updatedAt: Timestamp,
-    uploadedBy: Uuid.nullable(),
+    uploadedBy: Person.nullable().meta({
+      description: "Null once the person is deleted. Admins see every name, others only their own.",
+    }),
     team: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
       description:
         "The team that gets the layers made from it (D-169). Null: they are for admins only.",
@@ -195,8 +212,8 @@ const ShownUploadSchema = named(
   }),
 );
 
-/** How to send the file: the answer that starts an upload, of data or of a zip of photos. */
-export const StartedUploadSchema = z.union([
+/** How to send a file: the answers that start an upload, of data or of a zip of photos. */
+export const STARTED_UPLOADS = [
   z.strictObject({
     upload: UploadSchema,
     method: z.literal("single"),
@@ -209,7 +226,7 @@ export const StartedUploadSchema = z.union([
     partSize: z.number().int().meta({ description: "Bytes per part; the last is smaller." }),
     partCount: z.number().int(),
   }),
-]);
+] as const;
 
 const uploadNotFound = { status: 404, code: "upload_not_found", when: "No such upload." } as const;
 const notPending = {
@@ -306,7 +323,7 @@ export const uploadDocs: RouteDoc[] = [
     responses: {
       201: {
         description: "The upload, and how to send it.",
-        schema: StartedUploadSchema,
+        schema: z.union(STARTED_UPLOADS),
       },
     },
     errors: [

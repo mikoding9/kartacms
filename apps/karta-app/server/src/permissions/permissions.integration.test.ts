@@ -201,7 +201,6 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         teamId: readers.id,
         teamName: "Readers",
         layerId: ids.places,
-        action: "read",
         rowFilter: WEST,
         rowFilterText: "region is “West”",
       });

@@ -153,7 +153,7 @@ export function settingsRoutes(deps: SettingsRouteDeps): Hono<AuthEnv> {
     if (!body.success) return c.json(errorJson("invalid_body", z.prettifyError(body.error)), 400);
     for (const name of [body.data.logo, body.data.logoDark, body.data.heroImage]) {
       if (name && !(await storage().head(catalogueImageKey(name)))) {
-        return c.json(errorJson("image_not_found", `No picture ${name}. Send it again.`), 400);
+        return c.json(errorJson("image_not_found", `No picture ${name}. Send it again.`), 422);
       }
     }
     return c.json(await answer(await deps.settings.updateCatalogue(body.data)));
@@ -264,7 +264,7 @@ export const settingsDocs: RouteDoc[] = [
     bodyExamples: { on: { enabled: true, title: "Open data", intro: "" } },
     responses: { 200: { description: "The setting.", schema: CatalogueSettingsSchema } },
     errors: [
-      { status: 400, code: "image_not_found", when: "A picture was never sent, or is gone." },
+      { status: 422, code: "image_not_found", when: "A picture was never sent, or is gone." },
     ],
   },
   {
@@ -303,7 +303,7 @@ export const settingsDocs: RouteDoc[] = [
       },
       errors: [
         { status: 400, code: "invalid_image", when: "It is not a PNG, JPEG or WebP image." },
-        { status: 413, code: "image_too_large", when: "The image is too large." },
+        { status: 413, code: "file_too_large", when: "The image is too large." },
       ],
     }),
   ),

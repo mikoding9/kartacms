@@ -5,12 +5,12 @@ import type { AuditNote } from "../audit/trail.js";
 import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { errorJson, notThereMessage } from "../errors.js";
+import { errorJson, noSuchRoute, notThereMessage } from "../errors.js";
 import type { ApiKeyService, ResolvedApiKey } from "../keys/service.js";
 import { bearerKey, keyNotAllowed, type RequestKey } from "../keys/use.js";
 import { manageRequired } from "../permissions/manage.js";
 import type { Auth } from "./auth.js";
-import { requirementFor } from "./requirements.js";
+import { isBeforeTheGuard, requirementFor } from "./requirements.js";
 import { can, type UserRole } from "./roles.js";
 import { teamsOfUser, type UserTeam } from "./teams.js";
 
@@ -136,7 +136,10 @@ export const keyGate = (
       // One message for unknown, revoked, expired and disabled.
       return c.json(errorJson("invalid_api_key", "The API key is not valid."), 401);
     }
-    const rule = requirementFor(c.req.method, c.req.path)?.key;
+    const match = requirementFor(c.req.method, c.req.path);
+    // As with a session: a path that doesn't exist isn't one that keys may not use (D-220).
+    if (user && !match && !isBeforeTheGuard(c.req.path)) return c.json(noSuchRoute("/api"), 404);
+    const rule = match?.key;
     const exchange = c.req.method === "POST" && c.req.path === "/api/tile-tokens";
     if (!rule || (mapKey && !exchange)) {
       const { code, message } = keyNotAllowed(
@@ -172,7 +175,8 @@ export const requireUser = (resolveUser: ResolveUser) =>
 
 /**
  * Who may call what (D-171): the one place that applies auth/requirements.ts.
- * A route the table doesn't name needs an admin. For `manage` on a layer the
+ * A route the table doesn't name answers 404 to all but admins, as a path that
+ * doesn't exist does (D-220). For `manage` on a layer the
  * person can't read, the answer is 404, as if it did not exist (D-085).
  * `layerRight` says what a non-admin may do with a layer; without it they
  * manage and read none (fail closed). Cross-site requests that change anything
@@ -200,7 +204,9 @@ export const guardApi = (
     const user = c.var.user;
     if (user.isAdmin) return next();
     const match = requirementFor(c.req.method, c.req.path);
-    const requirement = match?.requirement ?? { need: "admin" };
+    // What the table doesn't name is closed, and looks to everyone like no route.
+    if (!match) return c.json(noSuchRoute("/api"), 404);
+    const { requirement } = match;
     switch (requirement.need) {
       case "user":
         return next();
@@ -211,7 +217,7 @@ export const guardApi = (
           403,
         );
       case "manage": {
-        const id = match?.params[requirement.param] ?? "";
+        const id = match.params[requirement.param] ?? "";
         const right = await layerRight(user, id);
         if (right === "manages") return next();
         if (right === "reads") {

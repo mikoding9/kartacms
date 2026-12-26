@@ -55,6 +55,7 @@ import { createTeamService } from "../teams/service.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
 import { createPersonDataService } from "../users/deletion.js";
+import { createNamePeople } from "../users/names.js";
 import { createUserService } from "../users/service.js";
 import { createWebhookSender } from "../webhooks/sender.js";
 import { createWebhookService } from "../webhooks/service.js";
@@ -262,6 +263,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         sender: webhookSender,
       }),
       stats: createStatsService(db),
+      people: createNamePeople(db),
       background: createBackgroundStatusService(db),
       log: () => {},
     }),

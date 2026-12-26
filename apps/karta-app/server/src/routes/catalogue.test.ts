@@ -320,7 +320,7 @@ describe("/api/settings/catalogue (D-122)", () => {
     expect(image.headers.get("content-type")).toBe("image/png");
 
     const gone = await call("PATCH", { heroImage: LOGO });
-    expect(gone.status).toBe(400);
+    expect(gone.status).toBe(422);
     expect((await json(gone)).error).toBe("image_not_found");
 
     // Not what it says it is, and an SVG, which can hold scripts.
@@ -493,7 +493,7 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
     big.set(PNG);
     const tooLarge = await put(app(), "/api/layers/l1/thumbnail", big);
     expect(tooLarge.status).toBe(413);
-    expect((await json(tooLarge)).error).toBe("image_too_large");
+    expect((await json(tooLarge)).error).toBe("file_too_large");
     expect(stored).toEqual([]);
   });
 

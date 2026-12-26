@@ -146,7 +146,6 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       const res = await put("places", WEST, true);
       expect(res.status).toBe(200);
       expect((await json(res)).permission).toMatchObject({
-        action: "read",
         rowFilter: WEST,
         export: true,
       });
@@ -154,7 +153,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect((await json(await put("places", WEST))).permission.export).toBe(true);
       const list = await json(await api("GET", `/layers/${ids.places}/permissions`));
       expect(list.permissions).toHaveLength(1);
-      expect(list.permissions[0]).toMatchObject({ action: "read", export: true });
+      expect(list.permissions[0]).toMatchObject({ export: true });
 
       expect((await json(await put("places", WEST, false))).permission.export).toBe(false);
       await put("places", WEST, true);
@@ -292,14 +291,14 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       });
       expect(misfit.status).toBe(400);
       expect(await json(misfit)).toMatchObject({
-        error: "invalid_filters",
+        error: "invalid_filter",
         errors: [{ path: "any[0].value" }],
       });
       expect(await error(await create({ format: "gpkg", filter: "pop = 1" }))).toBe(
         "400 invalid_body",
       );
       expect(await error(await create({ format: "gpkg", area: { bbox: [13, 53, 14, 52] } }))).toBe(
-        "400 invalid_filters",
+        "400 invalid_filter",
       );
       expect(queue.enqueued).toHaveLength(0);
     });
@@ -325,7 +324,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
           const res = await post(path, filter);
           expect(res.status, `${path} ${filter}`).toBe(400);
           expect(await json(res)).toMatchObject({
-            error: "invalid_filters",
+            error: "invalid_filter",
             errors: [{ path: where }],
           });
         }
@@ -365,7 +364,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         filename: `places-${today}.geojson`,
         status: "queued",
         progress: 0,
-        sizeBytes: null,
+        size: null,
         featureCount: null,
         stale: false,
         downloadable: false,

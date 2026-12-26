@@ -72,6 +72,7 @@ import { createPmtilesReader, rasterTiles } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
 import { createPersonDataService } from "./users/deletion.js";
+import { createNamePeople } from "./users/names.js";
 import { createUserService } from "./users/service.js";
 import { createWebhookSender, SEND_TIMEOUT_MS } from "./webhooks/sender.js";
 import { createWebhookService } from "./webhooks/service.js";
@@ -335,6 +336,7 @@ async function main(): Promise<void> {
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
       teams,
       stats: createStatsService(db),
+      people: createNamePeople(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.
       exports: createExportService({

@@ -224,7 +224,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     // Not granted, or not there: the same answer, so nothing leaks.
     for (const table of ["secret", "missing", "no_geometry"]) {
       expect(await failure(registry.registerTable({ schema: "city", table }))).toEqual({
-        status: 404,
+        status: 422,
         code: "table_not_found",
       });
     }
@@ -436,7 +436,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     expectDocumented("listLayerBuilds", 200, builds.body);
     expect(builds.body).toMatchObject({ builds: [], activeJob: { type: "vector_tile_build" } });
 
-    expect((await api(`/layers/${id}`, "DELETE")).status).toBe(204);
+    expect((await api(`/layers/${id}`, "DELETE")).status).toBe(200);
   });
 
   it("never altered the user's tables (rule 1)", async () => {

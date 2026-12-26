@@ -285,7 +285,6 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     try {
       const q = query(read, new URL(c.req.url).searchParams, true);
       q.editable = read.editable;
-      const started = performance.now();
       // The table's own statistics count every row: not for a caller under a row rule (D-113).
       const [page, sorting, estimatedCount] = await Promise.all([
         data.items(q),
@@ -293,14 +292,13 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
         read.rowFilter === null ? data.estimateCount(read.layer) : null,
       ]);
       return c.json({
-        rows: page.rows,
+        items: page.rows,
         next: page.next ?? null,
         prev: page.prev ?? null,
         estimatedCount,
         sorting,
         featureId: featureIdOf(read.layer) ?? null,
         ...itemToken(read.layer),
-        elapsedMs: Math.round(performance.now() - started),
       });
     } catch (e) {
       return bad(c, e);
@@ -314,9 +312,8 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     const data = deps.data;
     try {
       const q = query(read, new URL(c.req.url).searchParams, false);
-      const started = performance.now();
       const count = await data.count(q);
-      return c.json({ count, elapsedMs: Math.round(performance.now() - started) });
+      return c.json({ count });
     } catch (e) {
       return bad(c, e);
     }
@@ -717,7 +714,7 @@ export const itemDocs: RouteDoc[] = [
       200: {
         description: "A page of rows.",
         schema: z.strictObject({
-          rows: z.array(
+          items: z.array(
             z.strictObject({
               id: z.union([z.string(), z.number()]).nullable().meta({
                 description: "The feature id; null when the layer has none.",
@@ -755,7 +752,6 @@ export const itemDocs: RouteDoc[] = [
             .meta({ description: "Which columns `sort` takes (D-164)." }),
           featureId: z.string().nullable().meta({ description: "The feature id column." }),
           data: Data,
-          elapsedMs: z.number().int(),
         }),
       },
     },
@@ -794,7 +790,7 @@ export const itemDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The count.",
-        schema: z.strictObject({ count: z.number().int(), elapsedMs: z.number().int() }),
+        schema: z.strictObject({ count: z.number().int() }),
       },
     },
     errors: [...queryErrors, ...brokenErrors, notReadable],

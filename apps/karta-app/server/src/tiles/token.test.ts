@@ -318,7 +318,7 @@ describe("tile token service", () => {
       expect(lookups.at(-1)).toBe(good.hash);
     });
 
-    it("refuses malformed, unknown and expired keys as invalid_key", async () => {
+    it("refuses malformed, unknown and expired keys as invalid_api_key", async () => {
       for (const request of [
         new Request(url, bearer("karta_nope")),
         new Request(url, bearer(`${good.key}x`)),
@@ -331,7 +331,7 @@ describe("tile token service", () => {
       ]) {
         expect(await service.authenticate(request), request.url).toEqual({
           ok: false,
-          error: "invalid_key",
+          error: "invalid_api_key",
         });
       }
     });
@@ -348,7 +348,7 @@ describe("tile token service", () => {
       t.advance(1);
       expect(await s.authenticate(new Request(url, bearer(later.key)))).toEqual({
         ok: false,
-        error: "invalid_key",
+        error: "invalid_api_key",
       });
     });
 
@@ -360,7 +360,7 @@ describe("tile token service", () => {
       });
       expect(await s.authenticate(new Request(url, bearer(good.key)))).toEqual({
         ok: false,
-        error: "invalid_key",
+        error: "invalid_api_key",
       });
     });
 
@@ -368,7 +368,7 @@ describe("tile token service", () => {
       const s = createTileTokenService({ secret: SECRET, ttlSeconds: 300 });
       expect(await s.authenticate(new Request(url, bearer(good.key)))).toEqual({
         ok: false,
-        error: "invalid_key",
+        error: "invalid_api_key",
       });
     });
 

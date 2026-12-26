@@ -5,7 +5,7 @@ import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import { MAX_MAP_LAYERS, type MapService, mapToWorkOn } from "../maps/service.js";
 import type { MapVersionService } from "../maps/versions.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { forCaller, MapSchema } from "./maps.js";
 
@@ -81,7 +81,7 @@ const MapVersion = named(
     id: Uuid.meta({ description: "Also opens its preview, as a draft's id does." }),
     name: z.string().nullable(),
     createdAt: Timestamp,
-    by: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
+    by: Person.nullable().meta({
       description:
         "Who saved it; null for a change outside the editor, such as a renamed field or a deleted layer, or once that person is deleted.",
     }),

@@ -26,7 +26,6 @@ export interface ApiKeyJson {
   map: { id: string; slug: string; title: string } | null;
   user: { id: string; name: string; email: string } | null;
   /** The user's name, for the list; null once the user is deleted. */
-  userName: string | null;
   prefix: string;
   access: KeyAccess;
   status: KeyStatus;
@@ -143,7 +142,6 @@ export function createApiKeyService(
         r.userId && r.userName !== null && r.userEmail !== null
           ? { id: r.userId, name: r.userName, email: r.userEmail }
           : null,
-      userName: r.userName,
       prefix: r.prefix,
       access: r.access,
       status: keyStatus(r, at),

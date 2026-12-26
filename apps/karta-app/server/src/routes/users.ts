@@ -7,9 +7,9 @@ import type { SettingsService } from "../catalogue/settings.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
-import type { PersonDataService } from "../users/deletion.js";
+import type { DeletedJson, PersonDataService } from "../users/deletion.js";
 import type { UserService } from "../users/service.js";
 
 export const MAX_USER_NAME = 100;
@@ -118,7 +118,8 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
         throw new ApiError(400, "invalid_query", "The other parameters need `data=true`.");
       }
       await users.remove(c.req.param("id"), c.var.user.id);
-      return c.body(null, 204);
+      const deleted: DeletedJson = { layers: 0, maps: 0, files: 0, fileBytes: 0 };
+      return c.json({ status: "deleted", deleted });
     }
     if (fingerprint === undefined) {
       throw new ApiError(400, "invalid_query", "Deleting with the data needs `fingerprint`.");
@@ -409,7 +410,7 @@ const PersonDataSchema = named(
           id: Uuid,
           slug: z.string(),
           title: z.string(),
-          owner: z.strictObject({ id: Uuid, name: z.string() }).nullable(),
+          owner: Person.nullable(),
           layers: z.array(LayerName),
         }),
       )
@@ -679,9 +680,9 @@ export const userDocs: RouteDoc[] = [
     params: { id: "The user's id." },
     query: DataQuery,
     responses: {
-      204: { description: "Deleted, without the data." },
       200: {
-        description: "Deleted with the data: how much, over all requests.",
+        description:
+          "Deleted. `deleted` says how much of the data, over all requests; zeros without `data=true`.",
         schema: z.strictObject({
           status: z.literal("deleted"),
           deleted: z.strictObject({

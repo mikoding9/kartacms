@@ -29,7 +29,7 @@ import {
   type MapVisibility,
   type TeamUnreadable,
 } from "../maps/service.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RowRuleJson } from "./layers.js";
@@ -403,10 +403,7 @@ const mapSummaryFields = {
     description:
       "Bumped by every change but visibility, keywords alone and the thumbnail. `PUT` names the revision it started from.",
   }),
-  owner: z
-    .strictObject({ id: Uuid, name: z.string() })
-    .nullable()
-    .meta({ description: "Who made the map; null once they are deleted." }),
+  owner: Person.nullable().meta({ description: "Who made the map; null once they are deleted." }),
   teams: z
     .array(
       z.strictObject({
@@ -681,7 +678,7 @@ export const mapDocs: RouteDoc[] = [
         when: "The layers of the group `groupId` are not next to each other.",
       },
       {
-        status: 422,
+        status: 400,
         code: "invalid_filter",
         when: "The filter of the layer `layerId` is not a row rule for it; `path` and `reason` say why.",
       },

@@ -165,7 +165,7 @@ export interface AttachmentImportService {
     user: EditUser,
     layerId: string,
     input: NewImport,
-  ): Promise<{ import: ImportJson; upload: CreatedUpload }>;
+  ): Promise<{ import: ImportJson; sending: CreatedUpload }>;
   /** The zip has arrived: starts the job that reads it. Harmless twice. */
   complete(
     user: EditUser,
@@ -398,7 +398,7 @@ export function createAttachmentImportService(
   function assertField(layer: LayerRow, name: string): void {
     if (fieldsOf(layer).some((x) => x.name === name)) return;
     if (!layer.attributes.some((x) => x.name === name) || name === layer.geometryColumn) {
-      throw new ApiError(404, "field_not_found", `The layer has no field "${name}".`);
+      throw new ApiError(422, "field_not_found", `The layer has no field "${name}".`);
     }
     throw new ApiError(
       400,
@@ -683,7 +683,7 @@ export function createAttachmentImportService(
           return showOne(tx, layer, row.id);
         },
       });
-      return { import: recorded, upload };
+      return { import: recorded, sending: upload };
     },
 
     async complete(user, layerId, id, parts) {

@@ -107,7 +107,7 @@ export const mapImageDocs: RouteDoc[] = [
         code: "storage_limit",
         when: "The caller has no room left for it (D-196).",
       },
-      { status: 413, code: "image_too_large", when: "The picture is larger than 2 MB." },
+      { status: 413, code: "file_too_large", when: "The picture is larger than 2 MB." },
     ],
   },
   {

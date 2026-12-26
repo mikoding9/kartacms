@@ -37,7 +37,7 @@ function request(
 describe("what a route needs (D-171)", () => {
   const need = (method: string, path: string) => requirementFor(method, path)?.requirement.need;
 
-  it("knows no row for a path or a method that has none, so it is for admins", async () => {
+  it("knows no row for a path or a method that has none, so only admins get through", async () => {
     for (const [method, path] of [
       ["DELETE", "/api/maps"],
       ["POST", `/api/maps/${ID}/duplicate/x`],
@@ -47,7 +47,7 @@ describe("what a route needs (D-171)", () => {
       ["OPTIONS", "/api/me"],
     ] as const) {
       expect(need(method, path), path).toBeUndefined();
-      expect((await request(method, path, PUBLISHER, APP)).status, path).toBe(403);
+      expect((await request(method, path, PUBLISHER, APP)).status, path).toBe(404);
       expect((await request(method, path, ADMIN, APP)).status, path).toBe(200);
     }
   });

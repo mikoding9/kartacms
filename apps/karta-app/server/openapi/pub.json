@@ -990,7 +990,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1113,7 +1113,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1409,7 +1409,7 @@
             "description": "The client's copy, named in `If-None-Match`, is current."
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1520,7 +1520,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1667,7 +1667,7 @@
             "description": "The client's copy, named in `If-None-Match`, is current."
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1818,7 +1818,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1868,7 +1868,7 @@
             }
           },
           "503": {
-            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1947,7 +1947,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2046,7 +2046,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2178,7 +2178,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2291,7 +2291,7 @@
             }
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5497,7 +5497,7 @@
             "description": "The client's copy, named in `If-None-Match`, is current."
           },
           "401": {
-            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_api_key`: The API key is unknown, revoked or expired.",
             "content": {
               "application/json": {
                 "schema": {

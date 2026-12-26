@@ -1,11 +1,20 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AuthEnv } from "../auth/guard.js";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import { apiErrorResponse } from "../errors.js";
-import { JOB_SORTS, JOB_STATUSES, JOB_TYPES, type JobService, jobToJson } from "../jobs/service.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import {
+  JOB_SORTS,
+  JOB_STATUSES,
+  JOB_TYPES,
+  type JobJson,
+  type JobRow,
+  type JobService,
+  jobToJson,
+} from "../jobs/service.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
+import { type NamePeople, nameOwn } from "../users/names.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
 
 const ListQuery = z.strictObject({
@@ -39,9 +48,15 @@ const ListQuery = z.strictObject({
 });
 
 /** The jobs table, read and steered from the admin panel (rule 8, D-061). */
-export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
+export function jobRoutes(jobs: JobService, people: NamePeople = nameOwn): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
+
+  const present = async (job: JobRow, user: CurrentUser): Promise<{ job: JobJson }> => {
+    const json = jobToJson(job, user);
+    await people(user, [json.createdBy]);
+    return { job: json };
+  };
 
   routes.get("/jobs", async (c) => {
     const parsed = parseListQuery(c, ListQuery);
@@ -49,22 +64,24 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
     const { mine, ...filter } = parsed.data;
     const user = c.var.user;
     const page = await jobs.list(mine ? { ...filter, createdBy: user.id } : filter, user);
-    return c.json({
-      jobs: page.jobs.map((j) => ({ ...jobToJson(j, user), subject: j.subject })),
-      total: page.total,
-    });
+    const list = page.jobs.map((j) => ({ ...jobToJson(j, user), subject: j.subject }));
+    await people(
+      user,
+      list.map((j) => j.createdBy),
+    );
+    return c.json({ jobs: list, total: page.total });
   });
 
   routes.get("/jobs/:id", async (c) =>
-    c.json({ job: jobToJson(await jobs.get(c.req.param("id"), c.var.user), c.var.user) }),
+    c.json(await present(await jobs.get(c.req.param("id"), c.var.user), c.var.user)),
   );
 
   routes.post("/jobs/:id/retry", async (c) =>
-    c.json({ job: jobToJson(await jobs.retry(c.req.param("id"), c.var.user), c.var.user) }),
+    c.json(await present(await jobs.retry(c.req.param("id"), c.var.user), c.var.user)),
   );
 
   routes.post("/jobs/:id/cancel", async (c) =>
-    c.json({ job: jobToJson(await jobs.cancel(c.req.param("id"), c.var.user), c.var.user) }),
+    c.json(await present(await jobs.cancel(c.req.param("id"), c.var.user), c.var.user)),
   );
 
   return routes;
@@ -84,18 +101,27 @@ export const JobSchema = named(
     }),
     status: z.enum(JOB_STATUSES),
     progress: z.number().meta({ description: "From 0 to 1." }),
-    layerId: Uuid.nullable(),
+    layerId: Uuid.nullable().meta({
+      description:
+        "The layer it works on. For one that makes several layers, the first of them; see `layerIds`.",
+    }),
+    layerIds: z.array(Uuid).meta({
+      description:
+        "The layers it made, or whose data it loaded: by `vector_ingest`, `raster_build` and `layer_create`. Empty until there are any, and for other jobs.",
+    }),
     uploadId: Uuid.nullable(),
-    result: z
-      .unknown()
-      .meta({ description: "What the job produced, by type; null until it ends." }),
+    result: z.unknown().meta({
+      description:
+        "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers.",
+    }),
     error: z.string().nullable(),
     attempts: z.number().int(),
     createdAt: Timestamp,
     startedAt: Timestamp.nullable(),
     finishedAt: Timestamp.nullable(),
-    createdBy: Uuid.nullable().meta({
-      description: "The user who started it; null for the system.",
+    createdBy: Person.nullable().meta({
+      description:
+        "Who started it; null for the system, and once the person is deleted. Admins see every name, others only their own.",
     }),
   }),
 );

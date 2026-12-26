@@ -65,7 +65,7 @@ export interface WebhookService {
   deliveries(
     id: string,
     cursor?: string,
-  ): Promise<{ deliveries: DeliveryJson[]; nextCursor: string | null }>;
+  ): Promise<{ deliveries: DeliveryJson[]; next: string | null }>;
   resend(id: string, deliveryId: string): Promise<DeliveryJson>;
 }
 
@@ -106,9 +106,9 @@ function titleOf(payload: Record<string, unknown>): string | null {
   const data = (payload.data ?? {}) as {
     title?: string;
     layer?: { title?: string } | null;
-    job_type?: string;
+    type?: string;
   };
-  return data.title ?? data.layer?.title ?? data.job_type ?? null;
+  return data.title ?? data.layer?.title ?? data.type ?? null;
 }
 
 const toDelivery = (row: typeof schema.webhookDeliveries.$inferSelect): DeliveryJson => ({
@@ -137,7 +137,7 @@ function decodeCursor(text: string): { at: string; id: string } {
   } catch {
     // Not one of ours.
   }
-  throw new ApiError(400, "invalid_query", "The cursor is not valid.");
+  throw new ApiError(400, "invalid_cursor", "The cursor is not valid.");
 }
 
 const sorted = (events: readonly WebhookEvent[]) =>
@@ -307,7 +307,7 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
       const last = page.at(-1);
       return {
         deliveries: page.map((r) => toDelivery(r.row)),
-        nextCursor: rows.length > page.length && last ? encodeCursor(last.at, last.row.id) : null,
+        next: rows.length > page.length && last ? encodeCursor(last.at, last.row.id) : null,
       };
     },
 

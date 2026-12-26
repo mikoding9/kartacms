@@ -163,7 +163,6 @@ const TeamPermissionSchema = z.strictObject({
   layerId: Uuid,
   layerSlug: z.string(),
   layerTitle: z.string(),
-  action: z.literal("read"),
   rowFilter: z.record(z.string(), z.unknown()).nullable().meta({
     description:
       "The row rule (`row_rule.schema.json` in the schemas package), or null for the whole layer.",

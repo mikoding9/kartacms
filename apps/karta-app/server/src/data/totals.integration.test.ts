@@ -383,9 +383,9 @@ describe.skipIf(!adminUrl)("totals of a map's page", () => {
     await db.execute(sql`create view slow as select p.* from places p, pg_sleep(0.3)`);
     totals = createTotalsService(db, { timeoutMs: 50, now: () => time });
     const slow = { ...layer, sourceTable: "slow" } as CachedLayer;
-    expect(await refusal(ask(page(count), {}, slow))).toBe("totals_too_slow");
+    expect(await refusal(ask(page(count), {}, slow))).toBe("totals_timed_out");
     await db.execute(sql`create or replace view slow as select * from places`);
-    expect(await refusal(ask(page(count), {}, slow))).toBe("totals_too_slow");
+    expect(await refusal(ask(page(count), {}, slow))).toBe("totals_timed_out");
     time += 60_001;
     expect(await ask(page(count), {}, slow)).toMatchObject({ value: 7 });
     totals = createTotalsService(db);

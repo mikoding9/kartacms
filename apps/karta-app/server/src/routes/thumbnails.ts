@@ -124,7 +124,7 @@ const imageErrors: ErrorDoc[] = [
     code: "invalid_image",
     when: "`Content-Type` is not PNG, JPEG or WebP, or the body's first bytes are not an image of that type.",
   },
-  { status: 413, code: "image_too_large", when: "The image is over 512 KiB." },
+  { status: 413, code: "file_too_large", when: "The image is over 512 KiB." },
 ];
 
 const stored =

@@ -48,11 +48,11 @@ export function thumbnailType(header: string | undefined): ThumbnailType | undef
 export const imageTooLarge = () =>
   new ApiError(
     413,
-    "image_too_large",
+    "file_too_large",
     `The image is larger than ${MAX_THUMBNAIL_BYTES / 1024} KiB.`,
   );
 
-/** Checks the image: 400 invalid_image, 413 image_too_large. */
+/** Checks the image: 400 invalid_image, 413 file_too_large. */
 export function checkThumbnail(
   contentType: string | undefined,
   bytes: Uint8Array,

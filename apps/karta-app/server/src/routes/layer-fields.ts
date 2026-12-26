@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AuthEnv } from "../auth/guard.js";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
-import { jobToJson } from "../jobs/service.js";
+import { type JobRow, jobToJson } from "../jobs/service.js";
 import { Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import {
@@ -11,6 +11,7 @@ import {
   USAGE_SETTINGS,
 } from "../registry/field-changes.js";
 import { FIELD_TYPES, MAX_FIELDS, MAX_NAME_BYTES } from "../registry/field-names.js";
+import { type NamePeople, nameOwn } from "../users/names.js";
 import { JobSchema } from "./jobs.js";
 
 // What a name may be is `invalid_field_name`'s to say; this only bounds the text.
@@ -47,8 +48,16 @@ const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyE
  * The fields of an uploaded layer (D-178) and layers that start empty (D-179),
  * under /api. The worker makes each change: an answer holds its job.
  */
-export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
+export function layerFieldRoutes(
+  fields: FieldChangeService,
+  people: NamePeople = nameOwn,
+): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
+  const accepted = async (job: JobRow, user: CurrentUser) => {
+    const json = jobToJson(job, user);
+    await people(user, [json.createdBy]);
+    return { job: json };
+  };
   routes.onError(apiErrorResponse);
 
   routes.post("/layers/empty", async (c) => {
@@ -58,7 +67,7 @@ export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
     const job = await fields.createEmpty({ ...rest, teamId }, c.var.user);
     // The layer has no id until the worker makes it.
     c.set("audit", { title: body.data.title, entityId: null, details: { empty: true } });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.post("/layers/:id/fields", async (c) => {
@@ -67,7 +76,7 @@ export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
     const job = await fields.add(c.req.param("id"), body.data, c.var.user);
     const name = body.data.name.trim();
     c.set("audit", { title: name, entityId: name, details: { type: body.data.type } });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.patch("/layers/:id/fields/:name", async (c) => {
@@ -81,14 +90,14 @@ export function layerFieldRoutes(fields: FieldChangeService): Hono<AuthEnv> {
       entityId: name,
       details: { newName: body.data.name.trim() },
     });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.delete("/layers/:id/fields/:name", async (c) => {
     const name = c.req.param("name");
     const job = await fields.remove(c.req.param("id"), name, c.var.user);
     c.set("audit", { title: name, entityId: name });
-    return c.json({ job: jobToJson(job, c.var.user) }, 202);
+    return c.json(await accepted(job, c.var.user), 202);
   });
 
   routes.get("/layers/:id/fields/:name/usage", async (c) =>
@@ -151,7 +160,7 @@ const invalidName = {
   when: "The name is empty, too long, reserved, or has a character it can't have.",
 } as const;
 const taken = {
-  status: 422,
+  status: 409,
   code: "field_name_taken",
   when: "Another column has the name (case ignored), or a row rule still uses it.",
 } as const;

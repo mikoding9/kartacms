@@ -268,7 +268,7 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
       expectDocumented("listWebhookDeliveries", 200, body);
       expect(body.deliveries[0]).toMatchObject({ title: "Roads", nextAttemptAt: null });
       seen.push(...body.deliveries.map((d: { id: string }) => d.id));
-      cursor = body.nextCursor;
+      cursor = body.next;
       pages++;
     } while (cursor);
     expect(pages).toBe(3);
@@ -281,7 +281,7 @@ describe.skipIf(!adminUrl)("webhooks (integration)", () => {
     );
     for (const bad of ["x", badTime]) {
       const { body } = await ask("GET", `/${id}/deliveries?cursor=${bad}`);
-      expect(body.error).toBe("invalid_query");
+      expect(body.error).toBe("invalid_cursor");
     }
   });
 

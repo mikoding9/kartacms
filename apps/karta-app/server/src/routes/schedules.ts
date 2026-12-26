@@ -4,7 +4,7 @@ import type { AuthEnv } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { MAX_FAILURES, type ScheduleService } from "../schedules/service.js";
 import { LayerRefSchema } from "./layers.js";
@@ -129,7 +129,7 @@ const ScheduleSchema = named(
     lastError: z.string().nullable(),
     failures: z.number().int().meta({ description: "In a row." }),
     jobId: Uuid.nullable().meta({ description: "The job of the last run, if it started one." }),
-    setBy: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
+    setBy: Person.nullable().meta({
       description: "Who saved it last. It goes on when they leave.",
     }),
   }),

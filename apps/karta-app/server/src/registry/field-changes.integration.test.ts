@@ -136,7 +136,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       type: "layer_fields",
       status: "queued",
       layerId: layer.id,
-      createdBy: mia,
+      createdBy: { id: mia, name: "Mia" },
     });
     expect(await payloadOf(added.body.job.id)).toEqual({
       job_id: added.body.job.id,
@@ -168,12 +168,12 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
   it("refuses names a field can't have, and changes nothing", async () => {
     expect((await add("a{b}")).said).toBe("422 invalid_field_name");
     expect((await add("")).said).toBe("422 invalid_field_name");
-    expect((await add("NAME")).said).toBe("422 field_name_taken");
-    expect((await add("karta_fid")).said).toBe("422 field_name_taken");
-    expect((await add("Geom")).said).toBe("422 field_name_taken");
+    expect((await add("NAME")).said).toBe("409 field_name_taken");
+    expect((await add("karta_fid")).said).toBe("409 field_name_taken");
+    expect((await add("Geom")).said).toBe("409 field_name_taken");
     expect(await said("POST", fields(), { name: "x", type: "json" })).toBe("400 invalid_body");
-    expect(await said("PATCH", fields("/name"), { name: "Region" })).toBe("422 field_name_taken");
-    expect(await said("PATCH", fields("/name"), { name: "name" })).toBe("422 field_name_taken");
+    expect(await said("PATCH", fields("/name"), { name: "Region" })).toBe("409 field_name_taken");
+    expect(await said("PATCH", fields("/name"), { name: "name" })).toBe("409 field_name_taken");
     expect(await said("PATCH", fields("/nope"), { name: "x" })).toBe("404 field_not_found");
     expect(await said("PATCH", fields("/karta_fid"), { name: "x" })).toBe("404 field_not_found");
     expect(await said("DELETE", fields("/geom"))).toBe("404 field_not_found");
@@ -411,7 +411,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
          where layer_id = $1 and row_filter is not null`,
         [layer.id],
       );
-      expect((await add("gone")).said).toBe("422 field_name_taken");
+      expect((await add("gone")).said).toBe("409 field_name_taken");
     });
   });
 
@@ -557,7 +557,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       const field = (name: string) => ({ name, rules: { choices } });
       expect(await said("PATCH", path, { fields: [field("name")] })).toBe("200 ok");
       expect(await said("PATCH", path, { fields: [field("name"), field("b")] })).toBe(
-        "422 fields_too_large",
+        "413 fields_too_large",
       );
     });
 
@@ -654,7 +654,11 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       const made = await call("POST", "/layers/empty", empty());
       expect(made.status).toBe(202);
       expectDocumented("createEmptyLayer", 202, made.body);
-      expect(made.body.job).toMatchObject({ type: "layer_create", layerId: null, createdBy: mia });
+      expect(made.body.job).toMatchObject({
+        type: "layer_create",
+        layerId: null,
+        createdBy: { id: mia, name: "Mia" },
+      });
       expect(await payloadOf(made.body.job.id)).toEqual({
         job_id: made.body.job.id,
         title: "Trees",
@@ -680,7 +684,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       expect(await ask({ fields: [] })).toBe("202 ok");
       expect(await ask({ title: " " })).toBe("400 invalid_body");
       expect(await ask({ geometryType: "circle" })).toBe("400 invalid_body");
-      expect(await ask({ fields: [{ name: "geom", type: "text" }] })).toBe("422 field_name_taken");
+      expect(await ask({ fields: [{ name: "geom", type: "text" }] })).toBe("409 field_name_taken");
     });
 
     it("is tried again only by someone who may still give the team a layer", async () => {

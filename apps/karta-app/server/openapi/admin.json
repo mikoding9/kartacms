@@ -545,7 +545,7 @@
             }
           },
           {
-            "name": "entity_type",
+            "name": "entityType",
             "in": "query",
             "required": false,
             "description": "Only events about this kind of thing, e.g. `layer`, `map`, `user`: one value in snake_case, or several separated by commas.",
@@ -1781,7 +1781,7 @@
             }
           },
           "413": {
-            "description": "`image_too_large`: The image is over 512 KiB.",
+            "description": "`file_too_large`: The image is over 512 KiB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2686,7 +2686,7 @@
                       "$ref": "#/components/schemas/Font"
                     },
                     "job": {
-                      "$ref": "#/components/schemas/AssetJob"
+                      "$ref": "#/components/schemas/Job"
                     }
                   },
                   "required": [
@@ -3376,7 +3376,16 @@
                               {
                                 "type": "null"
                               }
-                            ]
+                            ],
+                            "description": "The layer it works on. For one that makes several layers, the first of them; see `layerIds`."
+                          },
+                          "layerIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "description": "The layers it made, or whose data it loaded: by `vector_ingest`, `raster_build` and `layer_create`. Empty until there are any, and for other jobs."
                           },
                           "uploadId": {
                             "anyOf": [
@@ -3390,7 +3399,7 @@
                             ]
                           },
                           "result": {
-                            "description": "What the job produced, by type; null until it ends."
+                            "description": "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers."
                           },
                           "error": {
                             "type": [
@@ -3432,14 +3441,13 @@
                           "createdBy": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "format": "uuid"
+                                "$ref": "#/components/schemas/Person"
                               },
                               {
                                 "type": "null"
                               }
                             ],
-                            "description": "The user who started it; null for the system."
+                            "description": "Who started it; null for the system, and once the person is deleted. Admins see every name, others only their own."
                           },
                           "subject": {
                             "description": "What the job is about: the title of its layer, the name of its file, or of the font or icon set it builds. Null when it has none any more, or the caller may not see them.",
@@ -3455,6 +3463,7 @@
                           "status",
                           "progress",
                           "layerId",
+                          "layerIds",
                           "uploadId",
                           "result",
                           "error",
@@ -4070,7 +4079,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`geometry_column_required`: The table has more than one geometry column; `message` lists them.\n\n`geometry_column_not_found`: No such geometry column.\n\n`primary_key_required`: A view, materialized view or foreign table without a valid `primaryKey`: name a column with unique values.\n\n`primary_key_mismatch`: `primaryKey` is not the table's primary key; `message` names it.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`geometry_column_required`: The table has more than one geometry column; `message` lists them.\n\n`primary_key_required`: A view, materialized view or foreign table without a valid `primaryKey`: name a column with unique values.\n\n`primary_key_mismatch`: `primaryKey` is not the table's primary key; `message` names it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4091,16 +4100,6 @@
           },
           "403": {
             "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`admin_required`: The user is not an admin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`table_not_found`: No such table with a geometry column that Karta can read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4130,7 +4129,7 @@
             }
           },
           "422": {
-            "description": "`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
+            "description": "`geometry_column_not_found`: No such geometry column.\n\n`table_not_found`: No such table with a geometry column that Karta can read.\n\n`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4602,7 +4601,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; `rules` that don't suit it, contradict each other, or are for the feature id or a layer that isn't from an upload (D-180); or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; `rules` that don't suit it, contradict each other, or are for the feature id or a layer that isn't from an upload (D-180); or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4642,7 +4641,7 @@
             }
           },
           "409": {
-            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4652,17 +4651,7 @@
             }
           },
           "413": {
-            "description": "`body_too_large`: The body is too large.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`fields_too_large`: `fields` take more than 256 KB as JSON.",
+            "description": "`body_too_large`: The body is too large.\n\n`fields_too_large`: `fields` take more than 256 KB as JSON.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4721,15 +4710,18 @@
         ],
         "responses": {
           "200": {
-            "description": "Deleted, with `deleteUpload`.",
+            "description": "Deleted.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "uploadDeleted": {
-                      "type": "boolean",
-                      "description": "Whether the uploaded file was deleted too. False when it could not be: `DELETE /api/uploads/{id}` can try again."
+                      "description": "Whether the uploaded file was deleted too; null without `deleteUpload`. False when it could not be: `DELETE /api/uploads/{id}` can try again.",
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -4738,9 +4730,6 @@
                 }
               }
             }
-          },
-          "204": {
-            "description": "Deleted, without `deleteUpload`."
           },
           "400": {
             "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
@@ -4910,7 +4899,7 @@
           "Layers"
         ],
         "summary": "Add many photos from a zip",
-        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `upload` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `method` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -4978,81 +4967,77 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "import": {
-                      "$ref": "#/components/schemas/AttachmentImport"
-                    },
-                    "upload": {
-                      "anyOf": [
-                        {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "upload": {
+                          "$ref": "#/components/schemas/Upload"
+                        },
+                        "method": {
+                          "type": "string",
+                          "const": "single"
+                        },
+                        "url": {
+                          "type": "string",
+                          "description": "A pre-signed PUT URL."
+                        },
+                        "headers": {
                           "type": "object",
                           "properties": {
-                            "upload": {
-                              "$ref": "#/components/schemas/Upload"
-                            },
-                            "method": {
-                              "type": "string",
-                              "const": "single"
-                            },
-                            "url": {
-                              "type": "string",
-                              "description": "A pre-signed PUT URL."
-                            },
-                            "headers": {
-                              "type": "object",
-                              "properties": {
-                                "Content-Type": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "Content-Type"
-                              ]
+                            "Content-Type": {
+                              "type": "string"
                             }
                           },
                           "required": [
-                            "upload",
-                            "method",
-                            "url",
-                            "headers"
+                            "Content-Type"
                           ]
                         },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "upload": {
-                              "$ref": "#/components/schemas/Upload"
-                            },
-                            "method": {
-                              "type": "string",
-                              "const": "multipart"
-                            },
-                            "partSize": {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991,
-                              "description": "Bytes per part; the last is smaller."
-                            },
-                            "partCount": {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            }
-                          },
-                          "required": [
-                            "upload",
-                            "method",
-                            "partSize",
-                            "partCount"
-                          ]
+                        "import": {
+                          "$ref": "#/components/schemas/AttachmentImport"
                         }
+                      },
+                      "required": [
+                        "upload",
+                        "method",
+                        "url",
+                        "headers",
+                        "import"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "upload": {
+                          "$ref": "#/components/schemas/Upload"
+                        },
+                        "method": {
+                          "type": "string",
+                          "const": "multipart"
+                        },
+                        "partSize": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Bytes per part; the last is smaller."
+                        },
+                        "partCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "import": {
+                          "$ref": "#/components/schemas/AttachmentImport"
+                        }
+                      },
+                      "required": [
+                        "upload",
+                        "method",
+                        "partSize",
+                        "partCount",
+                        "import"
                       ]
                     }
-                  },
-                  "required": [
-                    "import",
-                    "upload"
                   ]
                 }
               }
@@ -5556,7 +5541,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`field_not_found`: The layer has no such field.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5567,6 +5552,16 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`no_field`: No `field` was given, and the layer has none that files can be matched by.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`field_not_found`: The layer has no such field.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5709,7 +5704,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`field_not_found`: The layer has no such field.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read.\n\n`import_not_found`: The layer has no such import, or it was stopped before its start.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5720,6 +5715,16 @@
           },
           "409": {
             "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`no_field`: No `field` was given, and the layer has none that files can be matched by.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`field_not_found`: The layer has no such field.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7678,16 +7683,6 @@
               }
             }
           },
-          "400": {
-            "description": "`not_registered`: The layer isn't a registered table.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "401": {
             "description": "`unauthenticated`: No valid session.",
             "content": {
@@ -7710,6 +7705,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_registered`: The layer isn't a registered table.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7818,7 +7823,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.\n\n`not_registered`: The layer isn't a registered table.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7858,7 +7863,7 @@
             }
           },
           "409": {
-            "description": "`table_busy`: Another program holds the table. Locking never waits for it.\n\n`cannot_unlock`: `problems` says what rules the table out.\n\n`findings_changed`: The table, or the teams that could edit it, changed since the admin read the findings: another fingerprint.",
+            "description": "`not_registered`: The layer isn't a registered table.\n\n`table_busy`: Another program holds the table. Locking never waits for it.\n\n`cannot_unlock`: `problems` says what rules the table out.\n\n`findings_changed`: The table, or the teams that could edit it, changed since the admin read the findings: another fingerprint.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8838,7 +8843,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filters`: The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.\n\n`invalid_crs`: `crs` is not `EPSG:<code>`, or not a system PostGIS knows.\n\n`invalid_attributes`: An attribute is not registered on the layer; `attributes` lists them.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filter`: The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.\n\n`invalid_crs`: `crs` is not `EPSG:<code>`, or not a system PostGIS knows.\n\n`invalid_attributes`: An attribute is not registered on the layer; `attributes` lists them.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9100,7 +9105,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filters`: The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filter`: The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9438,7 +9443,7 @@
             }
           },
           "409": {
-            "description": "`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9458,7 +9463,7 @@
             }
           },
           "422": {
-            "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`too_many_fields`: The layer would have more than 200 fields.",
+            "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`too_many_fields`: The layer would have more than 200 fields.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9597,7 +9602,7 @@
             }
           },
           "409": {
-            "description": "`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9617,7 +9622,7 @@
             }
           },
           "422": {
-            "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.",
+            "description": "`fields_not_supported`: Not an uploaded vector layer.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10207,7 +10212,7 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "rows": {
+                    "items": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -10349,21 +10354,15 @@
                     "data": {
                       "description": "Where attachments are on (D-186): which data the features are of. Send it with a feature's id to ask for or add its attachments.",
                       "type": "string"
-                    },
-                    "elapsedMs": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
-                    "rows",
+                    "items",
                     "next",
                     "prev",
                     "estimatedCount",
                     "sorting",
-                    "featureId",
-                    "elapsedMs"
+                    "featureId"
                   ]
                 }
               }
@@ -12140,16 +12139,10 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
-                    },
-                    "elapsedMs": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
-                    "count",
-                    "elapsedMs"
+                    "count"
                   ]
                 }
               }
@@ -12713,7 +12706,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_row_rule`: The rule does not fit the layer's attributes; `errors` says why.\n\n`not_editable`: `write: true` on a layer that is not from an upload or has no feature id.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_row_rule`: The rule does not fit the layer's attributes; `errors` says why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12753,7 +12746,7 @@
             }
           },
           "409": {
-            "description": "`row_rule_not_allowed`: A row rule cannot be added now; `reason` says why, as in the list.\n\n`manage_needs_whole_read`: `manage: true` with a row rule.",
+            "description": "`not_editable`: `write: true` on a layer that is not from an upload or has no feature id.\n\n`row_rule_not_allowed`: A row rule cannot be added now; `reason` says why, as in the list.\n\n`manage_needs_whole_read`: `manage: true` with a row rule.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12934,7 +12927,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_max_zoom`: `maxZoom` is outside the layer's zoom range, or above 16. Default: 14, within the range.\n\n`mode_not_supported`: Not a vector layer from a table or an upload.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_max_zoom`: `maxZoom` is outside the layer's zoom range, or above 16. Default: 14, within the range.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12974,7 +12967,7 @@
             }
           },
           "409": {
-            "description": "`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`layer_busy`: A change of the layer's fields is queued or running (D-178).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`mode_not_supported`: Not a vector layer from a table or an upload.\n\n`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`layer_busy`: A change of the layer's fields is queued or running (D-178).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -15122,7 +15115,7 @@
             }
           },
           "413": {
-            "description": "`image_too_large`: The image is over 512 KiB.",
+            "description": "`file_too_large`: The image is over 512 KiB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15364,6 +15357,16 @@
               }
             }
           },
+          "409": {
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "413": {
             "description": "`body_too_large`: The body is too large.",
             "content": {
@@ -15375,7 +15378,7 @@
             }
           },
           "422": {
-            "description": "`team_required`: Not an admin, and no `teamId`.\n\n`team_not_found`: An admin's `teamId` is no team.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`too_many_fields`: The layer would have more than 200 fields.",
+            "description": "`team_required`: Not an admin, and no `teamId`.\n\n`team_not_found`: An admin's `teamId` is no team.\n\n`invalid_field_name`: The name is empty, too long, reserved, or has a character it can't have.\n\n`too_many_fields`: The layer would have more than 200 fields.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16057,7 +16060,7 @@
             }
           },
           "503": {
-            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16370,20 +16373,7 @@
                           "owner": {
                             "anyOf": [
                               {
-                                "type": "object",
-                                "properties": {
-                                  "id": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                  },
-                                  "name": {
-                                    "type": "string"
-                                  }
-                                },
-                                "required": [
-                                  "id",
-                                  "name"
-                                ]
+                                "$ref": "#/components/schemas/Person"
                               },
                               {
                                 "type": "null"
@@ -20025,7 +20015,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `noBasemap` is true and `basemapId` is set, more than 100 layers or 50 groups, two groups with one id, or more than 20 keywords or one longer than 50 characters.\n\n`duplicate_layer`: A layer is listed twice.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `noBasemap` is true and `basemapId` is set, more than 100 layers or 50 groups, two groups with one id, or more than 20 keywords or one longer than 50 characters.\n\n`duplicate_layer`: A layer is listed twice.\n\n`invalid_filter`: The filter of the layer `layerId` is not a row rule for it; `path` and `reason` say why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20085,7 +20075,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.\n\n`group_not_found`: The `groupId` of the layer `layerId` is not in `groups`.\n\n`group_split`: The layers of the group `groupId` are not next to each other.\n\n`invalid_filter`: The filter of the layer `layerId` is not a row rule for it; `path` and `reason` say why.\n\n`filter_not_supported`: Map clients can't answer the filter of the layer `layerId` from its tiles as the database would, or it is a raster or remote layer; `path` and `reason` say why.",
+            "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.\n\n`group_not_found`: The `groupId` of the layer `layerId` is not in `groups`.\n\n`group_split`: The layers of the group `groupId` are not next to each other.\n\n`filter_not_supported`: Map clients can't answer the filter of the layer `layerId` from its tiles as the database would, or it is a raster or remote layer; `path` and `reason` say why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22776,7 +22766,7 @@
             }
           },
           "503": {
-            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29718,7 +29708,7 @@
             }
           },
           "413": {
-            "description": "`image_too_large`: The picture is larger than 2 MB.",
+            "description": "`file_too_large`: The picture is larger than 2 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30614,7 +30604,7 @@
             }
           },
           "413": {
-            "description": "`image_too_large`: The image is over 512 KiB.",
+            "description": "`file_too_large`: The image is over 512 KiB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33691,7 +33681,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`image_not_found`: A picture was never sent, or is gone.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33722,6 +33712,16 @@
           },
           "413": {
             "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`image_not_found`: A picture was never sent, or is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -33914,7 +33914,7 @@
             }
           },
           "413": {
-            "description": "`image_too_large`: The image is too large.",
+            "description": "`file_too_large`: The image is too large.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34013,7 +34013,7 @@
             }
           },
           "413": {
-            "description": "`image_too_large`: The image is too large.",
+            "description": "`file_too_large`: The image is too large.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34867,7 +34867,7 @@
                       }
                     },
                     "job": {
-                      "$ref": "#/components/schemas/AssetJob"
+                      "$ref": "#/components/schemas/Job"
                     }
                   },
                   "required": [
@@ -35027,7 +35027,7 @@
                       "$ref": "#/components/schemas/SpriteIcon"
                     },
                     "job": {
-                      "$ref": "#/components/schemas/AssetJob"
+                      "$ref": "#/components/schemas/Job"
                     }
                   },
                   "required": [
@@ -35151,7 +35151,7 @@
                   "type": "object",
                   "properties": {
                     "job": {
-                      "$ref": "#/components/schemas/AssetJob"
+                      "$ref": "#/components/schemas/Job"
                     }
                   },
                   "required": [
@@ -36084,10 +36084,6 @@
                           "layerTitle": {
                             "type": "string"
                           },
-                          "action": {
-                            "type": "string",
-                            "const": "read"
-                          },
                           "rowFilter": {
                             "anyOf": [
                               {
@@ -36142,7 +36138,6 @@
                           "layerId",
                           "layerSlug",
                           "layerTitle",
-                          "action",
                           "rowFilter",
                           "export",
                           "write",
@@ -38096,7 +38091,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Deleted with the data: how much, over all requests.",
+            "description": "Deleted. `deleted` says how much of the data, over all requests; zeros without `data=true`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -38190,9 +38185,6 @@
                 }
               }
             }
-          },
-          "204": {
-            "description": "Deleted, without the data."
           },
           "400": {
             "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
@@ -39008,7 +39000,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "`nextCursor` of the page before.",
+            "description": "`next` of the page before.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -39030,8 +39022,8 @@
                         "$ref": "#/components/schemas/WebhookDelivery"
                       }
                     },
-                    "nextCursor": {
-                      "description": "Null on the last page.",
+                    "next": {
+                      "description": "The cursor of the next page; null on the last.",
                       "type": [
                         "string",
                         "null"
@@ -39040,14 +39032,14 @@
                   },
                   "required": [
                     "deliveries",
-                    "nextCursor"
+                    "next"
                   ]
                 }
               }
             }
           },
           "400": {
-            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_cursor`: `cursor` is not one of this list.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39471,13 +39463,6 @@
               }
             ]
           },
-          "userName": {
-            "description": "Null once the user is deleted.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "prefix": {
             "type": "string",
             "description": "The start of the key, to recognise it."
@@ -39543,7 +39528,6 @@
           "kind",
           "map",
           "user",
-          "userName",
           "prefix",
           "access",
           "status",
@@ -39553,122 +39537,6 @@
           "lastUsedAt"
         ],
         "description": "An API key. The secret is shown once, when the key is made, and never again."
-      },
-      "AssetJob": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "sprite_build",
-              "glyph_build"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled"
-            ]
-          },
-          "progress": {
-            "type": "number"
-          },
-          "layerId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "uploadId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "result": {},
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "attempts": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "startedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "finishedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdBy": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "status",
-          "progress",
-          "layerId",
-          "uploadId",
-          "result",
-          "error",
-          "attempts",
-          "createdAt",
-          "startedAt",
-          "finishedAt",
-          "createdBy"
-        ],
-        "description": "The job that builds a sprite set's sheets or an uploaded font's glyphs. The same record as in the Jobs routes."
       },
       "Attachment": {
         "type": "object",
@@ -39782,20 +39650,7 @@
             "description": "For who may edit the feature; null once that person is deleted.",
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -39810,20 +39665,7 @@
           "deletedBy": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -40004,20 +39846,7 @@
           "createdBy": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -40692,7 +40521,7 @@
           "filename": {
             "type": "string"
           },
-          "sizeBytes": {
+          "size": {
             "anyOf": [
               {
                 "type": "integer",
@@ -40702,7 +40531,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Bytes; null until it is built."
           },
           "featureCount": {
             "anyOf": [
@@ -40751,20 +40581,7 @@
           "requestedBy": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -40798,7 +40615,7 @@
           "filtersText",
           "attributes",
           "filename",
-          "sizeBytes",
+          "size",
           "featureCount",
           "status",
           "progress",
@@ -40860,7 +40677,7 @@
           "job": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AssetJob"
+                "$ref": "#/components/schemas/Job"
               },
               {
                 "type": "null"
@@ -40931,7 +40748,16 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The layer it works on. For one that makes several layers, the first of them; see `layerIds`."
+          },
+          "layerIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The layers it made, or whose data it loaded: by `vector_ingest`, `raster_build` and `layer_create`. Empty until there are any, and for other jobs."
           },
           "uploadId": {
             "anyOf": [
@@ -40945,7 +40771,7 @@
             ]
           },
           "result": {
-            "description": "What the job produced, by type; null until it ends."
+            "description": "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers."
           },
           "error": {
             "type": [
@@ -40987,14 +40813,13 @@
           "createdBy": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "uuid"
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The user who started it; null for the system."
+            "description": "Who started it; null for the system, and once the person is deleted. Admins see every name, others only their own."
           }
         },
         "required": [
@@ -41003,6 +40828,7 @@
           "status",
           "progress",
           "layerId",
+          "layerIds",
           "uploadId",
           "result",
           "error",
@@ -41041,18 +40867,21 @@
             ]
           },
           "sourceSchema": {
+            "description": "Where the data lies in the database. Null for a layer without a table, and for a caller who doesn't manage the layer (`canManage`).",
             "type": [
               "string",
               "null"
             ]
           },
           "sourceTable": {
+            "description": "Where the data lies in the database. Null for a layer without a table, and for a caller who doesn't manage the layer (`canManage`).",
             "type": [
               "string",
               "null"
             ]
           },
           "geometryColumn": {
+            "description": "Where the data lies in the database. Null for a layer without a table, and for a caller who doesn't manage the layer (`canManage`).",
             "type": [
               "string",
               "null"
@@ -41078,6 +40907,7 @@
             ]
           },
           "primaryKey": {
+            "description": "Where the data lies in the database. Null for a layer without a table, and for a caller who doesn't manage the layer (`canManage`).",
             "type": [
               "string",
               "null"
@@ -41737,16 +41567,6 @@
           "layerTitle": {
             "type": "string"
           },
-          "action": {
-            "type": "string",
-            "enum": [
-              "read",
-              "export",
-              "write",
-              "manage"
-            ],
-            "description": "Always `read`: the other permissions show as `export`, `write` and `manage` (D-099, D-125, D-169)."
-          },
           "rowFilter": {
             "anyOf": [
               {
@@ -41801,7 +41621,6 @@
           "layerId",
           "layerSlug",
           "layerTitle",
-          "action",
           "rowFilter",
           "export",
           "write",
@@ -41972,20 +41791,7 @@
           "setBy": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -42112,20 +41918,7 @@
           "owner": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -45673,20 +45466,7 @@
           "by": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -45858,6 +45638,26 @@
           "key"
         ],
         "description": "The signed-in user, their role and their teams."
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "Someone who did something. `name` is null when the caller may not see it. Null instead of the object: the system did it, or the person was deleted since."
       },
       "PersonData": {
         "type": "object",
@@ -46123,20 +45923,7 @@
                 "owner": {
                   "anyOf": [
                     {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "name": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name"
-                      ]
+                      "$ref": "#/components/schemas/Person"
                     },
                     {
                       "type": "null"
@@ -46686,13 +46473,13 @@
           "uploadedBy": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "uuid"
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Null once the person is deleted. Admins see every name, others only their own."
           },
           "team": {
             "anyOf": [
@@ -46819,7 +46606,7 @@
           "job": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AssetJob"
+                "$ref": "#/components/schemas/Job"
               },
               {
                 "type": "null"
@@ -47224,20 +47011,7 @@
           "unlockedBy": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
@@ -47537,13 +47311,13 @@
           "uploadedBy": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "uuid"
+                "$ref": "#/components/schemas/Person"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Null once the person is deleted. Admins see every name, others only their own."
           },
           "team": {
             "anyOf": [

@@ -59,11 +59,6 @@ export interface PermissionJson {
   layerId: string;
   layerSlug: string;
   layerTitle: string;
-  /**
-   * Always read: the other permissions show as `export`, `write` and `manage`
-   * on the read row (D-099, D-125, D-169).
-   */
-  action: "read" | "export" | "write" | "manage";
   rowFilter: RowRule | null;
   /** The team may also export the layer, with the same row rule (D-099). */
   export: boolean;
@@ -393,7 +388,7 @@ export function createTeamService(db: Db): TeamService {
       const managed = new Set(rows.filter((r) => r.action === "manage").map((r) => r.layerId));
       const reads = rows.filter((r) => r.action === "read");
       const live = await liveAttributesFor(db, reads);
-      return reads.map((r) => ({
+      return reads.map(({ action: _, ...r }) => ({
         ...r,
         rowFilter: (r.rowFilter ?? null) as RowRule | null,
         export: exported.has(r.layerId),

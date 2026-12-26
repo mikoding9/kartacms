@@ -781,12 +781,12 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         [{ groups: [group("a", "One")] }, 400, { error: "invalid_body" }],
         [
           { layers: [ml(parks, { filter: { attr: "nope", op: "is_null" } })] },
-          422,
+          400,
           { error: "invalid_filter", layerId: parks.id, path: "attr" },
         ],
         [
           { layers: [ml(parks, { filter: { attr: "name", op: "eq", value: "a\u0000" } })] },
-          422,
+          400,
           { error: "invalid_filter", layerId: parks.id, path: "value" },
         ],
         [
@@ -882,7 +882,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
             layers: [ml(stops, { filter: { ...filter, value: 2 } })],
           }),
         ),
-      ).toBe("422 invalid_filter");
+      ).toBe("400 invalid_filter");
     });
   });
 });

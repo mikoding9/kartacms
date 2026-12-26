@@ -33,7 +33,7 @@ const words = (what: string) =>
 
 const ListQuery = z.strictObject({
   action: words("events with this action, e.g. `create`, `delete`, `sign_in`").optional(),
-  entity_type: words("events about this kind of thing, e.g. `layer`, `map`, `user`").optional(),
+  entityType: words("events about this kind of thing, e.g. `layer`, `map`, `user`").optional(),
   actor: z
     .string()
     .transform((text) =>
@@ -69,11 +69,10 @@ export function auditRoutes(audit: AuditService | undefined): Hono<AuthEnv> {
     if (!audit) return c.json({ events: [], total: 0 });
     const parsed = parseListQuery(c, ListQuery);
     if ("response" in parsed) return parsed.response;
-    const { entity_type, from, to, ...rest } = parsed.data;
+    const { from, to, ...rest } = parsed.data;
     return c.json(
       await audit.list({
         ...rest,
-        entityType: entity_type,
         from: from ? new Date(from) : undefined,
         to: to ? new Date(to) : undefined,
       }),

@@ -42,7 +42,6 @@ export const ApiKeySchema = named(
     }),
     map: z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }).nullable(),
     user: z.strictObject({ id: Uuid, name: z.string(), email: z.string() }).nullable(),
-    userName: z.string().nullable().meta({ description: "Null once the user is deleted." }),
     prefix: z.string().meta({ description: "The start of the key, to recognise it." }),
     access: z.enum(["read", "write"]).meta({
       description:

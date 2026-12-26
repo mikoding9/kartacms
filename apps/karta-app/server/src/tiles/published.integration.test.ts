@@ -199,7 +199,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       const call = api();
       const code = async (res: Response) => `${res.status} ${(await json(res)).error}`;
       expect(await code(await call("POST", `/layers/${id("imagery")}/publish`, {}))).toBe(
-        "400 mode_not_supported",
+        "409 mode_not_supported",
       );
       for (const maxZoom of [17, -1, 1.5]) {
         expect(await code(await call("POST", `/layers/${id("plain")}/publish`, { maxZoom }))).toBe(
@@ -350,7 +350,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       );
 
       const res = await api()("DELETE", `/layers/${doomed}`);
-      expect(res.status).toBe(204);
+      expect(res.status).toBe(200);
       const { rows } = await testDb.query(
         "superuser",
         "select layer_id, superseded_at > now() - interval '1 minute' as just_now from karta.builds where id = $1",

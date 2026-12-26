@@ -75,7 +75,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       size: 1234,
       contentType: "application/octet-stream",
       status: "pending",
-      uploadedBy: admin.id,
+      uploadedBy: { id: admin.id, name: null },
       team: null,
     });
     expect(upload).not.toHaveProperty("storageKey");

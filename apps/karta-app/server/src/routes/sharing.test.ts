@@ -254,7 +254,7 @@ describe("API keys on the tile path (D-072)", () => {
     expect((await get(tile("parks"), bearer(disabledKey.key))).status).toBe(200);
   });
 
-  it("refuses malformed, unknown and expired keys with 401 invalid_key", async () => {
+  it("refuses malformed, unknown and expired keys with 401 invalid_api_key", async () => {
     for (const value of ["karta_short", unknownKey.key, expiredKey.key]) {
       for (const path of [
         tile("parks"),
@@ -265,7 +265,7 @@ describe("API keys on the tile path (D-072)", () => {
         expect(res.status, path).toBe(401);
         expect(res.headers.get("www-authenticate"), path).toMatch(/^Bearer error="invalid_token"/);
         const body = (await res.json()) as { error: string };
-        expect(body.error, path).toBe("invalid_key");
+        expect(body.error, path).toBe("invalid_api_key");
         expect(JSON.stringify(body)).not.toContain(value);
       }
       expect((await get(tile("parks", `?api_key=${value}`))).status).toBe(401);

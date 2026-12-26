@@ -136,7 +136,7 @@ function under(prefix: string, file: string): string {
 const AUTH_MESSAGES: Record<TileAuthError, string> = {
   invalid_token: "The token is not valid; send none for public data.",
   expired_token: "The tile token has expired; get a new one.",
-  invalid_key: "The API key is unknown, revoked or expired.",
+  invalid_api_key: "The API key is unknown, revoked or expired.",
 };
 
 /** Unknown and unreadable look the same (D-085, D-111). */
@@ -979,7 +979,7 @@ const tokenErrors: ErrorDoc[] = [
     code: "expired_token",
     when: "The tile token has expired; get a new one. `WWW-Authenticate` is set.",
   },
-  { status: 401, code: "invalid_key", when: "The API key is unknown, revoked or expired." },
+  { status: 401, code: "invalid_api_key", when: "The API key is unknown, revoked or expired." },
 ];
 const styleHeaders = {
   ETag: "A strong hash of the document.",
@@ -1163,7 +1163,7 @@ export const pubDocs: RouteDoc[] = [
         when: "The field is gone or of another type, or the layer has no rows in Karta.",
       },
       rateLimitedDoc,
-      { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
+      { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
     ],
   },

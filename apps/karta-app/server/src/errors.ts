@@ -44,6 +44,10 @@ export function apiErrorResponse(
   throw error;
 }
 
+/** The 404 of a path that no route has. */
+export const noSuchRoute = (prefix: string) =>
+  errorJson("route_not_found", `No such route under ${prefix}.`);
+
 /** An error body as every /api and /pub error has it (D-111): a stable code and a message. */
 export function errorJson(
   error: string,

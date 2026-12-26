@@ -11,7 +11,7 @@ import {
 } from "../exports/service.js";
 import { INEXACT, inexactPath, parseSourceJson } from "../filters/json.js";
 import { JOB_STATUSES } from "../jobs/service.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { RowRuleJson } from "./layers.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
@@ -24,7 +24,7 @@ const FilterFields = {
     .strictObject({ bbox: z.tuple([finite, finite, finite, finite]) })
     .nullable()
     .optional(),
-  // Checked against the layer by the service: 400 invalid_filters.
+  // Checked against the layer by the service: 400 invalid_filter.
   filter: RowRuleJson.nullable().optional(),
 };
 
@@ -60,7 +60,7 @@ const ListQuery = z.strictObject({
   offset: Offset.optional(),
 });
 
-/** The body; 400 invalid_filters for a number in the filter that a rule would round (D-163). */
+/** The body; 400 invalid_filter for a number in the filter that a rule would round (D-163). */
 async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string> } }) {
   const text = await c.req.text();
   let raw: unknown;
@@ -75,7 +75,7 @@ async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string
   const source = raw && typeof raw === "object" && "filter" in raw ? exactSource(text) : undefined;
   const path = inexactPath(source);
   if (path !== undefined) {
-    throw new ApiError(400, "invalid_filters", "The filters do not fit this layer.", {
+    throw new ApiError(400, "invalid_filter", "The filters do not fit this layer.", {
       errors: [{ path, message: INEXACT }],
     });
   }
@@ -86,7 +86,7 @@ function exactSource(text: string): unknown {
   try {
     return (parseSourceJson(text) as { filter?: unknown }).filter;
   } catch (e) {
-    if (e instanceof ParamError) throw new ApiError(400, "invalid_filters", e.message);
+    if (e instanceof ParamError) throw new ApiError(400, "invalid_filter", e.message);
     throw e;
   }
 }
@@ -184,16 +184,13 @@ export const ExportSchema = named(
     filtersText: z.string().nullable().meta({ description: "The filters in plain words." }),
     attributes: z.array(z.string()).nullable().meta({ description: "Null: all of them." }),
     filename: z.string(),
-    sizeBytes: z.number().int().nullable(),
+    size: z.number().int().nullable().meta({ description: "Bytes; null until it is built." }),
     featureCount: z.number().int().nullable(),
     status: z.enum(JOB_STATUSES).meta({ description: "Its job's status." }),
     progress: z.number().meta({ description: "From 0 to 1." }),
     error: z.string().nullable(),
     jobId: Uuid.nullable(),
-    requestedBy: z
-      .strictObject({ id: Uuid, name: z.string() })
-      .nullable()
-      .meta({ description: "Null once the user is deleted." }),
+    requestedBy: Person.nullable().meta({ description: "Null once the user is deleted." }),
     createdAt: Timestamp,
     expiresAt: Timestamp,
     stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
@@ -231,7 +228,7 @@ const redirect = (what: string) => ({
 const exportErrors = [
   {
     status: 400,
-    code: "invalid_filters",
+    code: "invalid_filter",
     when: "The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.",
   },
   notAllowed,

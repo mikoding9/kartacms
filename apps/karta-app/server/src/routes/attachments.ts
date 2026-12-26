@@ -5,7 +5,7 @@ import type { AttachmentService } from "../attachments/service.js";
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { STILL_OVER, storageLimitDoc } from "./uploads.js";
 
@@ -154,7 +154,6 @@ const noStore = async (c: Context, next: () => Promise<void>) => {
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
-const Person = z.strictObject({ id: Uuid, name: z.string() }).nullable();
 const signed = (of: string) =>
   z
     .string()
@@ -196,11 +195,11 @@ const AttachmentSchema = named(
   "A photo or PDF on a feature (D-186), as the caller sees it.",
   z.strictObject({
     ...attachmentShape,
-    createdBy: Person.optional().meta({
+    createdBy: Person.nullable().optional().meta({
       description: "For who may edit the feature; null once that person is deleted.",
     }),
     deletedAt: Timestamp.optional().meta({ description: "Of a deleted one, with `deleted=true`." }),
-    deletedBy: Person.optional(),
+    deletedBy: Person.nullable().optional(),
   }),
 );
 

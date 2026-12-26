@@ -168,7 +168,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       const before = await revisionOf(id);
 
       const list = await json(await send(`/layers/${id}/items`));
-      expect(list.rows[0].etag).toMatch(/^[0-9a-f]{32}$/);
+      expect(list.items[0].etag).toMatch(/^[0-9a-f]{32}$/);
       expectDocumented("listLayerItems", 200, list);
 
       const created = await send(`/layers/${id}/items`, {
@@ -466,7 +466,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       await grant(id, WEST);
       expect((await json(await send(`/layers/${id}`, { user: "vic" }))).layer.canEdit).toBe(true);
       const perms = await json(await send(`/layers/${id}/permissions`));
-      expect(perms.permissions[0]).toMatchObject({ action: "read", write: true, export: false });
+      expect(perms.permissions[0]).toMatchObject({ write: true, export: false });
       expectDocumented("listLayerPermissions", 200, perms);
 
       // Inside the rule: fine.
@@ -561,7 +561,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       const list = await json(await send(`/layers/${id}/items${query}`, { user: "vic" }));
       expectDocumented("listLayerItems", 200, list);
       return Object.fromEntries(
-        list.rows.map((r: { id: number; editable: boolean }) => [r.id, r.editable]),
+        list.items.map((r: { id: number; editable: boolean }) => [r.id, r.editable]),
       );
     };
     const patch = async (id: string, fid: number, etag: string, properties: object) => {
@@ -738,7 +738,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       });
       const layer = await registry.registerTable({ schema: "city", table: "places" });
       const view = await json(await send(`/layers/${layer.id}`));
-      const rows = (await json(await send(`/layers/${layer.id}/items`))).rows;
+      const rows = (await json(await send(`/layers/${layer.id}/items`))).items;
       expect(rows).toMatchObject([{ editable: false }]);
       expect(view.layer).toMatchObject({ canEdit: false, editBlock: "locked" });
 
@@ -762,7 +762,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
         method: "PUT",
         body: { rowFilter: null, write: true },
       });
-      expect(granted.status).toBe(400);
+      expect(granted.status).toBe(409);
       expect(await json(granted)).toMatchObject({
         error: "not_editable",
         message: "This table is locked. An admin can allow changes to its features.",
@@ -918,8 +918,8 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
         }),
       );
       expectDocumented("listLayerItems", 200, list);
-      expect(count.count).toBe(list.rows.length);
-      return list.rows.map((r: { id: number }) => r.id);
+      expect(count.count).toBe(list.items.length);
+      return list.items.map((r: { id: number }) => r.id);
     };
 
     const SCHOOL_RULES = [

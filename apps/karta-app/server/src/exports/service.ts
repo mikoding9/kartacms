@@ -90,7 +90,7 @@ export interface ExportJson {
   filtersText: string | null;
   attributes: string[] | null;
   filename: string;
-  sizeBytes: number | null;
+  size: number | null;
   featureCount: number | null;
   status: JobStatus;
   progress: number;
@@ -281,7 +281,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       return exportFilterRule(layer, request);
     } catch (e) {
       if (e instanceof ExportFilterError) {
-        throw new ApiError(400, "invalid_filters", e.message, { errors: e.errors });
+        throw new ApiError(400, "invalid_filter", e.message, { errors: e.errors });
       }
       throw e;
     }
@@ -401,7 +401,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         filtersText: ruleText(r.filters),
         attributes: r.attributes ?? null,
         filename: r.filename,
-        sizeBytes: r.sizeBytes ?? null,
+        size: r.sizeBytes ?? null,
         featureCount: r.featureCount ?? null,
         status,
         progress: r.jobProgress ?? 0,
@@ -461,7 +461,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           );
         }
         // The area, or a shape in the filter, is outside what the layer's system covers.
-        if (e instanceof ParamError) throw new ApiError(400, "invalid_filters", e.message);
+        if (e instanceof ParamError) throw new ApiError(400, "invalid_filter", e.message);
         throw e;
       }
     },

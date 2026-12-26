@@ -40,7 +40,7 @@ export const UpdateWebhookBody = z
 
 const DeliveriesQuery = z.strictObject({
   cursor: z.string().min(1).max(500).optional().meta({
-    description: "`nextCursor` of the page before.",
+    description: "`next` of the page before.",
   }),
 });
 
@@ -301,11 +301,17 @@ export const webhookDocs: RouteDoc[] = [
         description: "One page.",
         schema: z.object({
           deliveries: z.array(DeliverySchema),
-          nextCursor: z.string().nullable().meta({ description: "Null on the last page." }),
+          next: z
+            .string()
+            .nullable()
+            .meta({ description: "The cursor of the next page; null on the last." }),
         }),
       },
     },
-    errors: [missing],
+    errors: [
+      { status: 400, code: "invalid_cursor", when: "`cursor` is not one of this list." },
+      missing,
+    ],
   },
   {
     method: "post",
