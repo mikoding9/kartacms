@@ -34,6 +34,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { markdownLine } from "../fields/markdown.ts";
 import { formatDate } from "../layers/shared.tsx";
 import { relativeTime } from "../notifications/format.ts";
+import { WithSample } from "../sample/SampleOffer.tsx";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import { Select, ToggleGroup } from "../ui/controls.tsx";
 import {
@@ -192,10 +193,12 @@ export function MapsHomePage() {
           <EmptyState
             title="No maps yet"
             action={
-              <Link href="/layers/new" className={LINK_BUTTON}>
-                <LuPlus className="size-4" aria-hidden />
-                Add a layer
-              </Link>
+              <WithSample>
+                <Link href="/layers/new" className={LINK_BUTTON}>
+                  <LuPlus className="size-4" aria-hidden />
+                  Add a layer
+                </Link>
+              </WithSample>
             }
           >
             <p>Maps arrange your layers for sharing. Start by adding a layer, then make a map.</p>
@@ -210,7 +213,7 @@ export function MapsHomePage() {
           </EmptyState>
         )
       ) : (
-        <EmptyState title="No maps yet" action={newButton}>
+        <EmptyState title="No maps yet" action={<WithSample>{newButton}</WithSample>}>
           <p>Make a map to arrange your layers over a basemap.</p>
         </EmptyState>
       );

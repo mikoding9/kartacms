@@ -32,11 +32,12 @@ import { create } from "zustand";
 import { jobTypeLabel } from "../activity/shared.tsx";
 import { TEAMS_KEY, USERS_KEY } from "../api/access.ts";
 import type { Job, Layer, MapSummary, TeamJson, UserJson } from "../api/types.ts";
-import { can } from "../auth/can.ts";
+import { can, canAddData } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { isTyping } from "../layout/sidebarState.ts";
 import { startTour } from "../onboarding/tour.ts";
+import { useSample, useSampleDialog } from "../sample/sample.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Tooltip } from "../ui/index.tsx";
 import { SkeletonBar } from "../ui/skeleton.tsx";
@@ -199,6 +200,9 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
 
   const teams = useSWR<{ teams: TeamJson[] }>(searching && admin ? TEAMS_KEY : null, SWR_OPTIONS);
 
+  const { sample } = useSample();
+  const showSample = useSampleDialog((state) => state.show);
+
   const pending =
     query.trim() !== q ||
     (searching && [layers, jobs, maps, users, teams].some((result) => result.isLoading));
@@ -229,6 +233,29 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         href: "/layers/new?source=empty",
         needs: "manage_layers",
       },
+      // The dialog says how far a load is, and that there is some already.
+      ...(canAddData(user) && (!sample || sample.state === "loading" || sample.state === "failed")
+        ? [
+            {
+              id: "action:sample",
+              group: "Actions" as const,
+              label: "Try it with sample data",
+              keywords: "demo example test start map earthquakes",
+              run: () => showSample("load"),
+            },
+          ]
+        : []),
+      ...(sample
+        ? [
+            {
+              id: "action:remove-sample",
+              group: "Actions" as const,
+              label: "Remove the sample data",
+              keywords: "delete demo example clean up",
+              run: () => showSample("remove"),
+            },
+          ]
+        : []),
       {
         id: "action:add-user",
         group: "Actions",
@@ -289,7 +316,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         run: () => askToLeave(() => void signOut().catch(() => {})),
       },
     ],
-    [setTheme, signOut, user],
+    [setTheme, signOut, user, sample, showSample],
   );
 
   const groups = useMemo<ItemGroup[]>(() => {

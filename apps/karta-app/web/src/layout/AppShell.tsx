@@ -35,6 +35,7 @@ import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { NotificationBell } from "../notifications/NotificationBell.tsx";
 import { CommandPalette, PaletteTrigger } from "../palette/CommandPalette.tsx";
+import { SampleDialogs } from "../sample/SampleDialogs.tsx";
 import { ThemeSpinner } from "../theme/ThemeSpinner.tsx";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
@@ -245,6 +246,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
         <CommandPalette />
+        <SampleDialogs />
         <Toaster />
       </div>
     </BaseTooltip.Provider>

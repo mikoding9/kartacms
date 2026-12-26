@@ -24,6 +24,7 @@ import { can, canAddData } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate } from "../layers/shared.tsx";
 import { startTour, useFirstVisitTour } from "../onboarding/tour.ts";
+import { SampleCard } from "../sample/SampleOffer.tsx";
 import { Button, PageHeader } from "../ui/index.tsx";
 import { BackgroundWarning } from "./BackgroundWarning.tsx";
 import { Card, CardEmpty, CardError, CardRow, CardRowsSkeleton } from "./Card.tsx";
@@ -96,6 +97,7 @@ export function DashboardPage() {
         {canAdd && stats.data?.firstSteps && (
           <Checklist userId={user.id} admin={admin} firstSteps={stats.data.firstSteps} />
         )}
+        {publishes && <SampleCard />}
         {publishes && <NeedsAttention />}
         {publishes && <RunningJobs />}
         <RecentLayers />
