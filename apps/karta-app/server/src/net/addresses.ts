@@ -114,6 +114,22 @@ function embeddedIPv4(address: string): string | undefined {
   return undefined;
 }
 
+/**
+ * What counts as one client for a rate limit (D-223): an IPv4 address, or the
+ * /64 of an IPv6 one, since a home or a server has all of those addresses. An
+ * IPv6 address that stands for an IPv4 one counts as that. A port is left out.
+ * Anything that is no address stays as it is.
+ */
+export function clientBlock(address: string): string {
+  const bare = /^\[(.+)\](?::\d+)?$/.exec(address)?.[1] ?? address.replace(/^([\d.]+):\d+$/, "$1");
+  const { ip, family } = normalise(bare);
+  if (family === 4) return ip;
+  const groups = family === 6 ? ipv6Groups(ip) : undefined;
+  if (!groups) return address;
+  const network = groups.slice(0, 4).map((group) => group.toString(16));
+  return embeddedIPv4(ip) ?? `${network.join(":")}::/64`;
+}
+
 /** An IP address without a zone id, lower-cased, with its family (0: not an IP). */
 function normalise(address: string): { ip: string; family: 0 | 4 | 6 } {
   const ip = (address.split("%")[0] ?? "").toLowerCase();

@@ -36,7 +36,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | `KARTA_PUBLIC_BIND_ADDRESS` | `0.0.0.0` | Where Caddy listens |
 | `KARTA_APP_PORT` | `3000` | The port of `karta-app`, for your own web server |
 | `KARTA_SERVER_ROLE` | `all` | What this replica does: `all`, or a list of `api`, `tiles` and `background` |
-| `KARTA_TRUST_PROXY` | `false` | Take the visitor's address from the proxy in front. The Compose files turn it on. Turn it on only behind a proxy |
+| `KARTA_TRUST_PROXY` | `false` | Take the visitor's address from the proxy in front. The Compose files turn it on. Set it to `false` if visitors reach `karta-app` without a proxy, for example with a public `KARTA_BIND_ADDRESS` |
 
 ## Database
 

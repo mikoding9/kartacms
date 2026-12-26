@@ -86,7 +86,7 @@ export function auditRoutes(audit: AuditService | undefined): Hono<AuthEnv> {
 
 export const AuditEventSchema = named(
   "AuditEvent",
-  "One change made through the admin API, or a sign-in (D-145).",
+  "One change made through the admin API, a sign-in (D-145), or a password that someone set or changed (D-223).",
   z.strictObject({
     id: Uuid,
     at: Timestamp,
@@ -105,7 +105,7 @@ export const AuditEventSchema = named(
     }),
     action: z.string().meta({
       description:
-        "`create`, `update`, `delete`, `sign_in`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`.",
+        "`create`, `update`, `delete`, `sign_in`, `set_password` (through an invite or reset link), `change_password`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`.",
     }),
     entityType: z.string().meta({
       description:
@@ -134,7 +134,7 @@ export const auditDocs: RouteDoc[] = [
     tag: "Audit log",
     summary: "List audit events",
     description:
-      "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.",
+      "Who changed what through the admin API, sign-ins (D-145), and passwords set or changed (D-223). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.",
     auth: "admin",
     stability: "stable",
     query: ListQuery,

@@ -293,6 +293,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The last breaking changes to names, answers and error codes, in one table in the changelog.
 - A layer's place in the database is shown only to those who manage it, and people's names only to those who see them elsewhere.
 
+**Milestone 46, under way: accounts and sign-in after the security review** (D-223)
+- Only the routes of better-auth that Karta uses are open, and a link is checked before the password.
+- A changed password ends the other sessions and revokes the keys that write; the audit log shows it, and a password set through a link.
+- Limits count an IPv6 /64 as one client, and slow down guessing one person's password from many.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -409,7 +414,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Security hardening
 
 - Single sign-on (D-137, D-167, D-194): one provider; GitHub organisations and teams give no role or team; someone whose address is gone from the provider, or has letters beyond ASCII, cannot sign in; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it.
-- Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
+- Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. A person whose password someone guesses at from many places has 3 tries in 5 minutes meanwhile (D-223). Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]
 - A key placed in a basemap URL is sent to every viewer's browser. [D-070]

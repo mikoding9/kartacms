@@ -2,45 +2,16 @@
  * Upgrading a filled 0.3.0 database to roles and teams (D-165, D-166): everyone
  * reads, exports and edits exactly what they did, through the same ids.
  */
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadCatalog } from "../catalog/cache.js";
 import { canExport } from "../exports/access.js";
 import { createPermissionService } from "../permissions/service.js";
+import { migrateTo } from "../testing/migrations.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { canReadMap, layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 import { createDb, type Db } from "./client.js";
 import { setupDatabase } from "./setup.js";
-
-const MIGRATIONS = fileURLToPath(new URL("../../migrations", import.meta.url));
-
-/** Applies the first `count` migrations only, as an older release would have. */
-async function migrateTo(testDb: TestDatabase, count: number): Promise<void> {
-  const folder = await mkdtemp(join(tmpdir(), "karta-migrations-"));
-  const client = new pg.Client({ connectionString: testDb.urlFor("karta_owner") });
-  try {
-    await cp(MIGRATIONS, folder, { recursive: true });
-    const file = join(folder, "meta/_journal.json");
-    const journal = JSON.parse(await readFile(file, "utf8")) as { entries: unknown[] };
-    await writeFile(file, JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }));
-    await client.connect();
-    await migrate(drizzle(client), {
-      migrationsFolder: folder,
-      migrationsSchema: "karta",
-      migrationsTable: "schema_migrations",
-    });
-  } finally {
-    await client.end();
-    await rm(folder, { recursive: true, force: true });
-  }
-}
 
 /** Fixed ids, so a comparison before and after is a comparison of the same things. */
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

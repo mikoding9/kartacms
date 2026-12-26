@@ -38,6 +38,7 @@ import type { MapVersionService } from "../maps/versions.js";
 import { featureBodyLimit, generalBodyLimit } from "../net/body-limit.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
+import { limitGuessing } from "../net/sign-in-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { FieldChangeService } from "../registry/field-changes.js";
@@ -230,12 +231,21 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
       await next();
     });
+    api.post("/auth/sign-in/email", limitGuessing(limits, addressOf));
   }
   api.on(["GET", "POST"], "/auth/*", async (c) => guardHtml(await deps.authHandler(c.req.raw)));
   // A map key has no user: its exchange comes before the guards (D-072).
   api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
   // Invite and reset links: the user has no session yet (D-082).
-  api.route("/", invitationRoutes(deps.users));
+  api.route(
+    "/",
+    invitationRoutes(deps.users, {
+      limits,
+      clientAddress: addressOf,
+      audit: deps.audit,
+      log: deps.log,
+    }),
+  );
   // Forgot password (D-120): no session either.
   api.route(
     "/",

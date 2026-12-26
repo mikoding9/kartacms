@@ -53,6 +53,12 @@ describe("AccountPage", () => {
       },
     });
     const section = within(screen.getByRole("region", { name: "Password" }));
+    // Said before, not after: a script with a revoked key stops working.
+    expect(
+      section.getByText(
+        "Changing it signs you out everywhere else and revokes your API keys that can write.",
+      ),
+    ).toBeInTheDocument();
     await userEvent.type(section.getByLabelText("Current password"), "wrong password");
     await userEvent.type(section.getByLabelText("New password"), "a new passphrase");
     await userEvent.type(section.getByLabelText("Repeat the new password"), "a new passphrase");
@@ -63,7 +69,6 @@ describe("AccountPage", () => {
     expect(calls.at(-1)?.body).toEqual({
       currentPassword: "wrong password",
       newPassword: "a new passphrase",
-      revokeOtherSessions: true,
     });
   });
 
