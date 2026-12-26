@@ -4,6 +4,9 @@ import { expect, expectAccessible, test } from "../support/test.ts";
 
 test("upload a file and see its layer", async ({ page }) => {
   const name = unique("fields").replace(" ", "");
+  // Tall: the tests beside this one load files as the same admin, and what the panel says
+  // about those must not lie on the button.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await page.goto("/layers/new?source=upload");
   await page.getByLabel("Choose a file to upload").setInputFiles({
     name: `${name}.geojson`,

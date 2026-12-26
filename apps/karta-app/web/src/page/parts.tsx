@@ -118,11 +118,18 @@ export function PageSheet({ startOpen = false }: { startOpen?: boolean }) {
       >
         <Chevron className="size-5" aria-hidden />
       </button>
-      <div id={id} className={`min-h-0 overflow-y-auto pb-2 ${open ? "" : "max-h-24"}`}>
+      {/* It scrolls, so the keyboard must reach it even when it holds only text. */}
+      <section
+        id={id}
+        aria-label="Contents"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus
+        tabIndex={0}
+        className={`min-h-0 overflow-y-auto pb-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${open ? "" : "max-h-24"}`}
+      >
         {sheet.map((panel) => (
           <Panel key={panel.id} panel={panel} inSheet />
         ))}
-      </div>
+      </section>
     </section>
   );
 }

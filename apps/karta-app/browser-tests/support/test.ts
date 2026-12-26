@@ -1,5 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { PNG } from "pngjs";
 import { Api, type Named } from "./api.ts";
 import { COLOUR, fields } from "./data.ts";
@@ -12,16 +18,28 @@ interface Fixtures {
   api: Api;
   /** A layer of four squares in COLOUR. */
   layer: Named;
+  /** A page of someone who never signed in, beside the admin's `page`. */
+  visitor: Page;
+}
+
+/** For a test file or a describe block: the page belongs to nobody. */
+export const signedOut = { storageState: { cookies: [], origins: [] } };
+
+/**
+ * No test reads another server, such as a basemap's: each must pass without a network.
+ * A context that a test opens itself needs this too.
+ */
+export async function onlyOurs(context: BrowserContext): Promise<void> {
+  const own = [APP_URL, STORAGE_URL];
+  await context.route(
+    (url) => url.protocol.startsWith("http") && !own.includes(url.origin),
+    (route) => route.abort(),
+  );
 }
 
 export const test = base.extend<Fixtures>({
-  // No test reads another server, such as a basemap's: each must pass without a network.
   context: async ({ context }, use) => {
-    const own = [APP_URL, STORAGE_URL];
-    await context.route(
-      (url) => url.protocol.startsWith("http") && !own.includes(url.origin),
-      (route) => route.abort(),
-    );
+    await onlyOurs(context);
     await use(context);
   },
   api: async ({ playwright }, use) => {
@@ -37,10 +55,13 @@ export const test = base.extend<Fixtures>({
     await api.paint(layer, COLOUR);
     await use(layer);
   },
+  visitor: async ({ browser }, use) => {
+    const context = await browser.newContext(signedOut);
+    await onlyOurs(context);
+    await use(await context.newPage());
+    await context.close();
+  },
 });
-
-/** For a test file or a describe block: the page belongs to nobody. */
-export const signedOut = { storageState: { cookies: [], origins: [] } };
 
 /** How much of what is on the screen there has this colour, from 0 to 1. */
 export async function shareOf(target: Locator, colour: string): Promise<number> {
@@ -60,10 +81,17 @@ export async function expectColour(map: Locator, colour = COLOUR, atLeast = 0.02
     .toBeGreaterThan(atLeast);
 }
 
-/** Nothing on the page breaks WCAG 2.1 A or AA, as far as axe can tell. */
+/**
+ * Nothing on the page breaks WCAG 2.1 A or AA, as far as axe can tell. Two things are
+ * left out: Base UI's focus guards, which are nameless buttons in WebKit on purpose, for
+ * VoiceOver; and the notifications, which have too little contrast while they fade in and
+ * can come from a test beside this one, since all share the admin.
+ */
 export async function expectAccessible(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .exclude("[data-base-ui-focus-guard]")
+    .exclude('[role="region"][aria-label="Notifications"]')
     .analyze();
   const found = violations.map(
     (v) => `${v.id}: ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`,
