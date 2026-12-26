@@ -30,6 +30,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # PostgreSQL must not be the container's first process (D-223): that one inherits
+    # every stray program, such as a health check that was cut off, and PostgreSQL
+    # takes a failed one for a crash of its own and restarts all connections.
+    init: true
     restart: unless-stopped
 
 volumes:

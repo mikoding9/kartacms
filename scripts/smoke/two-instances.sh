@@ -42,7 +42,7 @@ refuse() {
 super="$(openssl rand -hex 16)"
 provider="$(openssl rand -hex 16)"
 image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
-docker run -d --name "$name" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$super" "$image" -c fsync=off >/dev/null
+docker run -d --init --name "$name" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$super" "$image" -c fsync=off >/dev/null
 port="$(docker port "$name" 5432/tcp | sed 's/.*://')"
 for _ in $(seq 1 60); do
   docker exec "$name" psql -h 127.0.0.1 -U postgres -c 'SELECT 1' "password=$super" >/dev/null 2>&1 && break

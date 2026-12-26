@@ -75,6 +75,12 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+From our own review before 1.0 (D-223).
+
+- **The bundled PostgreSQL no longer restarts by itself** when a stray program in its container ends with an error, which closed all connections for a moment. Take the new Compose files; `docker compose up -d` makes its container anew, with the same data. If you run PostgreSQL in a container of your own, start it with `--init`.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.

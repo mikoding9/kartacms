@@ -2269,3 +2269,11 @@ Reason: after 1.0 each of these would need a new version of the API or years wit
 - **Not enforced:** RustFS answers `accountinfo` to every key, about that key alone. Cloudflare R2 limits a token to a bucket, not to a prefix or an action.
 
 Reason: both sides held the storage server's root key, so a hole in either gave away every file, of every bucket, and the server's users. The worker reads files that strangers made with large C libraries, so it is the side to expect one in.
+
+## Decisions from the security review before 1.0 (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What Karta's own security review before 1.0 changed.**
+
+**Running it.**
+- **PostgreSQL's container starts with a small init process** (`init: true`), not with PostgreSQL. The first process of a container inherits every program that lost its parent. PostgreSQL takes one that ends with an error for a crash of its own, closes all connections and recovers. The other services only keep a finished entry in the process list, so they stay as they are. Tried with `imresamu/postgis` and `postgis/postgis`: `docker stop` still is a fast shutdown, without recovery at the next start.
