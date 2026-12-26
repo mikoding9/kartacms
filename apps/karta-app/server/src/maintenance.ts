@@ -4,6 +4,7 @@
  * Hatchet (D-185), because a lost job often means that one of them is in trouble.
  */
 import pg from "pg";
+import { reason } from "./reason.js";
 
 /** Keys of the advisory locks held during a round. Any fixed bigints, unlike the other locks'. */
 export const MAINTENANCE_LOCK_KEY = "7205759403792804";
@@ -106,10 +107,4 @@ export function startMaintenance(options: MaintenanceOptions): Maintenance {
       await round;
     },
   };
-}
-
-/** The message, or that of the driver's error behind it: drizzle's own only repeats the query. */
-export function reason(error: unknown): string {
-  const cause = error instanceof Error && error.cause ? error.cause : error;
-  return cause instanceof Error ? cause.message : String(cause);
 }

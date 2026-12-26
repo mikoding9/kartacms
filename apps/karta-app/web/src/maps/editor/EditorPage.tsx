@@ -40,7 +40,7 @@ export function EditorPage({
   /** The map. */
   children: ReactNode;
 }) {
-  const look = usePageLook(page?.design ?? null, loadFont);
+  const look = usePageLook(page?.design ?? null, loadFont, page?.picture);
   const slot = (content: ReactNode) =>
     page && (
       <div inert className="contents">
@@ -61,11 +61,8 @@ export function EditorPage({
     >
       <PageContext value={page}>
         <div
-          ref={rootRef}
-          style={look}
-          data-screen={phone ? "phone" : "desktop"}
           className={cx(
-            "karta-page relative flex flex-col overflow-hidden bg-neutral-100",
+            "karta-frame",
             // Visitors never get the panel's dark theme.
             framed && "light rounded-lg shadow-lg ring-1 ring-neutral-300",
             // The map's own scale and buttons are the editor's, not the page's.
@@ -74,18 +71,25 @@ export function EditorPage({
             framed && phone ? "h-full max-h-[50rem] w-[24.375rem] max-w-full" : "h-full w-full",
           )}
         >
-          {slot(<PageDock side="dock-top" />)}
-          <div className="flex min-h-0 flex-1">
-            {slot(<PageDock side="dock-left" />)}
-            <div className="karta-map relative min-w-0 flex-1 [container-type:size]">
-              {children}
-              {slot(<PageAnchors />)}
+          <div
+            ref={rootRef}
+            style={look}
+            data-screen={phone ? "phone" : "desktop"}
+            className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
+          >
+            {slot(<PageDock side="dock-top" />)}
+            <div className="flex min-h-0 flex-1">
+              {slot(<PageDock side="dock-left" />)}
+              <div className="karta-map relative min-w-0 flex-1 [container-type:size]">
+                {children}
+                {slot(<PageAnchors />)}
+              </div>
+              {slot(<PageDock side="dock-right" />)}
             </div>
-            {slot(<PageDock side="dock-right" />)}
+            {slot(<PageDock side="dock-bottom" />)}
+            {phone && slot(<PageSheet startOpen />)}
+            {editing}
           </div>
-          {slot(<PageDock side="dock-bottom" />)}
-          {phone && slot(<PageSheet startOpen />)}
-          {editing}
         </div>
       </PageContext>
     </div>

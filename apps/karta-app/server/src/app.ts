@@ -2,11 +2,17 @@ import { Hono } from "hono";
 import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
 import type { ServerRoles } from "./config.js";
 import { errorJson, noSuchRoute } from "./errors.js";
+import type { HatchetTokenNotice } from "./jobs/hatchet-token.js";
 import type { Metrics } from "./metrics/metrics.js";
+import { rememberAsker } from "./net/asker.js";
+import { type ClientAddress, connectionAddress } from "./net/client-address.js";
+import { overloaded } from "./net/overload.js";
+import { errorForLog } from "./reason.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
 import { mountSpa } from "./spa.js";
+import type { StorageHealth } from "./storage/health.js";
 import { VERSION } from "./version.js";
 
 export interface AppOptions {
@@ -22,9 +28,17 @@ export interface AppOptions {
    * them, the root files are not served and the viewer page goes out as built.
    */
   pages?: PageDeps | undefined;
+  /** For the queue of the public queries (D-223); the connection's address by default. */
+  clientAddress?: ClientAddress | undefined;
+  /** What the storage key may do (D-221), for the health routes of every role. */
+  storageHealth?: (() => StorageHealth) | undefined;
+  /** That Hatchet's token ends (D-223), for `GET /api/health`. */
+  hatchetToken?: (() => HatchetTokenNotice | null) | undefined;
   /** `GET /api/metrics` (D-183), in every role; without it nothing is counted. */
   metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
+
+const isPublicRoute = (path: string) => /^\/(ogc|pub)(\/|$)/.test(path);
 
 const INTERNAL_ERROR =
   "Something went wrong on the server. Try again in a moment. If it goes on, ask whoever runs this server to look in its log.";
@@ -49,32 +63,64 @@ export function createApp(options: AppOptions): Hono {
       c.header("X-Content-Type-Options", "nosniff");
     }
   });
+  app.use("*", async (c, next) => {
+    // PostgreSQL has no text with a NUL, so no address of ours holds one (D-223).
+    if (c.req.url.includes("%00")) {
+      const message = "The address holds a NUL character (%00).";
+      return c.json(
+        c.req.path.startsWith("/ogc")
+          ? { code: "InvalidParameterValue", description: message }
+          : errorJson("invalid_address", message),
+        400,
+      );
+    }
+    await next();
+    // A cache may keep a 404 that says nothing of it, also for whom the layer opens later (D-223).
+    if (c.res.status >= 400 && isPublicRoute(c.req.path) && !c.res.headers.has("Cache-Control")) {
+      c.header("Cache-Control", "no-store");
+    }
+  });
   // What nobody expected: ApiErrors and /ogc's errors are answered before this (rule 11).
   app.onError((error, c) => {
     if ("getResponse" in error && typeof error.getResponse === "function") {
       const answer: Response = error.getResponse();
       return c.newResponse(answer.body, answer);
     }
-    console.error(error);
+    const busy = overloaded(c, error);
+    if (busy) {
+      return /^\/(api|pub)(\/|$)/.test(c.req.path)
+        ? c.json(errorJson(busy.code, busy.message), 503)
+        : c.text(busy.message, 503);
+    }
+    console.error(`[karta-app] ${errorForLog(error)}`);
     return /^\/(api|pub)(\/|$)/.test(c.req.path)
       ? c.json(errorJson("internal_error", INTERNAL_ERROR), 500)
       : c.text("Internal Server Error", 500);
   });
+  app.use("*", rememberAsker(options.clientAddress ?? connectionAddress));
   if (options.metrics) {
     app.use("*", options.metrics.middleware);
     // Before the groups: a tiles replica serves no /api, and no session is needed.
     app.get("/api/metrics", options.metrics.handler);
   }
   const { api: servesApi, tiles: servesTiles, background } = options.serverRole;
+  const { storageHealth, hatchetToken } = options;
   if (background && !servesApi) {
-    app.get("/api/health", (c) => c.json({ status: "ok", version: VERSION }));
+    app.get("/api/health", (c) =>
+      c.json({
+        status: "ok",
+        version: VERSION,
+        storage: storageHealth?.(),
+        hatchetToken: hatchetToken?.() ?? null,
+      }),
+    );
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: route groups differ only in their Env type.
   const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
-    ["/api", apiRoutes(options.api), servesApi],
+    ["/api", apiRoutes({ ...options.api, storageHealth, hatchetToken }), servesApi],
     ["/ogc", ogcRoutes(options.ogc), servesTiles],
-    ["/pub", pubRoutes(options.pub), servesTiles],
+    ["/pub", pubRoutes({ ...options.pub, storageHealth }), servesTiles],
   ];
   for (const [prefix, routes, served] of groups) {
     if (served) app.route(prefix, routes);

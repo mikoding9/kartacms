@@ -11,6 +11,9 @@
 #   docker compose -f deploy/compose.build.yaml build
 #   KARTA_APP_IMAGE=kartacms/karta-app:local KARTA_WORKER_IMAGE=kartacms/karta-worker:local \
 #     scripts/browser-tests-stack.sh up
+#
+# A second one beside it, from another checkout: BROWSER_TESTS_PROJECT,
+# BROWSER_TESTS_APP_PORT and BROWSER_TESTS_STORAGE_PORT (it and the four after it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,7 +38,7 @@ case "${1:-}" in
     cp .env.example "$DIR/.env.example"
     cd "$DIR"
     python3 -I "$ROOT/scripts/ci-env.py" \
-      COMPOSE_PROJECT_NAME=karta-browser-tests \
+      COMPOSE_PROJECT_NAME="${BROWSER_TESTS_PROJECT:-karta-browser-tests}" \
       COMPOSE_FILE=deploy/compose.yaml \
       KARTA_VERSION="${KARTA_VERSION:-latest}" \
       KARTA_APP_IMAGE="${KARTA_APP_IMAGE:-}" \

@@ -177,13 +177,16 @@ export const ExportSchema = named(
     layer: z
       .strictObject({ id: Uuid, slug: z.string(), title: z.string() })
       .nullable()
-      .meta({ description: "Null once the layer is deleted." }),
+      .meta({ description: "Null once the layer is deleted, or closed to the caller (D-223)." }),
     format: z.enum(EXPORT_FORMATS),
     crs: z.string().meta({ description: "`EPSG:<code>`." }),
     filters: RowRuleJson.nullable().meta({ description: "The request's filters, as a rule." }),
     filtersText: z.string().nullable().meta({ description: "The filters in plain words." }),
     attributes: z.array(z.string()).nullable().meta({ description: "Null: all of them." }),
-    filename: z.string(),
+    filename: z.string().meta({
+      description:
+        "`<slug>-<date>.<ext>`; `export-<date>.<ext>` when the layer is closed to the caller by now (D-223).",
+    }),
     size: z.number().int().nullable().meta({ description: "Bytes; null until it is built." }),
     featureCount: z.number().int().nullable(),
     status: z.enum(JOB_STATUSES).meta({ description: "Its job's status." }),
@@ -193,7 +196,10 @@ export const ExportSchema = named(
     requestedBy: Person.nullable().meta({ description: "Null once the user is deleted." }),
     createdAt: Timestamp,
     expiresAt: Timestamp,
-    stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
+    stale: z.boolean().meta({
+      description:
+        "The layer's data changed since the export was made. False when the layer is closed to the caller.",
+    }),
     downloadable: z.boolean().meta({
       description:
         "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read.",
@@ -253,7 +259,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Estimate an export's size",
     description:
-      "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.",
+      "The planner's estimate of the rows an export with this filter and area would hold; with `exact=true`, the exact count too, under the caller's row rule. A caller under a row rule gets no estimate, as it comes from statistics of every row (D-223). Only the filter fields of the body count; it may be empty.",
     bodyOptional: true,
     lenientQuery: true,
     auth: "user",
@@ -265,7 +271,9 @@ export const exportDocs: RouteDoc[] = [
       200: {
         description: "The estimate, the limit, and the systems offered.",
         schema: z.strictObject({
-          estimated: z.number().int().nullable().meta({ description: "Null when there is none." }),
+          estimated: z.number().int().nullable().meta({
+            description: "Null when there is none, and for a caller under a row rule.",
+          }),
           exact: z.number().int().optional().meta({ description: "With `exact=true`." }),
           limit: z.number().int().meta({ description: "The most features an export may hold." }),
           extraCrs: z

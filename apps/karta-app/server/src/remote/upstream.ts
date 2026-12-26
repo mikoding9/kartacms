@@ -6,10 +6,14 @@
  * (D-093). Nothing else from the client request reaches the upstream.
  */
 import type { RemoteRule } from "../db/schema.js";
+import { usesSecret } from "./options.js";
+import { secretTarget } from "./secret-target.js";
 
 /** What the proxy needs of a remote source: `CachedLayer.remote` fits it. */
 export interface UpstreamSource {
   protocol: "xyz" | "wms" | "vector_xyz" | "tilejson" | "pmtiles";
+  /** The address as entered. */
+  url?: string | undefined;
   urlTemplate: string;
   options: Readonly<Record<string, unknown>>;
   headerRules: readonly RemoteRule[];
@@ -30,7 +34,7 @@ const SECRET = "{secret}";
 /** The request cannot be built: a bad tile, or a rule needs a secret that is missing. */
 export class UpstreamRequestError extends Error {
   constructor(
-    readonly code: "bad_tile" | "secret_missing",
+    readonly code: "bad_tile" | "secret_missing" | "secret_over_http",
     message: string,
   ) {
     super(message);
@@ -121,6 +125,17 @@ export function upstreamRequest(
   y: number,
 ): UpstreamRequest {
   if (!validTile(z, x, y)) throw new UpstreamRequestError("bad_tile", "The tile is out of range.");
+  // A layer from before this was refused when it is saved (D-223).
+  if (
+    source.url !== undefined &&
+    usesSecret([...source.headerRules, ...source.queryRules]) &&
+    secretTarget(source.url, source.urlTemplate) === "insecure"
+  ) {
+    throw new UpstreamRequestError(
+      "secret_over_http",
+      "The address is https and its tiles are not: the secret is not sent.",
+    );
+  }
   const tmsY = 2 ** z - 1 - y;
   const rowY = source.options.scheme === "tms" ? tmsY : y;
   let url = source.urlTemplate;

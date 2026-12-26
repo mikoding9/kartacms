@@ -56,6 +56,8 @@ export interface Config {
   statementTimeout: string;
   /** The most connections in the pool (KARTA_DB_POOL_MAX, D-210). */
   databasePoolMax: number;
+  /** The longest a query of a visitor may take or wait (D-223), in milliseconds. */
+  publicQueryTimeoutMs: number;
   /** Schema for datasets loaded from uploads (D-048). */
   dataSchema: string;
   storage: {
@@ -100,6 +102,8 @@ export interface Config {
   uploadMaxBytes: number;
   /** The most each person may store, in bytes (D-196); undefined: no limit. */
   userStorageMaxBytes: number | undefined;
+  /** How many files of one person can wait and be loaded at once (D-223). */
+  userUnfinishedLoads: number;
   /** Photos and PDFs on features (D-186): the largest file, in bytes, and how many a feature may have. */
   attachments: { maxBytes: number; perFeature: number };
   /** Longest a schedule may take to fetch its file, in milliseconds (D-176). */
@@ -307,9 +311,57 @@ const needsHatchet = (role: ServerRoles) => role.api || role.background;
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
-/** Only this machine may be spoken to without TLS: secrets and tokens travel there. */
+/**
+ * This machine, as URL.hostname has it. Only it may be spoken to without TLS (secrets and
+ * tokens travel there), or run with the secrets of .env.example.
+ */
 const isLocalhost = (host: string) =>
-  host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+  host === "localhost" ||
+  host.endsWith(".localhost") ||
+  /^127(\.\d{1,3}){3}$/.test(host) ||
+  host === "[::1]";
+
+const isExample = (value: string) => /^\s*change-me/i.test(value);
+
+/** Which password of `.env` Compose puts in each address of the bundled database. */
+const DATABASE_PASSWORDS: Record<string, string> = {
+  KARTA_DATABASE_URL: "KARTA_APP_DB_PASSWORD",
+  KARTA_LISTEN_DATABASE_URL: "KARTA_APP_DB_PASSWORD",
+  KARTA_MIGRATION_DATABASE_URL: "KARTA_OWNER_DB_PASSWORD",
+  KARTA_WORKER_DATABASE_URL: "KARTA_WORKER_DB_PASSWORD",
+};
+
+/** Whether the password in a database's address is one of the examples. */
+function hasExamplePassword(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  let password = url.password;
+  try {
+    password = decodeURIComponent(password);
+  } catch {
+    // Not encoded properly: taken as it is.
+  }
+  return isExample(password) || isExample(url.searchParams.get("password") ?? "");
+}
+
+/**
+ * Refuses the secrets of .env.example, which anyone can read, unless Karta is only for this
+ * machine (D-223). It names the settings, never a value.
+ */
+function refuseExampleSecrets(env: Record<string, string | undefined>, publicAppUrl: string): void {
+  if (isLocalhost(new URL(publicAppUrl).hostname)) return;
+  const found = Object.entries(env).flatMap(([name, value]) => {
+    if (!value || !/^(KARTA|HATCHET)_/.test(name)) return [];
+    if (isExample(value)) return [name];
+    if (!hasExamplePassword(value)) return [];
+    const from = DATABASE_PASSWORDS[name];
+    return [from ? `${name} (its password; with the bundled PostgreSQL, ${from})` : name];
+  });
+  if (found.length === 0) return;
+  throw new Error(
+    `karta-app does not start: these settings still have the value from .env.example, which anyone can read:\n${found.map((name) => `✖ ${name}`).join("\n")}\nThat is allowed only while KARTA_PUBLIC_APP_URL is an address of this machine, such as http://localhost. On a new installation, scripts/fill-secrets.sh sets them all. With data already: docs/operations.md, "Replace a secret" (D-223).`,
+  );
+}
 
 /** An address of the sign-in provider (D-194). */
 const ssoAddress = z
@@ -450,6 +502,7 @@ const EnvSchema = z
       .default("30s"),
     // Connections of the pool; the LISTEN and maintenance connections are beside it (D-210).
     KARTA_DB_POOL_MAX: z.coerce.number().int().min(2).max(500).default(10),
+    KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(300).default(15),
     KARTA_DATA_SCHEMA: identifier.default("karta_data"),
     KARTA_STORAGE_ENDPOINT: httpUrl,
     KARTA_STORAGE_BUCKET: z.string().min(3),
@@ -516,6 +569,7 @@ const EnvSchema = z
         .max(2 ** 50)
         .optional(),
     ),
+    KARTA_USER_UNFINISHED_LOADS: z.coerce.number().int().min(1).max(100_000).default(100),
     // 20 MB and 20 files by default (D-186). The worker reads a file whole.
     KARTA_ATTACHMENT_MAX_BYTES: z.coerce
       .number()
@@ -826,6 +880,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   }
   const e = parsed.data;
+  refuseExampleSecrets(env, e.KARTA_PUBLIC_APP_URL);
   return {
     serverRole: e.KARTA_SERVER_ROLE,
     host: e.KARTA_HOST,
@@ -836,6 +891,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     migrationDatabaseUrl: e.KARTA_MIGRATION_DATABASE_URL ?? e.KARTA_DATABASE_URL,
     statementTimeout: e.KARTA_DB_STATEMENT_TIMEOUT,
     databasePoolMax: e.KARTA_DB_POOL_MAX,
+    publicQueryTimeoutMs: e.KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS * 1000,
     dataSchema: e.KARTA_DATA_SCHEMA,
     storage: {
       endpoint: e.KARTA_STORAGE_ENDPOINT,
@@ -875,6 +931,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
+    userUnfinishedLoads: e.KARTA_USER_UNFINISHED_LOADS,
     attachments: {
       maxBytes: e.KARTA_ATTACHMENT_MAX_BYTES,
       perFeature: e.KARTA_ATTACHMENTS_PER_FEATURE,

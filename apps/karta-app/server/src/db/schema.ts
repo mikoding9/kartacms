@@ -1210,7 +1210,11 @@ export const users = karta.table(
     status: userStatus("status").notNull().default("active"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("users_email_key").on(t.email)],
+  (t) => [
+    uniqueIndex("users_email_key").on(t.email),
+    // As the API takes it (D-223): lists repeat names, so none may be huge.
+    check("users_name_length", sql`char_length(${t.name}) <= 100`),
+  ],
 );
 
 // A map shared with a team (D-133). `grants`: an admin made it, so only admins

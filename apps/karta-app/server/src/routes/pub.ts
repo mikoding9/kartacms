@@ -22,6 +22,7 @@ import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geoc
 import { openMapImage } from "../maps/images.js";
 import type { CountTile } from "../metrics/requests.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
+import { overloadErrors, serverBusy } from "../net/overload.js";
 import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
@@ -31,6 +32,7 @@ import { FieldViewSchema } from "../registry/fields.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
+import type { StorageHealth } from "../storage/health.js";
 import type { Storage } from "../storage/types.js";
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
@@ -63,6 +65,8 @@ import { MapGroupSchema } from "./maps.js";
 import { fontAnswer, imageAnswer, imageResponse } from "./thumbnails.js";
 
 export interface PubDeps {
+  /** What the storage key may do (D-221), for health. app.ts passes it. */
+  storageHealth?: (() => StorageHealth) | undefined;
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
   tokens: TileTokenService;
   /** Counts the tiles answered (D-183); absent: not counted. */
@@ -204,7 +208,11 @@ export function pubRoutes(deps: PubDeps): Hono {
   // Health check for tiles-only replicas, which do not serve /api. "reconnecting"
   // is not a failure: the catalog's TTL still bounds staleness meanwhile.
   pub.get("/health", (c) =>
-    c.json({ status: "ok", catalog: deps.catalog.listening ? "listening" : "reconnecting" }),
+    c.json({
+      status: "ok",
+      catalog: deps.catalog.listening ? "listening" : "reconnecting",
+      storage: deps.storageHealth?.(),
+    }),
   );
   // The public catalogue and thumbnails (D-122, D-123): no credentials, public items only.
   pub.route(
@@ -235,7 +243,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
     // `?map=<slug>`: the layer is read through that map (D-071).
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     // Unknown and unreadable look the same, so private layers do not leak.
     const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
     if (!layer || !access?.read) {
@@ -562,7 +570,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     if (!layer || rasterServe(layer) !== "dem" || !canReadLayer(who, layer, via, snapshot)) {
       return c.json(layerNotFound(c.req.param("slug")), 404);
     }
@@ -585,7 +593,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     const tile = parseTile(c.req.param("z"), c.req.param("x"), c.req.param("y"));
     // Row rules never apply here (D-096, D-105): a layer with one for the caller
     // answers as an unreadable one, the same as an unknown one.
@@ -648,7 +656,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
-    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const via = mapFromQuery(c.req.query("map"), who, snapshot.mapsBySlug);
     // Unknown, unreadable and not published look the same, as for tiles. The
     // file is read whole: a row rule cannot apply to it, so it denies (D-043).
     const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
@@ -1129,6 +1137,7 @@ export const pubDocs: RouteDoc[] = [
       invalidQuery,
       { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
       rateLimitedDoc,
+      ...overloadErrors,
     ],
   },
   {
@@ -1169,6 +1178,7 @@ export const pubDocs: RouteDoc[] = [
       rateLimitedDoc,
       { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
+      serverBusy,
     ],
   },
   {
@@ -1188,6 +1198,7 @@ export const pubDocs: RouteDoc[] = [
       dataMissing,
       layerMissing("No such layer, or the caller cannot read it."),
       rateLimitedDoc,
+      ...overloadErrors,
     ],
   },
   {
@@ -1208,6 +1219,7 @@ export const pubDocs: RouteDoc[] = [
       { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
       layerMissing("The map has no such layer, or the caller cannot read it."),
       rateLimitedDoc,
+      ...overloadErrors,
     ],
   },
   {

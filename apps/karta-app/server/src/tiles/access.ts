@@ -260,13 +260,31 @@ export function canReadMap(caller: TileCaller, map: CachedMap): boolean {
 
 /**
  * The map named by `?map=<slug>` (D-071), from the cache. An unknown slug is
- * as if absent; it never refuses the request on its own.
+ * as if absent, and so is a map that the caller cannot read (D-223): the answer
+ * never tells the two apart. It never refuses the request on its own.
  */
 export function mapFromQuery(
   slug: string | undefined,
+  caller: TileCaller,
   mapsBySlug: ReadonlyMap<string, CachedMap>,
 ): CachedMap | undefined {
-  return slug ? mapsBySlug.get(slug) : undefined;
+  const map = slug ? mapsBySlug.get(slug) : undefined;
+  return map && canReadMap(caller, map) ? map : undefined;
+}
+
+/**
+ * Whether a list of layers names this one to the caller (D-223). Public without
+ * being listed means "anyone with the link" (D-208), so a list has it only for
+ * someone who could read it if it were private.
+ */
+export function isListedFor(
+  caller: TileCaller,
+  layer: CachedLayer,
+  listAll: boolean,
+  snapshot: AccessCatalog,
+): boolean {
+  if (layer.visibility === "public" && (layer.listed || listAll)) return true;
+  return layerAccess(caller, { ...layer, visibility: "private" }, undefined, snapshot).read;
 }
 
 /**

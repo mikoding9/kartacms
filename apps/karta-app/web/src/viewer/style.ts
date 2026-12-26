@@ -11,6 +11,7 @@ import { APP_NAME } from "../brand/name.ts";
 import type { FieldView } from "../fields/format.ts";
 import { deriveLegend, readLegendSettings } from "../legend/derive.ts";
 import type { Legend, LegendSettings } from "../legend/types.ts";
+import { tokenHeader } from "../map/transformRequest.ts";
 import type { FilterFields } from "../page/data/filterMap.ts";
 
 /** kartaCMS's sources and style layers are namespaced `karta:` (D-068). */
@@ -179,9 +180,10 @@ export async function fetchMapStyle(
   fetchImpl: typeof fetch = fetch,
   basemap: string | null = null,
 ): Promise<StyleResult> {
+  const url = mapStyleUrl(slug) + basemapQuery(basemap);
   const result = await fetchStyle(
-    mapStyleUrl(slug) + basemapQuery(basemap),
-    { credentials: "omit", headers: token ? { authorization: `Bearer ${token}` } : {} },
+    url,
+    { credentials: "omit", headers: tokenHeader(url, token) },
     fetchImpl,
   );
   if (result.kind !== "refused") return result;
@@ -253,7 +255,12 @@ async function fetchStyle(
   } catch {
     return { kind: "failed", message: `${APP_NAME} cannot be reached. Check your connection.` };
   }
-  if (!response.ok) return { kind: "refused", status: response.status };
+  if (!response.ok) {
+    // Not read, but ended: browsers keep an answer open, with its connection, until then.
+    // A private map refuses the first request of each visit.
+    await response.body?.cancel().catch(() => {});
+    return { kind: "refused", status: response.status };
+  }
   const style = (await response.json().catch(() => null)) as StyleSpecification | null;
   if (!isObject(style) || !Array.isArray(style.layers) || !isObject(style.sources)) {
     return {

@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { hasPlainTable } from "../data/plain-tables.js";
 import { type FeatureIdKind, featureIdInfo, source } from "../data/query.js";
 import { type EditUser, layerNotFound, layerRights, type Tx, UUID } from "../data/write.js";
 import type { Db } from "../db/client.js";
@@ -20,6 +21,7 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { assertManages } from "../permissions/manage.js";
+import { reason } from "../reason.js";
 import { layersBeingReplaced } from "../registry/layers.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import type { CreatedUpload, UploadService } from "../uploads/service.js";
@@ -230,7 +232,7 @@ export function createImportEnder(
       await jobs.cancel(id, "system").catch((e: unknown) => {
         // It ended by itself meanwhile.
         if (e instanceof ApiError) return;
-        log(`Could not cancel job ${id} of an import that is over: ${String(e)}`);
+        log(`Could not cancel job ${id} of an import that is over: ${reason(e)}`);
       });
     }
     for (const id of uploadIds) await uploads.dropZip(id);
@@ -243,6 +245,7 @@ export function createAttachmentImportService(
     jobs: Pick<JobService, "record" | "enqueue" | "cancel">;
     uploads: Pick<UploadService, "createZip" | "completeZip" | "dropZip">;
     perFeature: number;
+    dataSchema?: string | undefined;
     log?: ((message: string) => void) | undefined;
   } & StorageLimit,
 ): AttachmentImportService {
@@ -498,7 +501,7 @@ export function createAttachmentImportService(
         if (!pgError(e)) throw e;
         // One field that can't be read, or takes too long, leaves the others.
         if (tried.length > 1) for (const field of tried) await attempt([field]);
-        else log(`Import ${importId}: field ${tried[0]?.name} was not tried: ${String(e)}`);
+        else log(`Import ${importId}: field ${tried[0]?.name} was not tried: ${reason(e)}`);
       }
     };
     for (let at = 0; at < fields.length; at += perStatement) {
@@ -552,6 +555,9 @@ export function createAttachmentImportService(
     const key = featureIdInfo(layer);
     if (!key) throw dataReplaced(); // `waiting` has checked it
     if (chosen.field !== undefined) assertField(layer, chosen.field);
+    if (!(await hasPlainTable(db, layer, options.dataSchema ?? "karta_data", { log }))) {
+      throw layerNotFound(layerId);
+    }
     return looking(async () => {
       const field = chosen.field ?? (await suggest(layer, row.id))?.field;
       if (field === undefined) {

@@ -11,9 +11,13 @@
  *
  * A miss (no tile) or a stale tile (older than the maximum age) is rendered
  * and stored in one more statement (`renderAndStoreSql`), which reads the
- * revision from `karta.layers` again and writes the tile under it. Two
+ * revision from `karta.layers` again and writes the tile under it, unless the
+ * layer is no longer what the catalog said when the tile was drawn: its data was
+ * replaced or its attributes changed. Such a tile is served once, never kept. Two
  * concurrent misses both render; the last write wins (D-074). Empty tiles are
- * stored as zero bytes. The ETag is computed in SQL exactly as `tileEtag`
+ * stored as zero bytes, except outside the layer's extent: there are millions of
+ * those, and each is quick to draw (D-223). An extent that is out of date costs
+ * nothing but that, as a tile with anything in it is always stored. The ETag is computed in SQL exactly as `tileEtag`
  * computes it in JavaScript, so a tile keeps its ETag across the cache.
  *
  * `karta.tile_cache` is unlogged and not in src/db/schema.ts (drizzle-kit
@@ -23,6 +27,8 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
+import { noTurn } from "../net/overload.js";
+import { reason } from "../reason.js";
 import { ifNoneMatchTags, matchesIfNoneMatch, tileEtag } from "./etag.js";
 import { type LiveTileOptions, liveTileSql } from "./live.js";
 import { type PmtilesReader, publishedTiles } from "./pmtiles.js";
@@ -73,9 +79,49 @@ export function lookupSql(
 }
 
 /**
+ * Whether the row `l` is still the layer that `liveTileSql` draws: every column
+ * the drawing depends on, so one more there is one more here. The catalog may lag
+ * behind the database (D-044), and a tile of the old data must not be kept under
+ * the new revision (rule 4, D-223). A refresh changes none of them: the rows are
+ * read in the same statement as the revision.
+ */
+function stillDrawnSql(layer: CachedLayer): SQL {
+  return sql`(l.slug, l.source_schema, l.source_table, l.geometry_column, l.srid, l.primary_key, l.attributes)
+    is not distinct from (${layer.slug}::text, ${layer.sourceSchema}::text, ${layer.sourceTable}::text,
+      ${layer.geometryColumn}::text, ${layer.srid}::integer, ${layer.primaryKey}::text,
+      ${JSON.stringify(layer.attributes)}::jsonb)`;
+}
+
+/** Whether a tile touches the layer's extent, a buffer's width around it included. */
+export function touchesExtent(
+  extent: readonly number[] | null,
+  z: number,
+  x: number,
+  y: number,
+): boolean {
+  const [west, south, east, north] = extent ?? [];
+  if (west === undefined || south === undefined || east === undefined || north === undefined) {
+    return true;
+  }
+  const n = 2 ** z;
+  const column = (lon: number) => ((lon + 180) / 360) * n;
+  const row = (lat: number) => {
+    const rad = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
+    return ((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2) * n;
+  };
+  const margin = 0.1;
+  return (
+    x + 1 + margin >= column(west) &&
+    x - margin <= column(east) &&
+    y + 1 + margin >= row(north) &&
+    y - margin <= row(south)
+  );
+}
+
+/**
  * Renders a tile and stores it under the layer's revision as read in the
- * same statement, only while the layer is still cached. Always returns the
- * rendered tile and its ETag, stored or not.
+ * same statement, only while the layer is still cached and still what was drawn.
+ * Always returns the rendered tile and its ETag, stored or not.
  */
 export function renderAndStoreSql(
   layer: CachedLayer,
@@ -91,7 +137,8 @@ export function renderAndStoreSql(
       select l.id, l.revision, ${z}::smallint, ${x}::integer, ${y}::integer, r.tile,
         ${sqlTileEtag(sql`r.tile`)}
       from rendered r, karta.layers l
-      where l.id = ${layer.id}::uuid and l.mode = 'cached'
+      where l.id = ${layer.id}::uuid and l.mode = 'cached' and ${stillDrawnSql(layer)}
+        and (${touchesExtent(layer.extent, z, x, y)}::boolean or octet_length(r.tile) > 0)
       on conflict (layer_id, revision, z, x, y) do update
         set tile = excluded.tile, etag = excluded.etag, created_at = now()
       returning etag
@@ -178,9 +225,7 @@ export function createTileService(
       const bytes = await engine.render(layer, z, x, y);
       warnOnce(
         "store",
-        `Could not store a tile in the tile cache; serving it uncached: ${
-          e instanceof Error ? e.message : String(e)
-        }`,
+        `Could not store a tile in the tile cache; serving it uncached: ${reason(e)}`,
       );
       return { bytes, etag: tileEtag(bytes) };
     }
@@ -218,13 +263,8 @@ export function createTileService(
         found = result.rows[0];
         if (!found) return undefined; // Deleted since the catalog last loaded.
       } catch (e) {
-        if (sqlState(e) === QUERY_CANCELED) throw e;
-        warnOnce(
-          "lookup",
-          `Could not read the tile cache; serving tiles live: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-        );
+        if (sqlState(e) === QUERY_CANCELED || noTurn(e)) throw e;
+        warnOnce("lookup", `Could not read the tile cache; serving tiles live: ${reason(e)}`);
         return live.tile(layer, z, x, y, ifNoneMatch);
       }
 

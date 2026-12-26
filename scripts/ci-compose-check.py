@@ -4,6 +4,11 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 
 - Every file a service bind-mounts exists.
 - karta-background (D-185) does background work only: no published port, no migrations.
+- The workers, which open files from strangers, run with the fewest rights (D-223).
+- karta-app and karta-worker get neither the storage's root key nor the backup's, and
+  with the keys of .env.example not the same one (D-221).
+- Nobody can make an account in Hatchet by themselves (D-223).
+- PostgreSQL is not the first process of its container (D-223).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
 """
@@ -34,10 +39,49 @@ def background_problems(service: dict) -> list[str]:
     return problems
 
 
+def worker_problems(name: str, service: dict) -> list[str]:
+    problems: list[str] = []
+    if service.get("cap_drop") != ["ALL"] or service.get("cap_add") or service.get("privileged"):
+        problems.append(f"{name} keeps capabilities")
+    if "no-new-privileges:true" not in service.get("security_opt", []):
+        problems.append(f"{name} may gain privileges")
+    if not service.get("read_only"):
+        problems.append(f"{name} can write to its own image")
+    if not any(v["target"] == "/tmp" for v in service.get("volumes", [])):  # noqa: S108
+        problems.append(f"{name} has no volume on /tmp, where it makes its files")
+    if not service.get("pids_limit"):
+        problems.append(f"{name} has no limit on processes")
+    return problems
+
+
+def key_problems(services: dict) -> list[str]:
+    """The storage keys: which service holds which. Never prints one."""
+    problems: list[str] = []
+    held: dict[str, str] = {}
+    for name, service in services.items():
+        if not name.startswith("karta-"):
+            continue
+        env = service.get("environment", {})
+        for setting in env:
+            if re.match("KARTA_(STORAGE_ADMIN|BACKUP_STORAGE|WORKER_STORAGE)_", setting):
+                problems.append(f"{name} gets {setting}")
+        if "KARTA_STORAGE_SECRET_KEY" in env:
+            held[name] = env["KARTA_STORAGE_SECRET_KEY"]
+    root = services.get("rustfs", {}).get("environment", {}).get("RUSTFS_SECRET_KEY")
+    for name, secret in held.items():
+        if secret == root:
+            problems.append(f"{name} uses the storage's root key")
+        if "worker" in name and secret == held.get("karta-app"):
+            problems.append(f"{name} uses the storage key of karta-app")
+    return problems
+
+
 def main(where: str) -> int:
     problems: list[str] = []
     refused = refused_by_restore()
-    for name, service in json.load(sys.stdin)["services"].items():
+    services = json.load(sys.stdin)["services"]
+    problems += key_problems(services)
+    for name, service in services.items():
         for volume in service.get("volumes", []):
             if volume["type"] == "bind" and not os.path.exists(volume["source"]):
                 problems.append(f"{name} mounts {volume['source']}, which does not exist")
@@ -45,8 +89,14 @@ def main(where: str) -> int:
             problems.append(f"{name} builds an image; the deploy bundle only pulls")
         if name.startswith("karta-") and name not in refused:
             problems.append(f"scripts/restore.sh would run while {name} does")
+        if name == "postgres" and not service.get("init"):
+            problems.append("postgres has no init: a stray program could make it restart")
+        if name == "hatchet-lite" and service["environment"].get("SERVER_ALLOW_SIGNUP") != "false":
+            problems.append("Hatchet lets anyone who reaches it make an account")
         if name == "karta-background":
             problems += background_problems(service)
+        if name.startswith("karta-worker"):
+            problems += worker_problems(name, service)
     for problem in problems:
         print(f"::error::{problem}")
     return 1 if problems else 0

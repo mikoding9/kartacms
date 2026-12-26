@@ -1,7 +1,7 @@
 /** How this process stops (D-185): by itself, before a container is killed after 10 seconds. */
 import type { Server } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { reason } from "./maintenance.js";
+import { reason } from "./reason.js";
 
 /** How long the requests under way may take to finish. */
 const REQUESTS_MS = 5_000;

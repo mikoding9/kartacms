@@ -383,6 +383,18 @@ if [[ "$code" == 200 && -n "$version" && "$version" != None ]]; then
 else
   fail "health: /api/health (HTTP $code, version=${version:-?})"
 fi
+# The storage key may do what karta-app needs (D-221). The first look can take a moment.
+for _ in 1 2 3 4 5 6; do
+  storage_status="$(json 'd["storage"]["status"]' || true)"
+  [[ "$storage_status" == checking ]] || break
+  sleep 2
+  req GET "$app/api/health" >/dev/null
+done
+if [[ "$storage_status" == ok ]]; then
+  ok "health: karta-app's storage key may do what it needs"
+else
+  fail "health: storage is ${storage_status:-?}, refused: $(json '", ".join(d["storage"]["refused"])' || true)"
+fi
 # Single sign-on (D-137): health names the provider, or says null. Off, starting
 # it is refused; on, it answers the provider's sign-in URL.
 sso="$(json '"off" if d.get("sso", 1) is None else (d["sso"]["name"] if isinstance(d.get("sso"), dict) else "missing")' || true)"
@@ -705,14 +717,20 @@ else
 fi
 
 # --- 6. Storage through Caddy ------------------------------------------------------
-# /health is RustFS's; other stores (R2, D-154) have none, and the listing check
-# below already shows the storage URL reaches an S3 service.
-code="$(req GET "$storage/health")"
-if [[ "$code" == 200 ]]; then
-  ok "storage: $storage/health 200"
-else
-  info "storage: $storage/health answered $code: not RustFS, or not behind Caddy"
-fi
+# Caddy passes on only the bucket (D-221): RustFS's health check, its admin interface
+# and its internal calls answer nothing here. A provider's S3 (R2, D-154) has none of
+# them and refuses these paths its own way.
+for path in /health /rustfs/admin/v3/info /rustfs/rpc/ /; do
+  code="$(req GET "$storage$path")"
+  s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
+  if [[ "$code" == 404 && -z "$s3_code" ]]; then
+    ok "storage: nothing at $storage$path (404)"
+  elif [[ "$code" =~ ^4 && -n "$s3_code" && "$(req GET "$storage/health")" != 200 ]]; then
+    ok "storage: $storage$path is refused by the provider ($code $s3_code)"
+  else
+    fail "storage: $storage$path answers $code: the proxy must pass on only the bucket"
+  fi
+done
 
 # An anonymous bucket listing must be refused by the store itself (S3 XML error), which
 # shows the storage hostname reaches it, not the app, and the bucket is private.
@@ -724,14 +742,6 @@ if [[ ("$code" == 403 && "$s3_code" == AccessDenied) || ("$code" == 400 && "$s3_
   ok "storage: anonymous listing of bucket '$bucket' is $code $s3_code (S3 XML)"
 else
   fail "storage: anonymous listing of bucket '$bucket' (HTTP $code, ${ctype:-no content type}, S3 code ${s3_code:-none})"
-fi
-
-code="$(req GET "$storage/")"
-s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
-if [[ "$code" =~ ^4 && -n "$s3_code" ]]; then
-  ok "storage: anonymous GET / is an S3 error ($code $s3_code)"
-else
-  fail "storage: anonymous GET / (HTTP $code, not an S3 XML error)"
 fi
 
 # --- 7. Upload a file, end to end (M2) -----------------------------------------------

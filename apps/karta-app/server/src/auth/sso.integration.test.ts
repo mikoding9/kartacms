@@ -101,6 +101,26 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
     return { location: back.headers.get("location") ?? "", cookie };
   }
 
+  it("takes no ID token that comes without the redirect (D-223)", async () => {
+    await addUser("bare@x.test", "viewer");
+    const token = provider.idToken({ sub: "bare", email: "bare@x.test", email_verified: true });
+    const res = await authWith().handler(
+      new Request(`${APP_URL}/api/auth/sign-in/social`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: APP_URL },
+        body: JSON.stringify({ provider: "oidc", idToken: { token } }),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "ID_TOKEN_NOT_SUPPORTED" });
+    expect(res.headers.getSetCookie()).toEqual([]);
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select 1 from karta.accounts a join karta.users u on u.id = a.user_id where u.email = 'bare@x.test'",
+    );
+    expect(rows).toEqual([]);
+  });
+
   const userNamed = async (email: string) => {
     const [row] = await db
       .select({ id: schema.users.id, role: schema.users.role })

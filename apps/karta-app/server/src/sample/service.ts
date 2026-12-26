@@ -23,8 +23,8 @@ import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx, JobService } from "../jobs/service.js";
-import { reason } from "../maintenance.js";
 import type { MapActor, MapService } from "../maps/service.js";
+import { reason } from "../reason.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { sampleExists, type UploadRow, type UploadService } from "../uploads/service.js";
 import {

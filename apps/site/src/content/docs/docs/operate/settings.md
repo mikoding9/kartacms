@@ -15,6 +15,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage |
 | `KARTA_STORAGE_CORS_ORIGINS` | Which sites may read the storage from a browser. It must include the address of Karta |
 | `KARTA_ACME_EMAIL` | Where Let's Encrypt writes to about certificates. Optional |
+| `KARTA_HSTS_SECONDS` | How long browsers use only HTTPS for these addresses after a visit (HSTS). A year by default. `0` turns it off. Only for the included Caddy, and only with `https://` |
 
 ## Secrets
 
@@ -36,7 +37,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | `KARTA_PUBLIC_BIND_ADDRESS` | `0.0.0.0` | Where Caddy listens |
 | `KARTA_APP_PORT` | `3000` | The port of `karta-app`, for your own web server |
 | `KARTA_SERVER_ROLE` | `all` | What this replica does: `all`, or a list of `api`, `tiles` and `background` |
-| `KARTA_TRUST_PROXY` | `false` | Take the visitor's address from the proxy in front. The Compose files turn it on. Turn it on only behind a proxy |
+| `KARTA_TRUST_PROXY` | `false` | Take the visitor's address from the proxy in front. The Compose files turn it on. Set it to `false` if visitors reach `karta-app` without a proxy, for example with a public `KARTA_BIND_ADDRESS` |
 
 ## Database
 
@@ -49,6 +50,7 @@ Leave these out to use the included PostgreSQL.
 | `KARTA_WORKER_DATABASE_URL` | For the worker, as `karta_worker` |
 | `KARTA_LISTEN_DATABASE_URL` | A direct address, if the first one goes through a pooler in transaction mode |
 | `KARTA_DB_STATEMENT_TIMEOUT` | The longest a query may take. `30s` by default |
+| `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` | How long a query for a visitor may take, for tiles, features and search, and how long it may wait for its turn, 1 to 300 seconds. 15 by default |
 | `KARTA_TOTALS_TIMEOUT_SECONDS` | How long a number or a chart on a map's page may take to work out, 1 to 60 seconds. 3 by default |
 
 Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
@@ -60,13 +62,19 @@ Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL`
 | `KARTA_STORAGE_ENDPOINT` | The address of your S3 service. Leave it out for the included RustFS |
 | `KARTA_STORAGE_BUCKET`, `KARTA_STORAGE_REGION` | The bucket and its region |
 | `KARTA_STORAGE_PREFIX` | The folder in the bucket for all of Karta's files |
-| `KARTA_STORAGE_ACCESS_KEY`, `KARTA_STORAGE_SECRET_KEY` | The keys |
+| `KARTA_STORAGE_ACCESS_KEY`, `KARTA_STORAGE_SECRET_KEY` | The key of `karta-app`. Alone, it is used for everything |
+| `KARTA_WORKER_STORAGE_ACCESS_KEY`, `KARTA_WORKER_STORAGE_SECRET_KEY` | A key of its own for the worker. Optional |
+| `KARTA_BACKUP_STORAGE_ACCESS_KEY`, `KARTA_BACKUP_STORAGE_SECRET_KEY` | A key of its own for the backup scripts. Optional |
+| `KARTA_STORAGE_ADMIN_ACCESS_KEY`, `KARTA_STORAGE_ADMIN_SECRET_KEY` | The main key of the included RustFS. Only the set-up uses it |
+
+See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key may do.
 
 ## Hatchet
 
 | Setting | What it is |
 |---|---|
-| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite |
+| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
+| `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files
@@ -75,9 +83,12 @@ Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL`
 |---|---|---|
 | `KARTA_UPLOAD_MAX_BYTES` | 2 GB | One uploaded file |
 | `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs. Admins have no limit |
+| `KARTA_USER_UNFINISHED_LOADS` | 100 | Files of one person that can wait to be loaded or be loading |
+| `KARTA_USER_LOAD_CONCURRENCY` | 4 | Files of one person that load at once, vector files and rasters each. The others wait their turn |
 | `KARTA_ATTACHMENT_MAX_BYTES` | 20 MB | One photo or PDF. At most 200 MB |
 | `KARTA_ATTACHMENTS_PER_FEATURE` | 20 | Photos and PDFs on one feature |
 | `KARTA_RASTER_MAX_PIXELS` | 2.5 billion | The size of a raster |
+| `KARTA_WORKER_MEMORY` | `3g` | The memory of the worker's container. A job that needs more fails. Raise it on a larger server for large rasters and layers; `0` is no limit |
 | `KARTA_INGEST_TIMEOUT_SECONDS` | 7200 | Loading one file |
 | `KARTA_BUILD_TIMEOUT_SECONDS` | 7200 | Building one published layer or raster |
 | `KARTA_SCHEDULE_TIMEOUT_MS` | 30 minutes | One download of a layer that reloads by itself |

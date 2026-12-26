@@ -3,8 +3,9 @@
  * PostgreSQL (D-082, D-085, D-165), signed in through better-auth.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
+import { createAuditService } from "../audit/service.js";
 import { type Auth, createAuth } from "../auth/auth.js";
 import { ensureFirstAdmin } from "../auth/bootstrap.js";
 import { sessionResolver } from "../auth/guard.js";
@@ -53,6 +54,8 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
   let readers: TestTeam;
   let parks: Layer;
   let roads: Layer;
+  /** How often a password was hashed for a link: it is slow on purpose. */
+  let hashes = 0;
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -63,10 +66,20 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
     await testDb.query("superuser", USER_TABLES);
     db = createDb(testDb.urlFor("karta_app"), "5s");
     const jobs = createJobService(db, fakeQueue());
-    auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP });
+    const audit = createAuditService(db);
+    auth = createAuth({
+      db,
+      secret: "s".repeat(40),
+      publicAppUrl: APP,
+      onSignIn: (userId, path) => audit.recordSignIn(userId, path),
+      onPasswordChange: (userId, path) => audit.recordPassword(userId, "change_password", path),
+    });
     users = createUserService(db, {
       publicAppUrl: APP,
-      hashPassword: async (password) => (await auth.$context).password.hash(password),
+      hashPassword: async (password) => {
+        hashes += 1;
+        return (await auth.$context).password.hash(password);
+      },
     });
     const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
     const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
@@ -108,6 +121,7 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
         users,
         teams: createTeamService(db),
         catalog,
+        audit,
       },
     });
 
@@ -268,6 +282,29 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       const refused = await asAdmin("POST", `/users/${user.id}/link`);
       expect(refused.status).toBe(409);
       expect((await json(refused)).error).toBe("user_disabled");
+    });
+
+    it("looks at the link before the password, and hashes only for one that works", async () => {
+      const { link } = await json(
+        await asAdmin("POST", "/users", { name: "Una", email: "una@example.test", role: "viewer" }),
+      );
+      const path = `/invitations/${tokenOf(link)}`;
+      const good = { password: "una's long password" };
+      hashes = 0;
+      // Whatever is sent with a link that doesn't work, the answer is the same.
+      for (const body of [good, { password: "short" }, {}, undefined]) {
+        const res = await call(undefined, "POST", "/invitations/unknown", body);
+        expect(res.status).toBe(404);
+        expect((await json(res)).error).toBe("invalid_link");
+      }
+      expect(await failure(users.acceptInvitation("unknown", good.password))).toBe(
+        "404 invalid_link",
+      );
+      expect((await call(undefined, "POST", path, { password: "short" })).status).toBe(400);
+      expect(hashes).toBe(0);
+      // Of two uses at the same moment, one sets the password.
+      const both = await Promise.all([1, 2].map(() => call(undefined, "POST", path, good)));
+      expect(both.map((res) => res.status).sort()).toEqual([204, 404]);
     });
 
     it("makes a reset link for a user with a password; it signs them out everywhere", async () => {
@@ -456,6 +493,156 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       expect(changed.status).toBe(200);
       expect((await signIn("ida@example.test", ida.password)).status).toBe(401);
       expect((await signIn("ida@example.test", "ida's new long password")).status).toBe(200);
+    });
+  });
+
+  describe("a new password (D-223)", () => {
+    const change = (cookie: string, from: string, to: string) =>
+      app.request("/api/auth/change-password", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: APP, cookie },
+        body: JSON.stringify({ currentPassword: from, newPassword: to }),
+      });
+    const newKey = async (cookie: string, access: "read" | "write") => {
+      const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+      const res = await call(cookie, "POST", "/api-keys", { name: access, access, expiresAt });
+      expect(res.status).toBe(201);
+    };
+    const working = async (id: string) =>
+      (
+        await testDb.query(
+          "karta_app",
+          "select access from karta.api_keys where user_id = $1 and revoked_at is null",
+          [id],
+        )
+      ).rows.map((row) => row.access);
+    const reset = async (token: string, password: string) => {
+      await users.acceptInvitation(token, password);
+      return undefined;
+    };
+    /** Waits until this many statements wait for a lock in the test database. */
+    const waiting = (n: number) =>
+      vi.waitFor(async () => {
+        const { rows } = await testDb.query(
+          "superuser",
+          "select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+        );
+        expect(rows[0].n).toBe(n);
+      }, 4000);
+    /** Holds someone's row while `begin` starts work that needs it, one after the other. */
+    async function inOrder<T extends unknown[]>(
+      id: string,
+      begin: { [K in keyof T]: () => Promise<T[K]> },
+    ): Promise<T> {
+      const client = await db.$client.connect();
+      const running: Promise<unknown>[] = [];
+      try {
+        await client.query("begin");
+        await client.query("select 1 from karta.users where id = $1 for update", [id]);
+        for (const [i, start] of begin.entries()) {
+          running.push(start());
+          await waiting(i + 1);
+        }
+        await client.query("commit");
+      } finally {
+        client.release();
+      }
+      return (await Promise.all(running)) as T;
+    }
+
+    it("ends the other sessions and the keys that write, whatever the client asks", async () => {
+      const quin = await invite("Quin", "quin@example.test");
+      const other = cookieOf(await signIn("quin@example.test", quin.password));
+      await newKey(quin.cookie, "read");
+      await newKey(quin.cookie, "write");
+      expect((await change(quin.cookie, "not the password", "quin's new password")).status).toBe(
+        400,
+      );
+      expect(await working(quin.user.id)).toHaveLength(2);
+      expect((await call(other, "GET", "/me")).status).toBe(200);
+
+      const changed = await change(quin.cookie, quin.password, "quin's new password");
+      expect(changed.status).toBe(200);
+      // This browser goes on, with a session of its own.
+      expect((await call(cookieOf(changed), "GET", "/me")).status).toBe(200);
+      expect((await call(other, "GET", "/me")).status).toBe(401);
+      expect((await call(quin.cookie, "GET", "/me")).status).toBe(401);
+      expect(await working(quin.user.id)).toEqual(["read"]);
+      await testDb.query("karta_app", "delete from karta.api_keys where user_id = $1", [
+        quin.user.id,
+      ]);
+    });
+
+    it("is in the audit log, set by a link or changed, without the link", async () => {
+      const perla = await invite("Perla", "perla@example.test");
+      const changed = await change(perla.cookie, perla.password, "perla's new password");
+      expect(changed.status).toBe(200);
+      const { link } = await json(await asAdmin("POST", `/users/${perla.user.id}/link`));
+      const again = { password: "perla's third password" };
+      expect((await call(undefined, "POST", `/invitations/${tokenOf(link)}`, again)).status).toBe(
+        204,
+      );
+      const { rows } = await testDb.query(
+        "karta_app",
+        `select action, actor_label, entity_type, title, method, route, status, details
+         from karta.audit_events where actor_id = $1 and entity_id = $1::text order by at`,
+        [perla.user.id],
+      );
+      const entry = {
+        actor_label: "perla@example.test",
+        entity_type: "user",
+        title: "perla@example.test",
+        method: "POST",
+      };
+      const link204 = { ...entry, route: "/api/invitations/:token", status: 204 };
+      expect(rows).toEqual([
+        { ...link204, action: "set_password", details: { via: "invite_link" } },
+        {
+          ...entry,
+          action: "sign_in",
+          route: "/api/auth/sign-in/email",
+          status: 200,
+          details: null,
+        },
+        {
+          ...entry,
+          action: "change_password",
+          route: "/api/auth/change-password",
+          status: 200,
+          details: null,
+        },
+        { ...link204, action: "set_password", details: { via: "reset_link" } },
+      ]);
+    });
+
+    it("leaves no session of a sign-in with the old one that a reset overtook", async () => {
+      const luz = await invite("Luz", "luz@example.test");
+      const { link } = await json(await asAdmin("POST", `/users/${luz.user.id}/link`));
+      const [, late] = await inOrder<[undefined, Response]>(luz.user.id, [
+        () => reset(tokenOf(link), "luz's new password"),
+        async () => signIn("luz@example.test", luz.password),
+      ]);
+      expect((await call(cookieOf(late), "GET", "/me")).status).toBe(401);
+      expect((await signIn("luz@example.test", "luz's new password")).status).toBe(200);
+    });
+
+    it("leaves no session of one that a change overtook, and no change that a reset did", async () => {
+      const moe = await invite("Moe", "moe@example.test");
+      const [changed, late] = await inOrder<[Response, Response]>(moe.user.id, [
+        async () => change(moe.cookie, moe.password, "moe's new password"),
+        async () => signIn("moe@example.test", moe.password),
+      ]);
+      expect(changed.status).toBe(200);
+      expect((await call(cookieOf(changed), "GET", "/me")).status).toBe(200);
+      expect((await call(cookieOf(late), "GET", "/me")).status).toBe(401);
+
+      const { link } = await json(await asAdmin("POST", `/users/${moe.user.id}/link`));
+      const [, refused] = await inOrder<[undefined, Response]>(moe.user.id, [
+        () => reset(tokenOf(link), "moe's reset password"),
+        async () => change(cookieOf(changed), "moe's new password", "someone else's password"),
+      ]);
+      expect(refused.status).toBe(400);
+      expect((await signIn("moe@example.test", "moe's reset password")).status).toBe(200);
     });
   });
 

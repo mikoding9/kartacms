@@ -1,6 +1,6 @@
 # Status
 
-What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.8.1`, December 2026. The API is not stable before 1.0.0.
+What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.8.2`, December 2026. The API is not stable before 1.0.0.
 
 The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md); the plan is in the [roadmap](roadmap.md). This page is updated when a milestone ends.
 
@@ -293,6 +293,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The last breaking changes to names, answers and error codes, in one table in the changelog.
 - A layer's place in the database is shown only to those who manage it, and people's names only to those who see them elsewhere.
 
+**Milestone 46, under way: accounts and sign-in after the security review** (D-223)
+- Only the routes of better-auth that Karta uses are open, and a link is checked before the password.
+- A changed password ends the other sessions and revokes the keys that write; the audit log shows it, and a password set through a link.
+- Limits count an IPv6 /64 as one client, and slow down guessing one person's password from many.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -365,7 +370,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Admin panel
 
 - A map has a globe or 3D terrain, not both. The parts of a basemap are told apart by the names of its layers, as in OpenMapTiles, Protomaps, Shortbread and Mapbox Streets; a part of another basemap may not change. Road signs keep their colours. Hiding a picture of the ground is all a colour can do to it. [D-205]
-- Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. Panels stand in nine places and at the edges, not at free positions. Several people can't edit one draft together. [D-203, D-204, D-207]
+- Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. It loads nothing but `data:` addresses and pictures of the page, and a browser without `@scope` shows the page without it (D-223). Panels stand in nine places and at the edges, not at free positions. Several people can't edit one draft together. [D-203, D-204, D-207]
 - Numbers and charts are added up from the table at each new view, within 3 seconds by default: on layers of many millions of rows the larger charts are refused. Those of a published layer come from its table, which can be newer than the map. A whole number too large for a browser can't be chosen in a filter. There is no time slider yet, and no chart of two fields against each other. [D-211, D-212, D-213]
 - An earlier version of a map can't be deleted by hand: a text or a picture saved by mistake stays visible to those who may edit the map until the version goes by age, and its pictures count in their sender's storage. There is no limit to versions with a name. [D-217]
 - While another map uses a layer of the sample data, also a copy of its own map, that part stays and new sample data can't be loaded. Only what the sample came with is told from what the person changed by times and revisions, so a style that was changed and put back counts as changed. The map's texts are in English. [D-219]
@@ -393,8 +398,8 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Operations and deployment
 
-- The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`deploy/compose/storage.yaml` and `deploy/compose/app.yaml` with `.env.example`]
-- Several instances can share a PostgreSQL server only: each needs its own bucket and Hatchet tenant, and nothing here creates, upgrades or backs up instances as a group. How many fit on a machine is not measured yet, and the defaults of the limits are not tuned. [D-209, D-210]
+- An install from before D-221 goes on using RustFS's root key for everything until its operator [moves it over](operations.md#move-an-existing-install-to-limited-keys). The policies for AWS were tested against RustFS only, and Cloudflare R2 can't limit a key to a prefix or to single actions. [D-221]
+- Several instances can share a PostgreSQL server and a storage server: each needs its own Hatchet tenant, and its own bucket or its own prefix and keys (D-221), and nothing here creates, upgrades or backs up instances as a group. How many fit on a machine is not measured yet, and the defaults of the limits are not tuned. [D-209, D-210]
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools (D-144). [`scripts/backup-lib.sh`]
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only (D-144).
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
@@ -409,7 +414,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Security hardening
 
 - Single sign-on (D-137, D-167, D-194): one provider; GitHub organisations and teams give no role or team; someone whose address is gone from the provider, or has letters beyond ASCII, cannot sign in; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it.
-- Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
+- Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. A person whose password someone guesses at from many places has 3 tries in 5 minutes meanwhile (D-223). Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]
 - A key placed in a basemap URL is sent to every viewer's browser. [D-070]

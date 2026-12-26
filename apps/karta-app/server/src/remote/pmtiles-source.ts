@@ -39,6 +39,12 @@ export function remotePmtilesSource(
 export const REMOTE_ARCHIVE_TTL_MS = 10 * 60_000;
 
 /**
+ * The largest directory read from a remote file, decompressed. Tools that make
+ * PMTiles keep theirs far below; one of this size takes 32 MB once decoded (D-223).
+ */
+export const REMOTE_DIRECTORY_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
  * A remote archive's identity in the reader's cache: the layer, its URL (as a
  * hash: a stored URL holds no secret, but the key need not hold the URL
  * either), the layer's `updatedAt`, and a time bucket of REMOTE_ARCHIVE_TTL_MS.
@@ -56,5 +62,6 @@ export function remoteArchive(
   return {
     key: url,
     etagKey: `remote:${layerId}:${hash}:${Math.floor(now / REMOTE_ARCHIVE_TTL_MS)}`,
+    maxDirectoryBytes: REMOTE_DIRECTORY_MAX_BYTES,
   };
 }

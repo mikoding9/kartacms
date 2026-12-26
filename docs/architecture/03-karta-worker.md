@@ -14,7 +14,7 @@ Geospatial work runs as subprocesses (`ogr2ogr`, the GDAL raster tools) that str
 
 ## Object storage
 
-Two clients, both configured from the same storage settings: endpoint, bucket, prefix and credentials (D-056).
+Two clients, both configured from the same storage settings: endpoint, bucket, prefix and credentials (D-056). The credentials are `KARTA_WORKER_STORAGE_*`, or `KARTA_STORAGE_*` without them; the Compose block passes on only the pair that counts, as `KARTA_STORAGE_*` ([D-221](../decisions/decision-log.md#d-221)).
 
 - **GDAL** reads and writes datasets itself through `/vsis3/`. The worker passes the storage settings to it as GDAL configuration options, and every path is under the prefix.
 - **obstore** handles everything else: tool output such as PMTiles, sprites and glyphs, exports, and deleting files. It sits behind one storage module, `karta_worker/storage.py`; nothing else imports it.
@@ -22,6 +22,7 @@ Two clients, both configured from the same storage settings: endpoint, bucket, p
   - Pre-signed URLs are signed by a second store configured with the public storage URL.
   - The module passes its credentials to obstore explicitly, so stray `AWS_*` variables in the environment cannot change them.
   - `gdal_config()` turns the same settings into GDAL configuration options for `/vsis3/`. They are passed to each tool, never set in the worker's own environment. The ingest task passes the credentials in the tool's process environment and everything else with `--config`, so no secret appears on a command line. FlatGeobuf written to `/vsis3/` needs `-lco TEMPORARY_DIR=<local directory>`, so its spatial-index temporary file stays out of the bucket.
+  - A refusal is a `StorageRefused` that names the action and never the key. At the start, `check_storage` (`startup.py`) tries what the worker needs and logs what it may not do; the worker starts all the same.
 
 ## Task runner
 
@@ -44,6 +45,8 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 `statement_timeout` is set on each connection from configuration (D-050).
 
 It runs at most `KARTA_WORKER_SLOTS` tasks at once (`slots.py`, D-210); some tasks have a lower limit of their own over all workers, such as exports. A job waits up to 24 hours for its turn (`waiting.py`, D-215): every task that a job row starts sets `schedule_timeout=WAIT_LIMIT`, because Hatchet drops a run after 5 minutes otherwise. The scheduled tasks keep those 5 minutes.
+
+Loads (`vector_ingest`, `raster_build`) have a fair share (`loads.py`, D-223): Hatchet runs `KARTA_USER_LOAD_CONCURRENCY` of each for one person at once. The key is `additional_metadata.person`, which `karta-app` sends beside the payload (`jobs/loads.ts`). As they wait for the person's own earlier ones too, they may wait 72 hours.
 
 - `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
 - Loading data gets a longer limit, `KARTA_DB_LOAD_STATEMENT_TIMEOUT` (default `1h`). `ogr2ogr` gets it through `PGOPTIONS`, and its password through `PGPASSWORD`, never on the command line.
@@ -70,6 +73,8 @@ The worker writes the catalog rows for what it produces, in the same transaction
 - **Glyph build**: sets the font's `name`, `status = 'ready'` and `storage_prefix`. NOTIFY `{"entity": "font", "id": ..., "action": "update"}`.
 - The starting styles, one per geometry type, are JSON files in the shared schemas package, the same files `karta-app` reads.
 - After creating a table in `karta_data`, the worker grants SELECT on it to `karta_app` if that role exists (D-050).
+- Before a loaded table becomes a layer, `plain_tables.py` checks that it is a plain one (D-223): no view, trigger, rule, policy, check, inheritance, or default, index or type that runs code. Else the load fails and the reason is in the log. `karta-app` asks the same (`data/plain-tables.ts`) when it reads the catalog and before each edit: such a layer isn't served.
+- Temporary files are in `/tmp`, in directories named `karta-…`. A worker removes at its start those that nobody has written to for two days (`temp_files.py`).
 
 ## Field changes (D-178)
 

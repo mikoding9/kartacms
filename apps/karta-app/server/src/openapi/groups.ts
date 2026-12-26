@@ -41,7 +41,21 @@ import { webhookDocs } from "../routes/webhooks.js";
 import { VERSION } from "../version.js";
 import { authDocs } from "./auth-docs.js";
 import { buildDocument } from "./document.js";
+import { Timestamp } from "./schemas.js";
 import type { DocGroup, RouteDoc } from "./types.js";
+
+const storageHealth = z
+  .object({
+    status: z.enum(["checking", "ok", "refused", "unreachable"]),
+    refused: z.array(z.string()).meta({
+      description: "What the key may not do though Karta needs it, such as `write uploads/`.",
+    }),
+  })
+  .optional()
+  .meta({
+    description:
+      "The rights of the server's storage key (D-221), checked at the start, more often while something is wrong, and every hour. The rest of the server works without them, so `status` stays `ok`.",
+  });
 
 /** `GET /api/health` and `GET /pub/health`. */
 const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
@@ -52,8 +66,8 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
   summary: "Health check",
   description:
     prefix === "/api"
-      ? 'Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer "Forgot password?"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).'
-      : "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.",
+      ? 'Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer "Forgot password?"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221); `hatchetToken` says when the token for the job service needs a new one (D-223).'
+      : "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies. `storage` says whether the storage key may do what Karta needs (D-221).",
   auth: "public",
   stability: "stable",
   responses: {
@@ -81,8 +95,23 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
               catalogue: z.object({ title: z.string().nullable() }).nullable().meta({
                 description: "The public catalogue at /explore, with its title; null when off.",
               }),
+              storage: storageHealth,
+              hatchetToken: z
+                .object({
+                  status: z.enum(["expires_soon", "expired"]),
+                  expiresAt: Timestamp,
+                })
+                .nullable()
+                .meta({
+                  description:
+                    "From 30 days before the server's token for Hatchet ends (D-223); null before, and for a token without an end. After it no job starts, but the rest works, so `status` stays `ok`.",
+                }),
             })
-          : z.object({ status: z.literal("ok"), catalog: z.enum(["listening", "reconnecting"]) }),
+          : z.object({
+              status: z.literal("ok"),
+              catalog: z.enum(["listening", "reconnecting"]),
+              storage: storageHealth,
+            }),
     },
   },
 });

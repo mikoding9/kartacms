@@ -39,7 +39,7 @@ export function assembleStyle(input: AssembleInput): StyleSpecification {
   const style = baseDocument(input.base);
   style.layers = styleBasemap(style.layers, input.basemapLook);
 
-  // A basemap cannot legitimately use our ids; on a collision, the basemap's give way.
+  // A basemap cannot legitimately use our ids: the basemap's give way.
   renameCollisions(style, ours);
 
   Object.assign(style.sources, ours.sources);
@@ -208,6 +208,17 @@ function baseDocument(base: BaseStyle): StyleSpecification {
 }
 
 /**
+ * Takes the `karta:` keys out of the metadata of a remote style, one of its sources
+ * or layers: they are Karta's own words, which the viewer trusts (D-223).
+ */
+function silence(part: unknown): void {
+  if (!isPlainObject(part) || !isPlainObject(part.metadata)) return;
+  for (const key of Object.keys(part.metadata)) {
+    if (key.startsWith(KARTA_PREFIX)) delete part.metadata[key];
+  }
+}
+
+/**
  * A deep copy of the remote style with every relative URL made absolute
  * against the URL it was fetched from. Its sources, layers, sprite, glyphs,
  * light, sky, terrain, projection and transition are kept as they are.
@@ -217,6 +228,8 @@ function vectorBase(remote: StyleSpecification, styleUrl: string): StyleSpecific
   style.version = 8;
   if (!isPlainObject(style.sources)) style.sources = {};
   if (!Array.isArray(style.layers)) style.layers = [];
+  silence(style);
+  for (const part of [...Object.values(style.sources), ...style.layers]) silence(part);
 
   const abs = (u: string) => absoluteUrl(u, styleUrl);
   if (typeof style.glyphs === "string") style.glyphs = abs(style.glyphs);
@@ -375,7 +388,10 @@ function vectorSource(layer: StyledLayer["layer"], tilesUrl: string): VectorSour
   };
 }
 
-/** Renames basemap sources and layers whose ids are taken by ours. */
+/**
+ * Renames basemap sources and layers whose ids are taken by ours, or look like ours:
+ * what is named `karta:` counts as a layer of the map (D-223).
+ */
 function renameCollisions(style: StyleSpecification, ours: Ours): void {
   const taken = new Set<string>([
     ...Object.keys(style.sources),
@@ -393,7 +409,7 @@ function renameCollisions(style: StyleSpecification, ours: Ours): void {
 
   const sourceRenames = new Map<string, string>();
   for (const id of Object.keys(style.sources)) {
-    if (id in ours.sources) sourceRenames.set(id, freshId(id));
+    if (id in ours.sources || id.startsWith(KARTA_PREFIX)) sourceRenames.set(id, freshId(id));
   }
   if (sourceRenames.size > 0) {
     const sources: StyleSpecification["sources"] = {};
@@ -401,12 +417,14 @@ function renameCollisions(style: StyleSpecification, ours: Ours): void {
       sources[sourceRenames.get(id) ?? id] = src;
     }
     style.sources = sources;
+    const ground = style.terrain && sourceRenames.get(style.terrain.source);
+    if (style.terrain && ground) style.terrain.source = ground;
   }
 
   const ourLayerIds = new Set(ours.layers.map((l) => l.id));
   for (const layer of style.layers) {
     const l = layer as { id: string; source?: unknown };
-    if (ourLayerIds.has(l.id)) l.id = freshId(l.id);
+    if (ourLayerIds.has(l.id) || l.id.startsWith(KARTA_PREFIX)) l.id = freshId(l.id);
     if (typeof l.source === "string") {
       const renamed = sourceRenames.get(l.source);
       if (renamed) l.source = renamed;

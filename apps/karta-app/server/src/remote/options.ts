@@ -51,6 +51,11 @@ export const RemoteOptions = z
     sourceLayers: z.array(shortText(200)).max(MAX_SOURCE_LAYERS).optional(),
     /** PMTiles only, set from the file's header. */
     tileType: z.enum(["mvt", "png", "jpeg", "webp"]).optional(),
+    /** Kept only while the tiles are there and a rule uses the secret (D-223). */
+    secretOrigin: z.string().max(300).optional().meta({
+      description:
+        "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+    }),
   })
   .refine((o) => o.minZoom === undefined || o.maxZoom === undefined || o.minZoom <= o.maxZoom, {
     message: "minZoom must not be above maxZoom",

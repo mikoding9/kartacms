@@ -13,9 +13,15 @@ import {
   jobToJson,
 } from "../jobs/service.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
-import type { RouteDoc } from "../openapi/types.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
+
+export const tooManyLoads: ErrorDoc = {
+  status: 409,
+  code: "too_many_loads",
+  when: "The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+};
 
 const ListQuery = z.strictObject({
   status: anyOf(JOB_STATUSES, "jobs with this status").optional(),
@@ -217,6 +223,7 @@ export const jobDocs: RouteDoc[] = [
         code: "layer_busy",
         when: "The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
       },
+      tooManyLoads,
     ],
   },
   {

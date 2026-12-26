@@ -1,5 +1,6 @@
 import pg from "pg";
 import { z } from "zod";
+import { reason } from "../reason.js";
 
 /**
  * The channel for job changes (D-145). A trigger on `karta.jobs` sends on it
@@ -114,7 +115,7 @@ export class JobEventHub implements JobEventSource {
     try {
       await this.connect();
     } catch (e) {
-      this.log(`Job events listener failed to connect (${message(e)}); retrying.`);
+      this.log(`Job events listener failed to connect (${reason(e)}); retrying.`);
       this.scheduleReconnect();
     }
   }
@@ -149,7 +150,7 @@ export class JobEventHub implements JobEventSource {
       try {
         listener(event);
       } catch (e) {
-        this.log(`A job events subscriber failed: ${message(e)}`);
+        this.log(`A job events subscriber failed: ${reason(e)}`);
       }
     }
   }
@@ -205,5 +206,3 @@ export class JobEventHub implements JobEventSource {
     this.reconnectTimer.unref();
   }
 }
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

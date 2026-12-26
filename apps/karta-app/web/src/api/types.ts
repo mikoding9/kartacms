@@ -239,6 +239,8 @@ export interface RemoteOptions {
   wmsFormat?: string;
   sourceLayers?: string[];
   tileType?: "mvt" | "png" | "jpeg" | "webp";
+  /** Another server that may get the secret (D-223). */
+  secretOrigin?: string;
 }
 
 /** `layer.remote`: admins get all of it, others `protocol` and `proxy` only. */
@@ -328,7 +330,7 @@ export interface RemoteLayerResponse {
   layer: Layer;
   probe?: RemoteProbe;
   warnings?: string[];
-  /** PATCH only: what switching the proxy off took away. */
+  /** PATCH only: what switching the proxy off, or another server, took away. */
   removed?: ("headerRules" | "queryRules" | "secret")[];
 }
 
@@ -1286,6 +1288,8 @@ export interface HealthJson {
   sso?: SsoProvider | null;
   /** The public catalogue at /explore (D-148): its title, or null when it is off. */
   catalogue?: { title: string | null } | null;
+  /** From 30 days before the end of Hatchet's token (D-223); null before. */
+  hatchetToken?: { status: "expires_soon" | "expired"; expiresAt: string } | null;
 }
 
 /** GET /api/invitations/:token */

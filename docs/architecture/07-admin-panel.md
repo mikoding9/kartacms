@@ -14,7 +14,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Maps
 
-- **Maps list** (`/maps`). On a new install it prompts to add a layer. New maps are private until shared (D-054). Cards show each map's picture through `GET /api/maps/:id/thumbnail`, whatever the visibility; search, "Show" and sort in the URL; grid or list, the list with bulk delete; actions in a ⋯ menu (D-152).
+- **Maps list** (`/maps`). On a new install it prompts to add a layer. New maps are private until shared (D-054). Cards show each map's picture through `GET /api/maps/:id/thumbnail`, whatever the visibility, for those who read all its layers whole (D-223); search, "Show" and sort in the URL; grid or list, the list with bulk delete; actions in a ⋯ menu (D-152).
 - **Map editor**: live preview canvas; layers (order, visibility, opacity, style); basemap picker; share (with teams, public or by key).
 
 ## Layers
@@ -39,7 +39,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
   - A **Refresh** button bumps the layer's revision after data was changed outside kartaCMS (D-042), and reads the table's columns again (D-132). Its notice lists columns added, gone or retyped and styles that read a gone column. When a row rule, the feature-id column or the time attribute uses a gone column, a dialog names them and **Remove them and refresh** removes them; a team loses that access rather than gaining the whole layer. A publisher can't remove a row rule: they are told to ask an admin. A row rule that no longer fits is marked **No longer fits** on the Permissions tab and the team's page.
   - Switching a layer that has row rules to cached, or publishing it, asks for confirmation and fails closed (D-055, D-086). The dialog lists the affected teams: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Making such a layer public removes its rules, after the same kind of confirmation. Only admins can do it; a publisher is told to ask one (D-169).
   - While a layer is cached, published, public or being built, adding a row rule is disabled, with the reason shown.
-  - **Export** (D-097): format, coordinate system, an area, the Data tab's filters and the attributes, with an estimate against the limit. The Data tab's "Export these rows" opens it with its filters. Whoever manages an uploaded layer can also download its original file, a publisher when it is their team's and they manage every layer made from it (D-101, D-169).
+  - **Export** (D-097): format, coordinate system, an area, the Data tab's filters and the attributes, with an estimate against the limit (none for someone under a row rule, who can count exactly). The Data tab's "Export these rows" opens it with its filters. Whoever manages an uploaded layer can also download its original file, a publisher when it is their team's and they manage every layer made from it (D-101, D-169).
 - **Files › Exports** (every user, `/files/exports`): their exports with status, progress, size, features and expiry; Download, Cancel and Delete. Admins can show everyone's.
 
 ## Assets

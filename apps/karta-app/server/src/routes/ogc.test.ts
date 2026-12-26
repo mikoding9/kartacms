@@ -7,7 +7,7 @@ import { CONFORMS_TO } from "../ogc/landing.js";
 import { snapshotOf } from "../testing/catalog.js";
 import { liveTileService } from "../tiles/cached.js";
 import type { TileAuthResult, TileEngine, TileTokenService } from "../tiles/types.js";
-import { type OgcCatalog, ogcRoutes } from "./ogc.js";
+import { type OgcCatalog, type OgcDeps, ogcRoutes } from "./ogc.js";
 
 const BASE = "http://maps.example.test:8080/ogc";
 const PUB = "http://maps.example.test:8080/pub";
@@ -39,6 +39,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     mode: "live",
     cacheMaxAgeSeconds: null,
     visibility: "public",
+    listed: true,
     title: "Roads",
     description: "Road network",
     attribution: "© Example",
@@ -102,7 +103,10 @@ const tokens: TileTokenService = {
 };
 
 /** Mounted as src/app.ts does: the route group, then JSON 404s under the prefix. */
-function setup(snapshotParts: Partial<ReturnType<typeof snapshotOf>> = {}) {
+function setup(
+  snapshotParts: Partial<ReturnType<typeof snapshotOf>> = {},
+  extra: Partial<OgcDeps> = {},
+) {
   const layers = new Map([ROADS, SECRET, EMPTY].map((l) => [l.slug, l]));
   const snapshot = snapshotOf({ layersBySlug: layers, ...snapshotParts });
   const catalog: OgcCatalog = {
@@ -127,6 +131,7 @@ function setup(snapshotParts: Partial<ReturnType<typeof snapshotOf>> = {}) {
       baseUrl: BASE,
       pubBaseUrl: PUB,
       bundledFonts: ["Noto Sans Regular"],
+      ...extra,
     }),
   );
   app.all("/ogc", (c) => c.json({ error: "not_found" }, 404));
@@ -270,6 +275,46 @@ describe("collections", () => {
     const res = await get("/collections");
     expect(res.headers.get("vary")).toMatch(/Authorization/);
     expect(res.headers.get("cache-control")).toBe("private, no-cache");
+  });
+
+  it("leaves out a public layer that no admin lists, unless the caller may read it anyway (D-223)", async () => {
+    const roads = { ...ROADS, listed: false };
+    const layersBySlug = new Map([roads, SECRET, EMPTY].map((l) => [l.slug, l]));
+    const permissionsByTeam = new Map([
+      [
+        "t1",
+        new Map([
+          [
+            roads.id,
+            {
+              id: "p1",
+              rowFilter: { attr: "name", op: "eq" as const, value: "A" },
+              export: false,
+              write: false,
+              manage: false,
+            },
+          ],
+        ]),
+      ],
+    ]);
+    const { get } = setup({ layersBySlug, permissionsByTeam });
+    const list = async (h?: Record<string, string>, from = get) =>
+      ((await (await from("/collections", h)).json()) as { collections: Record<string, unknown>[] })
+        .collections;
+    const slugs = async (...args: Parameters<typeof list>) =>
+      (await list(...args)).map((c) => c.id);
+    expect(await slugs()).toEqual(["empty"]);
+    expect(await slugs(bearer("admin"))).toEqual(["empty", "roads", "secret"]);
+    // Their team reads some rows of it; as a public layer they read it whole.
+    const own = await list(bearer("user"));
+    expect(own.map((c) => c.id)).toEqual(["empty", "roads"]);
+    expect(own[1]).toHaveProperty("extent");
+    // By its address, as every public layer.
+    expect((await get("/collections/roads")).status).toBe(200);
+    expect((await get("/collections/roads/tiles/WebMercatorQuad/2/1/3")).status).toBe(200);
+    // Where everything public is listed (D-208).
+    const all = setup({ layersBySlug, permissionsByTeam }, { listAll: async () => true });
+    expect(await slugs(undefined, all.get)).toEqual(["empty", "roads"]);
   });
 
   it("gives every collection a links array with a tilesets-vector link ending in /tiles", async () => {

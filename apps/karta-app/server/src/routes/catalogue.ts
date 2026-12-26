@@ -21,6 +21,7 @@ import {
 } from "../catalogue/settings.js";
 import { thumbnailKey } from "../catalogue/thumbnails.js";
 import { errorJson } from "../errors.js";
+import { overloadErrors } from "../net/overload.js";
 import { named, Timestamp } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import type { Storage } from "../storage/types.js";
@@ -405,7 +406,7 @@ export const catalogueDocs: RouteDoc[] = [
         headers: { "Cache-Control": "`public, no-cache`." },
       },
     },
-    errors: [offDoc],
+    errors: [offDoc, ...overloadErrors],
   },
   {
     method: "get",
@@ -423,6 +424,7 @@ export const catalogueDocs: RouteDoc[] = [
     },
     errors: [
       offDoc,
+      ...overloadErrors,
       { status: 404, code: "layer_not_found", when: "No such layer, or it is not public." },
     ],
   },
@@ -447,6 +449,7 @@ export const catalogueDocs: RouteDoc[] = [
       },
     },
     errors: [
+      ...overloadErrors,
       {
         status: 404,
         code: "thumbnail_not_found",

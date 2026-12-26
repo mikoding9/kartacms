@@ -156,6 +156,19 @@ describe("another map's design", () => {
     expect(copy.panels?.[0]?.blocks[1]).toEqual({ id: "b", type: "legend" });
   });
 
+  it("leaves out what stands for layers that are hidden there (D-223)", () => {
+    const hidden: MapDesign = {
+      version: 1,
+      panels: [{ id: "p", place: "top", blocks: [{ id: "x", type: "closed" }] }],
+      scene: { globe: true, terrain: { layer: "closed" } },
+    };
+    expect(forLayers(hidden, new Set(["l1"]))).toEqual({
+      version: 1,
+      panels: [{ id: "p", place: "top", blocks: [] }],
+      scene: { globe: true },
+    });
+  });
+
   it("brings its pictures along", async () => {
     const sent: string[] = [];
     vi.stubGlobal(

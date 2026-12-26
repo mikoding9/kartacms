@@ -6,6 +6,7 @@
  */
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
+import { DatabaseError } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { loadCatalog } from "../catalog/cache.js";
@@ -54,6 +55,8 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
   let app: Hono;
   let queue: FakeQueue;
   let storage: FakeStorage;
+  /** Every exact count runs into the statement timeout. */
+  let slowCounts = false;
   const users: Record<string, CurrentUser> = {};
   const ids: Record<string, string> = {};
   let viewers: TestTeam;
@@ -88,7 +91,15 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       db,
       jobs,
       storage,
-      data,
+      data: {
+        ...data,
+        count: (q) =>
+          slowCounts
+            ? Promise.reject(
+                Object.assign(new DatabaseError("timeout", 7, "error"), { code: "57014" }),
+              )
+            : data.count(q),
+      },
       catalog,
       permissions,
       settings: { ttlHours: 168, maxFeatures: 1000, signedUrlTtlSeconds: 300 },
@@ -247,11 +258,30 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       const body = await json(res);
       expectDocumented("estimateExport", 200, body);
       expect(body.exact).toBe(1);
-      expect(typeof body.estimated).toBe("number");
       const ruled = await json(
         await api("POST", `/layers/${ids.places}/exports/estimate?exact=true`, {}, "vic"),
       );
       expect(ruled.exact).toBe(2);
+    });
+
+    it("gives no estimate under a row rule: it comes from every row's statistics (D-223)", async () => {
+      const body = { filter: { attr: "region", op: "eq", value: "East" } };
+      const url = `/layers/${ids.places}/exports/estimate`;
+      expect(await json(await api("POST", url, body, "vic"))).toMatchObject({ estimated: null });
+      expect((await json(await api("POST", url, body))).estimated).toEqual(expect.any(Number));
+
+      slowCounts = true;
+      try {
+        const late = await api("POST", `${url}?exact=true`, body, "vic");
+        expect(late.status).toBe(503);
+        const answer = await json(late);
+        expect(answer).toMatchObject({ error: "count_timed_out", estimated: null, limit: 1000 });
+        expect(answer.message).not.toContain("estimate");
+        const whole = await json(await api("POST", `${url}?exact=true`, body));
+        expect(whole).toMatchObject({ error: "count_timed_out", estimated: expect.any(Number) });
+      } finally {
+        slowCounts = false;
+      }
     });
 
     it("refuses what the caller cannot read or export", async () => {
@@ -559,6 +589,56 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect((await api("GET", `/exports/${exportId}/download`, undefined, "vic")).status).toBe(
         302,
       );
+    });
+
+    it("tells nothing of a layer that closed to them since (D-223)", async () => {
+      const before = (await json(await api("GET", `/exports/${exportId}`, undefined, "vic")))
+        .export;
+      const { slug, title } = before.layer;
+      expect(before.stale).toBe(true);
+      const search = async (q: string, who?: string) =>
+        json(
+          await api(
+            "GET",
+            `/exports?all=true&limit=200&q=${encodeURIComponent(q)}`,
+            undefined,
+            who,
+          ),
+        );
+      const found = (list: { exports: { id: string }[] }) => list.exports.map((e) => e.id);
+      expect(found(await search(title, "vic"))).toContain(exportId);
+
+      const { rows: had } = await sqlAs(
+        "delete from karta.permissions where layer_id = $1 returning *",
+        [ids.places],
+      );
+      try {
+        const res = await json(await api("GET", `/exports/${exportId}`, undefined, "vic"));
+        expectDocumented("getExport", 200, res);
+        const got = res.export;
+        expect(got).toMatchObject({ layer: null, stale: false, downloadable: false });
+        expect(got.filename).toMatch(/^export-\d{8}\.gpkg$/);
+        const listed = await json(await api("GET", "/exports?limit=200", undefined, "vic"));
+        expect(listed.exports.find((e: { id: string }) => e.id === exportId)).toEqual(got);
+        for (const q of [title, slug]) {
+          const mine = await search(q, "vic");
+          expect(found(mine)).not.toContain(exportId);
+          expect(mine.total).toBe(mine.exports.length);
+          // An admin finds it still.
+          expect(found(await search(q))).toContain(exportId);
+        }
+        // They find it by the name they see.
+        expect(found(await search("export-", "vic"))).toContain(exportId);
+      } finally {
+        for (const row of had) {
+          await sqlAs(
+            "insert into karta.permissions select * from jsonb_populate_record(null::karta.permissions, $1)",
+            [JSON.stringify(row)],
+          );
+        }
+      }
+      const after = (await json(await api("GET", `/exports/${exportId}`, undefined, "vic"))).export;
+      expect(after).toEqual(before);
     });
 
     it("refuses the download under another access rule than the export's (D-113)", async () => {

@@ -27,12 +27,14 @@ import { createDataService } from "./data/service.js";
 import { createTotalsService } from "./data/totals.js";
 import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
+import { createPublicDb, publicShare } from "./db/public.js";
 import { setupDatabase } from "./db/setup.js";
 import { waitForDatabase, waitForSchema } from "./db/wait.js";
 import { createExportService } from "./exports/service.js";
 import { createGeocoder } from "./geocode/geocoder.js";
 import { JobEventHub } from "./jobs/events.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
+import { watchHatchetToken } from "./jobs/hatchet-token.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
@@ -50,6 +52,7 @@ import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
+import { errorForLog, reason, reasons } from "./reason.js";
 import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createTableEditingService } from "./registry/table-editing.js";
@@ -61,6 +64,7 @@ import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
 import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
+import { watchStorage } from "./storage/health.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createMapStyles } from "./styles/map-style.js";
@@ -103,7 +107,21 @@ async function main(): Promise<void> {
     await waitForSchema(config.databaseUrl, { log });
   }
 
-  const db = createDb(config.databaseUrl, config.statementTimeout, config.databasePoolMax);
+  // What anyone may ask for has a part of the connections to itself (D-223).
+  const forPublic = role.tiles ? publicShare(config.databasePoolMax) : 0;
+  const db = createDb(
+    config.databaseUrl,
+    config.statementTimeout,
+    config.databasePoolMax - forPublic,
+  );
+  const publicDb =
+    forPublic > 0
+      ? createPublicDb(config.databaseUrl, {
+          max: forPublic,
+          timeoutMs: config.publicQueryTimeoutMs,
+          statementTimeout: config.statementTimeout,
+        })
+      : db;
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.
   // An unknown EPSG code in KARTA_FEATURES_EXTRA_CRS stops the start (D-088).
   await validateExtraCrs(db, config.featuresExtraCrs);
@@ -117,6 +135,7 @@ async function main(): Promise<void> {
     publicAppUrl: config.publicAppUrl,
     sso: config.sso,
     onSignIn: (userId, path) => audit.recordSignIn(userId, path),
+    onPasswordChange: (userId, path) => audit.recordPassword(userId, "change_password", path),
     onSignOnChange: (userId, { action, ...details }) =>
       audit.recordSignOnChange(userId, action, details),
   });
@@ -132,7 +151,7 @@ async function main(): Promise<void> {
 
   // The catalog cache serves the tile path, so only replicas with /ogc and /pub keep one.
   const catalog = new CatalogCache({
-    load: () => loadCatalog(db),
+    load: (own) => loadCatalog(own ?? db, undefined, config.dataSchema),
     listenUrl: role.tiles ? config.listenDatabaseUrl : undefined,
     ttlMs: config.catalogTtlMs,
     log,
@@ -162,10 +181,15 @@ async function main(): Promise<void> {
 
   // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
   const queue = config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue;
-  const jobs = createJobService(db, queue, { log });
+  const hatchetToken = watchHatchetToken(config.hatchet?.token, log);
+  const jobs = createJobService(db, queue, {
+    log,
+    maxUnfinishedLoads: config.userUnfinishedLoads,
+  });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
+  const storageWatch = watchStorage(storage, log);
   // How much each person may store (D-196).
   const { userStorageMaxBytes } = config;
   const uploads = createUploadService(db, storage, jobs, {
@@ -178,8 +202,10 @@ async function main(): Promise<void> {
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
   // One read-only data service behind OGC API Features and the item API (D-087).
   const data = createDataService(db, { sortMaxRows: config.sortMaxRows });
+  // As `data`, for visitors.
+  const publicData = createDataService(publicDb);
   // A third of the connections at most, so that tiles always find one (D-212).
-  const totals = createTotalsService(db, {
+  const totals = createTotalsService(publicDb, {
     timeoutMs: config.totalsTimeoutSeconds * 1000,
     atOnce: Math.max(1, Math.floor(config.databasePoolMax / 3)),
   });
@@ -211,6 +237,7 @@ async function main(): Promise<void> {
   // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
+  const publicCatalogue = createCatalogueService(publicDb);
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapDrafts = createMapDraftService(db, maps);
   const mapVersions = createMapVersionService(db, maps);
@@ -265,13 +292,23 @@ async function main(): Promise<void> {
   let background: Background | undefined;
   // For the operator's Prometheus (D-183): nothing is counted without a token.
   const metrics = config.metricsToken
-    ? createMetrics({ token: config.metricsToken, role, db, catalog, log })
+    ? createMetrics({
+        token: config.metricsToken,
+        role,
+        db,
+        publicDb: publicDb === db ? undefined : publicDb,
+        catalog,
+        log,
+      })
     : undefined;
 
   const app = createApp({
     serverRole: role,
     webDist: config.webDist,
     metrics,
+    clientAddress: clientAddress(config.trustProxy),
+    storageHealth: storageWatch.current,
+    hatchetToken: hatchetToken.current,
     api: {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
@@ -285,7 +322,7 @@ async function main(): Promise<void> {
       jobs,
       events: jobEvents,
       tokens,
-      styles: createStyleService(db, { pubBaseUrl }),
+      styles: createStyleService(db, { pubBaseUrl, dataSchema: config.dataSchema }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
@@ -371,6 +408,7 @@ async function main(): Promise<void> {
         jobs,
         uploads,
         perFeature: config.attachments.perFeature,
+        dataSchema: config.dataSchema,
         userStorageMaxBytes,
         log,
       }),
@@ -407,11 +445,11 @@ async function main(): Promise<void> {
         log,
       }),
       rasterTiles: rasters,
-      attachments: createPublicAttachments(db, {
+      attachments: createPublicAttachments(publicDb, {
         storage,
         signedUrlTtlSeconds: config.signedUrlTtlSeconds,
       }),
-      catalogue,
+      catalogue: publicCatalogue,
       settings,
       totals: {
         service: totals,
@@ -420,7 +458,7 @@ async function main(): Promise<void> {
       },
       // The viewer's search (D-134, D-135), limited per client address.
       search: {
-        data,
+        data: publicData,
         geocoder: config.geocoderUrl
           ? createGeocoder({
               template: config.geocoderUrl,
@@ -436,8 +474,9 @@ async function main(): Promise<void> {
     },
     ogc: {
       catalog,
+      listAll: async () => (await settings.catalogue()).listAll,
       // Live, from the tile cache or from the published build, by each layer's mode (D-074, D-079).
-      tiles: createTileService(db, createLiveTileEngine(db), {
+      tiles: createTileService(publicDb, createLiveTileEngine(publicDb), {
         log,
         pmtiles,
       }),
@@ -447,9 +486,13 @@ async function main(): Promise<void> {
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       bundledFonts: glyphs.fonts,
-      features: { data, maxLimit: config.featuresMaxLimit, extraCrs: config.featuresExtraCrs },
+      features: {
+        data: publicData,
+        maxLimit: config.featuresMaxLimit,
+        extraCrs: config.featuresExtraCrs,
+      },
     },
-    pages: { catalogue, settings, publicAppUrl: config.publicAppUrl },
+    pages: { catalogue: publicCatalogue, settings, publicAppUrl: config.publicAppUrl },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     log(`Serving role "${role.name}" on http://${info.address}:${info.port}`);
@@ -475,7 +518,7 @@ async function main(): Promise<void> {
   const { hatchet } = config;
   if (role.background) {
     await recordStart(db).catch((e: unknown) =>
-      log(`Background: could not record the start: ${describe(e)}`),
+      log(`Background: could not record the start: ${reason(e)}`),
     );
   }
   if (role.background && hatchet) {
@@ -529,6 +572,8 @@ async function main(): Promise<void> {
           stopping.abort();
           return jobEvents.stop();
         },
+        "storage check": async () => storageWatch.stop(),
+        "Hatchet token check": async () => hatchetToken.stop(),
         catalog: () => catalog.stop(),
         maintenance: () => maintenance?.stop(),
         "clean-up": () => cleanup?.stop(),
@@ -536,7 +581,7 @@ async function main(): Promise<void> {
         webhooks: () => webhookSender.stop(),
         "API keys": () => keyUsage.stop(),
       },
-      end: () => db.$client.end(),
+      end: () => Promise.all([...new Set([db, publicDb])].map((d) => d.$client.end())),
       exit: () => process.exit(0),
       log,
     });
@@ -545,16 +590,13 @@ async function main(): Promise<void> {
   process.once("SIGTERM", shutdown);
 }
 
-/** The message of an error and of each cause behind it (drizzle wraps driver errors). */
-function describe(error: unknown): string {
-  const parts: string[] = [];
-  for (let e: unknown = error; e; e = e instanceof Error ? e.cause : undefined) {
-    parts.push(e instanceof Error ? e.message.trim() : String(e));
-  }
-  return parts.join("\n  caused by: ");
-}
+// As Node does, but without the values of a query (D-223).
+process.on("uncaughtException", (error) => {
+  console.error(`[karta-app] ${errorForLog(error)}`);
+  process.exit(1);
+});
 
 main().catch((error: unknown) => {
-  console.error(`[karta-app] ${describe(error)}`);
+  console.error(`[karta-app] ${reasons(error).join("\n  caused by: ")}`);
   process.exit(1);
 });

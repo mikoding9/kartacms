@@ -13,7 +13,7 @@
 
 ![The style editor: cities coloured by kind on the left, and a live map of Europe with those colours on the right.](apps/site/src/assets/screens/screen-landing.webp)
 
-**Status:** version 0.8.1. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
+**Status:** version 0.8.2. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 
 ## Try it
 
@@ -63,7 +63,7 @@ Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md); contributo
 You need Docker, Node 26 (the version in `.node-version`; fnm picks it up) with pnpm, and uv 0.14 or later. Everything else (PostgreSQL + PostGIS, RustFS, Hatchet Lite, GDAL and the tile tools) runs in containers.
 
 ```sh
-cp .env.example .env              # then change the passwords
+cp .env.example .env              # its passwords are fine on localhost, and only there
 cp .env.dev.example .env.dev      # the same passwords: addresses as the host sees them
 docker compose up -d              # deploy/compose.dev.yaml: dependencies, the dev worker, sample data
 deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env

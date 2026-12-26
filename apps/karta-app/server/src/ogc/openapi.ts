@@ -146,7 +146,7 @@ export function openApiDocument(
           tags: ["Collections"],
           summary: "Collections",
           description:
-            "The layers the caller may read: public layers, and with a tile token the layers it grants.",
+            "The layers the caller may read: listed public layers, and with a tile token or an API key the layers it grants. A public layer that is not listed answers at its own address.",
           operationId: "getCollectionsList",
           security: optionalAuth,
           parameters: [ref("parameters", "f-metadata"), ref("parameters", "token")],
@@ -154,6 +154,7 @@ export function openApiDocument(
             "200": { description: "The collections.", content: json("collections") },
             "400": ref("responses", "BadRequest"),
             "401": ref("responses", "Unauthorized"),
+            "503": ref("responses", "Busy"),
           },
         },
       },
@@ -173,6 +174,7 @@ export function openApiDocument(
             "400": ref("responses", "BadRequest"),
             "401": ref("responses", "Unauthorized"),
             "404": ref("responses", "NotFound"),
+            "503": ref("responses", "Busy"),
           },
         },
       },
@@ -260,6 +262,7 @@ export function openApiDocument(
             "400": ref("responses", "BadRequest"),
             "401": ref("responses", "Unauthorized"),
             "404": ref("responses", "NotFound"),
+            "503": ref("responses", "Busy"),
           },
         },
       },
@@ -433,6 +436,7 @@ export function openApiDocument(
             "400": ref("responses", "BadRequest"),
             "401": ref("responses", "Unauthorized"),
             "404": ref("responses", "NotFound"),
+            "503": ref("responses", "Busy"),
           },
         },
       },
@@ -465,6 +469,7 @@ export function openApiDocument(
             "400": ref("responses", "BadRequest"),
             "401": ref("responses", "Unauthorized"),
             "404": ref("responses", "NotFound"),
+            "503": ref("responses", "Busy"),
           },
         },
       },
@@ -625,7 +630,7 @@ export function openApiDocument(
           style: "form",
           explode: false,
           description:
-            "The most features in the response. Larger values are cut to the server's maximum.",
+            "The most features in the response. Larger values are cut to the server's maximum. A page of large features may end earlier: go on with its `next` link.",
           // The configured maximum (KARTA_FEATURES_MAX_LIMIT, D-088).
           schema: {
             type: "integer",
@@ -726,6 +731,16 @@ export function openApiDocument(
         },
         NotFound: {
           description: "No such resource, or it is outside the tile matrix set limits.",
+          content: json("exception"),
+        },
+        Busy: {
+          description: "Too much is asked for just now, or the query took too long.",
+          headers: {
+            "Retry-After": {
+              description: "Seconds until it is worth asking again.",
+              schema: { type: "integer" },
+            },
+          },
           content: json("exception"),
         },
       },

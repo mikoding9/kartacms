@@ -2252,6 +2252,24 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
 
+## Decisions on storage keys (2026-12-26)
+
+<a id="d-221"></a>
+**D-221. karta-app, karta-worker and the backup each have a storage key with the least rights they need. One key for everything goes on working.**
+
+- **Three optional pairs beside `KARTA_STORAGE_*`,** which is karta-app's: `KARTA_WORKER_STORAGE_*`, `KARTA_BACKUP_STORAGE_*` and `KARTA_STORAGE_ADMIN_*`. Each falls back to karta-app's, so an `.env` from before works unchanged. Half a pair is an error.
+- **The admin key is RustFS's root key and stays with the set-up:** the `rustfs` service, `rustfs-init` and `scripts/storage-setup.sh`. The Compose blocks of karta-app and karta-worker pass on only their own key, and CI checks that.
+- **The rights are JSON policies in `deploy/storage/`,** one set for the bundled RustFS and for AWS-style storage. They follow the folders under the prefix: karta-app writes what people send, the worker what jobs make. Published builds can't be changed by karta-app, nor uploads by the worker, which only deletes them.
+- **karta-app may list its prefix,** though it never needs a list: without that right S3 answers 403 for a missing file, and a missing file must not look like a wrong key.
+- **The backup's key can't delete.** Backup and restore only copy. It never falls back to the admin key by itself.
+- **`rustfs-init` makes the keys through RustFS's admin interface,** signed by curl in the AWS CLI's image, and again at each start, so a changed secret or policy takes effect. It never removes a key. Where karta-app's key is the root key it leaves everything as it is and says so.
+- **A key that lacks a right doesn't stop the start.** The log and the health routes name the missing rights, without the key. Health stays 200: live tiles don't need storage, and a restart wouldn't help.
+- **Caddy passes on only the bucket's path** on the storage site. RustFS has its admin interface, internal calls and health check on the same port, and nobody outside needs them.
+- **Several instances can share a bucket** with a prefix and keys each. The CORS rules stay common to the bucket.
+- **Not enforced:** RustFS answers `accountinfo` to every key, about that key alone. Cloudflare R2 limits a token to a bucket, not to a prefix or an action.
+
+Reason: both sides held the storage server's root key, so a hole in either gave away every file, of every bucket, and the server's users. The worker reads files that strangers made with large C libraries, so it is the side to expect one in.
+
 ## Decisions on trusting a release (2026-12-26)
 
 <a id="d-222"></a>
@@ -2275,3 +2293,99 @@ Reason: after 1.0 each of these would need a new version of the API or years wit
 - **An exception has a reason and an end date.** One that has ended fails the scan, also when its vulnerability is gone, so that the file stays short.
 
 Reason: Karta asks people to run its images beside their data. They should be able to check that these come from this repository, and we should hear of a hole before they tell us.
+
+## Decisions from the security review before 1.0 (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What Karta's own security review before 1.0 changed.**
+
+**Accounts and sign-in. Refines [D-121](#d-121), [D-145](#d-145), [D-172](#d-172) and [D-194](#d-194).**
+- **A link is looked at before the password that comes with it.** Hashing is slow on purpose, so only a link that works costs it. Any other answers the same, whatever is sent, and tries are limited to 10 a minute per client.
+- **better-auth's routes are closed unless Karta uses them:** an allow list in `src/auth/auth.ts`, compared with the path as it was sent. A test names every route of the library, so an update that adds one fails until someone has looked at it.
+- **A name has at most 100 characters in the database too** (migration 0063). Longer ones are shortened: a row that broke the rule could not be changed at all.
+- **Single sign-on always goes through the provider's page.** An ID token that is sent without it is refused, since nothing ties it to the browser that sends it.
+- **A new password ends what the old one opened, whichever way it is set:** the other sessions and the keys that write. The server does it, whatever the client asks. A sign-in or a change of password that another new password overtook is undone. Read keys stay, as in D-172.
+- **The audit log has a password that was set through a link, and one that was changed.** It never holds the link.
+- **A client is an IPv4 address or an IPv6 network of 64 bits,** for every limit: one home or server has all addresses of such a network.
+- **Guessing one person's password from many places is slowed down, never locked.** After 30 wrong ones in 10 minutes, each client has 3 tries in 5 minutes for that person. A lock would let anyone keep a person out by guessing wrongly; here the person's own tries are always there. The answer doesn't say whether the account exists.
+- **What a stranger sends to sign in, to a link or to forgot password is at most 16 KB.**
+
+Reason: these routes answer anyone, so they must cost little, give nothing away and leave nothing open behind a new password.
+
+**Permissions and row rules.** Refines [D-113](#d-113), [D-168](#d-168), [D-170](#d-170) and [D-217](#d-217).
+- **Someone under a row rule gets no estimate for an export.** PostgreSQL's statistics are about every row, whatever the filter. `estimated` is null for them, also when counting takes too long; the exact count is of their own rows.
+- **A map's picture is for those who read every layer on it whole,** by their own rights or by an admin's share. It was drawn with the rights of whoever saved the map, so it may show rows that a rule hides. The map's owner is no exception, unless the audit log says that they sent this very picture. For a picture from before this, or one whose entry has been deleted since, it can't tell, so such an owner sees none until their next save. Admins see all.
+- **A map's design names no layer that is closed to the reader.** Others get it without the blocks, ids and terrain that are about one. The map's owner gets a marker, a block of the type `closed` with nothing but its id, and a save turns it back into the block the map has. So nothing is lost by saving, and nothing told. A block that is also about open layers is hidden as a whole: shown in part, it could not be saved whole. The same holds for the owner's draft. A copy leaves such blocks out, and versions keep them.
+- **An export of a layer that has closed since tells what the person asked for, not what the layer is now:** no title or slug, not in the file's name either, and not whether the data changed. The search doesn't find it by them. After access is given back, all of it is there again.
+- **What a reader under a rule may still learn, and we accept:**
+  - From a unique column, that a value is taken, when they may edit and enter it. The table's owner made that promise about all rows, and PostgreSQL keeps it; saving anyway is impossible.
+  - From a style, the classes, limits and values that whoever manages the layer drew it with. They come from all rows and are the same for every reader: a style is one document. Whoever sets a rule on a layer should look at its styles, and write limits by hand where they would tell too much.
+  - Whether a table is too large to sort by a column without an index ([D-164](#d-164)). It says that a limit is passed, never how many rows there are.
+
+Reason: a rule hides rows, so nothing made from the hidden rows may reach its reader by another way. Where that can't be had, it should be written down rather than found out.
+
+**The browser: what others wrote.**
+- **A remote style is a picture of the ground and says nothing else.** Refines [D-028](#d-028). Its `karta:` metadata is left out, at the root, in sources and in layers, and its sources and layers can't have names that look like Karta's. It is done where a style is put together, so it holds for visitors, embeds, previews, the panel and other map clients.
+- **One function decides which requests carry the tile token** ([D-044](#d-044)), for maps and for everything the page fetches itself. Only this Karta's own `/ogc` and `/pub` get it, whoever named the address.
+- **Own CSS loads nothing but `data:` addresses and the pictures of the page.** Refines [D-204](#d-204). Its author would otherwise learn what readers with wider rights see. The browser parses the rules, Karta reads their values token by token, and a declaration with any other address goes as a whole, also in custom properties, keyframes and nested rules. What Karta can't tell is left out too, and the result is read once more before it is used. The editor names what was left out.
+- **A picture of the page is one that a picture block of the design shows.** Own CSS names it by its file name, and gets it with the reader's own rights.
+- **Own CSS stays inside an element that it can't reach.** The containment was on the page itself, where the page's CSS could undo it. Its keyframes get names of their own, since those count in the whole document.
+- **A browser without `@scope` shows the page without own CSS.** The replacement for `@scope` could be left with a selector. The look from the settings stays.
+- **The other fields of a design need nothing:** colours, sizes, fonts and pictures are checked against fixed forms, and an address in a button or a picture is only followed by a click.
+- **Pages send `Referrer-Policy: strict-origin-when-cross-origin` themselves,** which is as much as basemap providers need, and the panel and the preview `Cross-Origin-Opener-Policy: same-origin`. The viewer doesn't, as other sites may open it.
+
+**Public delivery and caches.**
+- **A tile is kept only if the layer is still what was drawn.** Refines [D-074](#d-074). What to draw comes from the catalog in memory, the revision from the database. The statement that stores a tile now compares the two, and a tile of data that was just replaced, or drawn with other attributes, is answered once and not stored. It costs no round trip ([D-044](#d-044)). Comparing the revision instead would have meant to keep it in the catalog, and to store nothing after each saved edit until the catalog has caught up.
+- **What visitors ask for has a part of the database connections to itself.** Refines [D-210](#d-210) and [D-212](#d-212). In a replica that serves tiles, at most seven in ten of `KARTA_DB_POOL_MAX`, and at least one connection is always left for the rest: sign-in, the panel, the jobs. Tiles, features, search, totals, attachments and the catalogue use that part. It is a pool of its own, because only so a query gets a shorter time limit without a round trip more, also through a pooler.
+  - **A queue in memory** stands in front, with room for 2000 requests and 500 of one address. Addresses take turns, and one address never holds the last free connection where there are two or more. Whoever waited for too long gets 503 with `Retry-After`; what waits for a client that has gone is dropped.
+  - **`KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`** (15) is the longest such a query may take, and the longest it may wait. The rest keeps `KARTA_DB_STATEMENT_TIMEOUT`.
+  - **A search reads two layers at a time,** not up to ten.
+  - **Tiles for signed-in people wait in the same queue.** A tile token or a key is as easily used by a script as an open address, the editor asks for as many tiles as a visitor does, and to tell them apart would give an attacker with an account all connections again. The panel's own requests to `/api` are not in it.
+  - **Nothing may ask for a second connection while it holds one,** as there may be only one. So the catalog is read on the connection that listens for its changes, and through the pool only while that one is down.
+  - Measured on the development machine (10 cores, 48 tiles of 20,000 polygons at once, medians). With a pool of 10: 73 ms before and 84 ms after for one visitor, 357 and 441 ms for five at the same time. With a pool of 2, where one connection is left for tiles: 146 and 282 ms, 613 and 1262 ms. No refusals in either.
+- **`/ogc/collections` follows the catalogue.** Refines [D-208](#d-208). It leaves out a public layer that no admin lists, unless "Also list what publishers make public" is on, or the caller could read the layer if it were private. The layer itself still answers everyone at its address, so nothing that uses it stops working. To know what is listed, the catalog in memory now holds `listed`, and listing a layer notifies it.
+- **`?map=` names only a map that the caller can read.** Refines [D-071](#d-071). Any other counts as not given, on every route, so an answer never says whether a private map exists.
+- **A page of features ends before it comes to more than 10 MiB.** Refines [D-088](#d-088). It holds at least one feature, and its `next` link goes on from there, as the standard allows. An error would have left a client to guess a `limit`.
+- **An empty tile outside the layer's extent is drawn, not kept.** Refines [D-074](#d-074). The extent may be out of date, so it never decides what a tile shows, only whether an empty one is worth its place in the cache. A tile with anything in it is always kept.
+- **Totals wait fairly too.** Refines [D-212](#d-212). Their places are shared between addresses in the same way, and one address takes at most half of the places to wait in.
+- **An error on `/ogc` and `/pub` is `no-store`,** so no cache goes on saying "not found" after someone was let in. An address with a NUL is refused at the door with 400, as PostgreSQL has no such text.
+
+Requests to other servers:
+- **A name that a person typed is looked up without the system's resolver,** which has only a few threads and shares them with the database's connections. The guard reads the hosts file, then asks the name servers itself, search domains included, for four seconds at most. The socket still gets exactly the addresses that were checked.
+- **Only hosts that the operator listed by name go to the system's resolver,** so that a name known in some other way goes on working.
+- **One person can have two new addresses of schedules looked up at once;** a third is refused with 429 `too_many_checks`. Webhooks, basemaps and remote layers are for admins only and have no such limit.
+- **At most two of the four reloads at once are of schedules that one person set.** The rest of theirs waits, and the others' go on. Schedules whose person was deleted count together as one person's.
+- **A remote layer's secret goes to the server of the address it was entered for.** When a TileJSON says that the tiles are on another server, that one gets it only after an admin confirmed it: `options.secretOrigin` names it, and the panel asks. An address on https never leads to sending the secret over http, confirmed or not.
+- **The stored secret is forgotten when the address moves to another server,** as with schedules, and a test of another server never uses it. A secret has to be sent again before a further server can be confirmed.
+- **Layers from before this** go on when their tiles are on another https server: that server has had the secret since an admin added the layer, and the stored address can't change by itself. The Proxy section names it, and the next save asks. A layer whose tiles are http under an https address stops loading, and its Proxy section says why.
+- **Two more platform addresses are always refused,** whatever the operator allows: Azure's 168.63.129.16 and Google Cloud's fd20:ce::254.
+- **What another server sends has limits of its own.** A remote PMTiles file's directory may take 4 MB decompressed (published builds keep 64 MB), and a WMS may list 50,000 layers and styles, inherited ones counted for each layer. Names over 200 characters are left out. Test connection says which limit was passed; for a layer that exists, the log does.
+- **A basemap's style is checked in a thread of its own,** for five seconds at most. MapLibre's check can take minutes on a document within the size limit, and held up every request meanwhile.
+
+Logs:
+- **No log holds a query or its values.** An error of the database is logged by the driver's reason, its code and the constraint or column; a value that PostgreSQL repeats in its message is left out. An unexpected error is logged as its message and its place in the code, not as the whole object. The same holds for better-auth, whose own log printed whole errors, and for an error that ends the process.
+- A basemap's address is logged without its query, which may hold a key.
+
+Reason: comparing domains instead of asking would need a list of who owns which domain, and would still trust neighbours on shared ones.
+
+**Files and the worker. Refines [D-059](#d-059), [D-210](#d-210) and [D-215](#d-215).**
+- **The worker reads nothing into its own memory whose size a file decides.** The list of files in a zip is counted while it is read, up to 100,000 entries and 32 MB, as it is for photos ([D-190](#d-190)). What GDAL prints about a file is held to 16 MB. GDAL's own memory is held by the container's limit.
+- **A layer's name from a file is never a word of its own on a command line** when it starts with a dash. ogr2ogr can't be told where its options end, so such a layer is named inside a query. It loads like any other; refusing it would have been the alternative.
+- **Everyone has a fair share of the worker.** It loads 4 files of one person at once, vector files and rasters each, and the others wait in Hatchet. A person can have 100 unfinished loads; one more is refused before the file is sent. Both numbers are settings, and count for admins too: a script of theirs can fill the queue as well.
+- **Per person, not per team:** a file belongs to who sent it, and a team of ten shouldn't wait for one of them. What a schedule loads counts for who set it.
+- **A load may wait 72 hours, not 24,** as it now waits for the person's own earlier ones. With the defaults even 100 loads that each take the full 2 hours are through before that.
+- **`karta_data` holds plain tables only.** `karta-app` works on them with its own rights, so nothing in them may run code: no views, triggers, rules, policies, checks or inheritance, and no default, index or type with a function of its own. The worker checks a table before it becomes a layer, `karta-app` when it reads the catalog and before each edit, never for a tile. Such a layer isn't served, and the log says why. A registered table is its owner's and isn't asked.
+- **The worker's container has the fewest rights Compose can give it,** and 3 GB of memory unless `KARTA_WORKER_MEMORY` says otherwise: on the recommended 4 GB server that leaves room for the rest. D-210 had no limit. A job that needs more fails, and the worker goes on.
+- **This isn't a wall between the worker and the rest.** The worker still has the login that writes the catalog. A login of its own for loads would be that wall; it isn't decided.
+
+**Running it.**
+- **PostgreSQL's container starts with a small init process** (`init: true`), not with PostgreSQL. The first process of a container inherits every program that lost its parent. PostgreSQL takes one that ends with an error for a crash of its own, closes all connections and recovers. The other services only keep a finished entry in the process list, so they stay as they are. Tried with `imresamu/postgis` and `postgis/postgis`: `docker stop` still is a fast shutdown, without recovery at the next start.
+- **karta-app and karta-worker don't start with the secrets of `.env.example`** unless the public app URL is an address of this machine. A warning would be read by few, and with these values anyone can sign what Karta trusts. Every setting that begins with `change-me` counts, and so does such a password in a database's address. The message names settings, never values. The worker gets `KARTA_PUBLIC_APP_URL` for this alone; without it, it goes by the public storage URL.
+- **`scripts/fill-secrets.sh` fills in random values, before the first start only.** It is a script of its own, because the operator edits `.env` in between and a start must not depend on it. PostgreSQL, storage and Hatchet keep their passwords, so with data a new one in `.env` alone would lock Karta out. Signs of data are a Hatchet token in `.env` and a data volume of the Compose project; when Docker doesn't answer, the script changes nothing either. What belongs to a database or storage elsewhere it names and leaves.
+- **The passwords that only Compose sees** (PostgreSQL's superuser, Hatchet's dashboard, the storage's root key) are checked by `create-token.sh`, which every installation with the bundled Hatchet runs before Karta can start. It refuses at the first set-up and only warns later, so that it never stops a restore.
+- **Hatchet's token lasts 5 years, and Karta says when it ends.** Hatchet's default is 90 days, without a word before or after, and then no job starts. Hatchet sets no upper limit. One without an end can't be made with its command, and would be forgotten. Karta reads the date from the token and doesn't check its signature: it only warns, and Hatchet decides. From 30 days before, the admins' dashboard, the log and `/api/health` say it. Karta doesn't renew the token itself, because that needs the rights of Hatchet's admin.
+- **What to do after a leak is written down and was tried,** secret by secret, in `docs/operations.md`. Two steps would be missed otherwise: open database connections outlive a new password, and Hatchet takes a revoked token until it restarts.
+- **Nobody signs up in the bundled Hatchet by themselves.** Its default is open to whoever reaches the port. `HATCHET_ALLOW_SIGNUP` opens it to add a person.
+- **The bundled Caddy sends HSTS,** for a year, on `https://` addresses only and never for `localhost`. No `includeSubDomains` and no `preload`: the other names of the domain aren't Karta's to decide on, and a preload can hardly be taken back. `KARTA_HSTS_SECONDS=0` turns it off. karta-app doesn't send it itself, because only the proxy knows about HTTPS.
+
+Reason: a check at the start reaches every operator, and a page of instructions only those who look for it. Where Karta can't know, it changes nothing and says so.

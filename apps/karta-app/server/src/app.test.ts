@@ -1,12 +1,16 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { DatabaseError } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
 import { CATALOGUE_DEFAULT } from "./catalogue/settings.js";
 import { parseServerRoles } from "./config.js";
+import { ApiError } from "./errors.js";
 import { clientAddress } from "./net/client-address.js";
+import { TooBusyError } from "./net/fair-queue.js";
 import { createRateLimits } from "./net/rate-limit.js";
 import type { ApiDeps } from "./routes/api.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "./testing/catalog.js";
@@ -105,6 +109,7 @@ function make(
       },
       jobs: {
         record: unused,
+        refuseMoreLoads: unused,
         enqueue: unused,
         start: unused,
         list: unused,
@@ -207,14 +212,17 @@ describe("createApp: unexpected errors", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.json()).toEqual(answer);
     expect(logged).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ message: expect.stringContaining("10.0.0.5") }),
+      expect.stringMatching(/^\[karta-app\] Error: connect .*10\.0\.0\.5[^\n]*\n\s+at /),
     );
     logged.mockRestore();
   });
 
   it("does the same on /pub, and leaves /ogc its own shape", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = make({ serverRole: parseServerRoles("all") }, {}, broken);
+    const app = make({ serverRole: parseServerRoles("all") }, {}, () => {
+      // Its message repeats the query and its values, which the log leaves out (D-223).
+      throw new DrizzleQueryError("select $1", ["s3cr3t"], new Error("no such column"));
+    });
     const pub = await app.request("/pub/maps/parks/style.json");
     expect(pub.status).toBe(500);
     expect(await pub.json()).toEqual(answer);
@@ -222,6 +230,10 @@ describe("createApp: unexpected errors", () => {
     expect(ogc.status).toBe(500);
     expect(await ogc.json()).toEqual({ code: "ServerError", description: expect.any(String) });
     expect(logged).toHaveBeenCalledTimes(2);
+    for (const [line, ...rest] of logged.mock.calls) {
+      expect(line).toMatch(/^\[karta-app\] Error: no such column\n/);
+      expect([line, ...rest].join()).not.toMatch(/s3cr3t|select/);
+    }
     logged.mockRestore();
   });
 });
@@ -238,7 +250,6 @@ describe("createApp: the body limit", () => {
   it.each([
     ["/api/teams", "POST"],
     ["/api/tile-tokens", "POST"],
-    ["/api/auth/sign-in/email", "POST"],
     ["/api/layers/l1", "PATCH"],
     ["/api/uploads", "POST"],
   ])("refuses a large body on %s", async (path, method) => {
@@ -448,6 +459,17 @@ describe("createApp: the shared map viewer (D-073)", () => {
     expect(asset.headers.get("content-security-policy")).toBeNull();
   });
 
+  it("gives other sites no address and no hold on the panel's window (D-223)", async () => {
+    for (const path of ["/", "/maps", "/index.html", "/preview/x", "/m/city", "/viewer.html"]) {
+      const { headers } = await app.request(path);
+      expect(headers.get("referrer-policy"), path).toBe("strict-origin-when-cross-origin");
+      // The viewer is for other sites, in frames and in windows that they open.
+      expect(headers.get("cross-origin-opener-policy"), path).toBe(
+        /^\/(m\/|viewer)/.test(path) ? null : "same-origin",
+      );
+    }
+  });
+
   it("answers /m/* with 404 text when the viewer is not built", async () => {
     const adminOnly = mkdtempSync(join(tmpdir(), "karta-web-"));
     writeFileSync(join(adminOnly, "index.html"), "<!doctype html><title>kartaCMS</title>");
@@ -641,6 +663,25 @@ describe("createApp: health says whether email is on (D-120)", () => {
   });
 });
 
+describe("createApp: health says when Hatchet's token ends (D-223)", () => {
+  const ending = { status: "expires_soon", expiresAt: "2027-01-01T00:00:00.000Z" } as const;
+
+  it.each(["all", "api", "background"])("for the role %s", async (role) => {
+    const app = make({ serverRole: parseServerRoles(role), hatchetToken: () => ending });
+    const body = await (await app.request("/api/health")).json();
+    expect(body).toMatchObject({ status: "ok", hatchetToken: ending });
+  });
+
+  it("documented, also when there is nothing to say", async () => {
+    for (const hatchetToken of [() => ending, () => null]) {
+      const app = make({ serverRole: parseServerRoles("all"), hatchetToken });
+      const body = await (await app.request("/api/health")).json();
+      expect(body).toMatchObject({ hatchetToken: hatchetToken() });
+      expectDocumented("apiHealth", 200, body);
+    }
+  });
+});
+
 describe("createApp: forgot password (D-120)", () => {
   const APP = "http://localhost:5173";
   /** A users service that records forgot-password requests. */
@@ -764,6 +805,31 @@ describe("createApp: auth rate limits (D-121)", () => {
     expect((await post(app, "sign-out", "1.1.1.1")).status).toBe(200);
   });
 
+  it("lets 10 tries of an invite or reset link a minute through per address", async () => {
+    const users = {
+      invitation: async () => {
+        throw new ApiError(404, "invalid_link", "No.");
+      },
+    } as unknown as UserService;
+    const app = make(
+      { serverRole: parseServerRoles("all") },
+      { users, rateLimits: createRateLimits(), clientAddress: clientAddress(true) },
+    );
+    const open = (ip: string) =>
+      app.request("/api/invitations/unknown", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": ip },
+        body: JSON.stringify({ password: "a long password" }),
+      });
+    for (let i = 0; i < 10; i++) expect((await open("1.1.1.1")).status).toBe(404);
+    const res = await open("1.1.1.1");
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    // Another address, and signing in, are counted apart.
+    expect((await open("2.2.2.2")).status).toBe(404);
+    expect((await post(app, "sign-in/email", "1.1.1.1")).status).toBe(200);
+  });
+
   it("lets 60 other auth requests a minute through per address; reads are not limited", async () => {
     const app = make429();
     for (let i = 0; i < 60; i++) expect((await post(app, "sign-out", "3.3.3.3")).status).toBe(200);
@@ -774,9 +840,160 @@ describe("createApp: auth rate limits (D-121)", () => {
     }
   });
 
+  /** Sign-ins answered as better-auth would: 200 for this password only. */
+  const makeSignIn = (now = () => 0) =>
+    make(
+      { serverRole: parseServerRoles("all") },
+      {
+        rateLimits: createRateLimits(now),
+        clientAddress: clientAddress(true),
+        authHandler: async (request) => {
+          const text = await request.text();
+          return new Response(null, { status: text.includes("right") ? 200 : 401 });
+        },
+      },
+    );
+  const signIn = (
+    app: ReturnType<typeof createApp>,
+    ip: string,
+    password: string,
+    email = "ada@example.test",
+    form = false,
+  ) =>
+    app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: {
+        "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: form
+        ? new URLSearchParams({ email, password }).toString()
+        : JSON.stringify({ email, password }),
+    });
+
+  it("counts wrong passwords for one address from everywhere, and never shuts anyone out (D-223)", async () => {
+    let t = 0;
+    const app = makeSignIn(() => t);
+    // Signing in rightly never counts.
+    for (let i = 0; i < 40; i++) {
+      expect((await signIn(app, `10.1.0.${i}`, "right")).status).toBe(200);
+    }
+    for (let i = 0; i < 30; i++) {
+      const email = i % 2 ? "ada@example.test" : "ADA@Example.test";
+      expect((await signIn(app, `10.2.0.${i}`, "wrong", email, i % 3 === 0)).status).toBe(401);
+    }
+    // Now each client has three tries in five minutes, those who guessed and the person.
+    for (let i = 0; i < 3; i++) expect((await signIn(app, "10.3.0.1", "wrong")).status).toBe(401);
+    const res = await signIn(app, "10.3.0.1", "right");
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("retry-after"))).toBe(300);
+    expect((await signIn(app, "10.4.0.1", "right")).status).toBe(200);
+    // Nobody else is held up.
+    expect((await signIn(app, "10.3.0.1", "right", "bo@example.test")).status).toBe(200);
+    t = 5 * 60_000;
+    expect((await signIn(app, "10.3.0.1", "right")).status).toBe(200);
+    t = 10 * 60_000;
+    for (let i = 0; i < 9; i++) expect((await signIn(app, "10.3.0.1", "right")).status).toBe(200);
+  });
+
+  it("takes small bodies only where nobody is signed in yet (D-223)", async () => {
+    const app = make429();
+    const send = (path: string, bytes: number) =>
+      app.request(`/api/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ x: "x".repeat(bytes) }),
+      });
+    for (const path of ["auth/sign-in/social", "invitations/x", "password-resets"]) {
+      const res = await send(path, 17 * 1024);
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({
+        error: "body_too_large",
+        message: "This is too large: Karta takes at most 16 KB here. Send less at once.",
+      });
+    }
+    expect((await send("auth/sign-in/social", 15 * 1024)).status).toBe(200);
+  });
+
   it("limits nothing without the limits (tests and integration suites)", async () => {
     const app = make({ serverRole: parseServerRoles("all") });
     for (let i = 0; i < 20; i++)
       expect((await post(app, "sign-in/email", "4.4.4.4")).status).toBe(200);
+  });
+});
+
+describe("createApp: errors of the public routes (D-223)", () => {
+  const app = make({ serverRole: parseServerRoles("all") });
+
+  it("are never kept: an address that says no today may say yes tomorrow", async () => {
+    for (const path of [
+      "/ogc/collections/private",
+      "/ogc/collections/private/tiles/WebMercatorQuad/0/0/0",
+      "/pub/layers/private/style.json",
+      "/pub/maps/private/style.json",
+      "/pub/no-such-route",
+    ]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("cache-control"), path).toBe("no-store");
+    }
+    // Everything else says for itself how long it is kept.
+    expect((await app.request("/ogc/collections")).headers.get("cache-control")).toBe(
+      "private, no-cache",
+    );
+  });
+
+  it("refuse an address with a NUL, which PostgreSQL has no text for", async () => {
+    for (const path of ["/pub/catalogue/layers/a%00b", "/pub/catalogue?q=%00", "/m/%00"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(400);
+      expect(await res.json(), path).toMatchObject({ error: "invalid_address" });
+    }
+    const ogc = await app.request("/ogc/collections/a%00");
+    expect(ogc.status).toBe(400);
+    expect(await ogc.json()).toMatchObject({ code: "InvalidParameterValue" });
+    // A percent sign of its own is not one.
+    expect((await app.request("/ogc/collections/a%2500")).status).toBe(404);
+  });
+});
+
+describe("when the database has too much to do (D-223)", () => {
+  const failing = (cause: unknown) =>
+    make({ serverRole: parseServerRoles("all") }, {}, () =>
+      // As drizzle wraps it.
+      Promise.reject(new Error("Failed query", { cause })),
+    );
+  const timeout = Object.assign(new DatabaseError("canceling statement", 1, "error"), {
+    code: "57014",
+  });
+
+  it.each([
+    [new TooBusyError(), "server_busy", "ServerBusy"],
+    [timeout, "query_timed_out", "QueryTimedOut"],
+  ])("answers 503, and says when to ask again: %s", async (cause, code, ogcCode) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = failing(cause);
+    const pub = await app.request("/pub/layers/x/style.json");
+    const ogc = await app.request("/ogc/collections");
+    for (const res of [pub, ogc]) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get("retry-after")).toBe("5");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+      expect(res.headers.get("access-control-expose-headers")).toContain("Retry-After");
+    }
+    expect(await pub.json()).toMatchObject({ error: code, message: expect.any(String) });
+    expect(await ogc.json()).toMatchObject({ code: ogcCode, description: expect.any(String) });
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("still answers 500 for what is a fault", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await failing(new Error("broken")).request("/pub/layers/x/style.json")).status).toBe(
+      500,
+    );
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
   });
 });

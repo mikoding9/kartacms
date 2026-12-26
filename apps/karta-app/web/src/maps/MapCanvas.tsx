@@ -46,7 +46,7 @@ import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { captureMap } from "../map/thumbnail.ts";
 import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "../map/tileToken.ts";
-import { createTransformRequest } from "../map/transformRequest.ts";
+import { createTransformRequest, tokenHeader } from "../map/transformRequest.ts";
 import { Alert, Spinner } from "../ui/index.tsx";
 import { applyBasemapLook, applyScene, type PlainStyle, plainStyle } from "./canvasScene.ts";
 import { type Extent, viewFromCamera } from "./draft.ts";
@@ -99,8 +99,9 @@ type LayerDoc = { source: SourceSpec | null; layers: StyleLayer[] } | "failed";
 /** Fetches /pub/layers/{slug}/style.json without a basemap and picks out the layer's part. */
 export async function fetchLayerDoc(slug: string): Promise<LayerDoc> {
   const token = await getTileToken();
-  const response = await fetch(`/pub/layers/${encodeURIComponent(slug)}/style.json?basemap=none`, {
-    headers: { Authorization: `Bearer ${token}`, accept: "application/json" },
+  const url = `/pub/layers/${encodeURIComponent(slug)}/style.json?basemap=none`;
+  const response = await fetch(url, {
+    headers: { ...tokenHeader(url, token), accept: "application/json" },
   });
   if (!response.ok) return "failed";
   const style = (await response.json()) as {

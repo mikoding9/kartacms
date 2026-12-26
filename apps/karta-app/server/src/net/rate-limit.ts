@@ -27,7 +27,9 @@ interface Window {
   resetAt: number;
 }
 
-export function fixedWindowLimiter(options: FixedWindowOptions): RateLimiter & { size(): number } {
+export function fixedWindowLimiter(
+  options: FixedWindowOptions,
+): RateLimiter & { size(): number; isFull(key: string): boolean } {
   const now = options.now ?? Date.now;
   const maxKeys = options.maxKeys ?? 10_000;
   const windows = new Map<string, Window>();
@@ -40,6 +42,11 @@ export function fixedWindowLimiter(options: FixedWindowOptions): RateLimiter & {
 
   return {
     size: () => windows.size,
+    /** Whether the next hit would be over the limit; counts nothing. */
+    isFull(key) {
+      const w = windows.get(key);
+      return w !== undefined && w.resetAt > now() && w.count >= options.limit;
+    },
     hit(key) {
       const t = now();
       if (t >= nextSweep) sweep(t);
@@ -94,8 +101,17 @@ export function rateLimit(limiter: RateLimiter, keyOf: (c: Context) => string): 
 export interface RateLimits {
   /** `POST /api/auth/sign-in/*`, per client address. */
   signIn: RateLimiter;
+  /** Wrong passwords per email address, from everywhere (D-223). When full, `signInGuessed` holds. */
+  wrongPasswords: RateLimiter & { isFull(key: string): boolean };
+  /**
+   * `POST /api/auth/sign-in/email` for such an address, per client: fewer tries for
+   * each, instead of none for all, or anyone could keep a person out by guessing.
+   */
+  signInGuessed: RateLimiter;
   /** Bad API keys on /api, per client address (D-172): their own, so they never use up sign-in. */
   badKeys: RateLimiter;
+  /** `POST /api/invitations/{token}`, per client address (D-223). */
+  invitations: RateLimiter;
   /** Every other `POST /api/auth/*`, per client address. */
   auth: RateLimiter;
   /** `POST /api/password-resets`, per client address: over it, 429. */
@@ -111,7 +127,15 @@ const HOUR = 60 * MINUTE;
 export function createRateLimits(now?: () => number): RateLimits {
   return {
     signIn: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
+    wrongPasswords: fixedWindowLimiter({
+      limit: 30,
+      windowMs: 10 * MINUTE,
+      maxKeys: 50_000,
+      now,
+    }),
+    signInGuessed: fixedWindowLimiter({ limit: 3, windowMs: 5 * MINUTE, now }),
     badKeys: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
+    invitations: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
     auth: fixedWindowLimiter({ limit: 60, windowMs: MINUTE, now }),
     resetsByAddress: fixedWindowLimiter({ limit: 10, windowMs: HOUR, now }),
     resetsByEmail: fixedWindowLimiter({ limit: 3, windowMs: HOUR, now }),

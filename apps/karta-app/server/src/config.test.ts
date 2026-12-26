@@ -45,6 +45,15 @@ describe("loadConfig", () => {
     }
   });
 
+  it("takes the time limit of public queries (D-223)", () => {
+    const name = "KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS";
+    expect(loadConfig(base).publicQueryTimeoutMs).toBe(15_000);
+    expect(loadConfig({ ...base, [name]: "4" }).publicQueryTimeoutMs).toBe(4000);
+    for (const bad of ["0", "301", "2.5", "15s"]) {
+      expect(() => loadConfig({ ...base, [name]: bad })).toThrow(name);
+    }
+  });
+
   it("normalises the public URLs and the storage prefix", () => {
     const config = loadConfig({ ...base, KARTA_STORAGE_PREFIX: "install-1" });
     expect(config.publicAppUrl).toBe("http://localhost:5173");
@@ -86,6 +95,67 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, KARTA_AUTH_SECRET: "short" })).toThrow(/KARTA_AUTH_SECRET/);
   });
 
+  describe("the values of .env.example (D-223)", () => {
+    const examples = {
+      KARTA_AUTH_SECRET: "change-me-to-a-random-secret-of-32-chars-or-more",
+      KARTA_TILE_TOKEN_SECRET: "change-me-to-another-random-secret-of-32-chars",
+      KARTA_ADMIN_EMAIL: "admin@example.com",
+      KARTA_ADMIN_PASSWORD: "change-me-admin-password",
+      KARTA_STORAGE_SECRET_KEY: "change-me-storage-app",
+      KARTA_DATABASE_URL: "postgresql://karta_app:change-me-app@postgres:5432/karta",
+      KARTA_MIGRATION_DATABASE_URL: "postgresql://karta_owner:change-me-owner@postgres:5432/karta",
+    };
+    const at = (url: string, env: Record<string, string> = examples) =>
+      loadConfig({ ...base, ...env, KARTA_PUBLIC_APP_URL: url });
+
+    it.each([
+      "http://localhost:5173",
+      "http://app.localhost",
+      "http://127.0.0.1:3000",
+      "http://127.8.0.1",
+      "http://[::1]:3000",
+      "https://LOCALHOST",
+    ])("are fine at %s", (url) => {
+      expect(() => at(url)).not.toThrow();
+    });
+
+    it.each([
+      "https://maps.example.org",
+      "http://192.168.1.20:3000",
+      "http://0.0.0.0:3000",
+      "http://localhost.example.org",
+      "http://127.0.0.1.example.org",
+      "http://localhost@maps.example.org",
+      "http://host.docker.internal:8787",
+    ])("stop the start at %s, by name and never by value", (url) => {
+      let message = "";
+      try {
+        at(url);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      for (const name of Object.keys(examples)) {
+        if (name === "KARTA_ADMIN_EMAIL") expect(message).not.toContain(name);
+        else expect(message).toContain(name);
+      }
+      expect(message).toContain("KARTA_APP_DB_PASSWORD");
+      expect(message).not.toMatch(/change-me/i);
+    });
+
+    it("finds one alone, also with capitals, encoded, or as a previous secret", () => {
+      const url = "https://maps.example.org";
+      expect(() => at(url, {})).not.toThrow();
+      for (const [name, value] of [
+        ["KARTA_AUTH_SECRET", "Change-Me-to-a-random-secret-of-32-chars-or-more"],
+        ["KARTA_TILE_TOKEN_PREVIOUS_SECRET", examples.KARTA_TILE_TOKEN_SECRET],
+        ["KARTA_LISTEN_DATABASE_URL", "postgres://a:change%2Dme-app@db.example.org/karta"],
+        ["KARTA_LISTEN_DATABASE_URL", "postgres://db.example.org/karta?password=change-me-app"],
+      ] as const) {
+        expect(() => at(url, { [name]: value })).toThrow(name);
+      }
+    });
+  });
+
   it("takes a metrics token of 16 characters or more, and never quotes a refused one (D-183)", () => {
     expect(loadConfig(base).metricsToken).toBeUndefined();
     expect(loadConfig({ ...base, KARTA_METRICS_TOKEN: "" }).metricsToken).toBeUndefined();
@@ -120,6 +190,11 @@ describe("loadConfig", () => {
     expect(limit("200000000")).toBe(200_000_000);
     expect(() => limit("0")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
     expect(() => limit("200MB")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    expect(config.userUnfinishedLoads).toBe(100);
+    const loads = (value: string) =>
+      loadConfig({ ...base, KARTA_USER_UNFINISHED_LOADS: value }).userUnfinishedLoads;
+    expect(loads("5")).toBe(5);
+    expect(() => loads("0")).toThrow(/KARTA_USER_UNFINISHED_LOADS/);
     expect(config.attachments).toEqual({ maxBytes: 20 * 1024 ** 2, perFeature: 20 });
     expect(loadConfig({ ...base, KARTA_ATTACHMENTS_PER_FEATURE: "3" }).attachments.perFeature).toBe(
       3,

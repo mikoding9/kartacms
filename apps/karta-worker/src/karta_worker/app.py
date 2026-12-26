@@ -6,10 +6,15 @@ import sys
 
 from hatchet_sdk import Hatchet
 
-from karta_worker import attachment_files, grants, raster, tools
+from karta_worker import attachment_files, grants, loads, raster, temp_files, tools
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.slots import slots_from_env
-from karta_worker.startup import ServiceUnavailable, wait_for_services
+from karta_worker.startup import (
+    ServiceUnavailable,
+    check_storage,
+    refuse_example_secrets,
+    wait_for_services,
+)
 from karta_worker.tasks import (
     attachment_import,
     attachment_import_read,
@@ -38,13 +43,16 @@ def main(argv: list[str] | None = None) -> None:
 
     # Refuse to start with a grace period that a cached catalog or a signed URL
     # could outlive (D-052, D-081), or with a schedule Hatchet would reject.
+    # Nor with the secrets of .env.example on a public address (D-223).
     try:
+        refuse_example_secrets()
         cleanup.check_settings()
         vector_tile_build.build_timeout_seconds()
         export.ExportSettings.from_env()
         raster.RasterLimits.from_env()
         attachment_files.Limits.from_env()
         slots = slots_from_env()
+        loads.at_once_from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
@@ -60,8 +68,12 @@ def main(argv: list[str] | None = None) -> None:
     except ServiceUnavailable as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
+    # Says in the log what the storage key may not do (D-221); it stops nothing.
+    check_storage()
+
     # Tables loaded before D-127 get the editing grants too; never fatal.
     grants.sweep_at_start()
+    temp_files.drop_leftovers()
 
     hatchet = Hatchet()
     workflows = [

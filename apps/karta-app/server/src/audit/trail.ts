@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { matchedRoutes } from "hono/route";
 import type { AuthEnv } from "../auth/guard.js";
+import { reason } from "../reason.js";
 import type { AuditService } from "./service.js";
 
 /**
@@ -218,7 +219,8 @@ async function readBody(response: Response): Promise<unknown> {
  * Records every successful change through /api (D-145), just after the
  * handler: who, what kind of thing, which one, and what happened. Best effort:
  * a failure to record is logged and never fails the request. Mounted after the
- * session guard, so open routes (sign-in, invitations) are not recorded here.
+ * session guard, so open routes (sign-in, invitations) are not recorded here but where they are
+ * handled.
  */
 export function auditTrail(audit: AuditService, log: (message: string) => void) {
   return createMiddleware<AuthEnv>(async (c, next) => {
@@ -273,7 +275,7 @@ export function auditTrail(audit: AuditService, log: (message: string) => void) 
         key: c.get("key"),
       });
     } catch (error) {
-      log(`audit: could not record ${method} ${c.req.path}: ${(error as Error).message}`);
+      log(`audit: could not record ${method} ${c.req.path}: ${reason(error)}`);
     }
   });
 }

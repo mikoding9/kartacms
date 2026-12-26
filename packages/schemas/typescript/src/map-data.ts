@@ -6,7 +6,7 @@
  *
  * Licensed MIT, like the rest of this package.
  */
-import type { BlockOf, MapDesign, PageBlock } from "./map-design.ts";
+import type { BlockOf, MapDesign, MapScene, PageBlock } from "./map-design.ts";
 import { type AttributeKind, attributeKind, type RowRule, type RuleAttribute } from "./row-rule.ts";
 
 export type NumberBlock = BlockOf<"number">;
@@ -120,6 +120,102 @@ export function keepDataBlocks(design: MapDesign, keep: (layerId: string) => boo
 }
 
 const others = (block: DataBlock) => (block.type === "filter" ? (block.also ?? []) : []);
+
+// --- Layers that are closed to whoever asks (D-223) ----------------------------------
+
+/** In place of a terrain's layer that the reader can't see. */
+export const CLOSED = "closed";
+
+type Keep = (layerId: string) => boolean;
+
+/** Every layer the design names, wherever it does. */
+export function layersNamed(design: MapDesign): Set<string> {
+  const terrain = design.scene?.terrain?.layer;
+  return new Set([
+    ...(design.panels ?? []).flatMap((panel) =>
+      panel.blocks.flatMap((block) =>
+        isDataBlock(block)
+          ? [block.layer, ...others(block).map((o) => o.layer)]
+          : block.type === "layers" || block.type === "legend"
+            ? (block.only ?? [])
+            : [],
+      ),
+    ),
+    ...(design.views ?? []).flatMap((view) => view.layers ?? []),
+    ...(terrain === undefined ? [] : [terrain]),
+  ]);
+}
+
+const mapBlocks = (design: MapDesign, change: (block: PageBlock) => PageBlock[]): MapDesign =>
+  design.panels
+    ? {
+        ...design,
+        panels: design.panels.map((panel) => ({ ...panel, blocks: panel.blocks.flatMap(change) })),
+      }
+    : design;
+
+/** The design with only these layers in its lists of ids: of layer lists, legends and views. */
+function keepListed(design: MapDesign, keep: Keep): MapDesign {
+  const kept = mapBlocks(design, (block) =>
+    (block.type === "layers" || block.type === "legend") && block.only
+      ? [{ ...block, only: block.only.filter(keep) }]
+      : [block],
+  );
+  if (!kept.views) return kept;
+  return {
+    ...kept,
+    views: kept.views.map((view) =>
+      view.layers ? { ...view, layers: view.layers.filter(keep) } : view,
+    ),
+  };
+}
+
+function withTerrain(design: MapDesign, terrain: MapScene["terrain"]): MapDesign {
+  const { terrain: _, ...scene } = design.scene ?? {};
+  return { ...design, scene: terrain ? { ...scene, terrain } : scene };
+}
+
+/** The design for someone who only looks: nothing tells of a layer that isn't `open` to them. */
+export function designForReader(design: MapDesign, open: Keep): MapDesign {
+  const kept = mapBlocks(keepListed(keepDataBlocks(design, open), open), (block) =>
+    block.type === "closed" ? [] : [block],
+  );
+  const terrain = kept.scene?.terrain;
+  return terrain && !open(terrain.layer) ? withTerrain(kept, undefined) : kept;
+}
+
+/**
+ * The design for someone who may save it, from whom some layers are closed: a
+ * marker stands where a block is about one of them, and `fillClosed` turns it back.
+ * The lists of ids keep a closed layer that is `listed`: they are told that it is on
+ * the map.
+ */
+export function designForEditor(design: MapDesign, open: Keep, listed: Keep): MapDesign {
+  const marked = mapBlocks(
+    keepListed(design, (id) => open(id) || listed(id)),
+    (block) =>
+      isDataBlock(block) && ![block, ...others(block)].every((about) => open(about.layer))
+        ? [{ id: block.id, type: "closed" }]
+        : [block],
+  );
+  const terrain = marked.scene?.terrain;
+  return terrain && !open(terrain.layer) ? withTerrain(marked, { layer: CLOSED }) : marked;
+}
+
+/** A design that was sent, with what its markers stand for in the `stored` one. */
+export function fillClosed(design: MapDesign, stored: MapDesign | null | undefined): MapDesign {
+  const blocks = new Map(
+    (stored?.panels ?? []).flatMap((panel) => panel.blocks.map((block) => [block.id, block])),
+  );
+  const filled = mapBlocks(design, (block) => {
+    if (block.type !== "closed") return [block];
+    const meant = blocks.get(block.id);
+    return meant && meant.type !== "closed" ? [meant] : [];
+  });
+  return filled.scene?.terrain?.layer === CLOSED
+    ? withTerrain(filled, stored?.scene?.terrain)
+    : filled;
+}
 
 /** The fields of a layer that the design's data blocks name. */
 export function blockFields(design: MapDesign | null | undefined, layerId: string): Set<string> {

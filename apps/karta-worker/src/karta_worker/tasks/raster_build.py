@@ -50,7 +50,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import RasterBuildJob
-from karta_worker import gdal, messages, pmtiles, raster, teams
+from karta_worker import gdal, loads, messages, pmtiles, raster, teams
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.raster import RasterError, RasterLimits
@@ -70,7 +70,7 @@ from karta_worker.tasks.vector_tile_build import (
     TIMEOUT_ENV,
     build_timeout_seconds,
 )
-from karta_worker.waiting import WAIT_LIMIT
+from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -892,12 +892,15 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         name=TASK_NAME,
         input_validator=RasterBuildJob,
         execution_timeout=timedelta(seconds=build_timeout_seconds(env)),
-        schedule_timeout=WAIT_LIMIT,
+        schedule_timeout=LOAD_WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
         # One build per upload at a time (contract).
-        concurrency=ConcurrencyStrategy(
-            expression="input.upload_id", max_runs=1, strategy="GROUP_ROUND_ROBIN"
-        ),
+        concurrency=[
+            ConcurrencyStrategy(
+                expression="input.upload_id", max_runs=1, strategy="GROUP_ROUND_ROBIN"
+            ),
+            loads.per_person(),
+        ],
     )
     def raster_build(payload: RasterBuildJob, ctx: Context) -> dict[str, Any]:
         return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)

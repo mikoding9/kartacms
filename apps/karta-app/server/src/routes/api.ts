@@ -27,6 +27,7 @@ import type { FeatureEditService } from "../data/write.js";
 import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
 import type { JobEventSource } from "../jobs/events.js";
+import type { HatchetTokenNotice } from "../jobs/hatchet-token.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import type { DraftEventSource } from "../maps/draft-events.js";
@@ -38,6 +39,7 @@ import type { MapVersionService } from "../maps/versions.js";
 import { featureBodyLimit, generalBodyLimit } from "../net/body-limit.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
+import { limitGuessing } from "../net/sign-in-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { FieldChangeService } from "../registry/field-changes.js";
@@ -47,6 +49,7 @@ import type { RemoteService } from "../remote/service.js";
 import type { SampleService } from "../sample/service.js";
 import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
+import type { StorageHealth } from "../storage/health.js";
 import type { Storage } from "../storage/types.js";
 import type { MapStyles } from "../styles/map-style.js";
 import type { StyleService } from "../styles/service.js";
@@ -160,6 +163,10 @@ export interface ApiDeps {
   people?: NamePeople | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
+  /** What the storage key may do (D-221), for health. app.ts passes it. */
+  storageHealth?: (() => StorageHealth) | undefined;
+  /** That Hatchet's token ends (D-223), for health. app.ts passes it. */
+  hatchetToken?: (() => HatchetTokenNotice | null) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
   email?: boolean | undefined;
   /** Single sign-on (D-137): health names the provider for the sign-in button. */
@@ -207,6 +214,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       email: deps.email === true,
       sso: deps.sso ?? null,
       catalogue: await publicCatalogue(deps.settings),
+      storage: deps.storageHealth?.(),
+      hatchetToken: deps.hatchetToken?.() ?? null,
     }),
   );
   // The admin API's OpenAPI document is public (D-108).
@@ -230,12 +239,21 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
       await next();
     });
+    api.post("/auth/sign-in/email", limitGuessing(limits, addressOf));
   }
   api.on(["GET", "POST"], "/auth/*", async (c) => guardHtml(await deps.authHandler(c.req.raw)));
   // A map key has no user: its exchange comes before the guards (D-072).
   api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
   // Invite and reset links: the user has no session yet (D-082).
-  api.route("/", invitationRoutes(deps.users));
+  api.route(
+    "/",
+    invitationRoutes(deps.users, {
+      limits,
+      clientAddress: addressOf,
+      audit: deps.audit,
+      log: deps.log,
+    }),
+  );
   // Forgot password (D-120): no session either.
   api.route(
     "/",

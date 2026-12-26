@@ -92,6 +92,7 @@ function fakeAudit(titles: Record<string, string> = {}) {
     async record(entry) {
       entries.push(entry);
     },
+    async recordPassword() {},
     async recordSignIn() {},
     async recordSignOnChange() {},
     async titleOf(_type, id) {

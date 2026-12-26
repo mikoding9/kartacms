@@ -1,4 +1,5 @@
 import type { Attachment } from "../attachments/types.ts";
+import { tokenHeader } from "../map/transformRequest.ts";
 
 /**
  * The viewer's search (D-134, D-135): a map's features through
@@ -31,11 +32,6 @@ export type SearchHit = ({ kind: "feature" } & FeatureHit) | ({ kind: "place" } 
 /** The text is too short to send. */
 export const MIN_QUERY = 2;
 
-const headersFor = (token: string | undefined): Record<string, string> => ({
-  accept: "application/json",
-  ...(token ? { authorization: `Bearer ${token}` } : {}),
-});
-
 async function getJson<T>(
   url: string,
   token: string | undefined,
@@ -44,7 +40,7 @@ async function getJson<T>(
 ): Promise<T> {
   const response = await fetchImpl(url, {
     credentials: "omit",
-    headers: headersFor(token),
+    headers: { accept: "application/json", ...tokenHeader(url, token) },
     ...(signal ? { signal } : {}),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

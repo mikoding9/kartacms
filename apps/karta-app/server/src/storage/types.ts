@@ -141,3 +141,12 @@ export interface UploadedPart {
   /** With or without the surrounding quotes. */
   etag: string;
 }
+
+export interface CheckedStorage extends Storage {
+  /**
+   * What the app's key may not do though the app needs it (D-221), such as
+   * "write uploads/". Empty when it may do everything that can be told; reading only
+   * where there is a file. Stores nothing. Throws when storage doesn't answer.
+   */
+  refusals(): Promise<string[]>;
+}

@@ -713,8 +713,12 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
             ? `${process.env.KARTA_STORAGE_PREFIX.replace(/\/+$/, "")}/`
             : "",
           region: process.env.KARTA_STORAGE_REGION ?? "us-east-1",
-          accessKey: process.env.KARTA_STORAGE_ACCESS_KEY ?? "",
-          secretKey: process.env.KARTA_STORAGE_SECRET_KEY ?? "",
+          accessKey:
+            process.env.KARTA_STORAGE_ADMIN_ACCESS_KEY ||
+            (process.env.KARTA_STORAGE_ACCESS_KEY ?? ""),
+          secretKey:
+            process.env.KARTA_STORAGE_ADMIN_SECRET_KEY ||
+            (process.env.KARTA_STORAGE_SECRET_KEY ?? ""),
         },
         process.env.KARTA_PUBLIC_STORAGE_URL ?? "",
       );

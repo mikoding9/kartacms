@@ -3,6 +3,13 @@
 /* Tailwind's order, said here too: this file may come before it. */
 @layer theme, base, components, utilities;
 
+/* Around the page, where its own CSS (D-204) doesn't reach: whatever that does to the page
+   and to what is on it, nothing is drawn or clicked outside of this (D-223). */
+.karta-frame {
+  position: relative;
+  contain: strict;
+}
+
 @layer components {
   /* The colours of charts (D-214), in a fixed order that keeps neighbours apart for
      colour-blind readers too; the second is for a dark page. */
@@ -16,7 +23,7 @@
   }
 
   .karta-page {
-    /* What own CSS fixes to the window stays on the page. */
+    /* What is fixed to the window stays on the page. */
     contain: layout paint;
   }
 

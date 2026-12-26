@@ -68,6 +68,14 @@ function startUpstream(): Promise<{ server: http.Server; base: string; seen: See
         }),
       );
     }
+    // A TileJSON whose tiles are on another server, the one in ?at=.
+    if (url.pathname === "/elsewhere.json") {
+      const ok = req.headers["x-api-key"] === SECRET;
+      const tiles = [`${url.searchParams.get("at")}/raster/{z}/{x}/{y}.png`];
+      return ok
+        ? send(200, "application/json", JSON.stringify({ tilejson: "3.0.0", tiles }))
+        : send(403, "text/plain", "forbidden");
+    }
     if (/^\/secured\/\d+\/\d+\/\d+\.png$/.test(url.pathname)) {
       const ok = req.headers["x-api-key"] === SECRET && url.searchParams.get("key") === SECRET;
       return ok ? send(200, "image/png", PNG) : send(403, "text/plain", "forbidden");
@@ -435,6 +443,112 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       error: "probe_failed",
       message: "That server refused the request (403). It may want a key or a password.",
     });
+  });
+
+  it("sends the secret to another server only when an admin has confirmed it (D-223)", async () => {
+    const rules = { headerRules: [{ name: "X-Api-Key", value: "{secret}" }], queryRules: [] };
+    const at = "http://127.0.0.2:9";
+    const body = {
+      title: "Elsewhere",
+      protocol: "tilejson",
+      url: `${upstream.base}/elsewhere.json?at=${at}`,
+      proxy: true,
+      ...rules,
+      secret: SECRET,
+    };
+    const refused = await call("/api/layers/remote", "POST", body);
+    expect(refused.status).toBe(400);
+    expect(refused.json).toMatchObject({ error: "secret_host_unconfirmed", origin: at });
+    // Another one's confirmation is none.
+    const wrong = { ...body, options: { secretOrigin: "http://127.0.0.3:9" } };
+    expect((await call("/api/layers/remote", "POST", wrong)).json.error).toBe(
+      "secret_host_unconfirmed",
+    );
+    const created = await call("/api/layers/remote", "POST", {
+      ...body,
+      options: { secretOrigin: at },
+    });
+    expect(created.status).toBe(201);
+    expectDocumented("createRemoteLayer", 201, created.json);
+    const { id, remote } = created.json.layer;
+    expect(remote).toMatchObject({
+      urlTemplate: `${at}/raster/{z}/{x}/{y}.png`,
+      options: { secretOrigin: at },
+    });
+    const patch = (changes: unknown) => call(`/api/layers/${id}/remote`, "PATCH", changes);
+    // It stays confirmed, and one from before this was asked is asked for now.
+    expect((await patch(rules)).status).toBe(200);
+    expect((await patch({ options: {} })).json.error).toBe("secret_host_unconfirmed");
+    expect((await patch({ options: { secretOrigin: at } })).status).toBe(200);
+    // The stored secret goes to no further server, confirmed or not.
+    const moved = {
+      url: `${upstream.base}/elsewhere.json?at=http://127.0.0.3:9`,
+      options: { secretOrigin: "http://127.0.0.3:9" },
+    };
+    expect((await patch(moved)).json.error).toBe("secret_needed");
+    expect((await patch({ ...moved, secret: SECRET })).status).toBe(200);
+    // Tiles on the address's own server need nobody's word, and leave none behind.
+    const home = { url: `${upstream.base}/elsewhere.json?at=${upstream.base}` };
+    const own = await patch(home);
+    expect(own.status).toBe(200);
+    expect(own.json.layer.remote.options.secretOrigin).toBeUndefined();
+    // Without a secret there is nothing to confirm.
+    const open = await call("/api/layers/remote", "POST", {
+      title: "Open",
+      protocol: "xyz",
+      url: `${upstream.base}/raster/{z}/{x}/{y}.png`,
+      options: { secretOrigin: at },
+      proxy: true,
+    });
+    expect(open.json.layer.remote.options.secretOrigin).toBeUndefined();
+    for (const made of [id, open.json.layer.id]) {
+      await testDb.query("superuser", "delete from karta.layers where id = $1", [made]);
+    }
+  });
+
+  it("uses the stored secret for its own server only, and forgets it with that (D-223)", async () => {
+    const other = await startUpstream();
+    try {
+      const path = "/secured/{z}/{x}/{y}.png";
+      const rules = {
+        headerRules: [{ name: "X-Api-Key", value: "{secret}" }],
+        queryRules: [{ name: "key", value: "{secret}" }],
+      };
+      const probe = (url: string, more = {}) =>
+        call("/api/remote/probe", "POST", {
+          protocol: "xyz",
+          url,
+          proxy: true,
+          ...rules,
+          layerId: securedId,
+          ...more,
+        });
+      const asked = await probe(other.base + path);
+      expect(asked.status).toBe(400);
+      expect(asked.json.error).toBe("secret_needed");
+      expect((await probe(other.base + path, { secret: SECRET })).json.probe.ok).toBe(true);
+      expect((await probe(`${upstream.base}${path}?v=2`)).json.probe.ok).toBe(true);
+      other.seen.length = 0;
+
+      const patch = (changes: unknown) => call(`/api/layers/${securedId}/remote`, "PATCH", changes);
+      expect((await patch({ url: other.base + path })).json.error).toBe("secret_needed");
+      expect(other.seen).toEqual([]);
+      // Without a rule that uses it, it is gone with the address.
+      const moved = await patch({
+        url: `${other.base}/raster/{z}/{x}/{y}.png`,
+        headerRules: [],
+        queryRules: [],
+      });
+      expect(moved.status).toBe(200);
+      expect(moved.json.removed).toEqual(["secret"]);
+      expect(moved.json.layer.remote).toMatchObject({ hasSecret: false, secretUpdatedAt: null });
+      expect(JSON.stringify(other.seen)).not.toContain(SECRET);
+      const back = await patch({ url: upstream.base + path, ...rules, secret: SECRET });
+      expect(back.json.layer.remote.hasSecret).toBe(true);
+      expect(back.json.removed).toEqual([]);
+    } finally {
+      await new Promise((r) => other.server.close(r));
+    }
   });
 
   it("switches the proxy off, removing rules and the secret, and says so", async () => {

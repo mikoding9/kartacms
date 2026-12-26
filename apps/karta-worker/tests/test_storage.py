@@ -1,5 +1,10 @@
 """Unit tests for the storage module: no network."""
 
+import re
+import traceback
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -9,6 +14,7 @@ from karta_worker.storage import (
     Storage,
     StorageConfigError,
     StorageKeyError,
+    StorageRefused,
     StorageSettings,
 )
 
@@ -251,3 +257,124 @@ def test_presigned_urls_ignore_stray_aws_environment(monkeypatch: pytest.MonkeyP
 def test_presign_expiry_bounds(seconds: int) -> None:
     with pytest.raises(ValueError, match="expires_in"):
         storage().presign_put("a.fgb", seconds)
+
+
+# --- The worker's own key (D-221) -----------------------------------------------
+
+
+def test_the_workers_own_key_goes_before_the_shared_one() -> None:
+    s = StorageSettings.from_env(
+        env(
+            KARTA_WORKER_STORAGE_ACCESS_KEY="worker-access",
+            KARTA_WORKER_STORAGE_SECRET_KEY="worker-secret",  # noqa: S106 (a fake secret)
+        )
+    )
+    assert (s.access_key, s.secret_key) == ("worker-access", "worker-secret")
+
+
+def test_without_its_own_key_the_worker_uses_the_shared_one() -> None:
+    s = StorageSettings.from_env(
+        env(KARTA_WORKER_STORAGE_ACCESS_KEY="", KARTA_WORKER_STORAGE_SECRET_KEY="")
+    )
+    assert (s.access_key, s.secret_key) == ("test-access", SECRET)
+
+
+@pytest.mark.parametrize("part", ["ACCESS", "SECRET"])
+def test_half_a_key_is_refused(part: str) -> None:
+    with pytest.raises(StorageConfigError, match="set both"):
+        StorageSettings.from_env(env(**{f"KARTA_WORKER_STORAGE_{part}_KEY": "x"}))
+
+
+class RefusingS3(BaseHTTPRequestHandler):
+    """Refuses everything as S3 does, but for listing, which finds only `there`."""
+
+    code = "AccessDenied"
+    there = "dev/uploads/a/there.zip"
+    lists = True
+
+    def answer(self) -> None:
+        sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        listing = self.lists and "list-type=2" in self.path
+        # Several files at once: the request is taken, each file refused.
+        deleting = self.command == "POST" and self.code == "AccessDenied"
+        body = (
+            f"<ListBucketResult><Name>karta</Name><Prefix></Prefix><KeyCount>1</KeyCount>"
+            f"<MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents>"
+            f"<Key>{self.there}</Key><LastModified>2026-01-01T00:00:00.000Z</LastModified>"
+            f'<ETag>"a"</ETag><Size>1</Size></Contents></ListBucketResult>'
+            if listing
+            else f"<DeleteResult><Error>{''.join(re.findall('<Key>.*</Key>', sent))}"
+            "<Code>AccessDenied</Code>"
+            "<Message>Access Denied</Message></Error></DeleteResult>"
+            if deleting
+            else f"<Error><Code>{self.code}</Code>"
+            f"<AWSAccessKeyId>test-access</AWSAccessKeyId></Error>"
+        ).encode()
+        self.send_response(200 if listing or deleting else 403)
+        self.send_header("Content-Type", "application/xml")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    do_GET = do_HEAD = do_PUT = do_POST = do_DELETE = answer
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+@pytest.fixture
+def refusing() -> Iterator[Storage]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RefusingS3)
+    Thread(target=server.serve_forever, daemon=True).start()
+    yield storage(KARTA_STORAGE_ENDPOINT=f"http://127.0.0.1:{server.server_port}")
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("code", ["AccessDenied", "InvalidAccessKeyId"])
+def test_a_refusal_says_what_and_never_the_key(
+    refusing: Storage, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    monkeypatch.setattr(RefusingS3, "code", code)
+    calls: dict[str, Callable[[], object]] = {
+        "write dev/builds/a": lambda: refusing.put("builds/a", b"x"),
+        "read dev/uploads/a/there.zip": lambda: refusing.get("uploads/a/there.zip"),
+        "delete dev/builds/a": lambda: refusing.delete("builds/a"),
+    }
+    for what, call in calls.items():
+        with pytest.raises(StorageRefused) as caught:
+            call()
+        assert what in str(caught.value)
+        assert "KARTA_WORKER_STORAGE_ACCESS_KEY" in str(caught.value)
+        assert ("doesn't know" in str(caught.value)) == (code == "InvalidAccessKeyId")
+        whole = "".join(traceback.format_exception(caught.value))
+        assert "test-access" not in whole
+        assert SECRET not in whole
+
+
+def test_a_refused_list_says_so(refusing: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(RefusingS3, "lists", False)
+    with pytest.raises(StorageRefused, match="list dev/builds/"):
+        list(refusing.list("builds/"))
+    assert "list builds/" in refusing.refusals()
+    # Then nothing can tell whether a file is missing, so it counts as refused.
+    with pytest.raises(StorageRefused):
+        refusing.head("uploads/a/none.zip")
+
+
+def test_a_missing_file_is_told_from_a_refused_one(refusing: Storage) -> None:
+    with pytest.raises(FileNotFoundError):
+        refusing.head("uploads/a/none.zip")
+    assert not refusing.exists("uploads/a/none.zip")
+    with pytest.raises(StorageRefused):
+        refusing.head("uploads/a/there.zip")
+
+
+def test_refusals_names_each_right(refusing: Storage) -> None:
+    refused = refusing.refusals()
+    assert "write builds/" in refused
+    assert "delete thumbnails/" in refused
+    assert "read uploads/" in refused
+    assert "write uploads/" not in refused  # the worker never does
+    assert not any(what.startswith("list") for what in refused)

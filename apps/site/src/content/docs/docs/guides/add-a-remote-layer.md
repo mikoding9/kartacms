@@ -37,6 +37,8 @@ Check that the owner of the server allows this use, and keep their attribution.
 
 For a key, enter it as the layer's secret, and add a header or a query rule that uses `{secret}`. Karta stores the secret encrypted and never shows it again. The server needs `KARTA_SECRETS_KEY` for this.
 
+The secret goes to the server of the layer's address. Some services keep their tiles on another server; Karta then asks before it sends the secret there. If you change the address to another server, enter the secret again.
+
 :::caution
 Never put a key in the address of a layer without the proxy. The address reaches every visitor's browser.
 :::

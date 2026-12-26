@@ -12,7 +12,8 @@ import { BlockList, isIP } from "node:net";
  * 169.254.169.254, with neighbours for DNS, time and container credentials in
  * 169.254.169.0/24 and 169.254.170.0/24 (ECS, EKS pod identity); AWS also
  * fd00:ec2::254 and fd00:ec2::23 over IPv6; Alibaba 100.100.100.200; Oracle
- * 192.0.0.192.
+ * 192.0.0.192; GCP fd20:ce::254 over IPv6. Azure's 168.63.129.16, its virtual
+ * machines' way to the platform, is a public address by its number (D-223).
  */
 const METADATA = new BlockList();
 METADATA.addSubnet("169.254.169.0", 24, "ipv4");
@@ -21,6 +22,8 @@ METADATA.addAddress("100.100.100.200", "ipv4");
 METADATA.addAddress("192.0.0.192", "ipv4");
 METADATA.addAddress("fd00:ec2::254", "ipv6");
 METADATA.addAddress("fd00:ec2::23", "ipv6");
+METADATA.addAddress("168.63.129.16", "ipv4");
+METADATA.addAddress("fd20:ce::254", "ipv6");
 
 const PRIVATE_V4 = new BlockList();
 for (const [net, prefix] of [
@@ -114,6 +117,22 @@ function embeddedIPv4(address: string): string | undefined {
   return undefined;
 }
 
+/**
+ * What counts as one client for a rate limit (D-223): an IPv4 address, or the
+ * /64 of an IPv6 one, since a home or a server has all of those addresses. An
+ * IPv6 address that stands for an IPv4 one counts as that. A port is left out.
+ * Anything that is no address stays as it is.
+ */
+export function clientBlock(address: string): string {
+  const bare = /^\[(.+)\](?::\d+)?$/.exec(address)?.[1] ?? address.replace(/^([\d.]+):\d+$/, "$1");
+  const { ip, family } = normalise(bare);
+  if (family === 4) return ip;
+  const groups = family === 6 ? ipv6Groups(ip) : undefined;
+  if (!groups) return address;
+  const network = groups.slice(0, 4).map((group) => group.toString(16));
+  return embeddedIPv4(ip) ?? `${network.join(":")}::/64`;
+}
+
 /** An IP address without a zone id, lower-cased, with its family (0: not an IP). */
 function normalise(address: string): { ip: string; family: 0 | 4 | 6 } {
   const ip = (address.split("%")[0] ?? "").toLowerCase();
@@ -155,6 +174,8 @@ export function isAllowedAddress(address: string, allowPrivate: boolean): boolea
 export interface AllowPrivate {
   /** The entries as configured, normalised. */
   readonly entries: readonly string[];
+  /** Whether the host itself is listed, by its name. */
+  names(hostname: string): boolean;
   /**
    * Whether a private address may be reached, given the host name the
    * request named (the address itself, for a literal-IP URL).
@@ -223,6 +244,7 @@ export function parseAllowPrivate(text: string | undefined): AllowPrivate {
 
   return {
     entries,
+    names: (hostname) => hosts.has(normaliseHost(hostname)),
     allows(hostname, address) {
       if (isMetadataAddress(address) || normalise(address).family === 0) return false;
       return hosts.has(normaliseHost(hostname)) || inRanges(address);

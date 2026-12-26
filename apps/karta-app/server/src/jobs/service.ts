@@ -41,6 +41,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
+import { reason } from "../reason.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { type PersonRef, personRef } from "../users/names.js";
@@ -52,6 +53,13 @@ import {
   visibleJobs,
 } from "./access.js";
 import { OWN_NEWS_JOB_TYPE, QUIET_JOB_TYPES } from "./events.js";
+import {
+  DEFAULT_UNFINISHED_LOADS,
+  isLoad,
+  PERSON_KEY,
+  personOf,
+  refuseMoreLoads,
+} from "./loads.js";
 import type { JobQueue, RunState } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
@@ -212,9 +220,12 @@ export function jobToJson(job: JobRow, user?: JobUser): JobJson {
 export interface JobService {
   /**
    * Inserts the job row (`queued`) in the caller's transaction. Call enqueue
-   * with the row after that transaction commits (D-061).
+   * with the row after that transaction commits (D-061). 409 too_many_loads for a
+   * load too many of the person (D-223).
    */
   record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow>;
+  /** The same 409 before a file is sent: whether they could record a load now. */
+  refuseMoreLoads(tx: DbOrTx, userId: string): Promise<void>;
   /** Enqueues a committed job and stores the run id; on failure marks it failed. */
   enqueue(job: JobRow): Promise<JobRow>;
   /** record + commit + enqueue. */
@@ -285,17 +296,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** One line, no longer than max characters. */
 export function shortReason(error: unknown, max = 300): string {
-  const text = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
-  const reason = text || "unknown error";
-  return reason.length > max ? `${reason.slice(0, max - 1)}…` : reason;
+  const text = reason(error).replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 export function createJobService(
   db: Db,
   queue: JobQueue,
-  options: { log?: (message: string) => void } = {},
+  options: { log?: (message: string) => void; maxUnfinishedLoads?: number } = {},
 ): JobService {
   const log = options.log ?? (() => {});
+  const maxLoads = options.maxUnfinishedLoads ?? DEFAULT_UNFINISHED_LOADS;
 
   async function get(id: string, user: JobUser): Promise<JobRow> {
     const [job] = UUID.test(id)
@@ -309,6 +320,9 @@ export function createJobService(
   }
 
   async function record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow> {
+    if (isLoad(job.type) && job.createdBy) {
+      await refuseMoreLoads(tx, job.createdBy, maxLoads, { lock: true });
+    }
     const id = randomUUID();
     const [row] = await tx
       .insert(schema.jobs)
@@ -330,7 +344,12 @@ export function createJobService(
   async function enqueue(job: JobRow): Promise<JobRow> {
     let runId: string;
     try {
-      runId = await queue.enqueue(job.type, job.payload as Record<string, unknown>);
+      const person = isLoad(job.type) ? await personOf(db, job) : null;
+      runId = await queue.enqueue(
+        job.type,
+        job.payload as Record<string, unknown>,
+        person === null ? undefined : { [PERSON_KEY]: person },
+      );
     } catch (e) {
       log(`Could not enqueue job ${job.id} (${job.type}): ${shortReason(e, 1000)}`);
       // Only a job still queued: it may have been cancelled meanwhile.
@@ -408,6 +427,7 @@ export function createJobService(
 
   return {
     record,
+    refuseMoreLoads: (tx, userId) => refuseMoreLoads(tx, userId, maxLoads),
     enqueue,
 
     async start(job) {
@@ -558,6 +578,9 @@ export function createJobService(
           if (!upload) {
             throw new ApiError(409, "job_not_retryable", "The uploaded file was deleted.");
           }
+        }
+        if (user !== "system" && isLoad(current.type) && current.createdBy) {
+          await refuseMoreLoads(tx, current.createdBy, maxLoads, { lock: true });
         }
         // Guarded: two retries at once start one run, not two.
         const [job] = await tx

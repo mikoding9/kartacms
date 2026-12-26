@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Karta public delivery",
-    "version": "0.8.1",
+    "version": "0.8.2",
     "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.\n\nAll of it is part of the [API promise](https://kartacms.com/docs/reference/api-stability/), which holds from version 1.0.0 on.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -370,6 +370,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -716,6 +726,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -896,7 +916,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.\n\n**Stable:** part of the API promise.",
+        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies. `storage` says whether the storage key may do what Karta needs (D-221).\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -915,6 +935,32 @@
                       "enum": [
                         "listening",
                         "reconnecting"
+                      ]
+                    },
+                    "storage": {
+                      "description": "The rights of the server's storage key (D-221), checked at the start, more often while something is wrong, and every hour. The rest of the server works without them, so `status` stays `ok`.",
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "checking",
+                            "ok",
+                            "refused",
+                            "unreachable"
+                          ]
+                        },
+                        "refused": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "What the key may not do though Karta needs it, such as `write uploads/`."
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "refused"
                       ]
                     }
                   },
@@ -1152,6 +1198,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1880,7 +1936,7 @@
             }
           },
           "503": {
-            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2231,6 +2287,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2338,6 +2404,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5039,6 +5115,121 @@
                                             "form"
                                           ],
                                           "description": "Lets visitors choose which rows they see (D-213)."
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                            },
+                                            "show": {
+                                              "type": "object",
+                                              "properties": {
+                                                "desktop": {
+                                                  "type": "boolean"
+                                                },
+                                                "phone": {
+                                                  "type": "boolean"
+                                                },
+                                                "embed": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "const": "closed"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "type"
+                                          ],
+                                          "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                                         }
                                       ]
                                     }
@@ -5133,7 +5324,7 @@
                               "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                             },
                             "css": {
-                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
                               "type": "string",
                               "maxLength": 50000
                             },
@@ -5313,7 +5504,7 @@
                                     "layer": {
                                       "type": "string",
                                       "maxLength": 100,
-                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is."
                                     },
                                     "exaggeration": {
                                       "type": "number",
@@ -5761,6 +5952,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {

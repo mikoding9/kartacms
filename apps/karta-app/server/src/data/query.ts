@@ -337,12 +337,19 @@ function sortedPageSql(q: FeatureQuery, sort: Sort, row: (src: Source) => SQL): 
  * One page as a single statement. Keyset: `id > $key order by id limit n + 1`
  * (prev: `<` and descending, put back in ascending order). Offset: by the
  * primary key when there is one, so pages stay stable.
+ * With `maxBytes` a page ends before its rows come to more (D-223).
  */
-function pageSql(q: FeatureQuery, row: (src: Source) => SQL): SQL {
+function pageSql(q: FeatureQuery, row: (src: Source) => SQL, maxBytes?: number): SQL {
   if (q.sort) return sortedPageSql(q, q.sort, row);
   const src = source(q.layer);
   const where = conditions(q, src);
   const limit = q.limit;
+  // The first row always, then as many as fit. The rest is the next page.
+  const bytes = maxBytes === undefined ? sql`0` : sql`sum(octet_length(f::text)) over w`;
+  const kept =
+    maxBytes === undefined
+      ? sql`rn <= ${limit}::integer`
+      : sql`rn <= ${limit}::integer and (rn = 1 or bytes <= ${maxBytes}::bigint)`;
   const id = featureIdInfo(q.layer);
 
   if (id) {
@@ -366,12 +373,13 @@ function pageSql(q: FeatureQuery, row: (src: Source) => SQL): SQL {
         order by ${ref} ${order}
         limit ${limit + 1}::integer
       ),
-      ranked as (select k, f, row_number() over (order by k ${order}) as rn from page)
-      select coalesce(json_agg(f order by k) filter (where rn <= ${limit}::integer), '[]'::json)::text as features,
-        (count(*) filter (where rn <= ${limit}::integer))::integer as n,
-        (array_agg(k::text order by k asc) filter (where rn <= ${limit}::integer))[1] as first_key,
-        (array_agg(k::text order by k desc) filter (where rn <= ${limit}::integer))[1] as last_key,
-        count(*) > ${limit}::integer as has_more
+      ranked as (select k, f, row_number() over w as rn, ${bytes} as bytes
+        from page window w as (order by k ${order} rows unbounded preceding))
+      select coalesce(json_agg(f order by k) filter (where ${kept}), '[]'::json)::text as features,
+        (count(*) filter (where ${kept}))::integer as n,
+        (array_agg(k::text order by k asc) filter (where ${kept}))[1] as first_key,
+        (array_agg(k::text order by k desc) filter (where ${kept}))[1] as last_key,
+        count(*) > count(*) filter (where ${kept}) as has_more
       from ranked
     `;
   }
@@ -400,19 +408,20 @@ function pageSql(q: FeatureQuery, row: (src: Source) => SQL): SQL {
       offset ${offset}::integer
       limit ${limit + 1}::integer
     ),
-    ranked as (select f, row_number() over () as rn from page)
-    select coalesce(json_agg(f order by rn) filter (where rn <= ${limit}::integer), '[]'::json)::text as features,
-      (count(*) filter (where rn <= ${limit}::integer))::integer as n,
+    ranked as (select f, row_number() over w as rn, ${bytes} as bytes
+        from page window w as (rows unbounded preceding))
+    select coalesce(json_agg(f order by rn) filter (where ${kept}), '[]'::json)::text as features,
+      (count(*) filter (where ${kept}))::integer as n,
       null::text as first_key,
       null::text as last_key,
-      count(*) > ${limit}::integer as has_more
+      count(*) > count(*) filter (where ${kept}) as has_more
     from ranked
   `;
 }
 
-/** A page of GeoJSON Features. */
-export function featuresSql(q: FeatureQuery): SQL {
-  return pageSql(q, (src) => featureJson(q, src));
+/** A page of GeoJSON Features: at most `limit`, and fewer where they come to more than `maxBytes`. */
+export function featuresSql(q: FeatureQuery, maxBytes?: number): SQL {
+  return pageSql(q, (src) => featureJson(q, src), maxBytes);
 }
 
 /** A page of the panel's rows. */

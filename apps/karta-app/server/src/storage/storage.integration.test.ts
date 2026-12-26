@@ -2,13 +2,14 @@
  * The storage smoke test (D-056): s3mini against a real S3-compatible store
  * (RustFS in the Compose setup). Runs only with KARTA_TEST_STORAGE=true and
  * the KARTA_STORAGE_* settings and KARTA_PUBLIC_STORAGE_URL in the
- * environment. Everything it writes lives under smoke/<random>/ and is
- * deleted at the end.
+ * environment. Everything it writes lives under uploads/smoke-<random>/, where
+ * karta-app's limited key may do all of this (D-221), and is deleted at the end.
+ * With KARTA_TEST_STORAGE_LIMITED=true the key must also be refused elsewhere.
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { contentDisposition, createStorage } from "./storage.js";
-import type { Storage } from "./types.js";
+import { contentDisposition, createStorage, StorageRefusedError } from "./storage.js";
+import type { CheckedStorage } from "./types.js";
 
 const env = process.env;
 const enabled = env.KARTA_TEST_STORAGE === "true";
@@ -34,8 +35,8 @@ function pattern(size: number, seed: number): Uint8Array {
 }
 
 describe.skipIf(!enabled)("storage smoke test (integration)", () => {
-  let storage: Storage;
-  const run = `smoke/${randomBytes(6).toString("hex")}/`;
+  let storage: CheckedStorage;
+  const run = `uploads/smoke-${randomBytes(6).toString("hex")}/`;
   const written = new Set<string>();
   const key = (name: string) => {
     written.add(run + name);
@@ -64,6 +65,23 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     for (const k of written) await storage.delete(k);
     for (const k of written) expect(await storage.head(k)).toBeNull();
   });
+
+  it("the key may do what karta-app needs (D-221)", async () => {
+    await storage.put(key("to-read.txt"), "x");
+    expect(await storage.refusals()).toEqual([]);
+  });
+
+  it.skipIf(env.KARTA_TEST_STORAGE_LIMITED !== "true")(
+    "a limited key can't change a build, also with an address it signs (D-221)",
+    async () => {
+      const build = "builds/smoke/smoke.pmtiles";
+      await expect(storage.put(build, "x")).rejects.toThrow(StorageRefusedError);
+      await expect(storage.delete(build)).rejects.toThrow(StorageRefusedError);
+      const url = await storage.presignPut(build, { expiresIn: 300, size: 1 });
+      expect((await fetch(url, { method: "PUT", body: "x" })).status).toBe(403);
+      expect(await storage.head(build)).toBeNull();
+    },
+  );
 
   it("put, get, head and delete", async () => {
     const k = key("hello.txt");

@@ -304,6 +304,10 @@ const Block = z.discriminatedUnion("type", [
         .meta({ description: "Other layers that it filters as well, each by a field of its own." }),
     })
     .meta({ description: "Lets visitors choose which rows they see (D-213)." }),
+  z.strictObject({ ...base, type: z.literal("closed") }).meta({
+    description:
+      "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out.",
+  }),
 ]);
 
 export const PLACES = [
@@ -449,7 +453,7 @@ const Scene = z.strictObject({
     .strictObject({
       layer: z.string().max(100).meta({
         description:
-          "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat.",
+          "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is.",
       }),
       exaggeration: z.number().min(0.1).max(10).optional(),
     })
@@ -468,7 +472,7 @@ export const MapDesignSchema = z
     look: Look.optional(),
     css: z.string().max(DESIGN_LIMITS.css).optional().meta({
       description:
-        "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+        "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
     }),
     basemap: BasemapLook.partial().optional().meta({
       description: "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",

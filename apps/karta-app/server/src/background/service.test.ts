@@ -41,13 +41,14 @@ function make(values: Partial<BackgroundOptions> = {}) {
 }
 
 describe("the task for Hatchet", () => {
-  it("limits the runs to four, and first to one for each host, by its hash", () => {
+  it("limits the runs to four, before that to one for each host, and first to two of a person", () => {
     const { runner } = make();
     const tasks = backgroundTasks({ runner, downloadTimeoutMs: 12 * 60 * 60_000 });
     // Whatever Hatchet starts by the clock counts as a run, also when nothing is due (D-191).
     expect(tasks.map((t) => t.name)).toEqual(["app_schedule_run"]);
     const [run] = tasks;
     expect(run?.limits).toEqual([
+      { key: "additional_metadata.person", max: 2 },
       { key: "additional_metadata.host", max: 1 },
       { key: "'app_schedule_run'", max: 4 },
     ]);

@@ -1,9 +1,15 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { eq } from "drizzle-orm";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { verifyPassword } from "better-auth/crypto";
+import { and, eq } from "drizzle-orm";
 import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { reason } from "../reason.js";
+import { endAccess } from "../users/password.js";
+import { authLogger } from "./log.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
 
@@ -21,6 +27,8 @@ export interface AuthOptions {
    * path that started it: the audit log records sign-ins (D-145). Best effort.
    */
   onSignIn?: ((userId: string, path: string) => Promise<void>) | undefined;
+  /** Called after someone changed their password, for the audit log (D-223). Best effort. */
+  onPasswordChange?: ((userId: string, path: string) => Promise<void>) | undefined;
   /**
    * Called after single sign-on made someone's account or changed their role or
    * teams (D-167), for the audit log. Best effort.
@@ -30,6 +38,19 @@ export interface AuthOptions {
 
 /** Minimum password length for every account, including the first admin. */
 export const MIN_PASSWORD_LENGTH = 12;
+
+/**
+ * The only routes of better-auth that anyone can call (D-223). Karta uses no
+ * others, and they go round its rules on accounts (D-194). Compared with the path
+ * as it was sent, so one written in another way is closed too.
+ */
+const OPEN_ROUTES =
+  /^(GET \/(callback\/[^/]+|error|get-session)|POST \/(change-password|sign-in\/(email|social)|sign-out))$/;
+
+const isOpen = (request: Request) =>
+  OPEN_ROUTES.test(
+    `${request.method} ${new URL(request.url).pathname.replace(/^\/api\/auth(?=\/)/, "")}`,
+  );
 
 /**
  * Self-hosted auth with better-auth (D-045): email and password, database
@@ -45,16 +66,33 @@ export function createAuth({
   sso: settings,
   log,
   onSignIn,
+  onPasswordChange,
   onSignOnChange,
 }: AuthOptions) {
   const authDb = createAuthDb(db);
   const claims = createSignInClaims();
+  /** The stored hash this request's password was compared with. */
+  const compared = new AsyncLocalStorage<{ hash?: string }>();
+  /** Whether that is still the person's password: a reset may have overtaken the request. */
+  const stillTheirs = async (userId: string) => {
+    const [account] = await authDb.hooks
+      .select({ password: schema.accounts.password })
+      .from(schema.accounts)
+      .where(and(eq(schema.accounts.userId, userId), eq(schema.accounts.providerId, "credential")));
+    return account?.password != null && account.password === compared.getStore()?.hash;
+  };
+  const lockPerson = (userId: string) =>
+    authDb.hooks
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .for("update");
   const warn = log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
   const sso = settings
     ? ssoHooks(settings, claims, authDb.hooks, warn, async (userId, change) => {
         await onSignOnChange?.(userId, change).catch((error) =>
           (log ?? console.warn)(
-            `audit: could not record a change by single sign-on: ${(error as Error).message}`,
+            `audit: could not record a change by single sign-on: ${reason(error)}`,
           ),
         );
       })
@@ -65,15 +103,7 @@ export function createAuth({
     basePath: "/api/auth",
     secret,
     trustedOrigins: [publicAppUrl],
-    // Karta uses none of these, and they go round its rules on accounts (D-194).
-    disabledPaths: [
-      "/link-social",
-      "/unlink-account",
-      "/list-accounts",
-      "/get-access-token",
-      "/refresh-token",
-      "/account-info",
-    ],
+    ...authLogger(warn),
     // Off: Karta limits /api/auth/* itself, keyed on its own client-address rule
     // (D-121). better-auth's limiter trusts X-Forwarded-For whatever the deployment.
     rateLimit: { enabled: false },
@@ -93,6 +123,28 @@ export function createAuth({
       enabled: true,
       disableSignUp: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
+      password: {
+        verify: (given) => {
+          const store = compared.getStore();
+          if (store) store.hash = given.hash;
+          return verifyPassword(given);
+        },
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        // A sign-in goes through the redirect, which ties it to this browser (D-223).
+        if (ctx.path === "/sign-in/social" && ctx.body?.idToken !== undefined) {
+          throw new APIError("BAD_REQUEST", {
+            code: "ID_TOKEN_NOT_SUPPORTED",
+            message: "Sign in through the provider's page; an ID token alone is not taken.",
+          });
+        }
+        // Not the client's to choose (D-223).
+        if (ctx.path === "/change-password") {
+          return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
+        }
+      }),
     },
     plugins: settings ? [ssoPlugin(settings, claims, warn)] : [],
     account: {
@@ -135,18 +187,45 @@ export function createAuth({
                 after: (user) => sso.afterUserCreate(user),
               },
             },
-            account: {
+          }
+        : {}),
+      account: {
+        ...(sso
+          ? {
               create: {
                 before: async (account) => {
                   await sso.beforeAccountCreate(account.userId);
                   return sso.dropTokens();
                 },
               },
-              update: { before: async () => sso.dropTokens() },
-            },
-          }
-        : {}),
+            }
+          : {}),
+        update: {
+          before: async (_, context) => {
+            // In the transaction that stores a changed password.
+            const userId = context?.context.session?.user.id;
+            if (context?.path === "/change-password" && userId) {
+              await lockPerson(userId);
+              // A reset came first: this was the password before it.
+              if (!(await stillTheirs(userId))) {
+                throw new APIError("BAD_REQUEST", {
+                  code: "INVALID_PASSWORD",
+                  message: "Invalid password",
+                });
+              }
+              await endAccess(authDb.hooks, userId);
+            }
+            return sso?.dropTokens();
+          },
+        },
+      },
       session: {
+        delete: {
+          // First the person, then their sessions, as a reset does: the two never deadlock.
+          before: async (session, context) => {
+            if (context?.path === "/change-password") await lockPerson(session.userId);
+          },
+        },
         create: {
           // A disabled user cannot start a session.
           before: async (session, context) => {
@@ -164,16 +243,24 @@ export function createAuth({
               .select({ status: schema.users.status })
               .from(schema.users)
               .where(eq(schema.users.id, session.userId));
-            if (user?.status !== "active") {
+            const path = `/api/auth${context?.path ?? ""}`;
+            // The session that goes on after a changed password is no sign-in.
+            if (context?.path === "/change-password") {
+              await onPasswordChange?.(session.userId, path).catch((error) =>
+                warn(`audit: could not record a changed password: ${(error as Error).message}`),
+              );
+              return;
+            }
+            const signsIn = context?.path === "/sign-in/email";
+            // So too when a new password was set since this one was compared (D-223).
+            if (user?.status !== "active" || (signsIn && !(await stillTheirs(session.userId)))) {
               await authDb.hooks
                 .delete(schema.sessions)
                 .where(eq(schema.sessions.token, session.token));
               return;
             }
-            await onSignIn?.(session.userId, `/api/auth${context?.path ?? ""}`).catch((error) =>
-              (log ?? console.warn)(
-                `audit: could not record a sign-in: ${(error as Error).message}`,
-              ),
+            await onSignIn?.(session.userId, path).catch((error) =>
+              (log ?? console.warn)(`audit: could not record a sign-in: ${reason(error)}`),
             );
           },
         },
@@ -184,7 +271,13 @@ export function createAuth({
     ...auth,
     // Each request has its own sign-in claims, gone when it ends (D-167).
     handler: async (request: Request) => {
-      const answer = await claims.run(() => auth.handler(request));
+      if (!isOpen(request)) {
+        return Response.json(
+          { code: "NOT_FOUND", message: "There is no such route." },
+          { status: 404 },
+        );
+      }
+      const answer = await compared.run({}, () => claims.run(() => auth.handler(request)));
       // A person coming back from the provider gets the sign-in page, never a bare
       // error: say, when an admin deletes them at this moment.
       const callback = new URL(request.url).pathname.startsWith("/api/auth/callback/");

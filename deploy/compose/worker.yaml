@@ -19,6 +19,8 @@ services:
       # Loading data (ogr2ogr, ANALYZE) and the whole ingest run may take longer.
       KARTA_DB_LOAD_STATEMENT_TIMEOUT: ${KARTA_DB_LOAD_STATEMENT_TIMEOUT:-1h}
       KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
+      # How many files of one person load at once (D-223).
+      KARTA_USER_LOAD_CONCURRENCY: ${KARTA_USER_LOAD_CONCURRENCY:-4}
       # The tile-cache sweep's Hatchet cron (D-076); "off" registers none.
       KARTA_TILE_CACHE_SWEEP_CRON: ${KARTA_TILE_CACHE_SWEEP_CRON:-*/15 * * * *}
       # Published builds (D-078, D-081): the time limit of one build, how long a
@@ -50,9 +52,13 @@ services:
       KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
       KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
       KARTA_STORAGE_REGION: ${KARTA_STORAGE_REGION}
-      KARTA_STORAGE_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
-      KARTA_STORAGE_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
+      # The worker's own key, or the one key for both (D-221). Under this name, so that
+      # karta-app's own key is never in the worker's environment.
+      KARTA_STORAGE_ACCESS_KEY: ${KARTA_WORKER_STORAGE_ACCESS_KEY:-${KARTA_STORAGE_ACCESS_KEY}}
+      KARTA_STORAGE_SECRET_KEY: ${KARTA_WORKER_STORAGE_SECRET_KEY:-${KARTA_STORAGE_SECRET_KEY}}
       KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL}
+      # Only to refuse the secrets of .env.example on a public address (D-223).
+      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:-}
       HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
       HATCHET_CLIENT_HOST_PORT: ${HATCHET_CLIENT_HOST_PORT:-hatchet-lite:7077}
       HATCHET_CLIENT_TLS_STRATEGY: ${HATCHET_CLIENT_TLS_STRATEGY:-none}
@@ -62,6 +68,21 @@ services:
     # Services on this machine, outside Compose, as host.docker.internal.
     extra_hosts:
       - host.docker.internal:host-gateway
-    # The most memory the container may use, e.g. 2g; 0 is no limit (D-210).
-    mem_limit: ${KARTA_WORKER_MEMORY:-0}
+    # The worker opens files from strangers with large libraries, so it runs with
+    # the fewest rights (D-223): it writes to /tmp only, gets no more rights than
+    # it starts with, and can't fill the machine with processes.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 4096
+    volumes:
+      # On disk, not in memory: a raster needs three times its size here. Only
+      # files in the making, nothing to back up; the workers can share it.
+      - worker-tmp:/tmp
+    # The most memory the container may use (D-210, D-223); 0 is no limit. A tool
+    # that needs more is stopped, and only its job fails.
+    mem_limit: ${KARTA_WORKER_MEMORY:-3g}
     restart: on-failure:5
+
+volumes:
+  worker-tmp:

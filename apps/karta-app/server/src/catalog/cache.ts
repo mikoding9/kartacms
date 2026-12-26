@@ -14,11 +14,14 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { can, type UserRole } from "../auth/roles.js";
-import type { Db } from "../db/client.js";
+import { layersNotPlain, notPlainMessage } from "../data/plain-tables.js";
+import { type Db, poolSettings } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { translateFilter } from "../maps/arrange.js";
+import { reason } from "../reason.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RemoteOptions, type RemoteProtocol } from "../remote/options.js";
 import type { Basemap } from "../styles/types.js";
@@ -28,7 +31,7 @@ import { CATALOG_CHANNEL } from "./notify.js";
  * Columns the tile path never reads: catalogue metadata and thumbnails
  * (D-122, D-123). The catalogue reads them from the database.
  */
-const CATALOGUE_ONLY = ["keywords", "contact", "listed", "thumbnailId", "thumbnailType"] as const;
+const CATALOGUE_ONLY = ["keywords", "contact", "thumbnailId", "thumbnailType"] as const;
 
 /**
  * What the tile path needs to know about a layer. The revision is left out on
@@ -273,7 +276,7 @@ export function permissionsByTeam(
         // A validator bug must cost this permission only, never the whole catalog (D-113).
         check = {
           ok: false,
-          errors: [{ path: "", message: `could not be checked: ${String(e)}` }],
+          errors: [{ path: "", message: `could not be checked: ${reason(e)}` }],
         };
       }
       if (check.ok) rowFilter = check.rule;
@@ -302,12 +305,12 @@ export function permissionsByTeam(
 export async function loadCatalog(
   db: Db,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
+  dataSchema = "karta_data",
 ): Promise<CatalogSnapshot> {
   const {
     revision: _,
     keywords: _k,
     contact: _c,
-    listed: _l,
     thumbnailId: _t,
     thumbnailType: _tt,
     ...columns
@@ -351,7 +354,14 @@ export async function loadCatalog(
   const remoteRows = await db.select().from(schema.remoteSources);
   const remotes = new Map(remoteRows.map((r) => [r.layerId, r]));
   const remoteSecrets = new Map<string, Buffer>();
+  // Fail closed: karta-app never reads what isn't a plain table with its rights (D-223).
+  const notPlain = await layersNotPlain(db, dataSchema);
   const rows: CachedLayer[] = layerRows.flatMap((l): CachedLayer[] => {
+    const reason = notPlain.get(l.id);
+    if (reason !== undefined) {
+      log(notPlainMessage(l.id, reason));
+      return [];
+    }
     if (l.sourceType === "remote") {
       const r = remotes.get(l.id);
       const options = RemoteOptions.safeParse(r?.options ?? {});
@@ -604,7 +614,12 @@ export async function loadCatalog(
 }
 
 export interface CatalogCacheOptions {
-  load: () => Promise<CatalogSnapshot>;
+  /**
+   * `own` is the cache's own connection, the one that listens, while it is up: a
+   * load on it waits for nobody (D-223). A map is saved in a transaction that asks
+   * for the catalog, and the pool may have no second connection to give.
+   */
+  load: (own?: Db) => Promise<CatalogSnapshot>;
   /** Direct connection for LISTEN; omit to rely on the TTL alone (tests). */
   listenUrl?: string | undefined;
   /** Safety net: a snapshot older than this is reloaded before use (D-044). */
@@ -665,9 +680,7 @@ export class CatalogCache {
   /** Marks the snapshot stale and reloads it in the background. */
   invalidate(): void {
     this.generation++;
-    this.reload().catch((e: unknown) =>
-      this.log(`Catalog reload failed: ${e instanceof Error ? e.message : String(e)}`),
-    );
+    this.reload().catch((e: unknown) => this.log(`Catalog reload failed: ${reason(e)}`));
   }
 
   async layerBySlug(slug: string): Promise<CachedLayer | undefined> {
@@ -698,7 +711,7 @@ export class CatalogCache {
         do {
           const generation = this.generation;
           const startedAt = this.now(); // Age counts from before the read.
-          snapshot = await this.options.load();
+          snapshot = await this.load();
           this.snapshot = snapshot;
           this.loadedAt = startedAt;
           this.loadedGeneration = generation;
@@ -711,9 +724,25 @@ export class CatalogCache {
     return this.inflight;
   }
 
+  private async load(): Promise<CatalogSnapshot> {
+    const { listener } = this;
+    if (listener) {
+      try {
+        // As a Db without a pool, which a load never asks for.
+        const own = drizzle(listener, { schema, casing: "snake_case" });
+        return await this.options.load(own as unknown as Db);
+      } catch (e) {
+        this.log(
+          `Catalog: its own connection could not read it (${e instanceof Error ? e.message : String(e)}); using the pool.`,
+        );
+      }
+    }
+    return this.options.load();
+  }
+
   private async connectListener(): Promise<void> {
     const client = new pg.Client({
-      connectionString: this.options.listenUrl,
+      ...poolSettings(this.options.listenUrl ?? "", "30s", 1),
       application_name: "karta-app catalog listener",
       keepAlive: true,
     });

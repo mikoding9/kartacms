@@ -31,6 +31,7 @@ import { replaceTeams, UUID } from "../teams/members.js";
 import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
 import { forgetApproval } from "./approval.js";
 import { lockUser } from "./lock.js";
+import { endAccess } from "./password.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -136,8 +137,8 @@ export interface UserService {
   rename(id: string, name: string): Promise<void>;
   /** What a link is for, if it can still be used; 404 invalid_link otherwise. */
   invitation(token: string): Promise<InvitationJson>;
-  /** Sets the password once and signs the user out everywhere. */
-  acceptInvitation(token: string, password: string): Promise<void>;
+  /** Sets the password once, signs the user out everywhere and stops their write keys. Whose it was. */
+  acceptInvitation(token: string, password: string): Promise<{ userId: string; kind: LinkKind }>;
 }
 
 export interface UserServiceOptions extends StorageLimit {
@@ -300,6 +301,29 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     }
   }
 
+  /** What a link is for, while it can be used. */
+  async function usableLink(token: string): Promise<InvitationJson> {
+    const [row] = await db
+      .select({
+        kind: schema.invitations.kind,
+        name: schema.users.name,
+        email: schema.users.email,
+        expiresAt: schema.invitations.expiresAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.users, eq(schema.users.id, schema.invitations.userId))
+      .where(
+        and(
+          eq(schema.invitations.tokenHash, hashToken(token)),
+          isNull(schema.invitations.usedAt),
+          sql`${schema.invitations.expiresAt} > now()`,
+          eq(schema.users.status, "active"),
+        ),
+      );
+    if (!row) throw invalidLink();
+    return row;
+  }
+
   const storageLimit = () => options.userStorageMaxBytes ?? null;
 
   return {
@@ -456,31 +480,13 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       });
     },
 
-    async invitation(token) {
-      const [row] = await db
-        .select({
-          kind: schema.invitations.kind,
-          name: schema.users.name,
-          email: schema.users.email,
-          expiresAt: schema.invitations.expiresAt,
-        })
-        .from(schema.invitations)
-        .innerJoin(schema.users, eq(schema.users.id, schema.invitations.userId))
-        .where(
-          and(
-            eq(schema.invitations.tokenHash, hashToken(token)),
-            isNull(schema.invitations.usedAt),
-            sql`${schema.invitations.expiresAt} > now()`,
-            eq(schema.users.status, "active"),
-          ),
-        );
-      if (!row) throw invalidLink();
-      return row;
-    },
+    invitation: usableLink,
 
     async acceptInvitation(token, password) {
+      // Hashing is slow on purpose, and anyone may ask: only for a link that works (D-223).
+      await usableLink(token);
       const passwordHash = await options.hashPassword(password);
-      await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         // A link works exactly once: of two concurrent uses, one updates the row.
         const [link] = await tx
           .update(schema.invitations)
@@ -492,7 +498,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
               sql`${schema.invitations.expiresAt} > now()`,
             ),
           )
-          .returning({ userId: schema.invitations.userId });
+          .returning({ userId: schema.invitations.userId, kind: schema.invitations.kind });
         if (!link) throw invalidLink();
         const [user] = await tx
           .select({ status: schema.users.status })
@@ -521,23 +527,8 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
             password: passwordHash,
           });
         }
-        // A new password signs the user out everywhere.
-        await tx.delete(schema.sessions).where(eq(schema.sessions.userId, link.userId));
-        // And stops the keys that write: whoever had the account may have made one (D-172).
-        const keys = await tx
-          .update(schema.apiKeys)
-          .set({ revokedAt: sql`now()`, updatedAt: new Date() })
-          .where(
-            and(
-              eq(schema.apiKeys.userId, link.userId),
-              eq(schema.apiKeys.access, "write"),
-              isNull(schema.apiKeys.revokedAt),
-            ),
-          )
-          .returning({ id: schema.apiKeys.id });
-        for (const { id } of keys) {
-          await notifyCatalog(tx, { entity: "api_key", id, action: "update" });
-        }
+        await endAccess(tx, link.userId);
+        return link;
       });
     },
   };

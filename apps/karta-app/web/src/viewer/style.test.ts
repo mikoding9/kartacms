@@ -223,6 +223,18 @@ describe("fetchMapStyle", () => {
     }
   });
 
+  it("leaves no refused answer open", async () => {
+    let ended = false;
+    const body = new ReadableStream({
+      cancel: () => {
+        ended = true;
+      },
+    });
+    const fetchImpl = (async () => new Response(body, { status: 404 })) as unknown as typeof fetch;
+    expect(await fetchMapStyle("city", undefined, fetchImpl)).toEqual({ kind: "unavailable" });
+    expect(ended).toBe(true);
+  });
+
   it("answers failed for other errors and bad documents", async () => {
     expect((await fetchMapStyle("city", undefined, respond(500))).kind).toBe("failed");
     expect((await fetchMapStyle("city", undefined, respond(200, { nope: 1 }))).kind).toBe("failed");

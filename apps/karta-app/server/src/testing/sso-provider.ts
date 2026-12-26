@@ -31,6 +31,8 @@ export interface TestProvider {
   pkce: boolean;
   /** Takes over an answer, to misbehave: true when it did. */
   intercept: ((path: string, res: ServerResponse) => boolean) | undefined;
+  /** A signed ID token for someone, as an app of the provider's could have one. */
+  idToken(user: ProviderUser): string;
   /** The access tokens it gave out. */
   tokens: Set<string>;
   close(): Promise<void>;
@@ -167,6 +169,7 @@ export async function startTestProvider(
     emails: [],
     pkce: true,
     intercept: undefined,
+    idToken: (user) => idToken(user, null),
     tokens: new Set(),
     close: () =>
       new Promise((resolve) => {

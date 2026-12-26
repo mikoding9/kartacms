@@ -63,6 +63,13 @@ export interface AuditService {
   record(entry: AuditEntry, tx?: DbOrTx): Promise<void>;
   /** A sign-in through better-auth: password or single sign-on. */
   recordSignIn(userId: string, route: string): Promise<void>;
+  /** A password they set through an invite or reset link, or changed (D-223). */
+  recordPassword(
+    userId: string,
+    action: "set_password" | "change_password",
+    route: string,
+    link?: "invite" | "reset",
+  ): Promise<void>;
   /**
    * What single sign-on did to someone (D-167): made their account, or changed
    * their role or teams. The actor is the provider, not a person.
@@ -131,6 +138,27 @@ const toJson = (row: Row): AuditEventJson => ({
 
 /** The audit log (D-145): append-only for karta-app; the worker deletes old rows. */
 export function createAuditService(db: Db): AuditService {
+  /** What someone did with their own account, outside the routes the trail sees. */
+  async function recordOwn(
+    userId: string,
+    entry: Pick<AuditEntry, "action" | "route" | "status" | "details">,
+  ) {
+    const [user] = await db
+      .select({ email: schema.users.email })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId));
+    const email = user?.email ?? null;
+    await service.record({
+      ...entry,
+      actorId: userId,
+      actorLabel: email,
+      entityType: "user",
+      entityId: userId,
+      title: email,
+      method: "POST",
+    });
+  }
+
   const service: AuditService = {
     async record(entry, tx = db) {
       await tx.insert(schema.auditEvents).values({
@@ -149,24 +177,16 @@ export function createAuditService(db: Db): AuditService {
       });
     },
 
-    async recordSignIn(userId, route) {
-      const [user] = await db
-        .select({ email: schema.users.email })
-        .from(schema.users)
-        .where(eq(schema.users.id, userId));
-      await service.record({
-        actorId: userId,
-        actorLabel: user?.email ?? null,
-        action: "sign_in",
-        entityType: "user",
-        entityId: userId,
-        title: user?.email ?? null,
-        method: "POST",
+    recordSignIn: (userId, route) =>
+      recordOwn(userId, { action: "sign_in", route, status: 200, details: null }),
+
+    recordPassword: (userId, action, route, link) =>
+      recordOwn(userId, {
+        action,
         route,
-        status: 200,
-        details: null,
-      });
-    },
+        status: link ? 204 : 200,
+        details: link ? { via: `${link}_link` } : null,
+      }),
 
     async recordSignOnChange(userId, action, details) {
       const [user] = await db

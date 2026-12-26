@@ -54,6 +54,8 @@ Error codes and statuses:
 ### Added
 
 - **Try it with sample data** (D-219): one click gives you a finished map of earthquakes with two layers, to look at and to change, and one click removes it all. It is on the dashboard and on the empty Maps and Layers pages, and always in the command palette, for admins and for publishers in a team. Nothing is downloaded. What another map uses stays when you remove it.
+- **Storage keys with fewer rights** (D-221). karta-app, the worker and the backup can each have a key that may do only what its work needs: `KARTA_WORKER_STORAGE_*` and `KARTA_BACKUP_STORAGE_*` beside `KARTA_STORAGE_*`. A new install with the bundled RustFS gets them by itself, and RustFS's root key (`KARTA_STORAGE_ADMIN_*`) stays with the set-up. Policies for AWS are in `deploy/storage/`. Existing installs go on with their one key and need no change; [how to move over](docs/operations.md#move-an-existing-install-to-limited-keys).
+- `GET /api/health` and `/pub/health` say under `storage` whether karta-app's key may do what it needs, and what is missing. The worker says it in its log.
 - `?page` at the end of a map's address in the panel opens the editor with the visitor's page shown.
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 - **You can check a release before you run it** (D-222). The images and the deploy bundle are signed by the workflow that built them, and each image has a signed list of what is in it. [How to check them](docs/operations.md#check-a-release-before-running-it), and what that proves.
@@ -61,6 +63,8 @@ Error codes and statuses:
 
 ### Changed
 
+- **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
+- `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.
 - **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. Which codes and statuses changed is in the table above. An answer that something doesn't exist has the id that was sent in a field `id`.
 - An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
@@ -73,6 +77,72 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+
+### Security
+
+From our own review before 1.0 (D-223). The urgent ones came out in [0.8.2](#082---2026-12-26). Upgrade `karta-app` and the worker together. Before you do, look for values that begin with `change-me` in your `.env`, and read the points on `KARTA_WORKER_MEMORY` and `KARTA_HSTS_SECONDS` below.
+
+- **A person's name has at most 100 characters in the database too.** Migration 0063 shortens longer ones.
+- **Changing your password also revokes your API keys that can write,** as a reset link does, and always ends your other sessions. Give your scripts new keys afterwards.
+- A sign-in with the old password at the very moment a new one is set leaves no session.
+- Single sign-on takes no ID token without the way through the provider's page.
+- The audit log shows when someone set a password through a link or changed it.
+- Limits count an IPv6 network (/64) as one client. After many wrong passwords for one person, each client has fewer tries for them; nobody is locked out.
+- Requests to sign in, to open a link or for a forgotten password can be at most 16 KB.
+- **A map's page design no longer names layers that the reader can't see.** The map's owner sees "Hidden block" in place of a block about one, and saving keeps it.
+- **"My exports" no longer tells the title of a layer that the person can't read any more,** or whether it changed.
+- **A map's own CSS loads nothing from other addresses any more,** only `data:` addresses and pictures that the page shows in a picture block. Such a line is left out, and the Look drawer names it. If your CSS has a background picture from elsewhere, add it to the page as a picture.
+- **A map's own CSS can't reach beyond the map's page,** neither over the panel nor with its keyframes. A browser without `@scope` (Chrome before 118, Safari before 17.4, Firefox before 146) shows the page without own CSS.
+- `karta-app` sends `Referrer-Policy` with its pages, and `Cross-Origin-Opener-Policy` with the panel's, behind any proxy.
+- **`/ogc/collections` no longer names public layers that no admin lists** to people without rights on them (D-223). They still open at their own address. To list a layer, use "List it in the public catalogue".
+- **`?map=` with a private map that the caller can't read** now answers exactly as for a map that doesn't exist (D-223).
+- **A page of features ends at 10 MiB** (D-223), with a `next` link for the rest, as at `limit`. A client that follows `next` links notices nothing.
+- **The tile cache no longer keeps empty tiles outside a layer's extent** (D-223), so it can't be filled with them. Errors of `/ogc` and `/pub` are never kept by caches, and an address with `%00` is a 400.
+- **One person's schedules no longer keep the others' waiting:** at most two of the four reloads at once are of schedules that the same person set.
+- **The secret of a remote layer goes only where an admin said.** If a TileJSON names tiles on another server, Karta asks before that server gets the secret (`options.secretOrigin` in the API). The secret is forgotten when the layer's address moves to another server, so enter it again then.
+  - Layers you have already keep working; their Proxy section says if the secret goes to another server.
+  - **One kind stops:** a TileJSON on https whose tiles are http, with a secret. Karta no longer sends the secret unencrypted. Its Proxy section says so.
+- **Logs no longer hold the values of database queries.** When a query failed, `karta-app` could log it with its values, among them session tokens and email addresses. If you keep or pass on logs of earlier versions, treat them as confidential.
+- Azure's and Google Cloud's platform addresses `168.63.129.16` and `fd20:ce::254` are refused for outgoing requests, also when `KARTA_PROXY_ALLOW_PRIVATE` covers them.
+- Remote PMTiles files with a directory over 4 MB and WMS services with more than 50,000 layers and styles are refused, with a message that says so.
+- A basemap whose style takes longer than five seconds to check is refused. Before, such a style could hold up the server.
+- **A layer in a file whose name starts with a dash** is loaded under that name; GDAL took it for an option.
+- **One person's uploads no longer hold up everyone else's.** The worker loads 4 files of one person at once (`KARTA_USER_LOAD_CONCURRENCY`), and the others wait. A person can have 100 unfinished loads (`KARTA_USER_UNFINISHED_LOADS`); more answer `409 too_many_loads`.
+- **Only plain tables become layers.** A table in `karta_data` with a trigger, a rule, a policy or anything else that runs code isn't loaded, served or changed. Tables that Karta made have none; the log names a layer that has. Your registered tables are not affected.
+- **The worker's container has fewer rights:** no capabilities, a read-only image, a new volume `worker-tmp` for temporary files, and at most 4096 processes.
+- **The worker may use 3 GB of memory** instead of all there is. If you process large rasters or layers on a larger server, set `KARTA_WORKER_MEMORY`; `0` is no limit, as before.
+- **Karta no longer starts with the example secrets on a public address.** `karta-app` and `karta-worker` refuse every value that still begins with `change-me`, unless `KARTA_PUBLIC_APP_URL` is `localhost` or a loopback address. Before the upgrade, look for them: `grep change-me .env`. If there are any, replace them as [Replace a secret](docs/operations.md#replace-a-secret) says, first the database passwords in PostgreSQL, then `.env`. Do it soon also without the upgrade: these values are public. If the first admin still has the example password, change it in the panel.
+- **New: `scripts/fill-secrets.sh`** gives every secret in a new `.env` a random value and makes the file readable only for you. On an installation with data it changes nothing. `chmod 600 .env` does the second part there.
+- **Hatchet's token no longer ends unnoticed.** Those that `create-token.sh` made last 90 days, and after that no job starts. Karta now warns admins from 30 days before, on the dashboard, in the log and in `/api/health` (`hatchetToken`), and new tokens last 5 years. **Renew yours at this upgrade:** `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`. With Hatchet Cloud, look at your token's end in its dashboard.
+- **Nobody can make an account in the bundled Hatchet's dashboard by themselves.** Look there for members you don't know. To add someone, see `HATCHET_ALLOW_SIGNUP` in `.env.example`.
+- **The bundled Caddy sends HSTS on `https://` addresses:** browsers then use only HTTPS for these two hosts, on every port, for a year. If another service on the same host name needs plain HTTP, set `KARTA_HSTS_SECONDS=0` before the upgrade.
+- [What to do after a leak](docs/operations.md#after-a-leak), secret by secret.
+
+## [0.8.2] - 2026-12-26
+
+Security fixes from a review of our own code, before 1.0 (D-223). **Upgrade soon if strangers can reach your Karta,** and above all if people can sign themselves up. We know of no case where any of this was used. No migration. Upgrade `karta-app` and the worker together; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26).
+
+### Upgrading from 0.8.1
+
+- Behind a proxy of your own, check that `KARTA_TRUST_PROXY` is `true`. If not, all visitors count as one address, and now share one place in the queue.
+- If Karta reaches an internal host by a name that only the system knows, such as one of mDNS, list that name in `KARTA_PROXY_ALLOW_PRIVATE`. Names from DNS, the hosts file and Docker work as before.
+- A tile or a page of features of a live or cached layer may take 15 seconds, no longer 30. Publish a layer that needs longer, or set `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; with Docker Compose that takes this version's files in `deploy/` too.
+- "Refresh" on a cached layer removes a tile of replaced data that is still kept.
+- With the bundled PostgreSQL, take this version's files in `deploy/` for the last fix below. `docker compose up -d` makes its container anew, with the same data. If you run PostgreSQL in a container of your own, start it with `--init`.
+- Look in your `.env` for values that still begin with `change-me`, and replace them: anyone can read them in our repository. From 0.9.0, Karta doesn't start with them on a public address.
+
+### Security
+
+- **Many or slow requests from outside can no longer keep people from signing in,** or stop the panel and the jobs. Tiles, features, search and totals have a part of the database connections to themselves, shared fairly between addresses. When too much is asked for, the answer is `503` with `Retry-After`.
+- **Invite and reset links that don't work are refused before any slow work,** and each client has 10 tries a minute.
+- **Slow name servers no longer hold up the server.** Names of other servers are looked up apart from everything else, and for a few seconds only. One person can have two new schedule addresses checked at once; more answer `429 too_many_checks`.
+- **A zip can no longer fill the worker's memory** with its list of files. It may hold 100,000 files and folders.
+- **The server of a vector basemap could put words, links and a design on maps that use it,** and be sent the short-lived token that reads tiles. Now it gives only the basemap, and the token goes to this Karta alone.
+- **A map's picture is only for people who read all of its layers whole.** It could show rows that a row rule hides. An owner who is under a rule sees an older picture again after saving the map.
+- **An export's estimated number of features is no longer shown to people under a row rule.** It was about the whole table.
+- **A cached layer never shows replaced data again.** A tile that someone asked for in the moment its data was replaced, or a field was changed, could stay until its maximum age.
+- **Routes of the sign-in library that Karta doesn't use are closed.** Through one, a person's name could be of any length.
+- **The bundled PostgreSQL no longer restarts by itself** when a stray program in its container ends with an error, which closed all connections for a moment.
 
 ## [0.8.1] - 2026-12-26
 
@@ -438,7 +508,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/mikoding9/kartacms/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/mikoding9/kartacms/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mikoding9/kartacms/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/mikoding9/kartacms/compare/v0.7.1...v0.7.2

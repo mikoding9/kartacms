@@ -14,6 +14,7 @@ import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import type { DraftEvent, DraftEventSource } from "../maps/draft-events.js";
 import { drawnDraft, type MapDraftDoc, type MapDraftService } from "../maps/drafts.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
+import { serverBusy } from "../net/overload.js";
 import { Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { basemapOf, type MapStyles } from "../styles/map-style.js";
@@ -455,6 +456,7 @@ export const mapDraftDocs: RouteDoc[] = [
       { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
       { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
+      serverBusy,
     ],
   },
   {
@@ -479,6 +481,7 @@ export const mapDraftDocs: RouteDoc[] = [
       { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
       { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
+      serverBusy,
     ],
   },
   {

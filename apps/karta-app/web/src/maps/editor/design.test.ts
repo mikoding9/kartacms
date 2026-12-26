@@ -58,7 +58,9 @@ describe("a map's design", () => {
     const blocks = (Object.keys(BLOCK_NAMES) as BlockType[]).flatMap(
       (type) => newBlock(type, SOURCES) ?? [],
     );
-    expect(blocks).toHaveLength(Object.keys(BLOCK_NAMES).length);
+    // All but the marker, which only the server makes (D-223).
+    expect(blocks).toHaveLength(Object.keys(BLOCK_NAMES).length - 1);
+    expect(newBlock("closed", SOURCES)).toBeNull();
     expect(newBlock("chart", [])).toBeNull();
     const { design } = addPanel({ version: 1, panels: [] }, "left", blocks);
     expect(checkDesign(design)).toMatchObject({ ok: true });
@@ -118,6 +120,14 @@ describe("a map's design", () => {
     const copy = copyPanel(DESIGN, "p1");
     expect(copy.design.panels.map((panel) => panel.id)).toEqual(["p1", copy.id, "p2"]);
     expect(checkDesign(copy.design)).toMatchObject({ ok: true });
+  });
+
+  it("moves a hidden block, and never copies it (D-223)", () => {
+    const hidden = { id: "h", type: "closed" as const };
+    const design = placeBlock(DESIGN, hidden, "p1", 1);
+    expect(spell(placeBlock(design, hidden, "p2", 0))).toBe("p1:a,b p2:h,c");
+    expect(copyPanel(design, "p1").design.panels[1]?.blocks).toHaveLength(2);
+    expect(blockHint(hidden)).toBe("About a layer you can't see");
   });
 
   it("steps through the list with the keyboard, blocks past their panel's end", () => {

@@ -17,6 +17,7 @@ import {
   type ArchiveReader,
   acceptsGzip,
   Compression,
+  DirectoryTooLargeError,
   decompress,
   type PmtilesHeader,
 } from "../tiles/pmtiles.js";
@@ -234,6 +235,10 @@ export function createRemoteProxy(deps: RemoteProxyDeps): RemoteProxy {
       );
     } else if (err instanceof UpstreamRequestError) {
       log(`Remote layer ${layerId}: ${err.code}.`);
+    } else if (err instanceof DirectoryTooLargeError) {
+      log(
+        `Remote layer ${layerId}: the PMTiles file's directory is too large (over ${err.maxBytes / 1024 ** 2} MB).`,
+      );
     } else {
       log(`Remote layer ${layerId}: the upstream response could not be used.`);
     }

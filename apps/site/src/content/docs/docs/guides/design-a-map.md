@@ -68,7 +68,12 @@ If you know CSS, write it under **Own CSS**. It reaches this map's page only. Th
 }
 ```
 
-`@import` and `@font-face` are left out. For a font of your own, an admin uploads it under **Assets**, and you choose it in **Look**.
+Karta leaves out what your CSS may not do, and lists it below the text box:
+
+- **Addresses.** Your CSS can use `data:` addresses and pictures of this page, nothing from other sites and no other address. A picture of this page is one that a picture block shows. Name it by its file name, which **Edit as JSON** shows as `image`, for example `background: url("1b9d6bcd-….png")`.
+- **`@import`, `@font-face` and `@property`.** For a font of your own, an admin uploads it under **Assets**, and you choose it in **Look**.
+
+A line with an address that is left out goes as a whole, so write a background colour on a line of its own. Visitors with a browser that doesn't know `@scope` (Chrome before 118, Safari before 17.4, Firefox before 146) see the page without your CSS.
 
 :::caution
 Do not hide the map's attribution. Most basemaps may only be used when it can be read.

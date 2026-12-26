@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import type { AuditService } from "../audit/service.js";
 import { MIN_PASSWORD_LENGTH } from "../auth/auth.js";
 import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
 import { type Ability, abilitiesOf, MAX_TEAMS_PER_USER, USER_ROLES } from "../auth/roles.js";
@@ -9,6 +10,7 @@ import { type ClientAddress, connectionAddress } from "../net/client-address.js"
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { reason } from "../reason.js";
 import type { DeletedJson, PersonDataService } from "../users/deletion.js";
 import type { UserService } from "../users/service.js";
 
@@ -177,17 +179,34 @@ export function meRoutes(
  * Invite and reset links (D-082): open routes, with no session. Every link
  * that cannot be used answers the same 404 invalid_link.
  */
-export function invitationRoutes(users: UserService): Hono {
+export function invitationRoutes(
+  users: UserService,
+  options: Pick<PasswordResetOptions, "limits" | "clientAddress" | "log"> & {
+    /** The trail starts behind the guard, so these are recorded here (D-223). */
+    audit?: Pick<AuditService, "recordPassword"> | undefined;
+  } = {},
+): Hono {
   const routes = new Hono();
   routes.onError(apiErrorResponse);
+  const addressOf = options.clientAddress ?? connectionAddress;
+  const log = options.log ?? ((message: string) => console.error(`[karta-app] ${message}`));
 
   routes.get("/invitations/:token", async (c) =>
     c.json(await users.invitation(c.req.param("token"))),
   );
 
   routes.post("/invitations/:token", async (c) => {
+    const decision = options.limits?.invitations.hit(addressOf(c));
+    if (decision && !decision.ok) return rateLimited(c, decision.retryAfterSeconds);
+    const token = c.req.param("token");
+    // First the link: the answer for a bad one says nothing of the password.
+    await users.invitation(token);
     const body = await parse(PasswordBody, c);
-    await users.acceptInvitation(c.req.param("token"), body.password);
+    const { userId, kind } = await users.acceptInvitation(token, body.password);
+    // The route's pattern: a link is never written down.
+    await options.audit
+      ?.recordPassword(userId, "set_password", "/api/invitations/:token", kind)
+      .catch((error: Error) => log(`audit: could not record a new password: ${error.message}`));
     return c.body(null, 204);
   });
 
@@ -239,8 +258,7 @@ export function passwordResetRoutes(users: UserService, options: PasswordResetOp
             }
           },
           (error: unknown) => {
-            const reason = error instanceof Error ? error.message : String(error);
-            log(`Forgot password for ${maskEmail(email)} failed: ${reason}`);
+            log(`Forgot password for ${maskEmail(email)} failed: ${reason(error)}`);
           },
         );
       });
@@ -503,7 +521,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Rename yourself",
     description:
-      "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.",
+      "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`, which also ends your other sessions and revokes your keys that write (D-223).",
     auth: "user",
     stability: "stable",
     body: MeBody,
@@ -565,13 +583,20 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Set a password through a link",
     description:
-      "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere; they then sign in with the new password. Needs no session.",
+      "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere and their keys that write are revoked; they then sign in with the new password. Needs no session. A link that cannot be used answers 404, whatever the body.",
     auth: "public",
     stability: "stable",
     params: { token: "The token at the end of the link." },
     body: PasswordBody,
     responses: { 204: { description: "The password is set." } },
-    errors: [invalidLink],
+    errors: [
+      invalidLink,
+      {
+        status: 429,
+        code: "rate_limited",
+        when: "More than 10 requests in a minute from one address. `Retry-After` gives the seconds to wait.",
+      },
+    ],
   },
   {
     method: "post",

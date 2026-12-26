@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Karta admin API",
-    "version": "0.8.1",
+    "version": "0.8.2",
     "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Internal** serve the admin panel and may change without notice.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -537,7 +537,7 @@
           "Audit log"
         ],
         "summary": "List audit events",
-        "description": "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Who changed what through the admin API, sign-ins (D-145), and passwords set or changed (D-223). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -810,7 +810,7 @@
           "Authentication"
         ],
         "summary": "Sign in",
-        "description": "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{\"error\": \"rate_limited\", \"message\": …}`.\n\n**Stable:** part of the API promise.",
+        "description": "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. After 30 wrong passwords for one email address within 10 minutes, from anywhere, each client has 3 tries in 5 minutes for it (D-223). Over a limit the answer is `429` with `Retry-After` and the usual error body, `{\"error\": \"rate_limited\", \"message\": …}`.\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "requestBody": {
           "required": true,
@@ -1000,6 +1000,16 @@
                     "redirect"
                   ],
                   "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ID_TOKEN_NOT_SUPPORTED`: `idToken` was sent. A sign-in always goes through the provider's page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
                 }
               }
             }
@@ -2953,7 +2963,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).\n\n**Stable:** part of the API promise.",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221); `hatchetToken` says when the token for the job service needs a new one (D-223).\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -3027,6 +3037,60 @@
                         }
                       ],
                       "description": "The public catalogue at /explore, with its title; null when off."
+                    },
+                    "storage": {
+                      "description": "The rights of the server's storage key (D-221), checked at the start, more often while something is wrong, and every hour. The rest of the server works without them, so `status` stays `ok`.",
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "checking",
+                            "ok",
+                            "refused",
+                            "unreachable"
+                          ]
+                        },
+                        "refused": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "What the key may not do though Karta needs it, such as `write uploads/`."
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "refused"
+                      ]
+                    },
+                    "hatchetToken": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "expires_soon",
+                                "expired"
+                              ]
+                            },
+                            "expiresAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "expiresAt"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "From 30 days before the server's token for Hatchet ends (D-223); null before, and for a token without an end. After it no job starts, but the rest works, so `status` stays `ok`."
                     }
                   },
                   "required": [
@@ -3034,7 +3098,8 @@
                     "version",
                     "email",
                     "sso",
-                    "catalogue"
+                    "catalogue",
+                    "hatchetToken"
                   ]
                 }
               }
@@ -3139,7 +3204,7 @@
           "Account"
         ],
         "summary": "Set a password through a link",
-        "description": "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere; they then sign in with the new password. Needs no session.\n\n**Stable:** part of the API promise.",
+        "description": "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere and their keys that write are revoked; they then sign in with the new password. Needs no session. A link that cannot be used answers 404, whatever the body.\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -3199,6 +3264,16 @@
           },
           "413": {
             "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: More than 10 requests in a minute from one address. `Retry-After` gives the seconds to wait.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3830,7 +3905,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8985,7 +9060,7 @@
           "Exports"
         ],
         "summary": "Estimate an export's size",
-        "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "The planner's estimate of the rows an export with this filter and area would hold; with `exact=true`, the exact count too, under the caller's row rule. A caller under a row rule gets no estimate, as it comes from statistics of every row (D-223). Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-stability-level": "internal",
         "parameters": [
           {
@@ -9128,7 +9203,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Null when there is none."
+                      "description": "Null when there is none, and for a caller under a row rule."
                     },
                     "exact": {
                       "description": "With `exact=true`.",
@@ -13325,7 +13400,7 @@
           "Remote sources"
         ],
         "summary": "Change a remote layer's source",
-        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret, and an address on another server removes the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -13461,6 +13536,11 @@
                           "jpeg",
                           "webp"
                         ]
+                      },
+                      "secretOrigin": {
+                        "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                        "type": "string",
+                        "maxLength": 300
                       }
                     },
                     "additionalProperties": false
@@ -13607,7 +13687,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.\n\n`kind_changed`: The source now gives vector tiles for a raster layer, or the reverse.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`secret_host_unconfirmed`: A rule uses the secret, and the TileJSON's tiles are on another server, named in `origin`. Send that as `options.secretOrigin` if it may get the secret (D-223).\n\n`secret_over_http`: A rule uses the secret, the TileJSON is https and its tiles are http.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.\n\n`secret_needed`: The address, or its tiles, are on another server than the one the stored secret was entered for, and a rule uses it: send the secret again (D-223).\n\n`kind_changed`: The source now gives vector tiles for a raster layer, or the reverse.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13844,7 +13924,7 @@
             }
           },
           "409": {
-            "description": "`layer_not_raster`: Not an uploaded raster layer.\n\n`no_upload`: The raster's upload is gone.\n\n`build_active`: A build of the raster is queued or running.",
+            "description": "`layer_not_raster`: Not an uploaded raster layer.\n\n`no_upload`: The raster's upload is gone.\n\n`build_active`: A build of the raster is queued or running.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14199,6 +14279,16 @@
           },
           "422": {
             "description": "`url_not_allowed`: A new address is not http(s), holds a user name or password, can't be found, or is a private one: only an admin may set those, and only on hosts in `KARTA_PROXY_ALLOW_PRIVATE`. Or the layer is a registered table, which has no address.\n\n`url_required`: An uploaded layer, and no address.\n\n`schedule_not_supported`: A remote layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_checks`: Two other new addresses of the caller are still being looked up.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15498,7 +15588,7 @@
           "Remote sources"
         ],
         "summary": "Add a remote layer",
-        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`. It goes to the server of `url`, and to another one only if `options.secretOrigin` names it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "requestBody": {
           "required": true,
@@ -15639,6 +15729,11 @@
                           "jpeg",
                           "webp"
                         ]
+                      },
+                      "secretOrigin": {
+                        "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                        "type": "string",
+                        "maxLength": 300
                       }
                     },
                     "additionalProperties": false
@@ -15805,7 +15900,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The title is empty.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The title is empty.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`secret_host_unconfirmed`: A rule uses the secret, and the TileJSON's tiles are on another server, named in `origin`. Send that as `options.secretOrigin` if it may get the secret (D-223).\n\n`secret_over_http`: A rule uses the secret, the TileJSON is https and its tiles are http.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16144,7 +16239,7 @@
             }
           },
           "503": {
-            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16396,7 +16491,7 @@
                             ]
                           },
                           "panelThumbnailUrl": {
-                            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+                            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
                             "type": [
                               "string",
                               "null"
@@ -19643,6 +19738,124 @@
                                         ],
                                         "additionalProperties": false,
                                         "description": "Lets visitors choose which rows they see (D-213)."
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                            "description": "Unique within the design; own CSS can name it as `data-id`."
+                                          },
+                                          "show": {
+                                            "type": "object",
+                                            "properties": {
+                                              "desktop": {
+                                                "type": "boolean"
+                                              },
+                                              "phone": {
+                                                "type": "boolean"
+                                              },
+                                              "embed": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "additionalProperties": false,
+                                            "description": "Where it shows; everywhere by default."
+                                          },
+                                          "look": {
+                                            "type": "object",
+                                            "properties": {
+                                              "background": {
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "text": {
+                                                "description": "By default what reads well on `background`.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "accent": {
+                                                "description": "Of buttons, links and what is chosen.",
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "border": {
+                                                "type": "string",
+                                                "pattern": "^#[0-9a-f]{6}$"
+                                              },
+                                              "borderWidth": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 8
+                                              },
+                                              "radius": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 40
+                                              },
+                                              "shadow": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "none",
+                                                  "s",
+                                                  "m",
+                                                  "l"
+                                                ]
+                                              },
+                                              "opacity": {
+                                                "description": "Of the background, in percent; less lets the map through.",
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 100
+                                              },
+                                              "blur": {
+                                                "description": "How much the map behind is blurred.",
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 40
+                                              },
+                                              "padding": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 60
+                                              },
+                                              "gap": {
+                                                "description": "Between the blocks of a panel.",
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 60
+                                              },
+                                              "font": {
+                                                "type": "string",
+                                                "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                              },
+                                              "headingFont": {
+                                                "type": "string",
+                                                "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                              },
+                                              "fontSize": {
+                                                "type": "integer",
+                                                "minimum": 10,
+                                                "maximum": 28
+                                              }
+                                            },
+                                            "additionalProperties": false,
+                                            "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                          },
+                                          "type": {
+                                            "type": "string",
+                                            "const": "closed"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "type"
+                                        ],
+                                        "additionalProperties": false,
+                                        "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                                       }
                                     ]
                                   }
@@ -19739,7 +19952,7 @@
                             "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                           },
                           "css": {
-                            "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                            "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
                             "type": "string",
                             "maxLength": 50000
                           },
@@ -19930,7 +20143,7 @@
                                   "layer": {
                                     "type": "string",
                                     "maxLength": 100,
-                                    "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                    "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is."
                                   },
                                   "exaggeration": {
                                     "type": "number",
@@ -22741,6 +22954,124 @@
                         ],
                         "additionalProperties": false,
                         "description": "Lets visitors choose which rows they see (D-213)."
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                            "description": "Unique within the design; own CSS can name it as `data-id`."
+                          },
+                          "show": {
+                            "type": "object",
+                            "properties": {
+                              "desktop": {
+                                "type": "boolean"
+                              },
+                              "phone": {
+                                "type": "boolean"
+                              },
+                              "embed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "Where it shows; everywhere by default."
+                          },
+                          "look": {
+                            "type": "object",
+                            "properties": {
+                              "background": {
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "text": {
+                                "description": "By default what reads well on `background`.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "accent": {
+                                "description": "Of buttons, links and what is chosen.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "border": {
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
+                              "borderWidth": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 8
+                              },
+                              "radius": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 40
+                              },
+                              "shadow": {
+                                "type": "string",
+                                "enum": [
+                                  "none",
+                                  "s",
+                                  "m",
+                                  "l"
+                                ]
+                              },
+                              "opacity": {
+                                "description": "Of the background, in percent; less lets the map through.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 100
+                              },
+                              "blur": {
+                                "description": "How much the map behind is blurred.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 40
+                              },
+                              "padding": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 60
+                              },
+                              "gap": {
+                                "description": "Between the blocks of a panel.",
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 60
+                              },
+                              "font": {
+                                "type": "string",
+                                "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                              },
+                              "headingFont": {
+                                "type": "string",
+                                "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                              },
+                              "fontSize": {
+                                "type": "integer",
+                                "minimum": 10,
+                                "maximum": 28
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                          },
+                          "type": {
+                            "type": "string",
+                            "const": "closed"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type"
+                        ],
+                        "additionalProperties": false,
+                        "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                       }
                     ],
                     "description": "A `number`, `chart` or `filter`."
@@ -22856,7 +23187,7 @@
             }
           },
           "503": {
-            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25637,6 +25968,121 @@
                                                             "form"
                                                           ],
                                                           "description": "Lets visitors choose which rows they see (D-213)."
+                                                        },
+                                                        {
+                                                          "type": "object",
+                                                          "properties": {
+                                                            "id": {
+                                                              "type": "string",
+                                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                                            },
+                                                            "show": {
+                                                              "type": "object",
+                                                              "properties": {
+                                                                "desktop": {
+                                                                  "type": "boolean"
+                                                                },
+                                                                "phone": {
+                                                                  "type": "boolean"
+                                                                },
+                                                                "embed": {
+                                                                  "type": "boolean"
+                                                                }
+                                                              },
+                                                              "description": "Where it shows; everywhere by default."
+                                                            },
+                                                            "look": {
+                                                              "type": "object",
+                                                              "properties": {
+                                                                "background": {
+                                                                  "type": "string",
+                                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                                },
+                                                                "text": {
+                                                                  "description": "By default what reads well on `background`.",
+                                                                  "type": "string",
+                                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                                },
+                                                                "accent": {
+                                                                  "description": "Of buttons, links and what is chosen.",
+                                                                  "type": "string",
+                                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                                },
+                                                                "border": {
+                                                                  "type": "string",
+                                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                                },
+                                                                "borderWidth": {
+                                                                  "type": "integer",
+                                                                  "minimum": 0,
+                                                                  "maximum": 8
+                                                                },
+                                                                "radius": {
+                                                                  "type": "integer",
+                                                                  "minimum": 0,
+                                                                  "maximum": 40
+                                                                },
+                                                                "shadow": {
+                                                                  "type": "string",
+                                                                  "enum": [
+                                                                    "none",
+                                                                    "s",
+                                                                    "m",
+                                                                    "l"
+                                                                  ]
+                                                                },
+                                                                "opacity": {
+                                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                                  "type": "integer",
+                                                                  "minimum": 0,
+                                                                  "maximum": 100
+                                                                },
+                                                                "blur": {
+                                                                  "description": "How much the map behind is blurred.",
+                                                                  "type": "integer",
+                                                                  "minimum": 0,
+                                                                  "maximum": 40
+                                                                },
+                                                                "padding": {
+                                                                  "type": "integer",
+                                                                  "minimum": 0,
+                                                                  "maximum": 60
+                                                                },
+                                                                "gap": {
+                                                                  "description": "Between the blocks of a panel.",
+                                                                  "type": "integer",
+                                                                  "minimum": 0,
+                                                                  "maximum": 60
+                                                                },
+                                                                "font": {
+                                                                  "type": "string",
+                                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                                },
+                                                                "headingFont": {
+                                                                  "type": "string",
+                                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                                },
+                                                                "fontSize": {
+                                                                  "type": "integer",
+                                                                  "minimum": 10,
+                                                                  "maximum": 28
+                                                                }
+                                                              },
+                                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                                            },
+                                                            "type": {
+                                                              "type": "string",
+                                                              "const": "closed"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "id",
+                                                            "type"
+                                                          ],
+                                                          "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                                                         }
                                                       ]
                                                     }
@@ -25731,7 +26177,7 @@
                                               "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                             },
                                             "css": {
-                                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                                              "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
                                               "type": "string",
                                               "maxLength": 50000
                                             },
@@ -25911,7 +26357,7 @@
                                                     "layer": {
                                                       "type": "string",
                                                       "maxLength": 100,
-                                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is."
                                                     },
                                                     "exaggeration": {
                                                       "type": "number",
@@ -28971,6 +29417,124 @@
                                                 ],
                                                 "additionalProperties": false,
                                                 "description": "Lets visitors choose which rows they see (D-213)."
+                                              },
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "id": {
+                                                    "type": "string",
+                                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                                    "description": "Unique within the design; own CSS can name it as `data-id`."
+                                                  },
+                                                  "show": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "desktop": {
+                                                        "type": "boolean"
+                                                      },
+                                                      "phone": {
+                                                        "type": "boolean"
+                                                      },
+                                                      "embed": {
+                                                        "type": "boolean"
+                                                      }
+                                                    },
+                                                    "additionalProperties": false,
+                                                    "description": "Where it shows; everywhere by default."
+                                                  },
+                                                  "look": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "background": {
+                                                        "type": "string",
+                                                        "pattern": "^#[0-9a-f]{6}$"
+                                                      },
+                                                      "text": {
+                                                        "description": "By default what reads well on `background`.",
+                                                        "type": "string",
+                                                        "pattern": "^#[0-9a-f]{6}$"
+                                                      },
+                                                      "accent": {
+                                                        "description": "Of buttons, links and what is chosen.",
+                                                        "type": "string",
+                                                        "pattern": "^#[0-9a-f]{6}$"
+                                                      },
+                                                      "border": {
+                                                        "type": "string",
+                                                        "pattern": "^#[0-9a-f]{6}$"
+                                                      },
+                                                      "borderWidth": {
+                                                        "type": "integer",
+                                                        "minimum": 0,
+                                                        "maximum": 8
+                                                      },
+                                                      "radius": {
+                                                        "type": "integer",
+                                                        "minimum": 0,
+                                                        "maximum": 40
+                                                      },
+                                                      "shadow": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                          "none",
+                                                          "s",
+                                                          "m",
+                                                          "l"
+                                                        ]
+                                                      },
+                                                      "opacity": {
+                                                        "description": "Of the background, in percent; less lets the map through.",
+                                                        "type": "integer",
+                                                        "minimum": 0,
+                                                        "maximum": 100
+                                                      },
+                                                      "blur": {
+                                                        "description": "How much the map behind is blurred.",
+                                                        "type": "integer",
+                                                        "minimum": 0,
+                                                        "maximum": 40
+                                                      },
+                                                      "padding": {
+                                                        "type": "integer",
+                                                        "minimum": 0,
+                                                        "maximum": 60
+                                                      },
+                                                      "gap": {
+                                                        "description": "Between the blocks of a panel.",
+                                                        "type": "integer",
+                                                        "minimum": 0,
+                                                        "maximum": 60
+                                                      },
+                                                      "font": {
+                                                        "type": "string",
+                                                        "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                        "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                      },
+                                                      "headingFont": {
+                                                        "type": "string",
+                                                        "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                        "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                      },
+                                                      "fontSize": {
+                                                        "type": "integer",
+                                                        "minimum": 10,
+                                                        "maximum": 28
+                                                      }
+                                                    },
+                                                    "additionalProperties": false,
+                                                    "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                                  },
+                                                  "type": {
+                                                    "type": "string",
+                                                    "const": "closed"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "id",
+                                                  "type"
+                                                ],
+                                                "additionalProperties": false,
+                                                "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                                               }
                                             ]
                                           }
@@ -29067,7 +29631,7 @@
                                     "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                                   },
                                   "css": {
-                                    "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                                    "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
                                     "type": "string",
                                     "maxLength": 50000
                                   },
@@ -29258,7 +29822,7 @@
                                           "layer": {
                                             "type": "string",
                                             "maxLength": 100,
-                                            "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                            "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is."
                                           },
                                           "exaggeration": {
                                             "type": "number",
@@ -30734,7 +31298,7 @@
           "Maps"
         ],
         "summary": "A map's thumbnail",
-        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152) and all of its layers: it may show rows that a row rule keeps from the caller (D-223). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-stability-level": "internal",
         "parameters": [
           {
@@ -30784,7 +31348,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`thumbnail_not_found`: The map has no thumbnail yet.",
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`thumbnail_not_found`: The map has no thumbnail yet, or it may show what the caller can't read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31464,7 +32028,7 @@
           "Account"
         ],
         "summary": "Rename yourself",
-        "description": "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "description": "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`, which also ends your other sessions and revokes your keys that write (D-223).\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "requestBody": {
           "required": true,
@@ -31847,7 +32411,7 @@
           "Remote sources"
         ],
         "summary": "Test a remote source",
-        "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used, for an address on the same server.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-stability-level": "internal",
         "requestBody": {
           "required": true,
@@ -31982,6 +32546,11 @@
                           "jpeg",
                           "webp"
                         ]
+                      },
+                      "secretOrigin": {
+                        "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                        "type": "string",
+                        "maxLength": 300
                       }
                     },
                     "additionalProperties": false
@@ -32220,6 +32789,11 @@
                                 "jpeg",
                                 "webp"
                               ]
+                            },
+                            "secretOrigin": {
+                              "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                              "type": "string",
+                              "maxLength": 300
                             }
                           }
                         },
@@ -32325,7 +32899,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`secret_needed`: The address, or its tiles, are on another server than the one the stored secret was entered for, and a rule uses it: send the secret again (D-223).",
             "content": {
               "application/json": {
                 "schema": {
@@ -32557,7 +33131,7 @@
             }
           },
           "409": {
-            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36803,7 +37377,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37330,7 +37904,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -40361,7 +40935,7 @@
           },
           "action": {
             "type": "string",
-            "description": "`create`, `update`, `delete`, `sign_in`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`."
+            "description": "`create`, `update`, `delete`, `sign_in`, `set_password` (through an invite or reset link), `change_password`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`."
           },
           "entityType": {
             "type": "string",
@@ -40423,7 +40997,7 @@
           "status",
           "details"
         ],
-        "description": "One change made through the admin API, or a sign-in (D-145)."
+        "description": "One change made through the admin API, a sign-in (D-145), or a password that someone set or changed (D-223)."
       },
       "AuthError": {
         "type": "object",
@@ -40610,7 +41184,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null once the layer is deleted."
+            "description": "Null once the layer is deleted, or closed to the caller (D-223)."
           },
           "format": {
             "type": "string",
@@ -40665,7 +41239,8 @@
             "description": "Null: all of them."
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "description": "`<slug>-<date>.<ext>`; `export-<date>.<ext>` when the layer is closed to the caller by now (D-223)."
           },
           "size": {
             "anyOf": [
@@ -40745,7 +41320,7 @@
           },
           "stale": {
             "type": "boolean",
-            "description": "The layer's data changed since the export was made."
+            "description": "The layer's data changed since the export was made. False when the layer is closed to the caller."
           },
           "downloadable": {
             "type": "boolean",
@@ -42002,7 +42577,7 @@
             ]
           },
           "panelThumbnailUrl": {
-            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
             "type": [
               "string",
               "null"
@@ -44575,6 +45150,121 @@
                                   "form"
                                 ],
                                 "description": "Lets visitors choose which rows they see (D-213)."
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                    "description": "Unique within the design; own CSS can name it as `data-id`."
+                                  },
+                                  "show": {
+                                    "type": "object",
+                                    "properties": {
+                                      "desktop": {
+                                        "type": "boolean"
+                                      },
+                                      "phone": {
+                                        "type": "boolean"
+                                      },
+                                      "embed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "description": "Where it shows; everywhere by default."
+                                  },
+                                  "look": {
+                                    "type": "object",
+                                    "properties": {
+                                      "background": {
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "text": {
+                                        "description": "By default what reads well on `background`.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "accent": {
+                                        "description": "Of buttons, links and what is chosen.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "border": {
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
+                                      "borderWidth": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 8
+                                      },
+                                      "radius": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 40
+                                      },
+                                      "shadow": {
+                                        "type": "string",
+                                        "enum": [
+                                          "none",
+                                          "s",
+                                          "m",
+                                          "l"
+                                        ]
+                                      },
+                                      "opacity": {
+                                        "description": "Of the background, in percent; less lets the map through.",
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 100
+                                      },
+                                      "blur": {
+                                        "description": "How much the map behind is blurred.",
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 40
+                                      },
+                                      "padding": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 60
+                                      },
+                                      "gap": {
+                                        "description": "Between the blocks of a panel.",
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 60
+                                      },
+                                      "font": {
+                                        "type": "string",
+                                        "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                        "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                      },
+                                      "headingFont": {
+                                        "type": "string",
+                                        "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                        "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                      },
+                                      "fontSize": {
+                                        "type": "integer",
+                                        "minimum": 10,
+                                        "maximum": 28
+                                      }
+                                    },
+                                    "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "const": "closed"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "type"
+                                ],
+                                "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                               }
                             ]
                           }
@@ -44669,7 +45359,7 @@
                     "description": "How it looks (D-204). What is absent is as in the panel, or the page."
                   },
                   "css": {
-                    "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page and loads no other style sheets.",
+                    "description": "Own CSS for the page and its preview (D-204). It reaches nothing outside the page, and loads only `data:` addresses and pictures that the design's picture blocks show.",
                     "type": "string",
                     "maxLength": 50000
                   },
@@ -44849,7 +45539,7 @@
                           "layer": {
                             "type": "string",
                             "maxLength": 100,
-                            "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                            "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is."
                           },
                           "exaggeration": {
                             "type": "number",
@@ -44978,7 +45668,7 @@
                 "type": "null"
               }
             ],
-            "description": "How its page looks (D-202); null: as a map without a design."
+            "description": "How its page looks (D-202); null: as a map without a design. It names no layer that is closed to the caller; for the map's owner a `closed` block stands for one about such a layer, and goes back with a save (D-223)."
           }
         },
         "required": [
@@ -46260,6 +46950,11 @@
                   "jpeg",
                   "webp"
                 ]
+              },
+              "secretOrigin": {
+                "description": "Another server that may get the secret, as `https://tiles.example.com`: needed when a TileJSON's tiles aren't on the server of its address.",
+                "type": "string",
+                "maxLength": 300
               }
             }
           },

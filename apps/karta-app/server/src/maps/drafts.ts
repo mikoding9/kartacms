@@ -10,6 +10,7 @@
  * - NOTIFY carries only the draft's id and version, or the editor's camera,
  *   which is not kept: a payload may be 8000 bytes at most.
  */
+import { fillClosed } from "@karta/job-types/map-data";
 import type { MapDesign } from "@karta/job-types/map-design";
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { CachedMap, CachedMapLayer, CatalogSnapshot } from "../catalog/cache.js";
@@ -18,11 +19,13 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { translateFilter } from "./arrange.js";
+import { designFor, openTo } from "./closed.js";
 import { readableDesign } from "./design.js";
 import { DRAFTS_CHANNEL, type DraftEvent } from "./draft-events.js";
 import type { MapVersionDoc } from "./keep-version.js";
 import {
   type MapActor,
+  type MapJson,
   type MapLayerInput,
   type MapService,
   mapToWorkOn,
@@ -103,8 +106,30 @@ const toJson = (row: typeof schema.mapDrafts.$inferSelect): MapDraftJson => ({
 
 export function createMapDraftService(db: Db, maps: Pick<MapService, "get">): MapDraftService {
   /** 404 for a map they can't read, 403 for one they may not change. */
-  async function checkMap(mapId: string, actor: MapActor): Promise<void> {
-    await mapToWorkOn(maps, mapId, actor);
+  const checkMap = (mapId: string, actor: MapActor) => mapToWorkOn(maps, mapId, actor);
+
+  /**
+   * What someone wrote about a layer that has closed to them since is kept from them
+   * like the map's own (D-223): the design has markers, and the layer no filter,
+   * popups or style.
+   */
+  async function seen(doc: MapDraftDoc, map: MapJson, actor: MapActor): Promise<MapDraftDoc> {
+    if (actor.isAdmin) return doc;
+    const open = await openTo(
+      db,
+      actor.id,
+      doc.layers.map((l) => l.layerId),
+      map.layers,
+    );
+    return {
+      ...doc,
+      layers: doc.layers.map((l) =>
+        open(l.layerId) ? l : { ...l, filter: null, interaction: null, style: null },
+      ),
+      ...(doc.design
+        ? { design: await designFor(db, doc.design, { ...actor, owns: true }, map.layers) }
+        : {}),
+    };
   }
 
   /** The row, if its map is one that the actor may work on. */
@@ -148,9 +173,11 @@ export function createMapDraftService(db: Db, maps: Pick<MapService, "get">): Ma
 
   return {
     async mine(mapId, actor) {
-      await checkMap(mapId, actor);
+      const map = await checkMap(mapId, actor);
       const [row] = await db.select().from(schema.mapDrafts).where(own(mapId, actor));
-      return row ? toJson(row) : null;
+      if (!row) return null;
+      const draft = toJson(row);
+      return draft.doc ? { ...draft, doc: await seen(draft.doc, map, actor) } : draft;
     },
 
     async put(mapId, { version, baseRevision, doc }, actor) {
@@ -222,7 +249,9 @@ export function drawnDraft(
     noBasemap: doc.noBasemap,
     view: doc.view,
     groups: doc.groups,
-    design: doc.design === undefined ? saved.design : doc.design,
+    // A marker is what the saved map has there; the reader's rights decide who sees it.
+    design:
+      doc.design === undefined ? saved.design : doc.design && fillClosed(doc.design, saved.design),
     layers,
   };
 }

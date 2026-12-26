@@ -148,6 +148,19 @@ def test_run_tool_raises_on_failure() -> None:
     assert "bad" in e.value.result.stderr
 
 
+def test_run_tool_stops_a_tool_that_says_too_much(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a tool prints about a file is as long as the file makes it."""
+    monkeypatch.setattr(gdal, "STDOUT_LIMIT", 100_000)
+    result = gdal.run_tool([PY, "-c", "print('x' * 90_000)"], env={}, timeout=10, poll=0.02)
+    assert len(result.stdout) == 90_001
+    for ending in ("", "; import time; sys.stdout.flush(); time.sleep(30)"):
+        script = "import sys; sys.stdout.write('x' * 200_000)" + ending
+        with pytest.raises(gdal.ToolFailed) as e:
+            gdal.run_tool([PY, "-c", script], env={}, timeout=10, poll=0.02)
+        assert "describe" in e.value.result.stderr
+        assert e.value.result.stdout == ""
+
+
 def test_run_tool_times_out() -> None:
     with pytest.raises(gdal.ToolTimeout):
         gdal.run_tool([PY, "-c", "import time; time.sleep(30)"], env={}, timeout=0.5, poll=0.05)
