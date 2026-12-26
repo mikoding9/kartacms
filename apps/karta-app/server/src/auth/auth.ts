@@ -32,6 +32,19 @@ export interface AuthOptions {
 export const MIN_PASSWORD_LENGTH = 12;
 
 /**
+ * The only routes of better-auth that anyone can call (D-223). Karta uses no
+ * others, and they go round its rules on accounts (D-194). Compared with the path
+ * as it was sent, so one written in another way is closed too.
+ */
+const OPEN_ROUTES =
+  /^(GET \/(callback\/[^/]+|error|get-session)|POST \/(change-password|sign-in\/(email|social)|sign-out))$/;
+
+const isOpen = (request: Request) =>
+  OPEN_ROUTES.test(
+    `${request.method} ${new URL(request.url).pathname.replace(/^\/api\/auth(?=\/)/, "")}`,
+  );
+
+/**
  * Self-hosted auth with better-auth (D-045): email and password, database
  * sessions, tables in the karta schema. Sign-up is disabled: the first admin
  * comes from the environment, and later users are created by admins.
@@ -65,15 +78,6 @@ export function createAuth({
     basePath: "/api/auth",
     secret,
     trustedOrigins: [publicAppUrl],
-    // Karta uses none of these, and they go round its rules on accounts (D-194).
-    disabledPaths: [
-      "/link-social",
-      "/unlink-account",
-      "/list-accounts",
-      "/get-access-token",
-      "/refresh-token",
-      "/account-info",
-    ],
     // Off: Karta limits /api/auth/* itself, keyed on its own client-address rule
     // (D-121). better-auth's limiter trusts X-Forwarded-For whatever the deployment.
     rateLimit: { enabled: false },
@@ -184,6 +188,12 @@ export function createAuth({
     ...auth,
     // Each request has its own sign-in claims, gone when it ends (D-167).
     handler: async (request: Request) => {
+      if (!isOpen(request)) {
+        return Response.json(
+          { code: "NOT_FOUND", message: "There is no such route." },
+          { status: 404 },
+        );
+      }
       const answer = await claims.run(() => auth.handler(request));
       // A person coming back from the provider gets the sign-in page, never a bare
       // error: say, when an admin deletes them at this moment.
