@@ -122,6 +122,7 @@ function make(
     get: record("getJob", JOB),
     retry: record("retry", { ...JOB, status: "queued" as const }),
     cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
+    layersOf: record("layersOf", [{ id: JOB.id, slug: "roads", title: "Roads" }]),
     failLost: record("failLost", 0),
     ...overrides.jobs,
   };
@@ -611,7 +612,11 @@ describe("job routes", () => {
 
   it("reads one job", async () => {
     const res = await req(make(), "GET", `/api/jobs/${JOB.id}`);
-    expect(await json(res)).toMatchObject({ job: { id: JOB.id, status: "failed" } });
+    expect(await json(res)).toMatchObject({
+      job: { id: JOB.id, status: "failed" },
+      // Its layers by title, so that the panel needn't ask for each.
+      layers: [{ id: JOB.id, slug: "roads", title: "Roads" }],
+    });
     const missing = await req(
       make({ jobs: { get: fail(404, "job_not_found") } }),
       "GET",
@@ -623,6 +628,7 @@ describe("job routes", () => {
   it("retries and cancels, mapping 409s", async () => {
     expect(await json(await req(make(), "POST", `/api/jobs/${JOB.id}/retry`))).toMatchObject({
       job: { status: "queued" },
+      layers: [{ title: "Roads" }],
     });
     expect(await json(await req(make(), "POST", `/api/jobs/${JOB.id}/cancel`))).toMatchObject({
       job: { status: "cancelled" },

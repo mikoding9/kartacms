@@ -12,7 +12,7 @@ import {
 } from "@karta/job-types/map-data";
 import type { AttributeKind } from "@karta/job-types/row-rule";
 import { Alert, Checkbox, NumberField, SelectField, TextField } from "../../ui/index.tsx";
-import { chartKinds, type DataSource, firstField, refit, suiting } from "./dataSource.ts";
+import { chartKinds, type DataSource, firstField, refit, renamed, suiting } from "./dataSource.ts";
 import { Labelled } from "./PanelSettings.tsx";
 
 type Change = (change: Record<string, unknown>) => void;
@@ -32,7 +32,8 @@ export function DataSettings({ block, sources, onChange }: Props<DataBlock>) {
   const swap = (next: DataBlock | null) => {
     if (!next) return;
     const gone = Object.fromEntries(Object.keys(block).map((key) => [key, undefined]));
-    onChange({ ...gone, ...next });
+    const to = sources.find((s) => s.id === next.layer);
+    onChange({ ...gone, ...renamed(block, source, next, to) });
   };
   const props = { source, sources, swap, onChange };
   return (
@@ -299,7 +300,11 @@ function ChartSettings({ block, source, swap, onChange }: Inner<ChartBlock>) {
         source={source}
         kinds={chartKinds(form)}
         value={block.field}
-        onChange={(field) => field && onChange({ field })}
+        onChange={(field) => {
+          if (!field) return;
+          const { heading } = renamed(block, source, { ...block, field }, source);
+          onChange(heading === block.heading ? { field } : { field, heading });
+        }}
       />
       {form !== "histogram" && (
         <MeasureFields

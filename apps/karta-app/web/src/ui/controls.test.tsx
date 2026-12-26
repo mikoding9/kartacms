@@ -94,6 +94,35 @@ describe("Select", () => {
     expect(screen.getByRole("status")).toHaveTextContent("col17");
   });
 
+  it("finds what is typed over the name already there", async () => {
+    render(<Controlled options={MANY} initial="col1" />);
+    const input = screen.getByRole("combobox", { name: "Pick" });
+    await userEvent.click(input);
+    await userEvent.keyboard("Column 17");
+    await userEvent.click(await screen.findByRole("option", { name: "Column 17" }));
+    expect(screen.getByRole("status")).toHaveTextContent("col17");
+  });
+
+  it("keeps the name of its choice at a second Escape", async () => {
+    render(<Controlled options={MANY} initial="col1" />);
+    const input = screen.getByRole("combobox", { name: "Pick" });
+    await userEvent.click(input);
+    await userEvent.keyboard("xyz{Escape}");
+    expect(input).toHaveValue("Column 1");
+    await userEvent.keyboard("{Escape}");
+    expect(input).toHaveValue("Column 1");
+    expect(screen.getByRole("status")).toHaveTextContent("col1");
+  });
+
+  it("puts a caret where a press in the focused box asks for one", async () => {
+    render(<Controlled options={MANY} initial="col1" />);
+    const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Pick" });
+    await userEvent.click(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 8]);
+    await userEvent.pointer({ keys: "[MouseLeft]", target: input, offset: 3 });
+    expect([input.selectionStart, input.selectionEnd]).toEqual([3, 3]);
+  });
+
   it("labels a SelectField", () => {
     render(
       <SelectField

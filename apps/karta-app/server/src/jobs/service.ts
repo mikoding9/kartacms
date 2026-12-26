@@ -41,6 +41,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
+import { readsLayerSql } from "../permissions/managed.js";
 import { reason } from "../reason.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
@@ -197,6 +198,13 @@ function layerIdsOf(result: unknown): string[] {
   return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
 }
 
+/** A layer of a job, as a reference (D-111). */
+export interface JobLayer {
+  id: string;
+  slug: string;
+  title: string;
+}
+
 /** Without the name of who started it: the routes fill it in (`NamePeople`). */
 export function jobToJson(job: JobRow, user?: JobUser): JobJson {
   return {
@@ -253,6 +261,11 @@ export interface JobService {
    * how many it failed.
    */
   failLost(options: { olderThanMs: number; signal?: AbortSignal | undefined }): Promise<number>;
+  /**
+   * The job's layers that are still there and that the person reads: its own, then
+   * those it made. In one query, so that the panel can name them without asking for each.
+   */
+  layersOf(job: Pick<JobRow, "layerId" | "result">, user: JobUser): Promise<JobLayer[]>;
 }
 
 /** Why a job of this type is never retried, whatever its status; null when it can be. */
@@ -317,6 +330,28 @@ export function createJobService(
       : [];
     if (!job) throw notThere("job", id);
     return job;
+  }
+
+  async function layersOf(
+    job: Pick<JobRow, "layerId" | "result">,
+    user: JobUser,
+  ): Promise<JobLayer[]> {
+    const ids = [...new Set([job.layerId, ...layerIdsOf(job.result)])].filter(
+      (id): id is string => typeof id === "string" && UUID.test(id),
+    );
+    if (ids.length === 0) return [];
+    const all = user === "system" || user.isAdmin;
+    const found = await db
+      .select({ id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title })
+      .from(schema.layers)
+      .where(
+        and(
+          inArray(schema.layers.id, ids),
+          all ? undefined : readsLayerSql(schema.layers.id, user.id),
+        ),
+      );
+    const byId = new Map(found.map((layer) => [layer.id, layer]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
   async function record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow> {
@@ -500,6 +535,7 @@ export function createJobService(
     },
 
     get,
+    layersOf,
 
     async retry(id, user) {
       const current = await get(id, user);

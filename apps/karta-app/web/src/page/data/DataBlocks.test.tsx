@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { PageContext, type PageData } from "../context.ts";
 import DataBlockView from "./DataBlocks.tsx";
+import { endHint } from "./FilterView.tsx";
 import { type AskRows, RowsError } from "./rows.ts";
 
 const LINE: BlockData = {
@@ -35,7 +36,15 @@ function show(
   const onChoose = vi.fn();
   const page = {
     map,
-    layers: [{ layerId: "l", fields: [{ name: "kind", kind: "text", label: "Kind" }] }],
+    layers: [
+      {
+        layerId: "l",
+        fields: [
+          { name: "kind", kind: "text", label: "Kind" },
+          { name: "depth", kind: "number", label: "Depth", format: { decimals: 1, suffix: " km" } },
+        ],
+      },
+    ],
     legends: new Map(),
     rows: { ask, choices, onChoose },
   } as unknown as PageData;
@@ -124,6 +133,24 @@ describe("charts and filters on a map's page", () => {
     await userEvent.type(from, "12");
     await waitFor(() => expect(onChoose).toHaveBeenCalledWith("b", { from: 12 }));
     expect(onChoose).toHaveBeenCalledTimes(1);
+  });
+
+  it("hints at a range's ends with the field's decimals", async () => {
+    show(
+      { type: "filter", form: "range", field: "depth" },
+      { kind: "range", rows: 5, min: 2.04999, max: 640.26 },
+    );
+    expect(await screen.findByRole("spinbutton", { name: "From" })).toHaveAttribute(
+      "placeholder",
+      "2.0",
+    );
+    expect(screen.getByRole("spinbutton", { name: "To" })).toHaveAttribute("placeholder", "640.3");
+    const whole = { name: "n", kind: "number", format: { decimals: 0 } } as const;
+    expect(endHint(-0.2, whole)).toBe("0");
+    expect(endHint(1234.5, { name: "n", kind: "number", format: { thousands: true } })).toBe(
+      "1234.5",
+    );
+    expect(endHint("2024-01-01", undefined)).toBe("2024-01-01");
   });
 
   it("says why there is no number", async () => {

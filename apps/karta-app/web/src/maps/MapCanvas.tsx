@@ -23,7 +23,7 @@
  *   so the map does not need `preserveDrawingBuffer`.
  */
 import type { BasemapLook, MapScene } from "@karta/job-types/map-page";
-import { TERRAIN_SOURCE } from "@karta/job-types/map-scene";
+import { type BasemapLayer, TERRAIN_SOURCE } from "@karta/job-types/map-scene";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   AttributionControl,
@@ -126,6 +126,7 @@ export function MapCanvas({
   controllerRef,
   onMapReady,
   onStartingStyle,
+  onBasemapLayers,
   inspect,
   basemapLook,
   scene,
@@ -146,11 +147,13 @@ export function MapCanvas({
   onMapReady?: ((map: MapLibreMap | null) => void) | undefined;
   /** The style layers the server draws a layer with, once fetched for one without a style. */
   onStartingStyle?: ((slug: string, layers: StyleLayer[]) => void) | undefined;
+  /** The basemap's layers as they came, once its style loads; null while another one loads. */
+  onBasemapLayers?: ((layers: readonly BasemapLayer[] | null) => void) | undefined;
   /** What a click on a layer's feature shows, by the layer's slug (D-202). */
   inspect?: ((slug: string) => InspectLayer | null) | undefined;
 }) {
-  const latest = useRef({ onMapReady, onStartingStyle, inspect });
-  latest.current = { onMapReady, onStartingStyle, inspect };
+  const latest = useRef({ onMapReady, onStartingStyle, onBasemapLayers, inspect });
+  latest.current = { onMapReady, onStartingStyle, onBasemapLayers, inspect };
   const { token, error: tokenError } = useTileToken();
   const [started, setStarted] = useState(false);
   useEffect(() => {
@@ -212,6 +215,7 @@ export function MapCanvas({
       state.styleLoaded = false;
       // Nothing can be changed in a style that is still loading.
       plainRef.current = null;
+      latest.current.onBasemapLayers?.(null);
       drawnRef.current = false;
       setStatus({ kind: "loading" });
       map.setStyle(url, { diff: false });
@@ -241,6 +245,7 @@ export function MapCanvas({
       const style = map.getStyle();
       const metadata = style?.metadata as Record<string, unknown> | undefined;
       plainRef.current = style ? plainStyle(style) : null;
+      latest.current.onBasemapLayers?.(plainRef.current?.base ?? null);
       setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
       const found: Record<string, SourceSpec> = {};
       for (const [id, source] of Object.entries(style?.sources ?? {})) {
@@ -415,6 +420,7 @@ export function MapCanvas({
       mapRef.current = null;
       if (controllerRef) controllerRef.current = null;
       latest.current.onMapReady?.(null);
+      latest.current.onBasemapLayers?.(null);
       map.remove();
     };
   }, [started, controllerRef]);

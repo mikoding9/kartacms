@@ -90,6 +90,7 @@ import {
   toRules,
   toViews,
 } from "./fieldsDraft.ts";
+import { KIND_TEXT } from "./fieldText.ts";
 import { MAX_FIELDS } from "./fieldTypes.ts";
 import { RulesFields } from "./RulesFields.tsx";
 import { Card, cx, SelectField, useStoreLayer } from "./shared.tsx";
@@ -98,17 +99,6 @@ import { Card, cx, SelectField, useStoreLayer } from "./shared.tsx";
 const SEARCH_AFTER = 12;
 /** How many features the preview can step through. */
 const SAMPLES = 20;
-
-const KIND_TEXT: Record<FieldKind, string> = {
-  text: "Text",
-  number: "Number",
-  boolean: "Yes or no",
-  date: "Date",
-  timestamp: "Date and time",
-  timestamptz: "Date and time",
-  uuid: "Unique id",
-  other: "Other",
-};
 
 /** Whether the layer's fields can be added, renamed and removed: only an upload's table is ours. */
 export const hasOwnFields = (layer: Layer) =>

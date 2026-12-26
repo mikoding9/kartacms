@@ -6,7 +6,7 @@
  * nor blocks the map. On narrow screens the buttons stand in a row at the bottom
  * and the drawer comes up above them.
  */
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import type { IconType } from "react-icons";
 import { LuX } from "react-icons/lu";
 import { cx } from "../../layers/shared.tsx";
@@ -109,16 +109,26 @@ export function EditorDrawer({
   id,
   label,
   wide = false,
+  at = null,
   onClose,
   children,
 }: {
   id: string;
   label: string;
+  /** Which of its parts it shows, where it has several: another begins at its top. */
+  at?: string | null;
   /** For the JSON and CSS editors. */
   wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
+  const scrolled = useRef<HTMLDivElement>(null);
+  const shown = `${id} ${at}`;
+  // The place in a long list means nothing in the settings that a click in it opens.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when what it shows changes
+  useLayoutEffect(() => {
+    if (scrolled.current) scrolled.current.scrollTop = 0;
+  }, [shown]);
   return (
     <section
       id={`map-drawer-${id}`}
@@ -137,7 +147,9 @@ export function EditorDrawer({
           <LuX className="size-4" aria-hidden />
         </IconButton>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+      <div ref={scrolled} className="min-h-0 flex-1 overflow-y-auto p-4">
+        {children}
+      </div>
     </section>
   );
 }
