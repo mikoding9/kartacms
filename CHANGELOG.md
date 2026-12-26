@@ -80,6 +80,7 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- **The browser's Back and Forward buttons ask before unsaved changes are lost**, in the same dialog as a link does: in the style editor, the fields, the data table, the catalogue settings, the map editor and the photo import. Staying keeps the page as it was, with its own address; "Leave" goes where you wanted, however far. Before, the change was gone without a question.
 
 ### Security
 
