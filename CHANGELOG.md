@@ -6,6 +6,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-26
+
 Security fixes from a review of our own code, before 1.0 (D-223). **Upgrade soon if strangers can reach your Karta,** and above all if people can sign themselves up. We know of no case where any of this was used. No migration. Upgrade `karta-app` and the worker together; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26).
 
 ### Upgrading from 0.8.1
@@ -394,7 +396,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/mikoding9/kartacms/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/mikoding9/kartacms/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mikoding9/kartacms/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/mikoding9/kartacms/compare/v0.7.1...v0.7.2
