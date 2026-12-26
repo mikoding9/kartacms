@@ -95,7 +95,7 @@ Error codes and statuses:
 ### Fixed
 
 - **Search results lie over the map** and no longer push it down, for example on the ready-made page Dashboard. On a phone they open above the search box.
-- **Large circles on the globe can be clicked everywhere,** also near its edge. Only a flat part in the middle answered there.
+- **On the globe, a circle answers exactly where it is drawn.** A large circle can be clicked everywhere, also near the globe's edge; only a flat part in the middle answered there. And the space beside the globe no longer shows the hand or opens the popup of a circle that is drawn far away, or behind the globe.
 - **A CSV file that is not UTF-8 loads.** One that Excel saved as UTF-16 is read as it is. Any other is read as Windows-1252, the western default of Excel and of the web, and the job says so: if letters look wrong, save the file as UTF-8 and upload it again. Before, the job failed.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
