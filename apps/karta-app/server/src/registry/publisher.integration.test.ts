@@ -598,6 +598,29 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
       "theirs.geojson",
       null,
     ]);
+    // One job names its layers, to who reads them.
+    const layersOf = async (id: string, who: string) =>
+      (await call("GET", `/jobs/${id}`, undefined, who)).body.layers;
+    expect(await layersOf(jobs.managed, mia)).toEqual([
+      { id: layer.id, slug: expect.any(String), title: "Parks" },
+    ]);
+    expect(await layersOf(jobs.lostLayer, mia)).toEqual([]);
+    expect(await layersOf(jobs.lostLayer, admin)).toEqual([
+      { id: other.id, slug: expect.any(String), title: "Secret" },
+    ]);
+    expect(await layersOf(jobs.nothing, admin)).toEqual([]);
+    // Those it made come after its own, each once, and one that is gone is left out.
+    await sql("update karta.jobs set result = $2 where id = $1", [
+      jobs.managed,
+      { layer_ids: [layer.id, other.id, randomUUID()] },
+    ]);
+    expect((await layersOf(jobs.managed, admin)).map((l: { title: string }) => l.title)).toEqual([
+      "Parks",
+      "Secret",
+    ]);
+    expect((await layersOf(jobs.managed, mia)).map((l: { title: string }) => l.title)).toEqual([
+      "Parks",
+    ]);
     // Searching finds no name that isn't shown.
     const found = async (q: string, who: string) =>
       (await call("GET", `/jobs?q=${q}`, undefined, who)).body.jobs.map(

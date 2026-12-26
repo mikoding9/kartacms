@@ -33,6 +33,16 @@ export const Person = named(
   z.strictObject({ id: Uuid, name: z.string().nullable() }),
 );
 
+/**
+ * A reference to a layer where the whole layer is not needed (D-111): an upload's
+ * layers, a job's. Here, since the routes of layers and of jobs need each other's schemas.
+ */
+export const LayerRefSchema = named(
+  "LayerRef",
+  "A reference to a layer: its id, slug and title. `GET /api/layers/{id}` has the rest.",
+  z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }),
+);
+
 /** Every 4xx and 5xx answer of /api and /pub: a code, a message, sometimes details (D-111). */
 export const ErrorBody = named(
   "Error",

@@ -87,6 +87,7 @@ Error codes and statuses:
 - "Add filter" lists each field with a plain word for what it holds ("Number", "Date and time"), as the Fields section does, and no longer with the column's type (`double precision`): in a map's filter, the Data tab and exports.
 - A range filter on a map's page hints at the smallest and the largest value with the decimals of the field's format ("2.0"), and no longer with all the stored ones.
 - In the map editor, "Its colours" of the basemap shows the colours of the basemap that is drawn. Under a dark one it showed those of a light one until a colour was chosen.
+- A job's page names its layers by their titles, for every kind of job and also after a layer's data was replaced from another file. It said "Layer 5539a24c", a piece of the id, where it didn't know the title. `GET /api/jobs/{id}`, and a retry and a cancel, answer `layers` beside `job` for that: the id, slug and title of each layer you can read.
 
 ### Security
 

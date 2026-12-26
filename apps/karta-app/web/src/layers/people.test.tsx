@@ -555,6 +555,8 @@ describe("Uploads and jobs, for publishers", () => {
             finishedAt: null,
             createdBy: { id: "u3", name: "Ada" },
           },
+          // Only admins read the layer now.
+          layers: [],
         },
       },
     });

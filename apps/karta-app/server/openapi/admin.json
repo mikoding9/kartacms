@@ -3675,10 +3675,18 @@
                   "properties": {
                     "job": {
                       "$ref": "#/components/schemas/Job"
+                    },
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LayerRef"
+                      },
+                      "description": "The layers of `layerId` and `layerIds`, in that order, with their titles. One that was deleted, or that the caller doesn't read, is left out."
                     }
                   },
                   "required": [
-                    "job"
+                    "job",
+                    "layers"
                   ]
                 }
               }
@@ -3765,10 +3773,18 @@
                   "properties": {
                     "job": {
                       "$ref": "#/components/schemas/Job"
+                    },
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LayerRef"
+                      },
+                      "description": "The layers of `layerId` and `layerIds`, in that order, with their titles. One that was deleted, or that the caller doesn't read, is left out."
                     }
                   },
                   "required": [
-                    "job"
+                    "job",
+                    "layers"
                   ]
                 }
               }
@@ -3865,10 +3881,18 @@
                   "properties": {
                     "job": {
                       "$ref": "#/components/schemas/Job"
+                    },
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LayerRef"
+                      },
+                      "description": "The layers of `layerId` and `layerIds`, in that order, with their titles. One that was deleted, or that the caller doesn't read, is left out."
                     }
                   },
                   "required": [
-                    "job"
+                    "job",
+                    "layers"
                   ]
                 }
               }
