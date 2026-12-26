@@ -80,6 +80,7 @@ Error codes and statuses:
 From our own review before 1.0 (D-223).
 
 - **The bundled PostgreSQL no longer restarts by itself** when a stray program in its container ends with an error, which closed all connections for a moment. Take the new Compose files; `docker compose up -d` makes its container anew, with the same data. If you run PostgreSQL in a container of your own, start it with `--init`.
+- **Karta no longer starts with the example secrets on a public address.** `karta-app` and `karta-worker` refuse every value that still begins with `change-me`, unless `KARTA_PUBLIC_APP_URL` is `localhost` or a loopback address. Before the upgrade, look for them: `grep change-me .env`. If there are any, replace them as [Replace a secret](docs/operations.md#replace-a-secret) says, first the database passwords in PostgreSQL, then `.env`. Do it soon also without the upgrade: these values are public. If the first admin still has the example password, change it in the panel.
 
 ## [0.8.1] - 2026-12-26
 

@@ -9,7 +9,12 @@ from hatchet_sdk import Hatchet
 from karta_worker import attachment_files, grants, raster, tools
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.slots import slots_from_env
-from karta_worker.startup import ServiceUnavailable, check_storage, wait_for_services
+from karta_worker.startup import (
+    ServiceUnavailable,
+    check_storage,
+    refuse_example_secrets,
+    wait_for_services,
+)
 from karta_worker.tasks import (
     attachment_import,
     attachment_import_read,
@@ -38,7 +43,9 @@ def main(argv: list[str] | None = None) -> None:
 
     # Refuse to start with a grace period that a cached catalog or a signed URL
     # could outlive (D-052, D-081), or with a schedule Hatchet would reject.
+    # Nor with the secrets of .env.example on a public address (D-223).
     try:
+        refuse_example_secrets()
         cleanup.check_settings()
         vector_tile_build.build_timeout_seconds()
         export.ExportSettings.from_env()

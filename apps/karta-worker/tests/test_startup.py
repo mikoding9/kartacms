@@ -6,7 +6,14 @@ import psycopg
 import pytest
 
 from karta_worker import startup
-from karta_worker.startup import ServiceUnavailable, check_storage, wait_for, wait_for_services
+from karta_worker.startup import (
+    ExampleSecrets,
+    ServiceUnavailable,
+    check_storage,
+    refuse_example_secrets,
+    wait_for,
+    wait_for_services,
+)
 from karta_worker.storage import Storage
 
 
@@ -80,6 +87,52 @@ def test_addresses() -> None:
     assert startup._url_host_port("http://hatchet-lite:8888") == ("hatchet-lite", 8888)
     assert startup._url_host_port("https://cloud.example") == ("cloud.example", 443)
     assert startup._url_host_port("") is None
+
+
+EXAMPLES = {
+    "KARTA_WORKER_DATABASE_URL": "postgresql://karta_worker:change-me-worker@postgres:5432/karta",
+    "KARTA_STORAGE_SECRET_KEY": "change-me-storage-worker",
+}
+PUBLIC = "https://maps.example.org"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:5173", "http://app.localhost", "http://127.8.0.1", "http://[::1]:3000"],
+)
+def test_example_secrets_are_fine_on_this_machine(url: str) -> None:
+    refuse_example_secrets({**EXAMPLES, "KARTA_PUBLIC_APP_URL": url})
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        {"KARTA_PUBLIC_APP_URL": PUBLIC},
+        {"KARTA_PUBLIC_APP_URL": "http://192.168.1.20"},
+        {"KARTA_PUBLIC_APP_URL": "http://localhost.example.org"},
+        {"KARTA_PUBLIC_APP_URL": "http://localhost@maps.example.org"},
+        # Compose files from before: the worker knows only the storage's address.
+        {"KARTA_PUBLIC_STORAGE_URL": "https://files.example.org"},
+        {"KARTA_PUBLIC_APP_URL": "", "KARTA_PUBLIC_STORAGE_URL": "https://files.example.org"},
+    ],
+)
+def test_example_secrets_stop_the_start_elsewhere(where: dict[str, str]) -> None:
+    with pytest.raises(ExampleSecrets) as error:
+        refuse_example_secrets({**EXAMPLES, **where})
+    message = str(error.value)
+    for name in (*EXAMPLES, "KARTA_WORKER_DB_PASSWORD", "KARTA_WORKER_STORAGE_SECRET_KEY"):
+        assert name in message
+    assert "change-me" not in message
+
+
+def test_only_example_secrets_stop_the_start() -> None:
+    url = "postgresql://karta_worker:{}@db.example.org/karta"
+    env = {"KARTA_PUBLIC_APP_URL": PUBLIC, "KARTA_STORAGE_SECRET_KEY": "s3cret"}
+    refuse_example_secrets({**env, "KARTA_WORKER_DATABASE_URL": url.format("pw")})
+    with pytest.raises(ExampleSecrets, match="KARTA_WORKER_DATABASE_URL"):
+        refuse_example_secrets(
+            {**env, "KARTA_WORKER_DATABASE_URL": url.format("change%2Dme-worker")}
+        )
 
 
 def test_wait_for_services_checks_each_address(monkeypatch: pytest.MonkeyPatch) -> None:

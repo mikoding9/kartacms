@@ -75,7 +75,7 @@ The restore refuses:
 - when the storage prefix already holds files (`--force` copies over them, adding what is missing);
 - when `.env`'s `KARTA_AUTH_SECRET` or `KARTA_SECRETS_KEY` differ from the backup's (`--force` goes on: everyone signs in again, and proxy secrets must be entered again).
 
-Database passwords in `.env` take effect only when the `postgres-data` volume is first created, which a restore onto a fresh machine does. To change one later, change the role's password in PostgreSQL (`ALTER ROLE karta_app PASSWORD '…'`, as the superuser) and in `.env`, then restart.
+Database passwords in `.env` take effect only when the `postgres-data` volume is first created, which a restore onto a fresh machine does. To change one later, see [Replace a secret](#replace-a-secret).
 
 CI runs this whole round trip on every change: it backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
 
@@ -172,6 +172,32 @@ Checked with the pinned version by `scripts/smoke/storage-keys.sh`, which tries 
 - The root key is above every policy.
 
 From outside, Caddy passes on only the bucket's path. RustFS's admin interface, console and health check are reachable on `KARTA_BIND_ADDRESS` alone.
+
+## Replace a secret
+
+`karta-app` and `karta-worker` refuse to start while a secret still has its value from `.env.example`, unless `KARTA_PUBLIC_APP_URL` is an address of this machine: `localhost`, a name under `.localhost`, or a loopback address such as `127.0.0.1` (D-223). Those values are public. The log names the settings, never a value. To replace them, or any other secret:
+
+1. Back up: `scripts/backup.sh`.
+2. For a database password, change it in PostgreSQL first. PostgreSQL asks for the new one twice, and neither shows nor logs it:
+
+   ```sh
+   docker compose exec postgres psql -U postgres -c '\password karta_app'
+   ```
+
+3. Put the new values in `.env`. `openssl rand -hex 24` makes one.
+4. `docker compose up -d`, from a shell that has not exported `.env`. With several machines, change `.env` on each.
+5. Look at `docker compose ps`, and at `"storage"` in `/api/health`.
+
+| Setting in `.env` | Before the start | What people notice |
+|---|---|---|
+| `KARTA_AUTH_SECRET` | | Everyone signs in again |
+| `KARTA_TILE_TOKEN_SECRET` | To change it without a gap, move the old value to `KARTA_TILE_TOKEN_PREVIOUS_SECRET` for one token lifetime (5 minutes), then remove that line | Without that, open maps with private layers may miss tiles until they fetch a new token |
+| `KARTA_ADMIN_PASSWORD` | It only counts while there are no users. Remove it together with `KARTA_ADMIN_EMAIL`. **If that person still has the example password, change it in the panel as well** | |
+| `KARTA_POSTGRES_SUPERUSER_PASSWORD` | `\password postgres` | |
+| `KARTA_OWNER_DB_PASSWORD`, `KARTA_APP_DB_PASSWORD`, `KARTA_WORKER_DB_PASSWORD` | `\password karta_owner`, `karta_app`, `karta_worker`. With a database elsewhere, there, and in the three database addresses | A short interruption |
+| `HATCHET_DB_PASSWORD` | `\password hatchet` | A short interruption |
+| `KARTA_STORAGE_SECRET_KEY` and the other storage secrets | Nothing with the bundled RustFS. At a provider, make a new key there | Uploads and downloads in progress fail once |
+| `HATCHET_ADMIN_PASSWORD` | It only counts when Hatchet makes its database. Change the password in [Hatchet's dashboard](#hatchets-dashboard) and write the new one here too | |
 
 ## Monitor
 
