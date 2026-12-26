@@ -40,6 +40,7 @@ from karta_worker.attachment_files import EMPTY_REFUSED, PICTURE_TIMEOUT_SECONDS
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.storage import DEFAULT_PART_SIZE, Storage
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -47,9 +48,6 @@ TASK_NAME = "attachment_process"
 TIMEOUT_SECONDS = 300
 # Each may take 0.7 GB for a moment (picture.MEMORY_LIMIT). Over all workers, as exports.
 MAX_AT_ONCE = 2
-# How long one may wait for its turn: someone may add hundreds of photos at once, and
-# Hatchet's own limit is 5 minutes.
-WAIT_LIMIT = timedelta(hours=6)
 
 CHANGED_REFUSED = "The file is not the one that was announced. Add it again."
 GONE_REFUSED = "The file did not arrive. Add it again."

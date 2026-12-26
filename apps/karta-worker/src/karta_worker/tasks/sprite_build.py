@@ -42,6 +42,7 @@ from karta_worker import gdal
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.storage import Storage
+from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -291,6 +292,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         name=TASK_NAME,
         input_validator=SpriteBuildJob,
         execution_timeout=timedelta(seconds=TIMEOUT_SECONDS),
+        schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
         # One run per set at a time, in order: an older build never wins.
         concurrency=ConcurrencyStrategy(
