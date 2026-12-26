@@ -1,5 +1,5 @@
 /**
- * What "Try it with sample data" loads (D-218), from the `sample` folder beside this
+ * What "Try it with sample data" loads (D-219), from the `sample` folder beside this
  * package: one GeoPackage, and the finished map as JSON. Read when first asked for, and
  * never downloaded.
  */

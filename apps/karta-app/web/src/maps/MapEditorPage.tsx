@@ -257,7 +257,7 @@ function MapEditor({
   const [saved, setSaved] = useState(initial);
   const history = useDraftHistory<MapDraft>(() => draftFromMap(initial));
   const { draft } = history;
-  /** `?page` opens the map as visitors see it: a finished one explains itself that way (D-218). */
+  /** `?page` opens the map as visitors see it: a finished one explains itself that way (D-219). */
   const asPage = new URLSearchParams(useSearch()).has("page");
   const [drawer, setDrawer] = useState<DrawerId | null>(() =>
     isNarrow() || asPage ? null : "layers",

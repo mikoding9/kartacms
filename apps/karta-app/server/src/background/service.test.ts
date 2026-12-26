@@ -83,7 +83,7 @@ describe("the rounds of a replica", () => {
     vi.useRealTimers();
   });
 
-  it("make the maps of loaded sample data, whatever fails beside it (D-218)", async () => {
+  it("make the maps of loaded sample data, whatever fails beside it (D-219)", async () => {
     const { background, runner, finishSamples, log } = make();
     runner.round.mockRejectedValueOnce(new Error("no schedules"));
     finishSamples.mockRejectedValueOnce(new Error("no map"));

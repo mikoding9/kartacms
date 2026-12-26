@@ -32385,7 +32385,7 @@
           "Account"
         ],
         "summary": "Load the sample data",
-        "description": "Stores a file that comes with the server as an upload of the caller and loads it (D-218). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
+        "description": "Stores a file that comes with the server as an upload of the caller and loads it (D-219). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "requestBody": {
           "required": true,
@@ -32514,7 +32514,7 @@
           "Account"
         ],
         "summary": "Remove the sample data",
-        "description": "Deletes the map, the layers and the file, and stops a load under way (D-218). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
+        "description": "Deletes the map, the layers and the file, and stops a load under way (D-219). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -46503,7 +46503,7 @@
           "layers",
           "kept"
         ],
-        "description": "The caller's sample data (D-218): an upload, its layers and a finished map."
+        "description": "The caller's sample data (D-219): an upload, its layers and a finished map."
       },
       "SampleRemoval": {
         "type": "object",

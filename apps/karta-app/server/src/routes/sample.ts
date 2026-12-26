@@ -15,7 +15,7 @@ const StartBody = z.strictObject({
   }),
 });
 
-/** The caller's sample data (D-218), under /api: one's own only, by a session. */
+/** The caller's sample data (D-219), under /api: one's own only, by a session. */
 export function sampleRoutes(
   sample: SampleService | undefined,
   unreadable: UnreadableLayers,
@@ -69,7 +69,7 @@ const SampleRef = z.strictObject({ id: Uuid, title: z.string() });
 
 const SampleSchema = named(
   "Sample",
-  "The caller's sample data (D-218): an upload, its layers and a finished map.",
+  "The caller's sample data (D-219): an upload, its layers and a finished map.",
   z.strictObject({
     state: z.enum(["loading", "failed", "ready", "removing"]).meta({
       description:
@@ -144,7 +144,7 @@ export const sampleDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Load the sample data",
     description:
-      "Stores a file that comes with the server as an upload of the caller and loads it (D-218). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.",
+      "Stores a file that comes with the server as an upload of the caller and loads it (D-219). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.",
     auth: "publisher",
     internal: true,
     body: StartBody,
@@ -187,7 +187,7 @@ export const sampleDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Remove the sample data",
     description:
-      "Deletes the map, the layers and the file, and stops a load under way (D-218). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.",
+      "Deletes the map, the layers and the file, and stops a load under way (D-219). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.",
     auth: "publisher",
     internal: true,
     responses: {

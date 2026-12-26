@@ -475,7 +475,7 @@ export interface IncomingFile {
   knownSha256: string | null;
 }
 
-/** The sample data, which comes with the server (D-218). */
+/** The sample data, which comes with the server (D-219). */
 export interface SampleFile {
   filename: string;
   contentType: string;
@@ -564,7 +564,7 @@ export interface UploadService {
   recordReplace(tx: DbOrTx, id: string, replace: SystemReplace): Promise<JobRow>;
   /**
    * Stores the sample data as the person's own upload, and records and starts its load
-   * (D-218), with the checks of `create` and `complete`. 409 sample_exists when they have
+   * (D-219), with the checks of `create` and `complete`. 409 sample_exists when they have
    * some already, also with two requests at once.
    */
   storeSample(file: SampleFile, user: UploadUser): Promise<void>;

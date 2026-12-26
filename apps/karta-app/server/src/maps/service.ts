@@ -412,7 +412,7 @@ export interface MapService {
   thumbnailOf(id: string, actor?: MapActor): Promise<{ id: string; type: string } | null>;
   create(input: NewMap, ownerId: string | null, actor?: MapActor): Promise<MapJson>;
   /**
-   * A map with everything on it, by the server itself (D-218). The caller answers for
+   * A map with everything on it, by the server itself (D-219). The caller answers for
    * the design and the styles, and for whose layers they are.
    */
   createWhole(

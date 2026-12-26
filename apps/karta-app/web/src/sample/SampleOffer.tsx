@@ -1,4 +1,4 @@
-/** Where the panel offers the sample data (D-218), and says how it is. */
+/** Where the panel offers the sample data (D-219), and says how it is. */
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { MapSummary } from "../api/types.ts";

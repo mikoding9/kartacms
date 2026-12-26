@@ -95,7 +95,7 @@ COPY --from=build /app/package.json /app/package.json
 COPY --from=build /app/apps/karta-app/server/dist dist
 COPY --from=build /app/apps/karta-app/server/migrations migrations
 COPY --from=build /app/apps/karta-app/server/seed seed
-# "Try it with sample data" (D-218): the file and its map.
+# "Try it with sample data" (D-219): the file and its map.
 COPY --from=build /app/apps/karta-app/server/sample sample
 COPY --from=build /app/packages/schemas/styles /app/packages/schemas/styles
 # @karta/job-types is a workspace link to this folder (see above).

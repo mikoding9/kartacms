@@ -1,5 +1,5 @@
 /**
- * "Try it with sample data" (D-218): one click gives a person a finished map with two
+ * "Try it with sample data" (D-219): one click gives a person a finished map with two
  * layers, and one takes it all away again.
  *
  * - The file is an ordinary upload with an ordinary load, by the person and for their

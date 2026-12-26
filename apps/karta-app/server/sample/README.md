@@ -1,6 +1,6 @@
 # Sample data
 
-What "Try it with sample data" loads (D-218). The files come with the `karta-app` image; nothing is downloaded when someone loads them.
+What "Try it with sample data" loads (D-219). The files come with the `karta-app` image; nothing is downloaded when someone loads them.
 
 - `sample-data.gpkg`: a GeoPackage with two tables, `earthquakes` (1,311 points) and `cities` (243 points).
 - `map.json`: the finished map. It names each layer by its table; the server puts in the ids. `src/sample/content.test.ts` checks it against the file and against the schema of a map's design.

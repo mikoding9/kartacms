@@ -89,7 +89,7 @@ export function createStatsService(db: Db): StatsService {
      * maps too. Layers, styles and what is public don't say who did it, so those come
      * from the audit log, which forgets after KARTA_AUDIT_RETENTION_DAYS.
      *
-     * Sample data (D-218) doesn't count: not its upload, not its map, and not a style of
+     * Sample data (D-219) doesn't count: not its upload, not its map, and not a style of
      * its layers, which the entry about its map names, also once they are gone. A copy
      * of its map is a map like any other.
      */

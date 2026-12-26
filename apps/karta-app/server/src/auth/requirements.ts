@@ -42,7 +42,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PATCH", "/me", user],
   ["GET", "/me/storage", user],
   ["GET", "/stats", user, "read"],
-  // The sample data (D-218), one's own: for the panel, so closed to keys.
+  // The sample data (D-219), one's own: for the panel, so closed to keys.
   ["GET", "/sample", publisher],
   ["POST", "/sample", publisher],
   ["DELETE", "/sample", publisher],

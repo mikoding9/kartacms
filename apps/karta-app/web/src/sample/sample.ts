@@ -1,5 +1,5 @@
 /**
- * "Try it with sample data" (D-218): the person's own sample data, and which of its two
+ * "Try it with sample data" (D-219): the person's own sample data, and which of its two
  * dialogs is open. Any button may open one; SampleDialogs is mounted once, by AppShell.
  */
 import { useCallback, useEffect, useRef } from "react";

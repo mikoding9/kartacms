@@ -1,5 +1,5 @@
 /**
- * "Try it with sample data" (D-218), over PostgreSQL and the whole API: who may load it,
+ * "Try it with sample data" (D-219), over PostgreSQL and the whole API: who may load it,
  * that it is made once, and above all that removing it takes nothing a person made or
  * another map uses, says why when it can't, and goes on after a failure.
  */
@@ -21,7 +21,7 @@ import { adminUrl } from "../testing/pg.js";
 import { type LoadedSample, loadSample } from "../testing/sample.js";
 import { SAMPLE_FILE_PATH } from "./content.js";
 
-describe.skipIf(!adminUrl)("the sample data (integration, D-218)", () => {
+describe.skipIf(!adminUrl)("the sample data (integration, D-219)", () => {
   let bench: Bench;
   let n = 0;
   const sql = (text: string, params?: unknown[]) => bench.sql(text, params);

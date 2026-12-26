@@ -2201,8 +2201,8 @@ Reason: undo ends with the tab, and a map that several people edit needs a way b
 
 ## Decisions on sample data (2026-12-26)
 
-<a id="d-218"></a>
-**D-218. "Try it with sample data" gives a person a finished map with two layers, and one click removes it all. Extends [D-145](#d-145) and [D-169](#d-169).**
+<a id="d-219"></a>
+**D-219. "Try it with sample data" gives a person a finished map with two layers, and one click removes it all. Extends [D-145](#d-145) and [D-169](#d-169).**
 - **The data comes with the image:** earthquakes of the U.S. Geological Survey and cities of Natural Earth, both in the public domain, in one GeoPackage under 1 MB. Nothing is downloaded, so it works without internet. `scripts/build-sample-data.py` makes it again; sources and terms are beside it (`apps/karta-app/server/sample/README.md`).
 - **It is an ordinary upload with an ordinary load,** by the person and for one of their teams, so rights and the storage limit hold as for any file. Admins and publishers in a team may load it, each once.
 - **The map is made once the load has succeeded, in the background role:** the panel may be closed by then. `uploads.sample` says how far it is (`loading`, `ready`, `removing`) rather than only yes or no, so the map is made once, isn't made again after the person deleted it, and never after a removal has begun.

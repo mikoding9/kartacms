@@ -1,4 +1,4 @@
-/** For the tests of the sample data (D-218): what the worker does with its file. */
+/** For the tests of the sample data (D-219): what the worker does with its file. */
 import { randomBytes } from "node:crypto";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { givePermission } from "./api.js";

@@ -225,7 +225,7 @@ const EXPECTED: Record<string, string> = {
   downloadUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   abortUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
   deleteUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
-  // One's own sample data (D-218), loaded for the team Planners.
+  // One's own sample data (D-219), loaded for the team Planners.
   getSample: "ability_required ability_required 2xx 2xx 2xx 2xx",
   loadSample: "ability_required ability_required 2xx not_in_team 2xx 2xx",
   getSampleRemoval: "ability_required ability_required 2xx 2xx 2xx 2xx",

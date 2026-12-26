@@ -475,7 +475,7 @@ export const maps = karta.table(
     groups: jsonb("groups").$type<MapGroup[]>().notNull().default(sql`'[]'::jsonb`),
     // How the map's page looks (D-202); null: as a map without a design.
     design: jsonb("design").$type<MapDesign>(),
-    // The upload of the sample data it was made for (D-218); null for every other map, a
+    // The upload of the sample data it was made for (D-219); null for every other map, a
     // copy of this one too.
     sampleUploadId: uuid("sample_upload_id").references((): AnyPgColumn => uploads.id, {
       onDelete: "set null",
@@ -962,7 +962,7 @@ export const uploads = karta.table(
     scheduleLayerId: uuid("schedule_layer_id"),
     // The zip of an import of photos (D-190): not data, and never listed as a file.
     forAttachments: boolean("for_attachments").notNull().default(false),
-    // The sample data someone tries Karta with (D-218), and how far it is; null: any
+    // The sample data someone tries Karta with (D-219), and how far it is; null: any
     // other file. `loading` until its map is made, once; `removing` once its removal
     // has begun, which may stay so while another map uses one of its layers.
     sample: text("sample").$type<SampleState>(),

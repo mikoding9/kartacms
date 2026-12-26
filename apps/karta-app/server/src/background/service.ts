@@ -2,7 +2,7 @@
  * The background work of karta-app (D-185, D-191). Hatchet runs what is slow and
  * can fail: a schedule's download. What only looks whether there is something to
  * do is a timer here: the rounds that find the schedules that are due and the sample
- * data that was loaded (D-218), and the clean-up of uploads (D-155), in ../maintenance.ts.
+ * data that was loaded (D-219), and the clean-up of uploads (D-155), in ../maintenance.ts.
  */
 import { reason } from "../maintenance.js";
 import { MAX_RETRIES, type ScheduleRunner } from "../schedules/runner.js";
@@ -26,7 +26,7 @@ const FIRST_CHECK_MS = 5_000;
 
 export interface BackgroundOptions {
   runner: Pick<ScheduleRunner, "round" | "run" | "stop">;
-  /** Makes the maps of the sample data that has been loaded (D-218). */
+  /** Makes the maps of the sample data that has been loaded (D-219). */
   finishSamples: () => Promise<unknown>;
   /** Writes down that the background work runs, for the panel and the metrics. */
   recordWorking: () => Promise<void>;

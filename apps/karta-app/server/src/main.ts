@@ -259,7 +259,7 @@ async function main(): Promise<void> {
     audit,
     log,
   });
-  // "Try it with sample data" (D-218).
+  // "Try it with sample data" (D-219).
   const sample = createSampleService(db, { uploads, jobs, registry, maps, audit, log });
   let background: Background | undefined;
   // For the operator's Prometheus (D-183): nothing is counted without a token.

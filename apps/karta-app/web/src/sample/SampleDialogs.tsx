@@ -1,4 +1,4 @@
-/** The two dialogs of the sample data (D-218): loading it, and removing it again. */
+/** The two dialogs of the sample data (D-219): loading it, and removing it again. */
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";

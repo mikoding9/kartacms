@@ -111,7 +111,7 @@ export interface ApiDeps {
   mapDrafts?: MapDraftService | undefined;
   /** Earlier versions of maps (D-217); without them, their routes answer 503. */
   mapVersions?: MapVersionService | undefined;
-  /** "Try it with sample data" (D-218); without it, its routes answer 503. */
+  /** "Try it with sample data" (D-219); without it, its routes answer 503. */
   sample?: SampleService | undefined;
   draftEvents?: DraftEventSource | undefined;
   /** Numbers and charts on a map's page (D-211). */
