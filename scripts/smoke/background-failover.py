@@ -308,7 +308,7 @@ def move_a_run(c, layer: str, files: FileServer, url: str) -> bool:
         "exactly one replace job was made for it",
         str([(job["id"], job["status"]) for job in jobs]),
     )
-    _, d = c.json("GET", "/api/audit?action=scheduled_refresh&entity_type=layer&limit=50")
+    _, d = c.json("GET", "/api/audit?action=scheduled_refresh&entityType=layer&limit=50")
     entries = [e for e in d.get("events", []) if e["entityId"] == layer]
     check(len(entries) == 1, "the audit log has it once", f"{len(entries)} entries")
     whole = [download["whole"] for download in files.downloads]

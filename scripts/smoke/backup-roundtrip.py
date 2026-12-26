@@ -115,7 +115,7 @@ def upload_layer(c: Client) -> str | None:
         return None
     status, d = c.json("POST", f"/api/uploads/{up['upload']['id']}/complete", {})
     job = c.wait_job(d.get("job", {}).get("id", "")) if status == 200 else {}
-    layer_ids = (job.get("result") or {}).get("layer_ids") or []
+    layer_ids = job.get("layerIds") or []
     if not check(
         job.get("status") == "succeeded" and layer_ids, "ingested", job.get("error") or str(status)
     ):

@@ -508,9 +508,9 @@ table_edit_check() {
   change="$(python3 -I -c 'import json, sys; print(json.dumps({"properties": {sys.argv[1]: "changed by the smoke test"}}))' "$field")"
 
   code="$(req GET "$items?limit=1" -b "$jar")"
-  fid="$(json 'd["rows"][0]["id"]' || true)"
-  etag="$(json 'd["rows"][0]["etag"]' || true)"
-  before="$(json 'd["rows"][0]["properties"][a[0]]' "$field" || true)"
+  fid="$(json 'd["items"][0]["id"]' || true)"
+  etag="$(json 'd["items"][0]["etag"]' || true)"
+  before="$(json 'd["items"][0]["properties"][a[0]]' "$field" || true)"
   code="$(req PATCH "$items/$fid" "${send[@]}" -H "If-Match: \"$etag\"" -d "$change")"
   if [[ "$code" == 409 && "$(json 'd["error"]' || true)" == not_editable ]]; then
     ok "table edits: refused while the table is locked"
@@ -695,9 +695,9 @@ else
     fi
 
     code="$(req DELETE "$app/api/layers/$layer_id" -b "$jar" -H "Origin: $app")"
-    if [[ "$code" == 204 ]]; then
+    if [[ "$code" == 200 ]]; then
       layer_deleted=true
-      ok "layer: deleted again (204)"
+      ok "layer: deleted again"
     else
       fail "layer: delete ($(why "$code"))"
     fi
@@ -842,7 +842,7 @@ PY
 
   local status layer slug token
   status="$(wait_job "$job_id")"
-  layer="$(json 'd["job"]["result"]["layer_ids"][0]' || true)"
+  layer="$(json 'd["job"]["layerIds"][0]' || true)"
   if [[ "$status" == succeeded && -n "$layer" ]]; then
     upload_layers+=("$layer")
     ok "ingest ($mode): job succeeded"
@@ -892,7 +892,7 @@ PY
   code="$(req GET "$app/api/layers/$layer" -b "$jar")"
   upload_id="$(json 'd["layer"]["uploadId"] or a[0]' "$upload_id" || echo "$upload_id")"
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
-  if [[ "$code" != 204 ]]; then
+  if [[ "$code" != 200 ]]; then
     fail "delete ($mode): layer ($(why "$code"))"
     return
   fi
@@ -925,8 +925,8 @@ edit_check() {
   revision="$(json 'd["layer"]["revision"]')"
 
   code="$(req GET "$items?eq.n=5&limit=1" -b "$jar")"
-  fid="$(json 'd["rows"][0]["id"]' || true)"
-  etag="$(json 'd["rows"][0]["etag"]' || true)"
+  fid="$(json 'd["items"][0]["id"]' || true)"
+  etag="$(json 'd["items"][0]["etag"]' || true)"
   if [[ "$code" != 200 || -z "$fid" || -z "$etag" ]]; then
     fail "edits: the feature n = 5 and its etag ($(why "$code"))"
     return
@@ -1069,7 +1069,7 @@ PY
     return
   fi
   status="$(wait_job "$job")"
-  if [[ "$status" == succeeded && "$(json '"extra" in d["job"]["result"]["columns_added"] and d["job"]["result"]["features_after"] == 250 and d["job"]["result"]["layer_ids"] == a[:1]' "$layer" || true)" == true ]]; then
+  if [[ "$status" == succeeded && "$(json '"extra" in d["job"]["result"]["columns_added"] and d["job"]["result"]["features_after"] == 250 and d["job"]["layerIds"] == a[:1]' "$layer" || true)" == true ]]; then
     ok "replace: re-ingest succeeded, column extra added, 250 features"
   else
     fail "replace: re-ingest job $status ($(json 'd["job"]["error"] or d["job"]["result"]' || echo 'no job'))"
@@ -1233,7 +1233,7 @@ email_check() {
   fi
 
   code="$(req DELETE "$app/api/users/$user" -b "$jar" -H "Origin: $app")"
-  [[ "$code" == 204 ]] && mail_user_id="" || fail "email: delete the smoke user ($(why "$code"))"
+  [[ "$code" == 200 ]] && mail_user_id="" || fail "email: delete the smoke user ($(why "$code"))"
   kill "$smtp_pid" 2>/dev/null || true
   smtp_pid=""
   ok "email: smoke user and stub removed"
@@ -1313,7 +1313,7 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 PY
   job="$(put_upload "$file" "smoke_points_$(date +%s).csv" '{}' text/csv)"
   status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
-  layer="$(json 'd["job"]["result"]["layer_ids"][0]' 2>/dev/null || true)"
+  layer="$(json 'd["job"]["layerIds"][0]' 2>/dev/null || true)"
   [[ -n "$layer" ]] && upload_layers+=("$layer")
   if [[ "$status" == succeeded && "$(json 'd["job"]["result"].get("skipped_features") == 2' || true)" == true ]]; then
     ok "formats: a CSV with lat/lon became a layer, 2 rows without coordinates skipped"
@@ -1346,7 +1346,7 @@ PY
     ok "formats: projected coordinates without a chosen coordinate system are refused"
   else
     fail "formats: projected CSV ended $status"
-    for id in $(json '" ".join((d["job"]["result"] or {}).get("layer_ids", []))' 2>/dev/null || true); do upload_layers+=("$id"); done
+    for id in $(json '" ".join(d["job"]["layerIds"])' 2>/dev/null || true); do upload_layers+=("$id"); done
   fi
 
   cat >"$kml" <<'KML'
@@ -1363,9 +1363,9 @@ PY
 KML
   job="$(put_upload "$kml" "smoke_trip_$(date +%s).kml" '{}' application/vnd.google-earth.kml+xml)"
   status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
-  ids="$(json '" ".join((d["job"]["result"] or {}).get("layer_ids", []))' 2>/dev/null || true)"
+  ids="$(json '" ".join(d["job"]["layerIds"])' 2>/dev/null || true)"
   for id in $ids; do upload_layers+=("$id"); done
-  if [[ "$status" == succeeded && "$(json 'len(d["job"]["result"]["layer_ids"]) == 2' || true)" == true ]]; then
+  if [[ "$status" == succeeded && "$(json 'len(d["job"]["layerIds"]) == 2' || true)" == true ]]; then
     ok "formats: a KML with two folders became two layers"
   else
     fail "formats: KML upload ended $status ($(json 'd["job"]["error"] or d["job"]["result"]' || echo 'no job'))"
@@ -1373,7 +1373,7 @@ KML
 
   for id in $layer $ids; do
     code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
-    if [[ "$code" == 204 ]]; then
+    if [[ "$code" == 200 ]]; then
       upload_layers=("${upload_layers[@]/$id/}")
     else
       fail "formats: deleting layer $id ($(why "$code"))"
@@ -1414,7 +1414,7 @@ raster_upload() {
     echo "job $status: $(json 'd["job"]["error"]' || true)" >&2
     return
   fi
-  json 'd["job"]["result"]["layer_ids"][0]' || true
+  json 'd["job"]["layerIds"][0]' || true
 }
 
 # tile_at Z: the x and y of the tile holding the rasters' centre (106.75, -6.25).
@@ -1542,7 +1542,7 @@ raster_check() {
 
   for id in "${raster_layers[@]+"${raster_layers[@]}"}"; do
     code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
-    [[ "$code" == 204 ]] || fail "rasters: delete layer $id ($(why "$code"))"
+    [[ "$code" == 200 ]] || fail "rasters: delete layer $id ($(why "$code"))"
   done
   raster_layers=()
   ok "rasters: smoke-test raster layers deleted"
@@ -1677,7 +1677,7 @@ PY
   for id in "${remote_layers[@]+"${remote_layers[@]}"}"; do
     [[ -n "$id" ]] || continue
     code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
-    [[ "$code" == 204 ]] || fail "remote: delete layer $id ($(why "$code"))"
+    [[ "$code" == 200 ]] || fail "remote: delete layer $id ($(why "$code"))"
   done
   remote_layers=()
   kill "$stub_pid" 2>/dev/null || true
@@ -2115,7 +2115,7 @@ features_check() {
   unset token
 
   code="$(req GET "$app/api/layers/$layer/items?limit=20&eq.n=7" -b "$jar")"
-  if [[ "$code" == 200 && "$(json '[r["properties"]["n"] for r in d["rows"]] == [7] and len(d["rows"][0]["bbox"]) == 4' || true)" == true ]]; then
+  if [[ "$code" == 200 && "$(json '[r["properties"]["n"] for r in d["items"]] == [7] and len(d["items"][0]["bbox"]) == 4' || true)" == true ]]; then
     ok "items: the item API filters rows and gives each a bounding box"
   else
     fail "items: item API ($(why "$code"))"
@@ -2156,7 +2156,7 @@ publisher_check() {
   printf '%s' '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"n":1},"geometry":{"type":"Point","coordinates":[106.8,-6.2]}}]}' >"$file"
   job="$(put_upload "$file" "smoke_publisher_$suffix.geojson" '{}' application/geo+json "$pjar" "$team")"
   status="$(wait_job "${job:-none}")"
-  own="$(json 'd["job"]["result"]["layer_ids"][0]' || true)"
+  own="$(json 'd["job"]["layerIds"][0]' || true)"
   if [[ "$status" != succeeded || -z "$own" ]]; then
     fail "publishers: upload into the team (job ${job:-missing} $status)"
     return
@@ -2216,7 +2216,7 @@ publisher_check() {
   fi
 
   code="$(req DELETE "$app/api/layers/$own" -b "$pjar" -H "Origin: $app")"
-  if [[ "$code" == 204 ]]; then
+  if [[ "$code" == 200 ]]; then
     upload_layers=("${upload_layers[@]/$own/}")
     ok "publishers: they delete the layer they uploaded"
   else
@@ -2297,7 +2297,7 @@ sys.exit(code)' "$script" "$((job_timeout * 2))" \
   else
     fail "automation: make the layer public with the key ($(why "$code"), expected 403 key_not_allowed)"
   fi
-  code="$(req GET "$app/api/audit?entity_type=upload&limit=50" -b "$jar")"
+  code="$(req GET "$app/api/audit?entityType=upload&limit=50" -b "$jar")"
   if [[ "$code" == 200 && "$(json 'any((e["key"] or {}).get("name") == "Nightly load" for e in d["events"])' || true)" == true ]]; then
     ok "automation: the audit log names the key"
   else
@@ -2316,7 +2316,7 @@ sys.exit(code)' "$script" "$((job_timeout * 2))" \
   rm -f "$key_file"
 
   code="$(req DELETE "$app/api/layers/$own" -b "$jar" -H "Origin: $app")"
-  if [[ "$code" == 204 ]]; then
+  if [[ "$code" == 200 ]]; then
     upload_layers=("${upload_layers[@]/$own/}")
   else
     fail "automation: delete the layer ($(why "$code"))"
@@ -2737,7 +2737,7 @@ roles_check() {
   unset admin_token user_token
 
   code="$(req DELETE "$app/api/users/$user_id" -b "$jar" -H "Origin: $app")"
-  if [[ "$code" == 204 ]]; then
+  if [[ "$code" == 200 ]]; then
     user_id=""
     ok "users: smoke-test user deleted"
   else
