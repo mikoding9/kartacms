@@ -4,6 +4,7 @@
  * job in the same transaction; the worker changes the table and the catalogue
  * together, and checks again under the layer's lock.
  */
+import { blockFields } from "@karta/job-types/map-data";
 import { and, asc, eq, isNotNull, or, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import type { Db } from "../db/client.js";
@@ -42,6 +43,8 @@ export interface FieldUsage {
   otherMaps: number;
   /** Maps with a style of their own that names it (D-205): how many, never which. */
   mapStyles: number;
+  /** Maps with a number, chart or filter of it on their page (D-211): how many, never which. */
+  mapBlocks: number;
   /** Teams whose row rule names it: how many, never which. */
   rowRules: number;
   settings: (typeof USAGE_SETTINGS)[number][];
@@ -178,6 +181,7 @@ export function createFieldChangeService(
         title: schema.maps.title,
         filter: schema.mapLayers.filter,
         style: schema.mapLayers.style,
+        design: schema.maps.design,
         seen: sql<boolean>`${readableBy(reader) ?? sql`true`}`,
       })
       .from(schema.mapLayers)
@@ -185,7 +189,11 @@ export function createFieldChangeService(
       .where(
         and(
           eq(schema.mapLayers.layerId, layer.id),
-          or(isNotNull(schema.mapLayers.filter), isNotNull(schema.mapLayers.style)),
+          or(
+            isNotNull(schema.mapLayers.filter),
+            isNotNull(schema.mapLayers.style),
+            isNotNull(schema.maps.design),
+          ),
         ),
       )
       .orderBy(asc(schema.maps.title), asc(schema.maps.id));
@@ -205,6 +213,7 @@ export function createFieldChangeService(
       maps,
       otherMaps: using.length - maps.length,
       mapStyles: filtered.filter((m) => styleColumns(m.style).has(name)).length,
+      mapBlocks: filtered.filter((m) => blockFields(m.design, layer.id).has(name)).length,
       rowRules: rules.filter((rule) => ruleAttributes(rule).has(name)).length,
       settings: USAGE_SETTINGS.filter((s) => named[s]),
     };

@@ -5,6 +5,8 @@
  * only ever sent in the Authorization header of the token exchange.
  */
 
+import { type Choices, readChoices } from "@karta/job-types/map-data";
+
 /** A kartaCMS key (D-072). Anything else in `#key=` is not a key. */
 export const KEY_PATTERN = /^karta_[a-z2-7]{10}_[A-Za-z0-9_-]{43}$/;
 
@@ -36,6 +38,20 @@ export function keyFromHash(hash: string): string | null {
   const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
   const key = params.get("key");
   return key === null || key === "" ? null : key;
+}
+
+/** The filters a visitor chose, from `#filter=…` (D-213); none when they can't be read. */
+export function choicesFromHash(hash: string): Choices {
+  const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  return readChoices(params.get("filter")) ?? {};
+}
+
+/** The fragment with these filters, and all else that is in it. */
+export function hashWithChoices(hash: string, choices: Choices): string {
+  const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  if (Object.keys(choices).length > 0) params.set("filter", JSON.stringify(choices));
+  else params.delete("filter");
+  return params.size > 0 ? `#${params}` : "";
 }
 
 export function embedFromSearch(search: string): boolean {

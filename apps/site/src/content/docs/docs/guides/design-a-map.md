@@ -9,7 +9,7 @@ Visitors see a map on Karta's usual page until you design your own. Everything h
 
 1. Open the map and choose **Layout**.
 2. Start from the usual page, from a ready-made one, or empty. **Copy from another map** brings the design and pictures of a map you can edit.
-3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools and more.
+3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools, numbers, charts, filters and more.
 4. Click a part on the page to change it, or drag it to another place. You can also move everything with the buttons in the list.
 
 ![The Layout drawer with the ready-made page Story: the list of panels and blocks, and the page beside it.](../../../../assets/screens/screen-map-layout.webp)
@@ -19,6 +19,24 @@ A panel stands in a corner, at the middle of a side, or fills a whole edge. For 
 This is the same page as visitors see it:
 
 ![The map as visitors see it, with a wide column of text and the legend beside the map.](../../../../assets/screens/screen-map-page.webp)
+
+## Add numbers, charts and filters
+
+These blocks work with the rows of a layer on the map. Layers of pictures and remote layers have none.
+
+- **Number** counts rows, or gives the sum, average, smallest or largest of a field. Write the words around it, for example `{value} parks in view`.
+- **Chart** shows bars, a pie, a ring, one bar in parts, a histogram or a line over time.
+- **Filter** lets visitors choose values, a range of numbers or dates, or switch to the rows where a field is yes. One filter can work on several layers.
+
+Numbers and charts follow what is in view as visitors move the map. Choose **The whole layer** under **Counts** if they should not. A click on a bar or a slice filters the map too, unless you turn that off. The address in the browser keeps the filters, so visitors can send the map as they see it.
+
+The ready-made page **Dashboard** starts with one of each.
+
+:::note
+Everyone who can open the map sees these totals. They count only rows that the visitor may read, but a total of the whole layer also tells about places that are not in view. Filters help visitors look; they do not protect data.
+:::
+
+Karta adds up the rows at each new view. If that takes more than 3 seconds, the block says that it is too much. Count what is in view, or ask whoever runs your Karta to change `KARTA_TOTALS_TIMEOUT_SECONDS`.
 
 ## Choose a look
 
@@ -38,6 +56,8 @@ If you know CSS, write it under **Own CSS**. It reaches this map's page only. Th
 | `.karta-anchor`, `.karta-dock` | Where panels stand. `data-place` says which place. |
 | `.karta-sheet` | The sheet from below, on phones. |
 | `.karta-button`, `.karta-tool`, `.karta-view` | Buttons, map tools and saved views. |
+| `.karta-number`, `.karta-chart`, `.karta-filter` | Numbers, charts and filters. `.karta-value`, `.karta-bar` and `.karta-slice` are the parts in them. |
+| `--karta-series-1` to `--karta-series-6` | The colours of charts, on `.karta-page`. |
 | `.karta-popup`, `.karta-hover-label` | A popup, and the label under the pointer. |
 
 ```css

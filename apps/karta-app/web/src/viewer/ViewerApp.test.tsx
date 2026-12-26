@@ -12,6 +12,14 @@ vi.mock("maplibre-gl", () => {
     handlers = new Map<string, Handler[]>();
     setLayoutProperty = vi.fn();
     setStyle = vi.fn();
+    setFilter = vi.fn();
+    isStyleLoaded = () => true;
+    getBounds = () => ({
+      getWest: () => 13,
+      getSouth: () => 52,
+      getEast: () => 14,
+      getNorth: () => 53,
+    });
     queryRenderedFeatures = vi.fn((): unknown[] => []);
     easeTo = vi.fn();
     fitBounds = vi.fn();
@@ -119,6 +127,7 @@ interface FakeMapT {
   };
   setLayoutProperty: ReturnType<typeof vi.fn>;
   setStyle: ReturnType<typeof vi.fn>;
+  setFilter: ReturnType<typeof vi.fn>;
   queryRenderedFeatures: ReturnType<typeof vi.fn>;
   easeTo: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
@@ -674,6 +683,99 @@ describe("ViewerApp", () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:roads:a", "visibility", "visible");
     act(() => map.fire("movestart", { originalEvent: {} }));
     expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("filters the map, its numbers and the address by a part of a chart (D-211, D-213)", async () => {
+    const design = {
+      version: 1,
+      panels: [
+        {
+          id: "p",
+          place: "left",
+          blocks: [
+            { id: "n", type: "number", layer: "l-parks", text: "{value} parks" },
+            { id: "c", type: "chart", form: "pie", field: "kind", layer: "l-parks" },
+            { id: "f", type: "filter", form: "range", field: "size", layer: "l-parks" },
+          ],
+        },
+      ],
+    };
+    const fields = {
+      kind: "vector",
+      sourceType: "upload",
+      primaryKey: "gid",
+      attributes: [
+        { name: "gid", type: "integer" },
+        { name: "kind", type: "text" },
+        { name: "size", type: "integer" },
+      ],
+    };
+    const own = ["==", ["get", "open"], true];
+    const style = {
+      ...STYLE,
+      layers: STYLE.layers.map((l) => (l.id === "karta:parks:line" ? { ...l, filter: own } : l)),
+      metadata: {
+        ...STYLE.metadata,
+        "karta:design": design,
+        "karta:filterFields": { "l-parks": fields },
+      },
+    };
+    const filters = (call: Call) => new URL(call.url, "http://x").searchParams.get("filters");
+    const { fetch, calls } = fakeFetch({
+      "GET /pub/maps/city/style.json": { status: 200, body: style },
+      "GET /pub/maps/city/data/n": (call) => ({
+        status: 200,
+        body: { kind: "number", rows: 1, value: filters(call) ? 7 : 1234 },
+      }),
+      "GET /pub/maps/city/data/c": {
+        status: 200,
+        body: {
+          kind: "parts",
+          rows: 4,
+          parts: [
+            { value: "Meadow", y: 3 },
+            { value: null, y: 1 },
+          ],
+          rest: null,
+        },
+      },
+      "GET /pub/maps/city/data/f": {
+        status: 503,
+        body: { error: "totals_too_slow", message: "Too much to add up." },
+      },
+    });
+    // A choice of a filter that the map doesn't have, from an old link.
+    window.history.replaceState(null, "", '/m/city#key=x&filter={"gone":{"on":true}}');
+    try {
+      render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+      const map = await createdMap();
+      act(() => map.fire("style.load"));
+      expect(await screen.findByText("1,234")).toBeInTheDocument();
+      expect(screen.getByText("Too much to add up.")).toBeInTheDocument();
+      const asked = calls.find((call) => call.url.includes("/data/n"));
+      expect(asked?.url).toBe("/pub/maps/city/data/n?bbox=13%2C52%2C14%2C53");
+      expect(map.setFilter).not.toHaveBeenCalled();
+      expect(screen.queryByText("The map is filtered")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /Meadow/ }));
+      expect(await screen.findByText("7")).toBeInTheDocument();
+      expect(window.location.hash).toContain("key=x");
+      const said = new URLSearchParams(window.location.hash.slice(1)).get("filter");
+      expect(JSON.parse(said ?? "")).toEqual({ c: { in: ["Meadow"] } });
+      const set = (id: string) => map.setFilter.mock.calls.findLast((call) => call[0] === id)?.[1];
+      await waitFor(() => expect(JSON.stringify(set("karta:parks:fill"))).toContain("Meadow"));
+      // Beside the style's own filter, and on this layer only.
+      expect(JSON.stringify(set("karta:parks:line"))).toContain(JSON.stringify(own));
+      expect(set("karta:roads:a")).toBeUndefined();
+
+      await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      await waitFor(() => expect(set("karta:parks:fill")).toBeNull());
+      expect(set("karta:parks:line")).toEqual(own);
+      expect(window.location.hash).toBe("#key=x");
+      expect(await screen.findByText("1,234")).toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("shows a clicked kartaCMS feature's properties in a popup", async () => {

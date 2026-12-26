@@ -128,6 +128,7 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
           style={style}
           meta={meta}
           embed={false}
+          rowsAt={`/api/map-drafts/${encodeURIComponent(id)}/data/`}
           fetchImpl={fetchImpl}
           getToken={getToken}
           refreshToken={refreshToken}

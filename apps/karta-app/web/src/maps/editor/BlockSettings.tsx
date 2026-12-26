@@ -21,6 +21,8 @@ import {
   SelectField,
   TextField,
 } from "../../ui/index.tsx";
+import { DataSettings } from "./DataSettings.tsx";
+import type { DataSource } from "./dataSource.ts";
 import { panelName } from "./design.ts";
 import { LookFields } from "./LookFields.tsx";
 import { Labelled, OwnLook, ShowOn } from "./PanelSettings.tsx";
@@ -35,6 +37,8 @@ export interface BlockSettingsProps {
   look: PageLook;
   views: readonly SavedView[];
   layers: readonly { id: string; title: string }[];
+  /** Those with rows for numbers, charts and filters. */
+  sources: readonly DataSource[];
   basemaps: readonly Basemap[];
   error: string | undefined;
   onChange: Change;
@@ -299,6 +303,10 @@ function Own(props: BlockSettingsProps) {
           onValueChange={(unit) => onChange({ unit })}
         />
       );
+    case "number":
+    case "chart":
+    case "filter":
+      return <DataSettings block={block} sources={props.sources} onChange={onChange} />;
     case "divider":
       return (
         <>

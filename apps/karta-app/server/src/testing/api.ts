@@ -22,6 +22,7 @@ import { createCatalogueService } from "../catalogue/service.js";
 import { createSettingsService } from "../catalogue/settings.js";
 import { createThumbnailService, thumbnailDropper } from "../catalogue/thumbnails.js";
 import { createDataService } from "../data/service.js";
+import { createTotalsService } from "../data/totals.js";
 import { createFeatureEditService } from "../data/write.js";
 import type { Db } from "../db/client.js";
 import { createExportService } from "../exports/service.js";
@@ -94,6 +95,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   });
   const teams = createTeamService(db);
   const data = createDataService(db);
+  const totals = createTotalsService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
   const edits = createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} });
   const registry = createLayerRegistry(db, {
@@ -153,6 +155,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => ["Noto Sans Regular"] }),
       maps,
       mapDrafts: createMapDraftService(db, maps),
+      totals,
       draftEvents,
       mapStyles: createMapStyles({
         // No basemap can be fetched here: it is left out.
@@ -263,6 +266,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       catalogue,
       settings,
       attachments: createPublicAttachments(db, { storage, signedUrlTtlSeconds: 60 }),
+      totals: { service: totals, limit: unlimited, clientAddress: () => "192.0.2.1" },
       search: {
         data,
         limits: { features: unlimited, places: unlimited },

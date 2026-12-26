@@ -186,7 +186,10 @@ export function geometrySql(src: Source, crs: ParsedCrs): SQL {
 }
 
 /** The row rule, filters and bbox; a cursor is the caller's to add. */
-function conditions(q: FeatureQuery, src: Source): SQL[] {
+export function conditions(
+  q: Pick<FeatureQuery, "layer" | "rowFilter" | "filters" | "bbox" | "broken">,
+  src: Source,
+): SQL[] {
   const where: SQL[] = [];
   if (q.rowFilter) where.push(compileRowRule(q.rowFilter, q.layer));
   for (const filter of q.filters) where.push(compileFilter(filter, q.layer));
@@ -195,7 +198,7 @@ function conditions(q: FeatureQuery, src: Source): SQL[] {
   return where;
 }
 
-function whereSql(where: SQL[]): SQL {
+export function whereSql(where: SQL[]): SQL {
   return where.length ? sql`where ${sql.join(where, sql` and `)}` : sql``;
 }
 

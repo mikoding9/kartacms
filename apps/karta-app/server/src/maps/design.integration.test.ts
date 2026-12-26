@@ -147,6 +147,74 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
     expect(style.metadata["karta:images"]).toMatch(new RegExp(`/pub/maps/${map.slug}/images/$`));
   });
 
+  it("tells the numbers of its page to whoever reads the map, and no others (D-211)", async () => {
+    const { id: layerId } = await addUploadLayer(testDb);
+    const { id: hidden } = await addUploadLayer(testDb);
+    for (const id of [layerId, hidden]) await givePermission(testDb, team.id, id, ["read"]);
+    const map = await newMap();
+    const number = (id: string, layer: string) => ({ id, type: "number", layer });
+    const regions = { id: "f", type: "filter", form: "values", field: "region", layer: layerId };
+    const blocks = [number("n", layerId), number("h", hidden), regions];
+    const design = { version: 1, panels: [{ id: "p", place: "left", blocks }] };
+    const layers = [layerId, hidden].map((id) => ({
+      layerId: id,
+      styleId: null,
+      visible: true,
+      opacity: 1,
+      filter: null,
+    }));
+    const saved = await save(map, { design, layers, noBasemap: true });
+    expect(saved.status).toBe(200);
+    // Before a block is saved, its editors ask with the block itself.
+    const block = { ...regions, id: "new" };
+    const asking = `/api/maps/${map.id}/block-data`;
+    expect(await ask("POST", asking, ed, { block, filter: null })).toMatchObject({
+      status: 200,
+      body: { kind: "parts", rows: 2 },
+    });
+    const filter = { attr: "region", op: "eq", value: "West" };
+    expect((await ask("POST", asking, ed, { block, filter })).body.rows).toBe(1);
+    expect((await ask("POST", asking, vic, { block, filter: null })).status).toBe(404);
+    const foreign = await addUploadLayer(testDb);
+    expect(
+      await ask("POST", asking, ed, { block: number("x", foreign.id), filter: null }),
+    ).toMatchObject({ status: 404, body: { error: "block_not_found" } });
+
+    const at = `/pub/maps/${map.slug}/data`;
+    expect(await ask("GET", `${at}/n`, null)).toMatchObject({ status: 404 });
+    await testDb.query("superuser", "update karta.maps set visibility = 'public' where id = $1", [
+      map.id,
+    ]);
+    await testDb.query("superuser", "update karta.layers set visibility = 'public' where id = $1", [
+      layerId,
+    ]);
+    const numbers = async (query = "") => (await ask("GET", `${at}/n${query}`, null)).body;
+    expect(await numbers()).toMatchObject({ kind: "number", value: 2 });
+    expect(await numbers("?bbox=13.405,52,14,53")).toMatchObject({ value: 1 });
+    const west = encodeURIComponent('{"f":{"in":["West"]}}');
+    expect(await numbers(`?filters=${west}`)).toMatchObject({ value: 1 });
+    expect(
+      await ask("GET", `${at}/n?filters=%7B%22x%22:%7B%22on%22:true%7D%7D`, null),
+    ).toMatchObject({
+      status: 400,
+      body: { error: "invalid_filter" },
+    });
+    expect(await ask("GET", `${at}/n?bbox=1,2`, null)).toMatchObject({
+      body: { error: "invalid_query" },
+    });
+    // One of a layer that visitors can't read is as if it weren't there.
+    for (const id of ["h", "other"]) {
+      expect(await ask("GET", `${at}/${id}`, null)).toMatchObject({
+        status: 404,
+        body: { error: "block_not_found" },
+      });
+    }
+    // What the browser needs to filter the map is there for the layers on the page.
+    const { body: style } = await ask("GET", `/pub/maps/${map.slug}/style.json`, null);
+    expect(style.metadata["karta:filterFields"][layerId]).toMatchObject({ kind: "vector" });
+    expect(JSON.stringify(style)).not.toContain(hidden);
+  });
+
   it("gives the uploaded fonts its texts use to whoever reads the map (D-204)", async () => {
     const {
       rows: [font],

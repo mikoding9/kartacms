@@ -4,6 +4,17 @@
 @layer theme, base, components, utilities;
 
 @layer components {
+  /* The colours of charts (D-214), in a fixed order that keeps neighbours apart for
+     colour-blind readers too; the second is for a dark page. */
+  .karta-page {
+    --karta-series-1: light-dark(#257de0, #338ced);
+    --karta-series-2: light-dark(#f47230, #e76624);
+    --karta-series-3: light-dark(#00b894, #00a888);
+    --karta-series-4: light-dark(#f2a600, #d28e05);
+    --karta-series-5: light-dark(#ee7fac, #e24d8b);
+    --karta-series-6: light-dark(#008a17, #0aac23);
+  }
+
   .karta-page {
     /* What own CSS fixes to the window stays on the page. */
     contain: layout paint;

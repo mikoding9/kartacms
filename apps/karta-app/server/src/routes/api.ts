@@ -22,6 +22,7 @@ import type { SettingsService } from "../catalogue/settings.js";
 import type { ThumbnailService } from "../catalogue/thumbnails.js";
 import { guardHtml } from "../csp.js";
 import type { DataService } from "../data/service.js";
+import type { TotalsService } from "../data/totals.js";
 import type { FeatureEditService } from "../data/write.js";
 import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
@@ -104,6 +105,8 @@ export interface ApiDeps {
   /** Drafts and what their preview reads (D-207); without them, their routes answer 503. */
   mapDrafts?: MapDraftService | undefined;
   draftEvents?: DraftEventSource | undefined;
+  /** Numbers and charts on a map's page (D-211). */
+  totals?: TotalsService | undefined;
   mapStyles?: MapStyles | undefined;
   basemaps: BasemapService;
   apiKeys: ApiKeyService;
@@ -287,6 +290,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       drafts: deps.mapDrafts,
       events: deps.draftEvents,
       mapStyles: deps.mapStyles,
+      totals: deps.totals,
       catalog: deps.catalog,
       unreadable: unreadableLayers(deps.catalog, deps.now),
       personNow: personResolver(deps.resolveUser, deps.apiKeys),

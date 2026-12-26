@@ -11,6 +11,7 @@ import { APP_NAME } from "../brand/name.ts";
 import type { FieldView } from "../fields/format.ts";
 import { deriveLegend, readLegendSettings } from "../legend/derive.ts";
 import type { Legend, LegendSettings } from "../legend/types.ts";
+import type { FilterFields } from "../page/data/filterMap.ts";
 
 /** kartaCMS's sources and style layers are namespaced `karta:` (D-068). */
 export const KARTA_PREFIX = "karta:";
@@ -46,6 +47,8 @@ export interface ViewerGroup {
 }
 
 export interface ViewerMeta {
+  /** What the map needs to filter by itself (D-213), by layer id. */
+  filterFields: FilterFields;
   title: string;
   /** The map's slug, for its search; null in a style without one. */
   mapSlug: string | null;
@@ -133,7 +136,10 @@ export function readViewerMeta(style: Pick<StyleSpecification, "name" | "metadat
   const layers = Array.isArray(metadata["karta:layers"]) ? metadata["karta:layers"] : [];
   const groups = Array.isArray(metadata["karta:groups"]) ? metadata["karta:groups"] : [];
   const search = isObject(metadata["karta:search"]) ? metadata["karta:search"] : {};
+  const filterFields = metadata["karta:filterFields"];
   return {
+    // Our own server's, as the design is.
+    filterFields: isObject(filterFields) ? (filterFields as FilterFields) : {},
     title: typeof style.name === "string" && style.name !== "" ? style.name : "Map",
     mapSlug: typeof mapSlug === "string" && mapSlug !== "" ? mapSlug : null,
     description: typeof description === "string" && description.trim() !== "" ? description : null,

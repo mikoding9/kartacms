@@ -276,6 +276,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - `scripts/db-setup.sh --instance NAME` sets up one of several instances on one PostgreSQL server. None can connect to another's database.
 - Settings for the size of the connection pool, the tasks a worker runs at once, and the memory of the containers.
 
+**Milestone 45: numbers, charts and filters on a map's page** (D-211 to D-214)
+- Three new blocks for a map's page. They follow what is in view, and count what the visitor may see.
+- Six kinds of chart: bars, pie, ring, one bar in parts, histogram and line over time. A click on a part filters the map and the other numbers.
+- Visitors filter by values, numbers, dates or a switch, over several layers at once, and can send the filtered map as a link.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -350,6 +355,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 - A map has a globe or 3D terrain, not both. The parts of a basemap are told apart by the names of its layers, as in OpenMapTiles, Protomaps, Shortbread and Mapbox Streets; a part of another basemap may not change. Road signs keep their colours. Hiding a picture of the ground is all a colour can do to it. [D-205]
 - Own CSS can hide a basemap's attribution, which most licences ask for; Karta doesn't stop it. Panels stand in nine places and at the edges, not at free positions. Several people can't edit one draft together. [D-203, D-204, D-207]
+- Numbers and charts are added up from the table at each new view, within 3 seconds by default: on layers of many millions of rows the larger charts are refused. Those of a published layer come from its table, which can be newer than the map. A whole number too large for a browser can't be chosen in a filter. There is no time slider yet, and no chart of two fields against each other. [D-211, D-212, D-213]
 - The map builder was checked in Chrome only, in windows as narrow as a phone's. [D-202]
 - A colour rule the legend cannot read shows as one neutral swatch, and pictures (raster images, remote WMS and raster layers) have no legend. A category that the style's own filter leaves out still has a row. A legend is the same on every map that uses the style. [D-160, D-161]
 - Sorting an indexed column with few distinct values (true or false, say) still reads every row that shares the value: 0.1 to 0.2 s on a million rows, bounded by `statement_timeout`. Text in a filter chip is trimmed, and "is one of" cannot hold a value with a comma. [D-163, D-164]

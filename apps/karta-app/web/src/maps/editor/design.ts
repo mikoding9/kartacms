@@ -7,6 +7,7 @@ import type {
   PagePanel,
   PanelPlace,
 } from "@karta/job-types/map-page";
+import { type DataSource, refit } from "./dataSource.ts";
 
 export const MAX_PANELS = 20;
 export const MAX_BLOCKS = 40;
@@ -14,8 +15,11 @@ export const MAX_BLOCKS = 40;
 export const newId = (kind: "p" | "b" | "v") =>
   `${kind}-${Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => n.toString(36).padStart(2, "0")).join("")}`;
 
+/** The blocks that need a layer with rows. */
+type DataType = "number" | "chart" | "filter";
+
 /** What a new block starts with. */
-const NEW_BLOCKS: Record<BlockType, () => PageBlock> = {
+const NEW_BLOCKS: Record<Exclude<BlockType, DataType>, () => PageBlock> = {
   title: () => ({ id: newId("b"), type: "title", size: "l" }),
   text: () => ({ id: newId("b"), type: "text", text: "Write something about this map." }),
   picture: () => ({ id: newId("b"), type: "picture", image: null }),
@@ -34,7 +38,31 @@ const NEW_BLOCKS: Record<BlockType, () => PageBlock> = {
   scale: () => ({ id: newId("b"), type: "scale" }),
   divider: () => ({ id: newId("b"), type: "divider" }),
 };
-export const newBlock = (type: BlockType): PageBlock => NEW_BLOCKS[type]();
+const isData = (type: BlockType): type is DataType =>
+  type === "number" || type === "chart" || type === "filter";
+
+/** A new block about the first layer that has a field for it; null when none has. */
+export function newDataBlock(type: DataType, sources: readonly DataSource[]) {
+  const start = { id: newId("b"), layer: "" };
+  for (const source of sources) {
+    const block =
+      type === "number"
+        ? refit({ ...start, type, text: "{value} in view" }, source)
+        : type === "chart"
+          ? refit({ ...start, type, form: "bars" as const, field: "" }, source)
+          : refit({ ...start, type, form: "values" as const, field: "" }, source);
+    if (block) return block;
+  }
+  return null;
+}
+
+/** Null for a number, a chart or a filter that no layer has a field for. */
+export function newBlock(type: DataType, sources: readonly DataSource[]): PageBlock | null;
+export function newBlock(type: Exclude<BlockType, DataType>): PageBlock;
+export function newBlock(type: BlockType, sources: readonly DataSource[]): PageBlock | null;
+export function newBlock(type: BlockType, sources: readonly DataSource[] = []): PageBlock | null {
+  return isData(type) ? newDataBlock(type, sources) : NEW_BLOCKS[type]();
+}
 
 export const BLOCK_NAMES: Record<BlockType, string> = {
   title: "Title",
@@ -46,6 +74,9 @@ export const BLOCK_NAMES: Record<BlockType, string> = {
   search: "Search",
   basemaps: "Basemap switch",
   views: "Saved views",
+  number: "Number",
+  chart: "Chart",
+  filter: "Filter",
   tools: "Map tools",
   scale: "Scale",
   divider: "Divider",
@@ -133,6 +164,11 @@ export function blockHint(block: PageBlock): string | null {
     case "basemaps":
     case "views":
       return block.heading || null;
+    case "number":
+      return block.heading || block.text || null;
+    case "chart":
+    case "filter":
+      return block.heading || block.field;
     default:
       return null;
   }

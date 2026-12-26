@@ -2119,3 +2119,40 @@ Reason: PostgreSQL's roles belong to the whole server, so with fixed names a sec
 - `--connection-limit` of `db-setup.sh`: the most connections of an instance's app and worker logins, each.
 
 Reason: instances that share a machine and a server must not use up each other's memory and connections. Better defaults wait for measurements.
+
+## Decisions on charts, numbers and filters on a map's page (2026-12-26)
+
+<a id="d-211"></a>
+**D-211. A map's page can show numbers, charts and filters. A visitor asks for a block of the saved design, never with a query of their own. Extends [D-203](#d-203).**
+- **Three blocks:** `number`, `chart` (bars, pie, ring, one bar in parts, histogram, line over time) and `filter` (values, a range of numbers, dates, a switch). Each is about one layer of the map with rows; pictures and remote layers have none.
+- **`GET /pub/maps/{slug}/data/{block}`** takes the box in view and the choices of the map's own filters. The layer, the fields and the sums come from the design on the server, so nobody can ask about a field that the author didn't put on the page.
+- **What the map shows is what is counted:** row rules, the map's own filter of the layer and the visitor's choices apply. A block of a layer that the visitor can't read is left out of the style, and answers as if it weren't there.
+- **Everyone who can open the map sees its totals.** A total can tell something about rows that are not in view; the author decides that by putting it on the page.
+- **The editor** asks with the block itself (`POST /api/maps/{id}/block-data`), before it is saved, with the author's own rights.
+- **A published layer** is counted from its table, which can be newer than the file that the map draws. The page says so beside the number.
+
+Reason: a chart answers what a map can't, "how many, and of what". Free queries for visitors would open the whole table, and could not be bounded.
+
+<a id="d-212"></a>
+**D-212. Totals are exact, bounded and kept for a minute; never estimated.**
+- **`KARTA_TOTALS_TIMEOUT_SECONDS`** (3): a total that takes longer is refused, and the page says that it is too much to add up. A third of the connection pool at most works on totals; past a short queue the answer is "busy", and the page asks again.
+- **Kept for 60 seconds** in memory, by the layer's revision, the rights, the block, the box and the choices. An edit in Karta counts at once, a change made elsewhere after a minute, as for tiles ([D-042](#d-042)).
+- **No tables of totals made in advance.** Measured with PostGIS on this project's development machine, from memory: a count, an average or eight bars over 1 million rows took 18 to 29 ms, a histogram 119 ms and a line by month 170 ms; over 10 million rows 0.2 to 0.7 s, and 1.4 s for a line over a quarter of them.
+
+Reason: a wrong number is worse than none, and up to some millions of rows PostgreSQL adds them up while someone looks.
+
+<a id="d-213"></a>
+**D-213. A visitor's choice becomes one row rule, used for the totals and for the map.**
+- A choice in a filter, or a click on a part of a chart, is turned into the row rule of [D-175](#d-175) by one function (`choiceRules`), which the server compiles to SQL and the browser to a MapLibre filter. The two can't disagree.
+- A filter can also reach other layers of the map, each by a field of its own.
+- A chart and a list aren't narrowed by their own choice, so the other values stay to choose from.
+- The choices are in the address after `#`, so a filtered map can be sent as a link. They filter in the browser and protect nothing: tiles still hold every row the visitor may read.
+
+Reason: numbers that don't match the points beside them would make both useless.
+
+<a id="d-214"></a>
+**D-214. Charts are our own SVG and HTML, without a library.**
+- They load only on a page that has one. Bars and parts are lists of buttons, which a keyboard and a screen reader use as they are. A histogram and a line are read with the arrow keys, and each has a table.
+- **Colours:** the map's own where its legend is about the same values, else six fixed ones, checked for colour-blind readers and for light and dark pages. A value keeps its colour when others go. Past the limit (10 bars, 6 parts, 5 lines) the rest is taken together.
+
+Reason: the viewer stays small, and six kinds of chart are less code than fitting a library to our looks, languages and accessibility.

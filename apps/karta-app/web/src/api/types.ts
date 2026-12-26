@@ -783,6 +783,7 @@ export interface FieldUsage {
   otherMaps: number;
   /** How many maps have a style of their own for the layer that uses it (D-205). */
   mapStyles: number;
+  mapBlocks: number;
   rowRules: number;
   settings: ("fields" | "search" | "time" | "featureId")[];
 }

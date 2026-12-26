@@ -1,4 +1,5 @@
-import { MapDesignSchema } from "@karta/job-types/map-design";
+import { isDataBlock } from "@karta/job-types/map-data";
+import { MapDesignSchema, PageBlockSchema } from "@karta/job-types/map-design";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -6,6 +7,9 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
+import { blockData } from "../data/block-data.js";
+import { BlockDataBody, blockDataQuery } from "../data/block-data-docs.js";
+import type { TotalsService } from "../data/totals.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import type { DraftEvent, DraftEventSource } from "../maps/draft-events.js";
 import { drawnDraft, type MapDraftDoc, type MapDraftService } from "../maps/drafts.js";
@@ -50,6 +54,14 @@ const DraftBody = z.strictObject({
   }),
 });
 
+const BlockDataAsk = z.strictObject({
+  block: PageBlockSchema.meta({ description: "A `number`, `chart` or `filter`." }),
+  filter: ReplaceBody.shape.layers.element.shape.filter.meta({
+    description: "The map's filter of the block's layer, as the editor has it.",
+  }),
+  bbox: blockDataQuery.bbox,
+});
+
 const CameraBody = z.strictObject({ view: MapView });
 
 export interface MapDraftRouteDeps {
@@ -58,6 +70,8 @@ export interface MapDraftRouteDeps {
   mapStyles?: MapStyles | undefined;
   catalog?: { current(): Promise<CatalogSnapshot> } | undefined;
   unreadable: UnreadableLayers;
+  /** Numbers and charts of the draft's page (D-211). */
+  totals?: TotalsService | undefined;
   /** The person as they are now, or null once they may not be here (as for `/events`). */
   personNow?: ((headers: Headers) => Promise<CurrentUser | null>) | undefined;
   now?: (() => Date) | undefined;
@@ -77,6 +91,23 @@ export function mapDraftRoutes(deps: MapDraftRouteDeps): Hono<AuthEnv> {
     if (!deps.drafts) throw new ApiError(503, "drafts_unavailable", "Drafts are not available.");
     return deps.drafts;
   };
+
+  const notReady = () =>
+    new ApiError(503, "drafts_unavailable", "The preview is not ready yet; try again.");
+  const readerOf = (user: CurrentUser): TileCaller => ({
+    kind: "token",
+    claims: { sub: user.id, teams: user.teams.map((t) => t.id), admin: user.isAdmin },
+    expiresAt: new Date(now().getTime() + 60_000),
+  });
+  /** The draft as a map, and whoever looks at it as a reader of its layers. */
+  async function drawn(id: string, user: CurrentUser) {
+    const draft = await drafts().get(id, actorOf(user));
+    const snapshot = await deps.catalog?.current();
+    const saved = snapshot?.mapsById.get(draft.mapId);
+    if (!snapshot || !saved) throw notReady();
+    const map = draft.doc ? drawnDraft(draft.doc as MapDraftDoc, saved, snapshot) : saved;
+    return { draft, map, saved, snapshot, who: readerOf(user) };
+  }
 
   routes.use(
     "/maps/:id/draft",
@@ -111,20 +142,9 @@ export function mapDraftRoutes(deps: MapDraftRouteDeps): Hono<AuthEnv> {
 
   /** The visitor's page of the draft: tiles and layers with the reader's own rights. */
   routes.get("/map-drafts/:id/style.json", async (c) => {
-    const user = c.var.user;
-    const draft = await drafts().get(c.req.param("id"), actorOf(user));
-    const { catalog, mapStyles } = deps;
-    const snapshot = await catalog?.current();
-    const saved = snapshot?.mapsById.get(draft.mapId);
-    if (!snapshot || !saved || !mapStyles) {
-      throw new ApiError(503, "drafts_unavailable", "The preview is not ready yet; try again.");
-    }
-    const who: TileCaller = {
-      kind: "token",
-      claims: { sub: user.id, teams: user.teams.map((t) => t.id), admin: user.isAdmin },
-      expiresAt: new Date(now().getTime() + 60_000),
-    };
-    const map = draft.doc ? drawnDraft(draft.doc as MapDraftDoc, saved, snapshot) : saved;
+    const { mapStyles } = deps;
+    if (!mapStyles) throw notReady();
+    const { draft, map, saved, snapshot, who } = await drawn(c.req.param("id"), c.var.user);
     // What the visitor chose in the page's basemap switch (D-203).
     const chosen = c.req.query("basemap");
     const { style, layers } = await mapStyles.map({
@@ -158,6 +178,61 @@ export function mapDraftRoutes(deps: MapDraftRouteDeps): Hono<AuthEnv> {
     };
     c.header("Cache-Control", "no-store");
     return c.json(style);
+  });
+
+  /** What a number, chart or filter of the draft's page shows (D-211), as `/pub` says it of a saved map. */
+  routes.get("/map-drafts/:id/data/:block", async (c) => {
+    const { map, saved, snapshot, who } = await drawn(c.req.param("id"), c.var.user);
+    c.header("Cache-Control", "no-store");
+    if (!deps.totals) throw new ApiError(503, "drafts_unavailable", "Totals are not available.");
+    return c.json(
+      await blockData(deps.totals, {
+        who,
+        map,
+        saved,
+        snapshot,
+        block: c.req.param("block"),
+        bbox: c.req.query("bbox"),
+        filters: c.req.query("filters"),
+      }),
+    );
+  });
+
+  /**
+   * What a block shows, before it is even in the draft: for the editor's canvas. Whoever
+   * may edit the map could ask the same by saving it, and reads with their own rights.
+   */
+  routes.post("/maps/:id/block-data", async (c) => {
+    const body = BlockDataAsk.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return c.json(errorJson("invalid_body", z.prettifyError(body.error)), 400);
+    const { block, filter, bbox } = body.data;
+    const user = c.var.user;
+    const id = c.req.param("id");
+    await drafts().mine(id, actorOf(user));
+    if (!isDataBlock(block)) {
+      throw new ApiError(400, "invalid_body", "This block has no numbers to work out.");
+    }
+    const snapshot = await deps.catalog?.current();
+    const saved = snapshot?.mapsById.get(id.toLowerCase());
+    if (!snapshot || !saved || !deps.totals) throw notReady();
+    const layer = { layerId: block.layer, styleId: null, visible: true, opacity: 1 };
+    const doc = {
+      ...saved,
+      layers: [{ ...layer, filter: filter as RowRule | null | undefined }],
+      design: { version: 1, panels: [{ id: "panel", place: "left", blocks: [block] }] },
+    } as unknown as MapDraftDoc;
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await blockData(deps.totals, {
+        who: readerOf(user),
+        map: drawnDraft(doc, saved, snapshot),
+        saved,
+        snapshot,
+        block: block.id,
+        bbox,
+        filters: undefined,
+      }),
+    );
   });
 
   routes.post("/map-drafts/:id/camera", async (c) => {
@@ -350,6 +425,53 @@ export const mapDraftDocs: RouteDoc[] = [
     internal: true,
     responses: { 200: { description: "A MapLibre style.", schema: z.looseObject({}) } },
     errors: [draftNotFound],
+  },
+  {
+    method: "get",
+    path: "/map-drafts/:id/data/:block",
+    params: { id: "The draft's id.", block: "The block's id in the draft's design." },
+    operationId: "getMapDraftBlockData",
+    tag: "Maps",
+    summary: "What a number, chart or filter of a draft shows",
+    description:
+      "As `/pub/maps/{slug}/data/{block}` says it of the saved map (D-211), with the caller's own rights.",
+    auth: "user",
+    internal: true,
+    query: z.object(blockDataQuery),
+    responses: { 200: { description: "By `kind`.", schema: BlockDataBody } },
+    errors: [
+      { status: 400, code: "invalid_query", when: "`bbox` or `filters` is not of its form." },
+      { status: 400, code: "invalid_filter", when: "A choice doesn't fit the draft's filters." },
+      draftNotFound,
+      { status: 404, code: "block_not_found", when: "No such block, or its layer can't be read." },
+      { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
+      { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
+      { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
+    ],
+  },
+  {
+    method: "post",
+    path: "/maps/:id/block-data",
+    params: { id: "The map's id." },
+    operationId: "askMapBlockData",
+    tag: "Maps",
+    summary: "What a number, chart or filter would show",
+    description:
+      "For the editor: a block that isn't saved, worked out as `/pub/maps/{slug}/data/{block}` does (D-211), with the caller's own rights. For whoever may edit the map.",
+    auth: "user",
+    internal: true,
+    body: BlockDataAsk,
+    responses: { 200: { description: "By `kind`.", schema: BlockDataBody } },
+    errors: [
+      invalidBody,
+      { status: 400, code: "invalid_query", when: "`bbox` is not of its form." },
+      mapNotFound,
+      notEditable,
+      { status: 404, code: "block_not_found", when: "The layer can't be read." },
+      { status: 422, code: "block_not_usable", when: "The field is gone or of another type." },
+      { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
+      { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
+    ],
   },
   {
     method: "get",

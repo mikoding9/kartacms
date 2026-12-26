@@ -30,6 +30,7 @@ import { useReorderRows } from "../../ui/useReorder.ts";
 import { BlockSettings } from "./BlockSettings.tsx";
 import { CopyDesignDialog } from "./CopyDesignDialog.tsx";
 import { DesignJsonDialog } from "./DesignJsonDialog.tsx";
+import type { DataSource } from "./dataSource.ts";
 import {
   addPanel,
   BLOCK_NAMES,
@@ -65,6 +66,8 @@ export interface LayoutDrawerProps {
   onChange: (design: MapDesign | null, what?: string) => void;
   /** The map's layers, top first. */
   layers: readonly { id: string; title: string }[];
+  /** Those with rows for numbers, charts and filters. */
+  sources: readonly DataSource[];
   basemaps: readonly Basemap[];
   /** By block id. */
   errors: Record<string, string> | undefined;
@@ -126,7 +129,7 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
             Paste JSON
           </Button>
         </div>
-        <ReadyLayouts onChoose={start} />
+        <ReadyLayouts sources={props.sources} onChoose={start} />
         {jsonDialog}
         {copyDialog}
       </div>
@@ -154,6 +157,7 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           look={insideLook(design.look ?? {}, panel.look ?? {})}
           views={design.views ?? []}
           layers={props.layers}
+          sources={props.sources}
           basemaps={props.basemaps}
           error={errors?.[block.id]}
           onChange={(change) =>
@@ -192,8 +196,10 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
         <BlockList {...props} design={design} panelIds={[panel.id]} />
         <AddBlock
           full={panel.blocks.length >= MAX_BLOCKS}
+          offers={(type) => newBlock(type, props.sources) !== null}
           onAdd={(type) => {
-            const block = newBlock(type);
+            const block = newBlock(type, props.sources);
+            if (!block) return;
             onChange(placeBlock(design, block, panel.id, panel.blocks.length));
             onSelect(block.id);
           }}
@@ -243,7 +249,7 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           Remove layout
         </Button>
       </div>
-      <ReadyLayouts onChoose={start} />
+      <ReadyLayouts sources={props.sources} onChoose={start} />
       {jsonDialog}
       {copyDialog}
       <ConfirmDialog
@@ -268,7 +274,13 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
 }
 
 /** Undo brings back what a layout replaces, so it asks nothing. */
-function ReadyLayouts({ onChoose }: { onChoose: (layout: ReadyLayout) => void }) {
+function ReadyLayouts({
+  sources,
+  onChoose,
+}: {
+  sources: readonly DataSource[];
+  onChoose: (layout: ReadyLayout) => void;
+}) {
   return (
     <section aria-labelledby="ready-layouts" className="space-y-1.5">
       <h3 id="ready-layouts" className="text-sm font-semibold text-neutral-900">
@@ -279,7 +291,7 @@ function ReadyLayouts({ onChoose }: { onChoose: (layout: ReadyLayout) => void })
           <li key={name}>
             <button
               type="button"
-              onClick={() => onChoose(make())}
+              onClick={() => onChoose(make(sources))}
               className="h-full w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
             >
               <span className="block text-sm font-medium text-neutral-900">{name}</span>
@@ -344,13 +356,22 @@ function Deeper({
   );
 }
 
-function AddBlock({ full, onAdd }: { full: boolean; onAdd: (type: BlockType) => void }) {
+function AddBlock({
+  full,
+  offers,
+  onAdd,
+}: {
+  full: boolean;
+  /** Not a chart where no layer has a field for one. */
+  offers: (type: BlockType) => boolean;
+  onAdd: (type: BlockType) => void;
+}) {
   if (full) return <p className="text-xs text-neutral-500">This panel is full.</p>;
   return (
     <div className="flex items-center gap-2">
       <ActionsMenu
         label="Add a block"
-        items={(Object.keys(BLOCK_NAMES) as BlockType[]).map((type) => ({
+        items={(Object.keys(BLOCK_NAMES) as BlockType[]).filter(offers).map((type) => ({
           label: BLOCK_NAMES[type],
           onSelect: () => onAdd(type),
         }))}
@@ -358,6 +379,11 @@ function AddBlock({ full, onAdd }: { full: boolean; onAdd: (type: BlockType) => 
       <span className="text-sm text-neutral-700" aria-hidden>
         Add a block
       </span>
+      {!offers("number") && (
+        <span className="text-xs text-neutral-500">
+          Numbers, charts and filters need a layer with rows, not a picture or a remote one.
+        </span>
+      )}
     </div>
   );
 }

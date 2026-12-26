@@ -3,7 +3,8 @@
  * for visitors, and /api for the preview of a draft (D-207). There is one, so
  * that a draft looks as the map will once it is saved.
  */
-import type { LayerInteraction } from "@karta/job-types/map-design";
+import { dataBlocks, filterTargets, keepDataBlocks } from "@karta/job-types/map-data";
+import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import { HIDE_ALL } from "@karta/job-types/map-filter";
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import type { z } from "zod";
@@ -133,6 +134,26 @@ function basemapChoices(
   return [...(own ? [own] : []), ...known].map(({ id, name }) => ({ id, name }));
 }
 
+/**
+ * What the page needs to filter its layers by itself (D-213): the types of the
+ * fields that the design's filters name, and the key, which tiles have as the id.
+ */
+function filterFields(design: MapDesign, layers: readonly CachedLayer[]) {
+  const targets = dataBlocks(design).flatMap(filterTargets);
+  return Object.fromEntries(
+    layers.flatMap((layer) => {
+      const named = new Set(targets.filter((t) => t.layer === layer.id).map((t) => t.field));
+      const attributes = layer.attributes
+        .filter((a) => named.has(a.name))
+        .map(({ name, type }) => ({ name, type }));
+      if (attributes.length === 0) return [];
+      const { kind, sourceType, primaryKey } = layer;
+      const key = primaryKey !== null && named.has(primaryKey) ? primaryKey : null;
+      return [[layer.id, { kind, sourceType, primaryKey: key, attributes }]];
+    }),
+  );
+}
+
 export type MapStyles = ReturnType<typeof createMapStyles>;
 
 export function createMapStyles(deps: MapStyleDeps) {
@@ -235,6 +256,10 @@ export function createMapStyles(deps: MapStyleDeps) {
       });
     }
 
+    // Nothing tells of a layer this caller doesn't get, not even a chart's heading (D-170).
+    const design =
+      map.design && keepDataBlocks(map.design, (id) => layers.some((l) => l.layer.id === id));
+
     // The map's changes are to its own basemap, not to one a visitor chose instead (D-205).
     const own = basemap !== undefined && basemap.id === basemapOf(map, snapshot)?.id;
     const terrain = map.design?.scene?.terrain;
@@ -275,9 +300,13 @@ export function createMapStyles(deps: MapStyleDeps) {
           layers.map((l) => ({ layerId: l.layer.id, groupId: l.groupId })),
         ),
         // Only for a map that has one: without it, the viewer's page is as it always was.
-        ...(map.design
+        ...(design
           ? {
-              "karta:design": map.design,
+              "karta:design": design,
+              "karta:filterFields": filterFields(
+                design,
+                layers.map((l) => l.layer),
+              ),
               "karta:images": images,
               "karta:basemaps": basemapChoices(map, snapshot),
             }

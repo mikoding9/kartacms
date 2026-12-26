@@ -1,6 +1,7 @@
 /** Ready-made pages to start from (D-203). */
 import type { PageBlock, PageLook, PagePanel } from "@karta/job-types/map-page";
-import { newBlock, newId, usualDesign } from "./design.ts";
+import type { DataSource } from "./dataSource.ts";
+import { newBlock, newDataBlock, newId, usualDesign } from "./design.ts";
 
 export interface ReadyLayout {
   panels: PagePanel[];
@@ -18,7 +19,27 @@ const panel = (rest: Omit<PagePanel, "id">): PagePanel => ({ id: newId("p"), ...
 const corner = (block: PageBlock): PagePanel =>
   panel({ place: "top-right", width: "auto", plain: true, blocks: [block] });
 
-export const LAYOUTS: readonly { name: string; hint: string; make: () => ReadyLayout }[] = [
+/** What there is to show of the layers; only their list where none has rows. */
+function numbers(sources: readonly DataSource[]): PageBlock[] {
+  const chart = newDataBlock("chart", sources);
+  const about = sources.find((s) => s.id === chart?.layer);
+  const number = newDataBlock("number", about ? [about] : sources);
+  const title = sources.find((s) => s.id === number?.layer)?.title;
+  const field = chart?.type === "chart" ? chart.field : "";
+  const heading = about?.fields.find((f) => f.name === field)?.label ?? field;
+  const blocks = [
+    number && { ...number, text: `{value} ${title}`.slice(0, 200) },
+    chart && { ...chart, heading: heading.slice(0, 200) },
+    newDataBlock("filter", about ? [about] : []),
+  ].filter((block) => block !== null);
+  return blocks.length > 0 ? blocks : [newBlock("layers")];
+}
+
+export const LAYOUTS: readonly {
+  name: string;
+  hint: string;
+  make: (sources?: readonly DataSource[]) => ReadyLayout;
+}[] = [
   {
     name: "Usual",
     hint: "One panel at the top left, tools at the right",
@@ -75,8 +96,8 @@ export const LAYOUTS: readonly { name: string; hint: string; make: () => ReadyLa
   },
   {
     name: "Dashboard",
-    hint: "A bar at the top, layers and legend at the sides",
-    make: () => ({
+    hint: "Numbers and charts of a layer beside the map, with a filter",
+    make: (sources = []) => ({
       look: {
         background: "#0f172a",
         text: "#e2e8f0",
@@ -86,12 +107,12 @@ export const LAYOUTS: readonly { name: string; hint: string; make: () => ReadyLa
       },
       panels: [
         panel({ place: "dock-top", blocks: [newBlock("title"), newBlock("search")] }),
-        panel({ place: "dock-left", width: 280, blocks: [newBlock("layers")] }),
+        panel({ place: "dock-left", width: 300, blocks: numbers(sources) }),
         corner(tools()),
         panel({
           place: "bottom-right",
           width: "auto",
-          blocks: [{ id: newId("b"), type: "legend", heading: "Legend" }],
+          blocks: [{ id: newId("b"), type: "layers", heading: "Layers" }],
         }),
       ],
     }),

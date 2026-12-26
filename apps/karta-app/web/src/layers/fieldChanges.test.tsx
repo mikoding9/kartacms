@@ -40,6 +40,7 @@ const NOTHING: FieldUsage = {
   maps: [],
   otherMaps: 0,
   mapStyles: 0,
+  mapBlocks: 0,
   rowRules: 0,
   settings: [],
 };

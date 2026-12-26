@@ -13,6 +13,7 @@
  * It imports nothing of the admin panel except the standalone transformRequest.
  */
 
+import { type Choices, choiceRules, dataBlocks, filterTargets } from "@karta/job-types/map-data";
 import { hasPage, type SavedView } from "@karta/job-types/map-page";
 import { maxPitch } from "@karta/job-types/map-scene";
 import { flushSync } from "react-dom";
@@ -55,12 +56,13 @@ import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import { PageContext, type PageData } from "../page/context.ts";
+import { askAt } from "../page/data/rows.ts";
 import { fetchFont, usePhone, usePictures } from "../page/hooks.ts";
 import { LayerSwitcher, SectionButton } from "../page/LayerSwitcher.tsx";
 import { usePageLook } from "../page/usePageLook.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
 import { clickable, followPointer, HOVER_LAYERS, HOVER_SOURCE, hitAt } from "./interaction.ts";
-import { isKey, parseViewerLocation } from "./location.ts";
+import { choicesFromHash, hashWithChoices, isKey, parseViewerLocation } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
 import { featureAttachments, featureProperties, hitTarget, type SearchHit } from "./search.ts";
 import {
@@ -181,6 +183,25 @@ function pagePadding(area: HTMLElement) {
   if (map.width - room.left - room.right < 340) room.left = room.right = 0;
   if (map.height - room.top - room.bottom < 200) room.top = room.bottom = 0;
   return room;
+}
+
+/** The choices that the page's filters still offer: the server refuses any other. */
+function fittingChoices({ design, filterFields }: ViewerMeta, choices: Choices): Choices {
+  const blocks = new Map(dataBlocks(design).map((block) => [block.id, block]));
+  return Object.fromEntries(
+    Object.entries(choices).filter(([id, choice]) => {
+      const targets = blocks.has(id) ? filterTargets(blocks.get(id) as never) : [];
+      return (
+        targets.length > 0 &&
+        targets.every(({ layer }) => {
+          const attributes = filterFields[layer]?.attributes ?? [];
+          return (
+            choiceRules(design, { [id]: choice }, { id: layer, attributes }).unfit.length === 0
+          );
+        })
+      );
+    }),
+  );
 }
 
 /** After a tile 401, a new token is fetched at most this often. */
@@ -380,6 +401,7 @@ export function ViewerMap({
   style,
   meta,
   embed,
+  rowsAt,
   fetchImpl,
   getToken,
   refreshToken,
@@ -389,6 +411,8 @@ export function ViewerMap({
   style: StyleSpecification;
   meta: ViewerMeta;
   embed: boolean;
+  /** Where numbers and charts are asked for (D-211); by default of the saved map. */
+  rowsAt?: string | undefined;
   fetchImpl: typeof fetch;
   getToken: () => string | undefined;
   /** Set for a key-shared link; undefined for a public map. */
@@ -761,6 +785,53 @@ export function ViewerMap({
     }
   }, [visible, styleLoads, meta.layers, style]);
 
+  // What the visitor chose in the page's filters (D-213). The address keeps it, but
+  // not of a preview, which has another map every time.
+  const [choices, setChoices] = useState<Choices>(() =>
+    rowsAt ? {} : choicesFromHash(window.location.hash),
+  );
+  /** Without those whose filter is gone, or offers no such value any more. */
+  const [chosen, setChosen] = useState(choices);
+  const fitting = useMemo(() => fittingChoices(meta, choices), [meta, choices]);
+  if (JSON.stringify(fitting) !== JSON.stringify(chosen)) setChosen(fitting);
+  const filtered = Object.keys(chosen).length > 0;
+  useEffect(() => {
+    if (rowsAt) return;
+    const hash = hashWithChoices(window.location.hash, chosen);
+    if (hash === window.location.hash) return;
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", `${pathname}${search}${hash}`);
+  }, [chosen, rowsAt]);
+  const wasFiltered = useRef(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || styleLoads === 0 || !(filtered || wasFiltered.current)) return;
+    let gone = false;
+    void import("../page/data/filterMap.ts").then(({ filterMap }) => {
+      if (gone || mapRef.current !== map) return;
+      wasFiltered.current = filtered;
+      popupRef.current?.remove();
+      popupRef.current = null;
+      filterMap(map, style, meta.layers, meta.design, chosen, meta.filterFields);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [chosen, filtered, styleLoads, style, meta]);
+  const rowsBase =
+    rowsAt ?? (meta.mapSlug ? `/pub/maps/${encodeURIComponent(meta.mapSlug)}/data/` : null);
+  /** Another draft can mean other rows, also where its blocks are the same. */
+  const rowsOf = rowsAt ? meta : null;
+  const ask = useMemo(() => {
+    void rowsOf;
+    return rowsBase === null ? null : askAt(rowsBase, () => latest.current.getToken(), fetchImpl);
+  }, [rowsBase, rowsOf, fetchImpl]);
+  const choose = useCallback(
+    (id: string, choice: Choices[string] | null) =>
+      setChoices(({ [id]: _, ...rest }) => (choice ? { ...rest, [id]: choice } : rest)),
+    [],
+  );
+
   const fitMap = () => {
     const map = mapRef.current;
     if (!map || !fit) return;
@@ -849,6 +920,7 @@ export function ViewerMap({
   const page: PageData | null = design && {
     design,
     screen: { phone, embed },
+    rows: { ask, choices: chosen, onChoose: choose },
     title: meta.title,
     description: meta.description,
     layers: meta.layers,
@@ -962,6 +1034,21 @@ export function ViewerMap({
                     className="-mr-1 rounded-md p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
                   >
                     <LuX className="size-4" aria-hidden />
+                  </button>
+                </div>
+              )}
+              {filtered && (
+                <div
+                  role="status"
+                  className="karta-filtered pointer-events-auto flex items-center gap-2 rounded-lg border border-neutral-200 bg-surface py-1 pr-1.5 pl-3 text-sm text-neutral-900 shadow-md"
+                >
+                  <span>The map is filtered</span>
+                  <button
+                    type="button"
+                    onClick={() => setChoices({})}
+                    className="rounded-md px-2 py-0.5 font-medium text-link hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+                  >
+                    Clear filters
                   </button>
                 </div>
               )}

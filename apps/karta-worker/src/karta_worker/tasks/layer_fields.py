@@ -43,6 +43,7 @@ from psycopg import sql
 from karta_job_types import LayerFieldsJob
 from karta_worker.db import Database
 from karta_worker.field_names import (
+    rename_in_design,
     rename_in_interaction,
     rename_in_rule,
     rename_in_style,
@@ -574,21 +575,30 @@ class _LayerFields:
     def _rename_in_maps(self, conn: psycopg.Connection[Any]) -> None:
         # Saving a map takes a lock on the layer, so none is missed.
         rows = conn.execute(
-            "SELECT map_id, filter, interaction, style FROM karta.map_layers "
-            "WHERE layer_id = %s AND coalesce(filter, interaction, style) IS NOT NULL "
-            "ORDER BY map_id",
+            "SELECT ml.map_id, ml.filter, ml.interaction, ml.style, m.design "
+            "FROM karta.map_layers ml JOIN karta.maps m ON m.id = ml.map_id "
+            "WHERE ml.layer_id = %s "
+            "AND coalesce(ml.filter, ml.interaction, ml.style, m.design) IS NOT NULL "
+            "ORDER BY ml.map_id",
             (self.layer_id,),
         ).fetchall()
         for row in rows:
             renamed = rename_in_rule(row["filter"], self.name, self.new_name)
             texts = rename_in_interaction(row["interaction"], self.name, self.new_name)
             style = row["style"] and rename_in_style(row["style"], self.name, self.new_name)
-            if (renamed, texts, style) == (row["filter"], row["interaction"], row["style"]):
+            design = rename_in_design(row["design"], str(self.layer_id), self.name, self.new_name)
+            if (renamed, texts, style, design) == (
+                row["filter"],
+                row["interaction"],
+                row["style"],
+                row["design"],
+            ):
                 continue
             # The map first, as saving a map does. Its new revision tells an open editor
             # that what it holds is no longer the map's.
             conn.execute(
-                "UPDATE karta.maps SET revision = revision + 1 WHERE id = %s", (row["map_id"],)
+                "UPDATE karta.maps SET revision = revision + 1, design = %s::jsonb WHERE id = %s",
+                (None if design is None else _json(design), row["map_id"]),
             )
             conn.execute(
                 "UPDATE karta.map_layers SET filter = %s::jsonb, interaction = %s::jsonb, "

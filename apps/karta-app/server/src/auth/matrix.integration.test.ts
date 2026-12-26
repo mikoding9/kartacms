@@ -194,6 +194,11 @@ const EXPECTED: Record<string, string> = {
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   getMapDraftStyle:
     "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
+  getMapDraftBlockData:
+    "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
+  // What a block would show, before it is saved (D-211).
+  askMapBlockData:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   streamMapDraft:
     "draft_not_found draft_not_found draft_not_found draft_not_found draft_not_found 2xx",
   sendMapDraftCamera:
@@ -544,6 +549,12 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     return id;
   }
 
+  /** The number on a map that `newMap` made. */
+  async function blockOf(id: string | undefined) {
+    const [map] = await sql("select design from karta.maps where id = $1", [id]);
+    return map.design.panels[0].blocks[1];
+  }
+
   async function newMap(person: Person | null): Promise<string> {
     const id = await idOf(
       `insert into karta.maps (slug, title, owner_id, thumbnail_id, thumbnail_type)
@@ -553,13 +564,15 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     hide(id);
     const [map] = await sql("select thumbnail_id from karta.maps where id = $1", [id]);
     const picture = { id: "b", type: "picture", image: MAP_PICTURE };
-    const design = { version: 1, panels: [{ id: "p", place: "top", blocks: [picture] }] };
+    const layer = await newLayer(person);
+    const count = { id: "n", type: "number", layer };
+    const design = { version: 1, panels: [{ id: "p", place: "top", blocks: [picture, count] }] };
     await sql("update karta.maps set design = $2 where id = $1", [id, JSON.stringify(design)]);
     await api.storage.put(`map-images/${MAP_PICTURE}`, PNG);
     await api.storage.put(`thumbnails/${map.thumbnail_id}`, PNG);
     await sql("insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0)", [
       id,
-      await newLayer(person),
+      layer,
     ]);
     for (const team of [readers, planners]) {
       await sql("insert into karta.map_teams (map_id, team_id, grants) values ($1, $2, false)", [
@@ -777,6 +790,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
             "insert into karta.map_drafts (map_id, user_id, base_revision) values ($1, $2, 1)",
             [await newMap(person), people.admin],
           ),
+          block: "n",
         };
       case "uploads": {
         const status = ["signUploadParts", "completeUpload", "abortUpload"].includes(
@@ -922,6 +936,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateMap: { title: "Patched" },
       duplicateMap: {},
       putMapDraft: { version: null, baseRevision: 1, doc: null },
+      askMapBlockData: route.operationId === "askMapBlockData" && {
+        block: await blockOf(p.id),
+      },
       sendMapDraftCamera: { view: { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 } },
       shareMapWithTeam: {},
       setMapVisibility: { visibility: own ? "public" : "private" },

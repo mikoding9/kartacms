@@ -64,6 +64,7 @@ import {
 } from "./draft.ts";
 import { BasemapDrawer } from "./editor/BasemapDrawer.tsx";
 import { DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
+import { dataSource } from "./editor/dataSource.ts";
 import {
   addPanel,
   changeDesign,
@@ -613,6 +614,11 @@ function MapEditor({
     map: canvasMap,
     getImage,
   });
+  const sources = useMemo(
+    () =>
+      [...draftLayers].reverse().flatMap(({ layerId }) => dataSource(infoById.get(layerId)) ?? []),
+    [draftLayers, infoById],
+  );
   const setDesign = (next: MapDesign | null, what?: string) =>
     history.change((current) => ({ ...current, design: next }), what && `design:${what}`);
   const changePart = (change: DesignChange, what?: string) =>
@@ -945,6 +951,7 @@ function MapEditor({
                   id: layerId,
                   title: infoById.get(layerId)?.title ?? UNSEEN_LAYER,
                 }))}
+                sources={sources}
                 basemaps={basemaps ?? []}
                 errors={errors.blocks}
               />
