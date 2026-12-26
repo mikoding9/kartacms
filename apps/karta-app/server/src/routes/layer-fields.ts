@@ -191,6 +191,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_create` job that makes a table with these fields, and a private, live layer in WGS84 with the starting style (D-179). When it succeeds, the job's `layerId` holds the layer. Features are then added through the item API; a file can replace the layer's data later.",
     auth: "publisher",
+    stability: "stable",
     body: EmptyBody,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
     errors: [
@@ -215,6 +216,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_fields` job that adds a column to an uploaded layer's table, empty for every feature (D-178). Values that an earlier, removed field of that name left in the edit log are deleted. A published layer is then built again.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     body: AddBody,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
@@ -238,6 +240,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_fields` job that renames the column and, in the same transaction, everything that names it: styles, settings, the filters of maps, row rules and the edit log, where values that an earlier, removed field left under the new name are deleted (D-178). To change only what people read, give the field a label instead (`PATCH /layers/{id}`, `fields`).",
     auth: "manage",
+    stability: "stable",
     params: FIELD_PARAMS,
     body: RenameBody,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
@@ -266,6 +269,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "Queues a `layer_fields` job that drops the column with its values, for good (D-178). Settings that name it are cleared, and exports made under a row rule on it can't be downloaded any more; its earlier values stay in the edit log, and styles stay, and the job's result lists those that name it. A published layer is then built again.",
     auth: "manage",
+    stability: "stable",
     params: FIELD_PARAMS,
     responses: { 202: { description: "The job.", schema: JobAccepted } },
     errors: [
@@ -291,6 +295,7 @@ export const layerFieldDocs: RouteDoc[] = [
     description:
       "What names the field, to show before it is renamed or removed (D-178). Maps the caller can't open are only counted.",
     auth: "manage",
+    stability: "stable",
     params: FIELD_PARAMS,
     responses: { 200: { description: "What uses it.", schema: UsageJson } },
     errors: [manageRequired, layerNotFound, fieldNotFound, notSupported],

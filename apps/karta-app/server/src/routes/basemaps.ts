@@ -149,6 +149,7 @@ export const basemapDocs: RouteDoc[] = [
     tag: "Basemaps",
     summary: "List basemaps",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The basemaps: the default first, then by name.",
@@ -165,7 +166,7 @@ export const basemapDocs: RouteDoc[] = [
     description:
       "Fetches the style, or tile 0/0/0 of the template, as saving would, and reports the style's name and attribution. The request goes through the outbound guard: private addresses are refused.",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     body: CheckBasemapBody,
     responses: {
       200: {
@@ -190,6 +191,7 @@ export const basemapDocs: RouteDoc[] = [
     description:
       "The URL is checked first, as `POST /basemaps/check` does. The first basemap becomes the default.",
     auth: "admin",
+    stability: "stable",
     body: CreateBasemapBody,
     responses: { 201: { description: "The basemap.", schema: OneBasemap } },
     errors: [nameTaken, ...checkFailed],
@@ -203,6 +205,7 @@ export const basemapDocs: RouteDoc[] = [
     description:
       "A new type or URL is checked first. Maps using the basemap pick up the change; a changed style document at the same URL is picked up within the style cache's lifetime.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The basemap's id." },
     body: UpdateBasemapBody,
     responses: { 200: { description: "The basemap.", schema: OneBasemap } },
@@ -216,6 +219,7 @@ export const basemapDocs: RouteDoc[] = [
     summary: "Delete a basemap",
     description: "Maps that chose it fall back to the default.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The basemap's id." },
     responses: { 204: { description: "Deleted." } },
     errors: [
@@ -236,6 +240,7 @@ export const basemapDocs: RouteDoc[] = [
     description:
       "The previous default stops being one. Maps that chose no basemap use the new one.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The basemap's id." },
     responses: { 200: { description: "The new default.", schema: OneBasemap } },
     errors: [basemapNotFound],

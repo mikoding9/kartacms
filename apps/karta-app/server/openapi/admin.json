@@ -3,7 +3,7 @@
   "info": {
     "title": "Karta admin API",
     "version": "0.8.1",
-    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
+    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Internal** serve the admin panel and may change without notice.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -104,7 +104,8 @@
           "API keys"
         ],
         "summary": "List API keys",
-        "description": "An admin sees every key and can filter them. Any other user sees only their own personal keys.\n\n**API key:** none; sign in.",
+        "description": "An admin sees every key and can filter them. Any other user sees only their own personal keys.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "kind",
@@ -217,7 +218,8 @@
           "API keys"
         ],
         "summary": "Make a personal API key",
-        "description": "A personal key acts as its user, with that user's role and teams as they are at each request. Send it as `Authorization: Bearer karta_…` on /api, /ogc and /pub. On /api, `access` decides what it does, and each operation here says which key it takes (D-172).\n\n**API key:** none; sign in.",
+        "description": "A personal key acts as its user, with that user's role and teams as they are at each request. Send it as `Authorization: Bearer karta_…` on /api, /ogc and /pub. On /api, `access` decides what it does, and each operation here says which key it takes (D-172).\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -372,7 +374,8 @@
           "API keys"
         ],
         "summary": "Revoke an API key",
-        "description": "The key stops working at once. Tile tokens and signed storage URLs already given for it stay valid until they expire: minutes, or up to an hour for the URLs a file is uploaded to.\n\n**API key:** none; sign in.",
+        "description": "The key stops working at once. Tile tokens and signed storage URLs already given for it stay valid until they expire: minutes, or up to an hour for the URLs a file is uploaded to.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -458,7 +461,8 @@
           "Items"
         ],
         "summary": "Get attachment limits",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The limits.",
@@ -533,7 +537,8 @@
           "Audit log"
         ],
         "summary": "List audit events",
-        "description": "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "action",
@@ -713,7 +718,8 @@
           "Authentication"
         ],
         "summary": "The current session",
-        "description": "The session and its user, or `null` when signed out. For Karta's view of the user (role, abilities, teams), use `GET /api/me`.",
+        "description": "The session and its user, or `null` when signed out. For Karta's view of the user (role, abilities, teams), use `GET /api/me`.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The session, or null.",
@@ -804,7 +810,8 @@
           "Authentication"
         ],
         "summary": "Sign in",
-        "description": "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{\"error\": \"rate_limited\", \"message\": …}`.",
+        "description": "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{\"error\": \"rate_limited\", \"message\": …}`.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -930,7 +937,8 @@
           "Authentication"
         ],
         "summary": "Sign in with single sign-on",
-        "description": "Starts a sign-in through the operator's provider (D-137, D-194), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/<type>`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email, or the user is linked to another account there), `email_not_verified` (a new person whose email the provider did not confirm), `email_not_found` (the provider gave no email), `unable_to_get_user_info` or `invalid_code` (the provider failed), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.",
+        "description": "Starts a sign-in through the operator's provider (D-137, D-194), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/<type>`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email, or the user is linked to another account there), `email_not_verified` (a new person whose email the provider did not confirm), `email_not_found` (the provider gave no email), `unable_to_get_user_info` or `invalid_code` (the provider failed), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -1017,7 +1025,8 @@
           "Authentication"
         ],
         "summary": "Sign out",
-        "description": "Ends the session and clears the cookie. Send an empty JSON object as the body.\n\n**API key:** none; sign in.",
+        "description": "Ends the session and clears the cookie. Send an empty JSON object as the body.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -1063,7 +1072,8 @@
           "Service"
         ],
         "summary": "Get the state of the background work",
-        "description": "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that Hatchet has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role, and Hatchet.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "description": "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that Hatchet has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role, and Hatchet.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The state.",
@@ -1155,7 +1165,8 @@
           "Basemaps"
         ],
         "summary": "List basemaps",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The basemaps: the default first, then by name.",
@@ -1214,7 +1225,8 @@
           "Basemaps"
         ],
         "summary": "Add a basemap",
-        "description": "The URL is checked first, as `POST /basemaps/check` does. The first basemap becomes the default.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The URL is checked first, as `POST /basemaps/check` does. The first basemap becomes the default.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -1364,7 +1376,8 @@
           "Basemaps"
         ],
         "summary": "Change a basemap",
-        "description": "A new type or URL is checked first. Maps using the basemap pick up the change; a changed style document at the same URL is picked up within the style cache's lifetime.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "A new type or URL is checked first. Maps using the basemap pick up the change; a changed style document at the same URL is picked up within the style cache's lifetime.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -1528,7 +1541,8 @@
           "Basemaps"
         ],
         "summary": "Delete a basemap",
-        "description": "Maps that chose it fall back to the default.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Maps that chose it fall back to the default.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -1609,7 +1623,8 @@
           "Basemaps"
         ],
         "summary": "Make a basemap the default",
-        "description": "The previous default stops being one. Maps that chose no basemap use the new one.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The previous default stops being one. Maps that chose no basemap use the new one.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -1696,7 +1711,7 @@
         ],
         "summary": "Set a basemap's thumbnail",
         "description": "The picture the admin panel shows for the basemap, captured from the form's preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -1814,7 +1829,7 @@
         ],
         "summary": "A basemap's thumbnail",
         "description": "The picture shown for the basemap in the admin panel. The basemap's `thumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -1901,7 +1916,7 @@
         ],
         "summary": "Check a basemap URL",
         "description": "Fetches the style, or tile 0/0/0 of the template, as saving would, and reports the style's name and attribution. The request goes through the outbound guard: private addresses are refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "requestBody": {
           "required": true,
           "content": {
@@ -2034,7 +2049,7 @@
         ],
         "summary": "Stream job changes",
         "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news to the person listening, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "The event stream; it stays open.",
@@ -2085,7 +2100,8 @@
           "Exports"
         ],
         "summary": "List exports",
-        "description": "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.\n\n**API key:** any personal key.",
+        "description": "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "all",
@@ -2250,7 +2266,8 @@
           "Exports"
         ],
         "summary": "Get an export",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -2327,7 +2344,8 @@
           "Exports"
         ],
         "summary": "Delete an export",
-        "description": "Ends downloads at once: the export expires now, and cleanup deletes the file. An unfinished one is cancelled.\n\n**API key:** a key with write access.",
+        "description": "Ends downloads at once: the export expires now, and cleanup deletes the file. An unfinished one is cancelled.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -2401,7 +2419,8 @@
           "Exports"
         ],
         "summary": "Cancel an export",
-        "description": "**API key:** a key with write access.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -2500,7 +2519,8 @@
           "Exports"
         ],
         "summary": "Download an export",
-        "description": "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).\n\n**API key:** any personal key.",
+        "description": "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -2602,7 +2622,8 @@
           "Sprites and fonts"
         ],
         "summary": "List fonts",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The bundled fonts, then the uploaded ones, oldest first.",
@@ -2661,7 +2682,8 @@
           "Sprites and fonts"
         ],
         "summary": "Upload a font",
-        "description": "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "description": "Exactly one `file` field: a .ttf or .otf file of at most 20 MB.",
@@ -2772,7 +2794,8 @@
           "Sprites and fonts"
         ],
         "summary": "Delete an uploaded font",
-        "description": "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -2843,7 +2866,8 @@
           "Sprites and fonts"
         ],
         "summary": "An uploaded font's file",
-        "description": "The TrueType or OpenType file, for the map editor. Visitors get the fonts a map's page uses from `/pub/maps/{slug}/fonts/{id}`.\n\n**API key:** any personal key.",
+        "description": "The TrueType or OpenType file, for the map editor. Visitors get the fonts a map's page uses from `/pub/maps/{slug}/fonts/{id}`.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -2929,7 +2953,8 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The server is up.",
@@ -3036,7 +3061,8 @@
           "Account"
         ],
         "summary": "Read an invite or reset link",
-        "description": "What a link is for and whom, so the page can greet the user. Needs no session. Every link that cannot be used answers the same 404.",
+        "description": "What a link is for and whom, so the page can greet the user. Needs no session. Every link that cannot be used answers the same 404.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "token",
@@ -3113,7 +3139,8 @@
           "Account"
         ],
         "summary": "Set a password through a link",
-        "description": "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere; they then sign in with the new password. Needs no session.",
+        "description": "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere; they then sign in with the new password. Needs no session.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "token",
@@ -3201,7 +3228,8 @@
           "Jobs"
         ],
         "summary": "List jobs",
-        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, one for each photo or PDF, and `attachment_import_read`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, one for each photo or PDF, and `attachment_import_read`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "status",
@@ -3549,7 +3577,8 @@
           "Jobs"
         ],
         "summary": "Get a job",
-        "description": "Publishers and admins only.\n\n**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -3638,7 +3667,8 @@
           "Jobs"
         ],
         "summary": "Cancel a job",
-        "description": "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -3737,7 +3767,8 @@
           "Jobs"
         ],
         "summary": "Retry a job",
-        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -3836,7 +3867,8 @@
           "Layers"
         ],
         "summary": "List layers",
-        "description": "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.\n\n**API key:** any personal key.",
+        "description": "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "kind",
@@ -4004,7 +4036,8 @@
           "Layers"
         ],
         "summary": "Register a PostGIS table",
-        "description": "Makes a layer from a table or view Karta can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.\n\nAdmins only.\n\n**API key:** a key with write access.",
+        "description": "Makes a layer from a table or view Karta can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -4166,7 +4199,8 @@
           "Layers"
         ],
         "summary": "Get a layer",
-        "description": "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).\n\n**API key:** any personal key.",
+        "description": "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -4243,7 +4277,8 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. Send the list as you read it in `previousFields`, so that a change made by someone else meanwhile is not undone. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n- `attachments` (D-186): `enabled` lets the features of an uploaded layer have photos and PDFs; turning it off hides them and keeps them. `private` keeps them from visitors, map keys and shared maps. No revision bump; a published layer may be built again once, so that its popups can show them.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. Send the list as you read it in `previousFields`, so that a change made by someone else meanwhile is not undone. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public, and so are the labels of its choices. A field's `rules` (D-180) are checked when a feature is added or changed, never for a file or for rows that are already there.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n- `attachments` (D-186): `enabled` lets the features of an uploaded layer have photos and PDFs; turning it off hides them and keeps them. `private` keeps them from visitors, map keys and shared maps. No revision bump; a published layer may be built again once, so that its popups can show them.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -4686,7 +4721,8 @@
           "Layers"
         ],
         "summary": "Delete a layer",
-        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -4809,7 +4845,8 @@
           "Layers"
         ],
         "summary": "List imports of photos",
-        "description": "The last 20, newest first. They are kept for 30 days after they end.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "The last 20, newest first. They are kept for 30 days after they end.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -4899,7 +4936,8 @@
           "Layers"
         ],
         "summary": "Add many photos from a zip",
-        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `method` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "The first step of an import (D-190); one at a time for a layer.\n\n1. Send the zip as `method` says, like a file of data: one `PUT`, or parts with `POST /api/uploads/{id}/parts`. `upload.id` is the upload's id.\n2. `…/complete`. A job reads the zip; the import is then a `preview`.\n3. `…/preview` says which files find which features, by a field Karta suggests or you choose.\n4. `…/start` with that preview's `fingerprint`. A job adds the files.\n\nFiles are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -5141,7 +5179,8 @@
           "Layers"
         ],
         "summary": "Get an import of photos",
-        "description": "For admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -5239,7 +5278,8 @@
           "Layers"
         ],
         "summary": "Complete the zip of an import",
-        "description": "Checks that the zip has arrived and starts the job that reads it. A zip sent in parts lists every part's ETag. Asking twice is harmless.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Checks that the zip has arrived and starts the job that reads it. A zip sent in parts lists every part's ETag. Asking twice is harmless.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -5404,7 +5444,8 @@
           "Layers"
         ],
         "summary": "List the files of an import",
-        "description": "By path. While the import is a preview, `field` and `way` say how the files are matched; without them, as `…/preview` would. Once it has started they are ignored. Empty until the zip has been read.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "By path. While the import is a preview, `field` and `way` say how the files are matched; without them, as `…/preview` would. Once it has started they are ignored. Empty until the zip has been read.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -5608,7 +5649,8 @@
           "Layers"
         ],
         "summary": "Preview an import of photos",
-        "description": "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds the most.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds the most.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -5771,7 +5813,8 @@
           "Layers"
         ],
         "summary": "Start an import of photos",
-        "description": "Matches the files again and starts the job that adds them, if the result is exactly the preview's. While it runs, the layer's data can't be replaced, nor its attachments turned off.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Matches the files again and starts the job that adds them, if the result is exactly the preview's. While it runs, the layer's data can't be replaced, nor its attachments turned off.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -5957,7 +6000,8 @@
           "Layers"
         ],
         "summary": "Stop an import of photos",
-        "description": "One that has not started is deleted with its zip, and `import` is null. One that is adding files stops at the next; what was added stays, and can be undone. Asking twice is harmless.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "One that has not started is deleted with its zip, and `import` is null. One that is adding files stops at the next; what was added stays, and can be undone. Asking twice is harmless.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6062,7 +6106,8 @@
           "Layers"
         ],
         "summary": "Undo an import of photos",
-        "description": "Deletes what the import added, also while attachments are turned off. Each can be restored for 30 days, as after a delete by hand. What others added stays.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Deletes what the import added, also while attachments are turned off. Each can be restored for 30 days, as after a delete by hand. What others added stays.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6172,7 +6217,8 @@
           "Items"
         ],
         "summary": "Change an attachment's caption",
-        "description": "**API key:** a key with write access.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6326,7 +6372,8 @@
           "Items"
         ],
         "summary": "Delete an attachment",
-        "description": "Hides it at once and keeps the file for 30 days, in which it can be restored. With `forGood=true` it is gone, with its files; should storage be away, the clean-up deletes them later.\n\n**API key:** a key with write access.",
+        "description": "Hides it at once and keeps the file for 30 days, in which it can be restored. With `forGood=true` it is gone, with its files; should storage be away, the clean-up deletes them later.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6442,7 +6489,8 @@
           "Items"
         ],
         "summary": "Complete an attachment",
-        "description": "Checks that the file has arrived with the size that was said, and starts the job that looks at it. `status` is then `processing`, and `ready` or `failed` once it is done. Asking twice is harmless.\n\n**API key:** a key with write access.",
+        "description": "Checks that the file has arrived with the size that was said, and starts the job that looks at it. `status` is then `processing`, and `ready` or `failed` once it is done. Asking twice is harmless.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6560,7 +6608,8 @@
           "Items"
         ],
         "summary": "Get an attachment's original file",
-        "description": "A signed address of the file as it came, as a download, for who may edit the feature. A photo's may hold the place it was taken (D-187).\n\n**API key:** any personal key.",
+        "description": "A signed address of the file as it came, as a download, for who may edit the feature. A photo's may hold the place it was taken (D-187).\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6668,7 +6717,8 @@
           "Items"
         ],
         "summary": "Restore a deleted attachment",
-        "description": "One that isn't deleted stays as it is.\n\n**API key:** a key with write access.",
+        "description": "One that isn't deleted stays as it is.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6776,7 +6826,8 @@
           "Layers"
         ],
         "summary": "Count a layer's attachments",
-        "description": "How many a replace of the layer's data would remove, and their size. Counted too while attachments are turned off.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "How many a replace of the layer's data would remove, and their size. Counted too while attachments are turned off.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -6874,7 +6925,7 @@
         ],
         "summary": "Get an attribute's statistics",
         "description": "For the visual style editor: counts, the 50 most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -7086,7 +7137,8 @@
           "Layers"
         ],
         "summary": "List a layer's builds",
-        "description": "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -7326,7 +7378,7 @@
         ],
         "summary": "Get tile cache statistics",
         "description": "Counted from the cache when asked (D-075).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -7470,7 +7522,8 @@
           "Layers"
         ],
         "summary": "Empty the tile cache",
-        "description": "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -7569,7 +7622,8 @@
           "Exports"
         ],
         "summary": "Download a raster as a Cloud-Optimized GeoTIFF",
-        "description": "An uploaded raster's current build, named `<slug>.tif` (D-105). For anyone who may export the layer.\n\n**API key:** any personal key.",
+        "description": "An uploaded raster's current build, named `<slug>.tif` (D-105). For anyone who may export the layer.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -7652,7 +7706,7 @@
         ],
         "summary": "See whether a registered table can be edited",
         "description": "What the table allows, read from PostgreSQL's catalogs now: which fields can be changed and why the others can't, the triggers that would run, and what the database owner has to grant (D-192, D-193).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -7747,7 +7801,7 @@
         ],
         "summary": "Allow or lock editing of a registered table",
         "description": "Unlocked, people whose team has `write` on the layer can change its existing features, never add or delete any (D-192). The database owner must have granted `UPDATE` first. Locking works at once and keeps the teams' `write` for the next time.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -7908,7 +7962,7 @@
         ],
         "summary": "List a layer's edits",
         "description": "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -8239,7 +8293,7 @@
         ],
         "summary": "See what a restore would do",
         "description": "What putting the feature back to its state before the edit would do now (D-181), and the etag to send with it. Changes nothing.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -8419,7 +8473,7 @@
         ],
         "summary": "Restore a feature",
         "description": "Puts the feature back to its state before the edit (D-181): its values and exact geometry; a deleted feature comes back with its id, an added one is removed. Fields added to the layer since keep their value. Send the feature's etag in `If-Match`, or `If-None-Match: *` when it is gone. A restore is an edit like any other, so it can be restored too. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -8675,7 +8729,8 @@
           "Exports"
         ],
         "summary": "Export a layer",
-        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**API key:** a key with write access.",
+        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -8931,7 +8986,7 @@
         ],
         "summary": "Estimate an export's size",
         "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -9203,7 +9258,7 @@
         ],
         "summary": "Get feature id, time and search settings",
         "description": "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -9337,7 +9392,8 @@
           "Layers"
         ],
         "summary": "Add a field",
-        "description": "Queues a `layer_fields` job that adds a column to an uploaded layer's table, empty for every feature (D-178). Values that an earlier, removed field of that name left in the edit log are deleted. A published layer is then built again.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Queues a `layer_fields` job that adds a column to an uploaded layer's table, empty for every feature (D-178). Values that an earlier, removed field of that name left in the edit log are deleted. A published layer is then built again.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -9500,7 +9556,8 @@
           "Layers"
         ],
         "summary": "Rename a field",
-        "description": "Queues a `layer_fields` job that renames the column and, in the same transaction, everything that names it: styles, settings, the filters of maps, row rules and the edit log, where values that an earlier, removed field left under the new name are deleted (D-178). To change only what people read, give the field a label instead (`PATCH /layers/{id}`, `fields`).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "description": "Queues a `layer_fields` job that renames the column and, in the same transaction, everything that names it: styles, settings, the filters of maps, row rules and the edit log, where values that an earlier, removed field left under the new name are deleted (D-178). To change only what people read, give the field a label instead (`PATCH /layers/{id}`, `fields`).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -9654,7 +9711,8 @@
           "Layers"
         ],
         "summary": "Remove a field",
-        "description": "Queues a `layer_fields` job that drops the column with its values, for good (D-178). Settings that name it are cleared, and exports made under a row rule on it can't be downloaded any more; its earlier values stay in the edit log, and styles stay, and the job's result lists those that name it. A published layer is then built again.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "description": "Queues a `layer_fields` job that drops the column with its values, for good (D-178). Settings that name it are cleared, and exports made under a row rule on it can't be downloaded any more; its earlier values stay in the edit log, and styles stay, and the job's result lists those that name it. A published layer is then built again.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -9769,7 +9827,8 @@
           "Layers"
         ],
         "summary": "What uses a field",
-        "description": "What names the field, to show before it is renamed or removed (D-178). Maps the caller can't open are only counted.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "What names the field, to show before it is renamed or removed (D-178). Maps the caller can't open are only counted.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -9957,7 +10016,8 @@
           "Layers"
         ],
         "summary": "List the files of a layer's data",
-        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -10120,8 +10180,8 @@
           "Items"
         ],
         "summary": "List a layer's rows",
-        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -10444,8 +10504,8 @@
           "Items"
         ],
         "summary": "Add a feature",
-        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with `write` (admins always); the new feature must be inside the rows those teams allow. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
-        "x-internal-use": true,
+        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with `write` (admins always); the new feature must be inside the rows those teams allow. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -10676,8 +10736,8 @@
           "Items"
         ],
         "summary": "Get one feature",
-        "description": "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "description": "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -10814,8 +10874,8 @@
           "Items"
         ],
         "summary": "Change a feature",
-        "description": "Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in `If-Match`: the change is made only if the feature is unchanged since. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
-        "x-internal-use": true,
+        "description": "Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in `If-Match`: the change is made only if the feature is unchanged since. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -11062,8 +11122,8 @@
           "Items"
         ],
         "summary": "Delete a feature",
-        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Its attachments go with it, and come back when it is restored within 30 days (D-186). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
-        "x-internal-use": true,
+        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Its attachments go with it, and come back when it is restored within 30 days (D-186). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -11203,7 +11263,8 @@
           "Items"
         ],
         "summary": "List a feature's attachments",
-        "description": "The photos and PDFs of a feature, in order (D-186), for whoever reads it. Who may edit it also gets those still being processed and those refused. Empty where attachments are off, and when `data` is of data that was replaced.\n\n**API key:** any personal key.",
+        "description": "The photos and PDFs of a feature, in order (D-186), for whoever reads it. Who may edit it also gets those still being processed and those refused. Empty where attachments are off, and when `data` is of data that was replaced.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -11336,7 +11397,8 @@
           "Items"
         ],
         "summary": "Add a photo or PDF",
-        "description": "The first of three steps (D-186). Then `PUT` the file to `upload.url` with `upload.headers`, before `upload.expiresAt`, and call `…/complete`. It needs what editing the feature needs.\n\nA JPEG, PNG, WebP or PDF, at most `KARTA_ATTACHMENT_MAX_BYTES` (20 MB by default). The original of a photo, with the place it was taken, stays with those who may edit the feature; others get versions without metadata (D-187). A PDF is served as it is.\n\n**API key:** a key with write access.",
+        "description": "The first of three steps (D-186). Then `PUT` the file to `upload.url` with `upload.headers`, before `upload.expiresAt`, and call `…/complete`. It needs what editing the feature needs.\n\nA JPEG, PNG, WebP or PDF, at most `KARTA_ATTACHMENT_MAX_BYTES` (20 MB by default). The original of a photo, with the place it was taken, stays with those who may edit the feature; others get versions without metadata (D-187). A PDF is served as it is.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -11567,7 +11629,8 @@
           "Items"
         ],
         "summary": "Order a feature's attachments",
-        "description": "**API key:** a key with write access.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -11731,7 +11794,7 @@
         ],
         "summary": "List a feature's edits",
         "description": "One feature's edits, newest first, for whoever may edit it (D-181). Only edits made since the layer's data was last replaced, only the fields the layer has now, and, under a row rule, only edits whose values before and after are within it.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -12072,8 +12135,8 @@
           "Items"
         ],
         "summary": "Count a layer's rows",
-        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12226,7 +12289,8 @@
           "Layers"
         ],
         "summary": "List a public layer in the catalogue, or don't",
-        "description": "A layer that isn't listed stays public, and out of the catalogue, the sitemap and search engines (D-208). What an admin makes public is listed at once; a publisher's layer waits for an admin. Making the layer private takes it out.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "A layer that isn't listed stays public, and out of the catalogue, the sitemap and search engines (D-208). What an admin makes public is listed at once; a publisher's layer waits for an admin. Making the layer private takes it out.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12362,7 +12426,7 @@
         ],
         "summary": "List the maps a layer is in",
         "description": "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -12495,7 +12559,8 @@
           "Layers"
         ],
         "summary": "List a layer's permissions",
-        "description": "The teams that may read the layer, by team name, and whether a row rule can be added now.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The teams that may read the layer, by team name, and whether a row rule can be added now.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12614,7 +12679,8 @@
           "Layers"
         ],
         "summary": "Let a team read a layer",
-        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12788,7 +12854,8 @@
           "Layers"
         ],
         "summary": "Stop a team reading a layer",
-        "description": "Removes the team's read permission and, with it, its export, write and manage permissions.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Removes the team's read permission and, with it, its export, write and manage permissions.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -12868,7 +12935,8 @@
           "Layers"
         ],
         "summary": "Publish a layer",
-        "description": "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -13014,7 +13082,8 @@
           "Layers"
         ],
         "summary": "Refresh a layer",
-        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -13256,7 +13325,8 @@
           "Remote sources"
         ],
         "summary": "Change a remote layer's source",
-        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -13621,7 +13691,8 @@
           "Layers"
         ],
         "summary": "Reprocess an uploaded raster",
-        "description": "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -13820,7 +13891,8 @@
           "Layers"
         ],
         "summary": "Get a layer's schedule",
-        "description": "For admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -13924,7 +13996,8 @@
           "Layers"
         ],
         "summary": "Set a layer's schedule",
-        "description": "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`. A run that still waits to begin is dropped.\n\nRow rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "description": "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`. A run that still waits to begin is dropped.\n\nRow rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14167,7 +14240,8 @@
           "Layers"
         ],
         "summary": "Remove a layer's schedule",
-        "description": "Also ends a download under way. A job it has already started goes on. The answer is the same when there is no schedule.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "description": "Also ends a download under way. A job it has already started goes on. The answer is the same when there is no schedule.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14248,7 +14322,8 @@
           "Layers"
         ],
         "summary": "Run a layer's schedule now",
-        "description": "Asks for a run now, also when the schedule is off. The answer comes at once; `lastStatus` is `running` until the run has ended.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Asks for a run now, also when the schedule is off. The answer comes at once; `lastStatus` is `running` until the run has ended.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14357,7 +14432,8 @@
           "Styles"
         ],
         "summary": "List a layer's styles",
-        "description": "The default style first, then by name.\n\n**API key:** any personal key.",
+        "description": "The default style first, then by name.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14437,7 +14513,8 @@
           "Styles"
         ],
         "summary": "Add a style",
-        "description": "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14592,7 +14669,8 @@
           "Styles"
         ],
         "summary": "Get a style",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14678,7 +14756,8 @@
           "Styles"
         ],
         "summary": "Change a style",
-        "description": "Renames the style or replaces its spec. Maps that use it change with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Renames the style or replaces its spec. Maps that use it change with it.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14838,7 +14917,8 @@
           "Styles"
         ],
         "summary": "Delete a style",
-        "description": "Maps that used it fall back to the layer's default style.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Maps that used it fall back to the layer's default style.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -14931,7 +15011,8 @@
           "Styles"
         ],
         "summary": "Make a style the default",
-        "description": "Maps that did not choose a style use the default.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Maps that did not choose a style use the default.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -15030,7 +15111,7 @@
         ],
         "summary": "Set a layer's thumbnail",
         "description": "The picture the catalogue shows for the layer, captured from its preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -15149,7 +15230,8 @@
           "Exports"
         ],
         "summary": "Download an uploaded layer's original file",
-        "description": "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "description": "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -15231,7 +15313,8 @@
           "Layers"
         ],
         "summary": "Create an empty layer",
-        "description": "Queues a `layer_create` job that makes a table with these fields, and a private, live layer in WGS84 with the starting style (D-179). When it succeeds, the job's `layerId` holds the layer. Features are then added through the item API; a file can replace the layer's data later.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Queues a `layer_create` job that makes a table with these fields, and a private, live layer in WGS84 with the starting style (D-179). When it succeeds, the job's `layerId` holds the layer. Features are then added through the item API; a file can replace the layer's data later.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -15415,7 +15498,8 @@
           "Remote sources"
         ],
         "summary": "Add a remote layer",
-        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -15796,7 +15880,7 @@
         ],
         "summary": "Show previews where the editor looks",
         "description": "Passed on to open previews of the caller's own draft (D-207); it is not kept.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -15949,7 +16033,7 @@
         ],
         "summary": "What a number, chart or filter of a draft shows",
         "description": "As `/pub/maps/{slug}/data/{block}` says it of the saved map (D-211), with the caller's own rights.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -16085,7 +16169,7 @@
         ],
         "summary": "Stream a draft's versions",
         "description": "Server-sent events (`text/event-stream`, D-207). `event: draft` has the draft's `version`, at the start and after every change; read the style again then. `event: camera` is where its editor looks, while they share it. `event: gone`: the draft was deleted or the caller may no longer edit its map. `event: ping` comes every 25 seconds. The server ends a stream after 15 minutes; browsers connect again.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -16175,7 +16259,7 @@
         ],
         "summary": "Get the style of a draft",
         "description": "The style document of the map as its draft has it, as `/pub/maps/{slug}/style.json` gives the saved one (D-207), with the layers the caller may read. `karta:draft` in its metadata says which version it is, whether it is unsaved, the layers of a public map that visitors don't get (`closed`) and how many the caller doesn't get (`hidden`). The id may also be that of an earlier version (`GET /maps/{id}/versions`, D-217): `kept` then has its `name` and `createdAt`. A version has a style, block data and events, but no camera.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -16265,7 +16349,8 @@
           "Maps"
         ],
         "summary": "List maps",
-        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.\n\n**API key:** any personal key.",
+        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The maps, most recently changed first, without their layers.",
@@ -16519,7 +16604,8 @@
           "Maps"
         ],
         "summary": "Make a map",
-        "description": "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.\n\n**API key:** a key with write access.",
+        "description": "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -16658,7 +16744,8 @@
           "Maps"
         ],
         "summary": "Get a map",
-        "description": "A non-admin reads their own maps, public ones and those shared with a team of theirs.\n\n**API key:** any personal key.",
+        "description": "A non-admin reads their own maps, public ones and those shared with a team of theirs.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -16735,7 +16822,8 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view, layers and groups at once, and bumps the revision. `keywords` and `design`, when given, replace what the map has; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nLayers can stand in `groups`, next to each other (D-174). A layer's `filter` chooses the rows the map shows of it (D-175): the client applies it, so it hides nothing from people who read the map. A filter sent back unchanged is kept, also when the layer lost an attribute it names (`filterProblem`). For a layer hidden from the map's owner no filter is kept.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).\n\n**API key:** a key with write access.",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view, layers and groups at once, and bumps the revision. `keywords` and `design`, when given, replace what the map has; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nLayers can stand in `groups`, next to each other (D-174). A layer's `filter` chooses the rows the map shows of it (D-175): the client applies it, so it hides nothing from people who read the map. A filter sent back unchanged is kept, also when the layer lost an attribute it names (`filterProblem`). For a layer hidden from the map's owner no filter is kept.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -20110,7 +20198,8 @@
           "Maps"
         ],
         "summary": "Change a map's title, description, slug or keywords",
-        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**API key:** a key with write access.",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -20270,7 +20359,8 @@
           "Maps"
         ],
         "summary": "Delete a map",
-        "description": "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.\n\n**API key:** a key with write access.",
+        "description": "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -20345,7 +20435,7 @@
         ],
         "summary": "What a number, chart or filter would show",
         "description": "For the editor: a block that isn't saved, worked out as `/pub/maps/{slug}/data/{block}` does (D-211), with the caller's own rights. For whoever may edit the map.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -22791,7 +22881,7 @@
         ],
         "summary": "Get one's own draft of a map",
         "description": "What the caller changed in the editor and has not saved (D-207). For whoever may edit the map; not for API keys.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -26075,7 +26165,7 @@
         ],
         "summary": "Keep one's own draft of a map",
         "description": "Replaces the caller's draft (D-207) and tells open previews. Visitors see nothing of it until the map is saved with `PUT /maps/{id}`. Drafts nobody touched for 30 days are deleted.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -29476,7 +29566,8 @@
           "Maps"
         ],
         "summary": "Duplicate a map",
-        "description": "Copies a map the caller can read, with its layers, their groups and filters, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.\n\n**API key:** a key with write access.",
+        "description": "Copies a map the caller can read, with its layers, their groups and filters, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -29613,7 +29704,8 @@
           "Maps"
         ],
         "summary": "Send a picture for a map's page",
-        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**API key:** none; sign in.",
+        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -29742,7 +29834,8 @@
           "Maps"
         ],
         "summary": "A picture on a map's page",
-        "description": "A picture that the map's design names, for whoever may read the map; to whoever may edit it, also one that isn't saved yet. Visitors get those of the saved design from `/pub/maps/{slug}/images/{name}`.\n\n**API key:** any personal key.",
+        "description": "A picture that the map's design names, for whoever may read the map; to whoever may edit it, also one that isn't saved yet. Visitors get those of the saved design from `/pub/maps/{slug}/images/{name}`.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -29837,7 +29930,8 @@
           "API keys"
         ],
         "summary": "Make a map API key",
-        "description": "A map key reads one map and its layers, for embedding the map in a site. It is not tied to a user.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "A map key reads one map and its layers, for embedding the map in a site. It is not tied to a user.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -29980,7 +30074,8 @@
           "Maps"
         ],
         "summary": "List a public map in the catalogue, or don't",
-        "description": "A map that isn't listed opens for anyone with its link, and stays out of the catalogue, the sitemap and search engines (D-208). Making the map private takes it out.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "A map that isn't listed opens for anyone with its link, and stays out of the catalogue, the sitemap and search engines (D-208). Making the map private takes it out.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -30115,7 +30210,8 @@
           "Maps"
         ],
         "summary": "List the teams a map can be shared with",
-        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.\n\n**API key:** none; sign in.",
+        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -30284,7 +30380,8 @@
           "Maps"
         ],
         "summary": "Share a map with a team",
-        "description": "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.\n\n**API key:** none; sign in.",
+        "description": "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -30423,7 +30520,8 @@
           "Maps"
         ],
         "summary": "Stop sharing a map with a team",
-        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.\n\n**API key:** none; sign in.",
+        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -30519,7 +30617,7 @@
         ],
         "summary": "Set a map's thumbnail",
         "description": "The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -30637,7 +30735,7 @@
         ],
         "summary": "A map's thumbnail",
         "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -30724,7 +30822,7 @@
         ],
         "summary": "List a map's earlier versions",
         "description": "What the map was after each save (D-217), 50 at a time, newest first. For whoever may edit the map; not for API keys. A change made outside the editor is kept with the next save. Versions without a name go after 30 days, but for the map's newest 50, and there are at most 500 of them.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -30841,7 +30939,7 @@
         ],
         "summary": "Name a version of a map",
         "description": "A version with a name is kept until the map is deleted (D-217).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -30986,7 +31084,7 @@
         ],
         "summary": "Save a map as an earlier version has it",
         "description": "A save like `PUT /maps/{id}`, with the content of the version (D-217): it bumps the revision and becomes the newest version. The slug, visibility, listing, owner, shares and map keys stay as they are, and the thumbnail is taken away until the next one is sent.\n\nIt opens nothing that a save couldn't. On a public map, or one with a map key, a layer comes back only if it is public, open there already, or one that both the caller and the map's owner may make public. On any other map, if it is on the map now or both may read it. Shares grant no more than before.\n\nIf a private layer would then be read by others who don't read it through the map now, being public or having a map key, nothing changes and the answer is 409 `layers_would_open` with those `layers`. Send their ids in `openLayers` to go ahead. Every layer that would open must be in it, so one that came up since is asked about again.\n\nWhat is gone is replaced: a style by the layer's default one, the basemap by the instance's. A filter that no longer fits stays, and the map shows nothing of its layer (`filterProblem`).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "id",
@@ -31179,7 +31277,8 @@
           "Maps"
         ],
         "summary": "Share or unshare a map",
-        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it. What an admin makes public is listed in the catalogue; another's map waits for an admin (`PUT /api/maps/{id}/listing`). When an admin makes someone else's map private, only an admin can make it public again (D-208).\n\n**API key:** none; sign in.",
+        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it. What an admin makes public is listed in the catalogue; another's map waits for an admin (`PUT /api/maps/{id}/listing`). When an admin makes someone else's map private, only an admin can make it public again (D-208).\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -31308,7 +31407,8 @@
           "Account"
         ],
         "summary": "The signed-in user",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The user.",
@@ -31364,7 +31464,8 @@
           "Account"
         ],
         "summary": "Rename yourself",
-        "description": "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.\n\n**API key:** none; sign in.",
+        "description": "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -31470,7 +31571,8 @@
           "Account"
         ],
         "summary": "How much you store",
-        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.\n\n**API key:** none; sign in.",
+        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "What is used, and the limit.",
@@ -31552,7 +31654,8 @@
           "Service"
         ],
         "summary": "Metrics for Prometheus",
-        "description": "For whoever runs the server (D-183): there only when `KARTA_METRICS_TOKEN` is set, and only with that token as `Authorization: Bearer`. The numbers are this replica's own, except those of jobs, schedules and webhooks. See the operations guide.",
+        "description": "For whoever runs the server (D-183): there only when `KARTA_METRICS_TOKEN` is set, and only with that token as `Authorization: Bearer`. The numbers are this replica's own, except those of jobs, schedules and webhooks. See the operations guide.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The Prometheus text format, version 0.0.4.",
@@ -31596,7 +31699,8 @@
           "Service"
         ],
         "summary": "This document",
-        "description": "The OpenAPI 3.1 document of these routes, generated from the code (D-109).",
+        "description": "The OpenAPI 3.1 document of these routes, generated from the code (D-109).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "An OpenAPI 3.1 document.",
@@ -31633,7 +31737,8 @@
           "Account"
         ],
         "summary": "Forgot password",
-        "description": "Asks for a link to set a new password, sent by email. Needs no session. The answer is the same whether or not the address belongs to a user, and the email goes out after it. Only an active user gets one: a reset link (one day) if they have a password, otherwise an invite link (seven days); their earlier unused links stop working. At most three emails an hour go to one address; beyond that the answer is the same and nothing is sent.",
+        "description": "Asks for a link to set a new password, sent by email. Needs no session. The answer is the same whether or not the address belongs to a user, and the email goes out after it. Only an active user gets one: a reset link (one day) if they have a password, otherwise an invite link (seven days); their earlier unused links stop working. At most three emails an hour go to one address; beyond that the answer is the same and nothing is sent.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -31743,7 +31848,7 @@
         ],
         "summary": "Test a remote source",
         "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "requestBody": {
           "required": true,
           "content": {
@@ -32305,7 +32410,7 @@
         ],
         "summary": "Get your sample data",
         "description": "Null without any.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "The sample data.",
@@ -32376,7 +32481,7 @@
         ],
         "summary": "Load the sample data",
         "description": "Stores a file that comes with the server as an upload of the caller and loads it (D-219). A private map is made once that has succeeded. Each person has it at most once; one that failed is loaded again.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "requestBody": {
           "required": true,
           "content": {
@@ -32505,7 +32610,7 @@
         ],
         "summary": "Remove the sample data",
         "description": "Deletes the map, the layers and the file, and stops a load under way (D-219). A layer that another map uses stays, and the file with it; `sample` is then what is left. Send it again to go on after a failure, or once no other map uses the layer.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "What went, and what is left.",
@@ -32630,7 +32735,7 @@
         ],
         "summary": "See what removing the sample data would do",
         "description": "Changes nothing.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "What would go and what would stay.",
@@ -32706,7 +32811,7 @@
         ],
         "summary": "List failing schedules",
         "description": "The layers the caller manages whose schedule failed at its last run, newest first, at most 20. One that a person turned off is left out.\n\n**Internal:** used by the admin panel; may change without notice.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "The failures.",
@@ -32832,7 +32937,7 @@
         ],
         "summary": "The public catalogue's setting",
         "description": "Whether public maps and layers are listed at /explore, with its title and intro, and how many would be listed (D-122).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "The setting.",
@@ -33170,7 +33275,7 @@
         ],
         "summary": "Change the public catalogue's setting",
         "description": "Changes the given fields only. Off, the catalogue's pages and API answer 404 and the sitemap is empty; on, search engines are invited to /explore and public maps (D-124). Other replicas see a change within about 10 seconds.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "requestBody": {
           "required": true,
           "content": {
@@ -33756,7 +33861,7 @@
         ],
         "summary": "A picture of the catalogue, for its settings",
         "description": "Also while the catalogue is off, or the picture isn't in use.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "name",
@@ -33850,7 +33955,7 @@
         ],
         "summary": "Send a picture for the heading",
         "description": "Stores the picture under a new name (D-199). It shows nowhere until `PATCH /settings/catalogue` names it; one that is never named is deleted after a day.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "requestBody": {
           "required": true,
           "description": "The image itself, at most 1024 KiB: PNG, JPEG or WebP, with the matching `Content-Type`.",
@@ -33949,7 +34054,7 @@
         ],
         "summary": "Send a logo",
         "description": "Stores the picture under a new name (D-199). It shows nowhere until `PATCH /settings/catalogue` names it; one that is never named is deleted after a day.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "requestBody": {
           "required": true,
           "description": "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type`.",
@@ -34048,7 +34153,7 @@
         ],
         "summary": "What the catalogue would list first",
         "description": "The latest public maps and layers, or those that match `q`, also while the catalogue is off.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "parameters": [
           {
             "name": "q",
@@ -34277,7 +34382,8 @@
           "Layers"
         ],
         "summary": "List PostGIS tables to register",
-        "description": "Tables, views and materialized views with a geometry column that Karta's database role can read: what the database owner has granted. Karta's own schemas are left out.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "description": "Tables, views and materialized views with a geometry column that Karta's database role can read: what the database owner has granted. Karta's own schemas are left out.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The tables, by schema and name.",
@@ -34431,7 +34537,8 @@
           "Sprites and fonts"
         ],
         "summary": "List sprite sets",
-        "description": "**API key:** any personal key.",
+        "description": "**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The sprite sets by name, with their icons.",
@@ -34490,7 +34597,8 @@
           "Sprites and fonts"
         ],
         "summary": "Make a sprite set",
-        "description": "An empty set; its slug comes from the name. Add icons to build it.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "An empty set; its slug comes from the name. Add icons to build it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -34611,7 +34719,8 @@
           "Sprites and fonts"
         ],
         "summary": "Change a sprite set",
-        "description": "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -34747,7 +34856,8 @@
           "Sprites and fonts"
         ],
         "summary": "Delete a sprite set",
-        "description": "Deletes the set and its icons. Styles that name them lose those icons.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Deletes the set and its icons. Styles that name them lose those icons.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -34828,7 +34938,8 @@
           "Sprites and fonts"
         ],
         "summary": "Add icons to a sprite set",
-        "description": "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -34973,7 +35084,8 @@
           "Sprites and fonts"
         ],
         "summary": "Rename an icon",
-        "description": "Starts a `sprite_build` job. Styles that use the old name lose the icon.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Starts a `sprite_build` job. Styles that use the old name lose the icon.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35121,7 +35233,8 @@
           "Sprites and fonts"
         ],
         "summary": "Delete an icon",
-        "description": "Starts a `sprite_build` job that rebuilds the sheets without it.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Starts a `sprite_build` job that rebuilds the sheets without it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35216,7 +35329,8 @@
           "Sprites and fonts"
         ],
         "summary": "Get an icon's SVG",
-        "description": "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.\n\n**API key:** any personal key.",
+        "description": "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35298,7 +35412,7 @@
         ],
         "summary": "Dashboard figures",
         "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
-        "x-internal-use": true,
+        "x-stability-level": "internal",
         "responses": {
           "200": {
             "description": "The figures.",
@@ -35348,7 +35462,8 @@
           "Teams"
         ],
         "summary": "List teams",
-        "description": "Admins only.\n\n**API key:** none; sign in.",
+        "description": "**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "Every team, by name.",
@@ -35414,7 +35529,8 @@
           "Teams"
         ],
         "summary": "Make a team",
-        "description": "A new team has no members, and reads no layers until it is given permissions on them.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "A new team has no members, and reads no layers until it is given permissions on them.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -35553,7 +35669,8 @@
           "Teams"
         ],
         "summary": "Read a team",
-        "description": "The team with its members and the maps shared with it.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The team with its members and the maps shared with it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35637,7 +35754,8 @@
           "Teams"
         ],
         "summary": "Change a team",
-        "description": "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35784,7 +35902,8 @@
           "Teams"
         ],
         "summary": "Delete a team",
-        "description": "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35855,7 +35974,8 @@
           "Teams"
         ],
         "summary": "Add someone to a team",
-        "description": "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -35958,7 +36078,8 @@
           "Teams"
         ],
         "summary": "Take someone out of a team",
-        "description": "Nothing changes when they are not in it.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Nothing changes when they are not in it.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -36038,7 +36159,8 @@
           "Teams"
         ],
         "summary": "List a team's layer permissions",
-        "description": "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -36212,7 +36334,8 @@
           "Tile tokens"
         ],
         "summary": "Get a tile token",
-        "description": "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.\n\n- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.\n- **Session:** without a key, the signed-in user's session; the token carries their teams.\n- `layers` limits the token to those layers; absent, it reads what the teams or key may.\n- `asTeam` (admins' sessions only): the token reads one layer as someone in only that team would, row rules included (\"View as\", D-084).\n\nThe body may be empty. The answer is never cached.\n\n**API key:** any personal key.",
+        "description": "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.\n\n- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.\n- **Session:** without a key, the signed-in user's session; the token carries their teams.\n- `layers` limits the token to those layers; absent, it reads what the teams or key may.\n- `asTeam` (admins' sessions only): the token reads one layer as someone in only that team would, row rules included (\"View as\", D-084).\n\nThe body may be empty. The answer is never cached.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": false,
           "content": {
@@ -36370,7 +36493,8 @@
           "Uploads"
         ],
         "summary": "List uploads",
-        "description": "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "status",
@@ -36519,7 +36643,8 @@
           "Uploads"
         ],
         "summary": "Start an upload",
-        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -36745,7 +36870,8 @@
           "Uploads"
         ],
         "summary": "Get an upload",
-        "description": "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -36846,7 +36972,8 @@
           "Uploads"
         ],
         "summary": "Delete an upload",
-        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -36930,7 +37057,8 @@
           "Uploads"
         ],
         "summary": "Abort an upload",
-        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change. Aborting a zip of photos (D-190) also ends its import; whoever manages the layer can.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change. Aborting a zip of photos (D-190) also ends its import; whoever manages the layer can.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -37029,7 +37157,8 @@
           "Uploads"
         ],
         "summary": "Complete an upload",
-        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -37258,7 +37387,8 @@
           "Uploads"
         ],
         "summary": "Download an uploaded file",
-        "description": "The file as it was uploaded, also when no layer uses it any more (D-198). A publisher gets a file of their teams when they manage every layer made from it, as `canDownload` says; 403 `manage_required` otherwise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "The file as it was uploaded, also when no layer uses it any more (D-198). A publisher gets a file of their teams when they manage every layer made from it, as `canDownload` says; 403 `manage_required` otherwise.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -37340,7 +37470,8 @@
           "Uploads"
         ],
         "summary": "Get URLs for parts",
-        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1. Also for a zip of photos (D-190), by whoever manages its layer.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1. Also for a zip of photos (D-190), by whoever manages its layer.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -37502,7 +37633,8 @@
           "Uploads"
         ],
         "summary": "Get upload limits",
-        "description": "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "description": "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The settings.",
@@ -37608,7 +37740,8 @@
           "Users"
         ],
         "summary": "List users",
-        "description": "Admins only.\n\n**API key:** none; sign in.",
+        "description": "**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "Every user, by name.",
@@ -37688,7 +37821,8 @@
           "Users"
         ],
         "summary": "Add a user",
-        "description": "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -37869,7 +38003,8 @@
           "Users"
         ],
         "summary": "Change a user",
-        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -38036,7 +38171,8 @@
           "Users"
         ],
         "summary": "Delete a user",
-        "description": "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers.\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers.\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -38271,7 +38407,8 @@
           "Users"
         ],
         "summary": "What goes with a user",
-        "description": "What is the user's alone, and would go with `DELETE /api/users/{id}?data=true` (D-197). Changes nothing.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "What is the user's alone, and would go with `DELETE /api/users/{id}?data=true` (D-197). Changes nothing.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -38357,7 +38494,8 @@
           "Users"
         ],
         "summary": "Make an invite or reset link",
-        "description": "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -38481,7 +38619,8 @@
           "Webhooks"
         ],
         "summary": "List webhooks",
-        "description": "Admins only.\n\n**API key:** none; sign in.",
+        "description": "**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "All of them, by name.",
@@ -38552,7 +38691,8 @@
           "Webhooks"
         ],
         "summary": "Add a webhook",
-        "description": "Karta then sends a signed POST to the address for each event (D-177), as the Standard Webhooks specification says. The message has the event, the time, and the id, slug, title and visibility of the thing. Data changes of a layer within a minute are one message. At most 50 webhooks.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Karta then sends a signed POST to the address for each event (D-177), as the Standard Webhooks specification says. The message has the event, the time, and the id, slug, title and visibility of the thing. Data changes of a layer within a minute are one message. At most 50 webhooks.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "requestBody": {
           "required": true,
           "content": {
@@ -38738,7 +38878,8 @@
           "Webhooks"
         ],
         "summary": "Change a webhook, or turn it on or off",
-        "description": "`enabled: true` also clears a stop. While it is off nothing is recorded for it, and what was waiting is marked failed.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "`enabled: true` also clears a stop. While it is off nothing is recorded for it, and what was waiting is marked failed.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -38914,7 +39055,8 @@
           "Webhooks"
         ],
         "summary": "Delete a webhook and its deliveries",
-        "description": "Admins only.\n\n**API key:** none; sign in.",
+        "description": "**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -38985,7 +39127,8 @@
           "Webhooks"
         ],
         "summary": "List a webhook's deliveries",
-        "description": "Newest first, 50 a page, of the last 30 days.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Newest first, 50 a page, of the last 30 days.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -39103,7 +39246,8 @@
           "Webhooks"
         ],
         "summary": "Send a message again",
-        "description": "The same message with the same `webhook-id`, within seconds. If it fails, what is left of its retries follows.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The same message with the same `webhook-id`, within seconds. If it fails, what is left of its retries follows.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -39208,7 +39352,8 @@
           "Webhooks"
         ],
         "summary": "Make a new signing secret",
-        "description": "The old one stops at once: messages sent from now on are signed with the new one.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "The old one stops at once: messages sent from now on are signed with the new one.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",
@@ -39309,7 +39454,8 @@
           "Webhooks"
         ],
         "summary": "Send a test",
-        "description": "Sends one message of type `test` now and waits up to 10 seconds for the answer: the outcome is in the delivery. It is not tried again. Works while the webhook is off.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "description": "Sends one message of type `test` now and waits up to 10 seconds for the answer: the outcome is in the delivery. It is not tried again. Works while the webhook is off.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** none; sign in.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",

@@ -302,6 +302,7 @@ export const assetDocs: RouteDoc[] = [
     tag: "Sprites and fonts",
     summary: "List sprite sets",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The sprite sets by name, with their icons.",
@@ -317,6 +318,7 @@ export const assetDocs: RouteDoc[] = [
     summary: "Make a sprite set",
     description: "An empty set; its slug comes from the name. Add icons to build it.",
     auth: "admin",
+    stability: "stable",
     body: NewSetBody,
     responses: { 201: { description: "The set.", schema: OneSpriteSet } },
     errors: [setNameTaken],
@@ -330,6 +332,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id." },
     body: SetChangesBody,
     responses: { 200: { description: "The set.", schema: OneSpriteSet } },
@@ -343,6 +346,7 @@ export const assetDocs: RouteDoc[] = [
     summary: "Delete a sprite set",
     description: "Deletes the set and its icons. Styles that name them lose those icons.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id." },
     responses: { 204: { description: "Deleted." } },
     errors: [
@@ -359,6 +363,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id." },
     rawBody: multipart(
       "One or more `file` fields with SVG files (at most 100, 256 KB each), and optionally one `name` field when there is a single file: 1 to 64 of a-z, 0-9, `_` and `-`.",
@@ -398,6 +403,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.",
     auth: "user",
+    stability: "stable",
     params: { id: "The set's id.", iconId: "The icon's id." },
     responses: { 200: { description: "The SVG.", contentType: "image/svg+xml" } },
     errors: [setNotFound, iconNotFound],
@@ -410,6 +416,7 @@ export const assetDocs: RouteDoc[] = [
     summary: "Rename an icon",
     description: "Starts a `sprite_build` job. Styles that use the old name lose the icon.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id.", iconId: "The icon's id." },
     body: IconNameBody,
     responses: {
@@ -437,6 +444,7 @@ export const assetDocs: RouteDoc[] = [
     summary: "Delete an icon",
     description: "Starts a `sprite_build` job that rebuilds the sheets without it.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The set's id.", iconId: "The icon's id." },
     responses: {
       200: { description: "The build job.", schema: z.strictObject({ job: JobSchema }) },
@@ -450,6 +458,7 @@ export const assetDocs: RouteDoc[] = [
     tag: "Sprites and fonts",
     summary: "List fonts",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The bundled fonts, then the uploaded ones, oldest first.",
@@ -466,6 +475,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "The TrueType or OpenType file, for the map editor. Visitors get the fonts a map's page uses from `/pub/maps/{slug}/fonts/{id}`.",
     auth: "user",
+    stability: "stable",
     params: { id: "The font's id." },
     responses: fontAnswer,
     errors: [
@@ -481,6 +491,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.",
     auth: "admin",
+    stability: "stable",
     rawBody: multipart("Exactly one `file` field: a .ttf or .otf file of at most 20 MB."),
     responses: {
       201: {
@@ -511,6 +522,7 @@ export const assetDocs: RouteDoc[] = [
     description:
       "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The font's id." },
     responses: { 204: { description: "Deleted." } },
     errors: [{ status: 404, code: "font_not_found", when: "No uploaded font with this id." }],

@@ -136,6 +136,7 @@ export const auditDocs: RouteDoc[] = [
     description:
       "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.",
     auth: "admin",
+    stability: "stable",
     query: ListQuery,
     responses: {
       200: {

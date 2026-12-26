@@ -21,7 +21,7 @@ The last changes of this kind before 1.0 (D-220). Old names are gone, not kept b
 | An export | `sizeBytes` | `size` |
 | A personal API key | `userName` | `user.name` |
 | A layer's permission | `action` | gone; it always said `read` |
-| A layer, for who can't manage it | `sourceSchema`, `sourceTable`, `geometryColumn`, `primaryKey` | null. For the feature id, use `effectiveFeatureId` |
+| A layer, for who can't manage it | `sourceSchema`, `sourceTable`, `geometryColumn` | null |
 | `POST /api/layers/{id}/attachment-imports` | `upload.upload`, `upload.method`, `upload.url`, … | `upload`, `method`, `url`, …, as `POST /api/uploads` answers |
 | `DELETE /api/layers/{id}` | 204, or 200 with `deleteUpload` | always 200 with `{ uploadDeleted }`, null when you didn't ask for it |
 | `DELETE /api/users/{id}` | 204, or 200 with `data=true` | 200 with `{ status: "deleted", deleted }`. Still 202 while it isn't finished |

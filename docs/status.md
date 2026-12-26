@@ -319,7 +319,6 @@ Each item says what is missing and where to look. None is a known security hole;
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
 - Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. An edit from before the data was replaced can't be restored, because its feature belongs to the old file. [D-126, D-128, D-181]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
-- In the map editor, a filter on the primary key of a layer with its own feature id column is drawn wrong until the map is saved, for someone who doesn't manage that layer: they aren't told the key. The saved map is right. [D-220; `web/maps/layerFilter.ts`]
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
 - KML uploads keep only each placemark's name and description: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]

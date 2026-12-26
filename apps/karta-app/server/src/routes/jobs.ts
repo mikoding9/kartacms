@@ -146,6 +146,7 @@ export const jobDocs: RouteDoc[] = [
     description:
       "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, one for each photo or PDF, and `attachment_import_read`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).",
     auth: "publisher",
+    stability: "stable",
     query: ListQuery,
     responses: {
       200: {
@@ -161,6 +162,7 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Get a job",
     auth: "publisher",
+    stability: "stable",
     params: { id: "The job's id." },
     responses: { 200: { description: "The job.", schema: JobBody } },
     errors: [jobNotFound],
@@ -174,6 +176,7 @@ export const jobDocs: RouteDoc[] = [
     description:
       "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).",
     auth: "publisher",
+    stability: "stable",
     params: { id: "The job's id." },
     responses: { 200: { description: "The job, queued again.", schema: JobBody } },
     errors: [
@@ -225,6 +228,7 @@ export const jobDocs: RouteDoc[] = [
     description:
       "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.",
     auth: "publisher",
+    stability: "stable",
     params: { id: "The job's id." },
     responses: { 200: { description: "The cancelled job.", schema: JobBody } },
     errors: [

@@ -274,6 +274,7 @@ export const attachmentDocs: RouteDoc[] = [
     tag: "Items",
     summary: "Get attachment limits",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The limits.",
@@ -300,6 +301,7 @@ export const attachmentDocs: RouteDoc[] = [
     description:
       "The photos and PDFs of a feature, in order (D-186), for whoever reads it. Who may edit it also gets those still being processed and those refused. Empty where attachments are off, and when `data` is of data that was replaced.",
     auth: "user",
+    stability: "stable",
     params: ITEM,
     query: ListQuery,
     responses: { 200: { description: "The attachments.", schema: Many } },
@@ -322,6 +324,7 @@ export const attachmentDocs: RouteDoc[] = [
       "A JPEG, PNG, WebP or PDF, at most `KARTA_ATTACHMENT_MAX_BYTES` (20 MB by default). The original of a photo, with the place it was taken, stays with those who may edit the feature; others get versions without metadata (D-187). A PDF is served as it is.",
     ].join("\n"),
     auth: "user",
+    stability: "stable",
     params: ITEM,
     body: CreateBody,
     bodyExamples: {
@@ -370,6 +373,7 @@ export const attachmentDocs: RouteDoc[] = [
     tag: "Items",
     summary: "Order a feature's attachments",
     auth: "user",
+    stability: "stable",
     params: ITEM,
     body: OrderBody,
     responses: { 200: { description: "The attachments in their new order.", schema: Many } },
@@ -394,6 +398,7 @@ export const attachmentDocs: RouteDoc[] = [
     description:
       "How many a replace of the layer's data would remove, and their size. Counted too while attachments are turned off.",
     auth: "manage",
+    stability: "stable",
     params: { id: "The layer's id." },
     responses: {
       200: {
@@ -412,6 +417,7 @@ export const attachmentDocs: RouteDoc[] = [
     description:
       "Checks that the file has arrived with the size that was said, and starts the job that looks at it. `status` is then `processing`, and `ready` or `failed` once it is done. Asking twice is harmless.",
     auth: "user",
+    stability: "stable",
     params: ONE,
     responses: { 200: { description: "The attachment.", schema: One } },
     errors: [
@@ -442,6 +448,7 @@ export const attachmentDocs: RouteDoc[] = [
     tag: "Items",
     summary: "Change an attachment's caption",
     auth: "user",
+    stability: "stable",
     params: ONE,
     body: CaptionBody,
     responses: { 200: { description: "The attachment.", schema: One } },
@@ -460,6 +467,7 @@ export const attachmentDocs: RouteDoc[] = [
     description:
       "Hides it at once and keeps the file for 30 days, in which it can be restored. With `forGood=true` it is gone, with its files; should storage be away, the clean-up deletes them later.",
     auth: "user",
+    stability: "stable",
     params: ONE,
     query: DeleteQuery,
     responses: { 204: { description: "Deleted." } },
@@ -473,6 +481,7 @@ export const attachmentDocs: RouteDoc[] = [
     summary: "Restore a deleted attachment",
     description: "One that isn't deleted stays as it is.",
     auth: "user",
+    stability: "stable",
     params: ONE,
     responses: { 200: { description: "The attachment.", schema: One } },
     errors: [...changeErrors, attachmentGone, tooMany],
@@ -486,6 +495,7 @@ export const attachmentDocs: RouteDoc[] = [
     description:
       "A signed address of the file as it came, as a download, for who may edit the feature. A photo's may hold the place it was taken (D-187).",
     auth: "user",
+    stability: "stable",
     params: ONE,
     responses: {
       200: { description: "The address.", schema: z.strictObject({ url: z.string() }) },

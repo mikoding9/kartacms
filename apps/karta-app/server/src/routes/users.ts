@@ -491,6 +491,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "The signed-in user",
     auth: "user",
+    stability: "stable",
     responses: {
       200: { description: "The user.", schema: z.strictObject({ user: MeSchema }) },
     },
@@ -504,6 +505,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.",
     auth: "user",
+    stability: "stable",
     body: MeBody,
     responses: {
       200: { description: "The user, renamed.", schema: z.strictObject({ user: MeSchema }) },
@@ -518,6 +520,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "What is used, and the limit.",
@@ -540,6 +543,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "What a link is for and whom, so the page can greet the user. Needs no session. Every link that cannot be used answers the same 404.",
     auth: "public",
+    stability: "stable",
     params: { token: "The token at the end of the link." },
     responses: {
       200: {
@@ -563,6 +567,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "Sets the user's password from an invite or reset link. A link works once. The user is signed out everywhere; they then sign in with the new password. Needs no session.",
     auth: "public",
+    stability: "stable",
     params: { token: "The token at the end of the link." },
     body: PasswordBody,
     responses: { 204: { description: "The password is set." } },
@@ -577,6 +582,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "Asks for a link to set a new password, sent by email. Needs no session. The answer is the same whether or not the address belongs to a user, and the email goes out after it. Only an active user gets one: a reset link (one day) if they have a password, otherwise an invite link (seven days); their earlier unused links stop working. At most three emails an hour go to one address; beyond that the answer is the same and nothing is sent.",
     auth: "public",
+    stability: "stable",
     body: ResetRequestBody,
     bodyExamples: { "Forgot password": { email: "ada@example.org" } },
     responses: {
@@ -597,6 +603,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "List users",
     auth: "admin",
+    stability: "stable",
     responses: {
       200: {
         description: "Every user, by name.",
@@ -619,6 +626,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.",
     auth: "admin",
+    stability: "stable",
     body: CreateBody,
     responses: {
       201: {
@@ -640,6 +648,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The user's id." },
     body: PatchBody,
     responses: {
@@ -656,6 +665,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The user's id." },
     responses: {
       200: {
@@ -677,6 +687,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers.\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The user's id." },
     query: DataQuery,
     responses: {
@@ -736,6 +747,7 @@ export const userDocs: RouteDoc[] = [
     description:
       "What is the user's alone, and would go with `DELETE /api/users/{id}?data=true` (D-197). Changes nothing.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The user's id." },
     responses: {
       200: { description: "The data.", schema: z.strictObject({ data: PersonDataSchema }) },

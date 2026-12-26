@@ -442,7 +442,8 @@ Three OpenAPI documents describe what clients can call. All are public:
 
 - **Route descriptions** (`src/openapi/`). Each route file exports a `…Docs` list next to its handlers: method, path, tag, summary, who may call it, the query and body as the **same zod schemas the handler parses**, the responses, and the route's own error codes. zod 4 turns the schemas into JSON Schema; schemas given an id with `named` become shared components.
 - **Errors** are described once: `400 invalid_body` or `invalid_query`, `401 unauthenticated`, `403 admin_required` and `cross_origin_request_refused` follow from the route's auth. Each route adds its own codes, which are part of the contract. better-auth's routes answer `{code, message}` instead.
-- **Routes only the panel needs** are tagged *Internal: may change without notice*, not hidden.
+- **Every route says its `stability`** (D-220): `stable` is part of the promise in [`docs/api-stability.md`](../api-stability.md); `internal` serves the panel only and may change without notice. The documents carry it as `x-stability-level`, and the reference shows it in the description.
+- **The promise is checked** (`src/openapi/breaks.ts`, `pnpm api:guard`): CI compares the committed documents with those of the highest version tag and fails on a break that `openapi/breaking.md` doesn't name with its decision. It also fails when a guide names an internal operation. Webhook bodies and the OGC document are promised too, but not in what it compares: exact tests of each message and the OGC suites guard them.
 - **They cannot drift** (D-109):
   - `src/openapi/coverage.test.ts` fails when a mounted route has no description, or a description has no route;
   - `valid.test.ts` validates both documents as OpenAPI 3.1;
@@ -472,7 +473,7 @@ Every error on `/api` and `/pub` is JSON, `{error, message, …details}`. `error
 - A body can be at most 4 MB, or 64 MB for a feature (`src/net/body-limit.ts`). Files, maps and styles have limits of their own.
 - A layer appears in one shape everywhere: the `Layer` of `GET /api/layers/:id`, for the caller. Where only a reference is needed, it's a `LayerRef` (`id`, `slug`, `title`).
 - A person is `{id, name}` everywhere, or null when there is none or they were deleted (D-220). `name` is null for a caller who can't see it elsewhere: admins see every name, others only their own and those that belong to what they read, such as a map's owner. `src/users/names.ts` fills them in, with at most one query for an answer and none for who isn't an admin.
-- `sourceSchema`, `sourceTable`, `geometryColumn` and `primaryKey` of a `Layer` are null unless `canManage` (D-220).
+- `sourceSchema`, `sourceTable` and `geometryColumn` of a `Layer` are null unless `canManage` (D-220).
 - A code means one thing and has one status. Only `<entity>_not_found` has two: 404 for what the address names, 422 for what the body or the query names.
 - `/ogc` follows the OGC standards instead, with `{code, description}`, also for a path that doesn't exist.
 

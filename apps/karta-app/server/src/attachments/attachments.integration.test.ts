@@ -14,6 +14,7 @@ import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testin
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { expectWebhookBody } from "../testing/webhooks.js";
 
 const WEST: RowRule = { attr: "region", op: "eq", value: "West" };
 const PHOTO = { filename: "home garden.jpg", size: 100, contentType: "image/jpeg" };
@@ -939,8 +940,11 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
        values ('Hook', 'https://hooks.example/', '', '{layer.updated}', $1)`,
       [[layer.id]],
     );
-    const told = async () =>
-      (await sql("delete from karta.webhook_deliveries returning id")).length;
+    const told = async () => {
+      const rows = await sql("delete from karta.webhook_deliveries returning *");
+      rows.forEach(expectWebhookBody);
+      return rows.length;
+    };
     const data = await tokenOf();
     const made = await post(`/layers/${layer.id}/items/1/attachments`, { data, ...PHOTO });
     const { id } = made.body.attachment;

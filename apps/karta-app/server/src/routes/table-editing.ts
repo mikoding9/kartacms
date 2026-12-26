@@ -158,7 +158,7 @@ export const tableEditingDocs: RouteDoc[] = [
     description:
       "What the table allows, read from PostgreSQL's catalogs now: which fields can be changed and why the others can't, the triggers that would run, and what the database owner has to grant (D-192, D-193).",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     responses: { 200: { description: "The state and the findings.", schema: Answer } },
     errors: layerErrors,
@@ -172,7 +172,7 @@ export const tableEditingDocs: RouteDoc[] = [
     description:
       "Unlocked, people whose team has `write` on the layer can change its existing features, never add or delete any (D-192). The database owner must have granted `UPDATE` first. Locking works at once and keeps the teams' `write` for the next time.",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     body: PutBody,
     responses: { 200: { description: "The state now.", schema: Answer } },

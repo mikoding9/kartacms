@@ -44,6 +44,7 @@ export const authDocs: RouteDoc[] = [
     description:
       'Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{"error": "rate_limited", "message": …}`.',
     auth: "public",
+    stability: "stable",
     body: SignInBody,
     bodyExamples: {
       "Sign in": { email: "ada@example.org", password: "correct horse battery staple" },
@@ -72,6 +73,7 @@ export const authDocs: RouteDoc[] = [
     description:
       "Starts a sign-in through the operator's provider (D-137, D-194), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/<type>`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email, or the user is linked to another account there), `email_not_verified` (a new person whose email the provider did not confirm), `email_not_found` (the provider gave no email), `unable_to_get_user_info` or `invalid_code` (the provider failed), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.",
     auth: "public",
+    stability: "stable",
     body: z.object({
       provider: z
         .enum(["oidc", "github", "oauth2"])
@@ -100,6 +102,7 @@ export const authDocs: RouteDoc[] = [
     summary: "Sign out",
     description: "Ends the session and clears the cookie. Send an empty JSON object as the body.",
     auth: "user",
+    stability: "stable",
     body: z.object({}),
     responses: { 200: { description: "Signed out.", schema: z.object({ success: z.boolean() }) } },
     errorBody: AuthError,
@@ -112,6 +115,7 @@ export const authDocs: RouteDoc[] = [
     summary: "The current session",
     description: `The session and its user, or \`null\` when signed out. For ${APP_NAME}'s view of the user (role, abilities, teams), use \`GET /api/me\`.`,
     auth: "public",
+    stability: "stable",
     responses: {
       200: {
         description: "The session, or null.",

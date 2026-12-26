@@ -12,10 +12,10 @@ Each Karta has its own, for its own version:
 - `https://<your Karta>/docs/api` is a page to read and try. It needs no account.
 - `https://<your Karta>/api/openapi.json` is the same as an OpenAPI document, for tools that make clients.
 
-Routes marked **Internal** serve the panel and can change without notice.
+Operations marked **Stable** are part of the [API promise](/docs/reference/api-stability/). Those marked **Internal** serve the panel and can change without notice.
 
 :::caution
-The API is not stable before version 1.0.0. The changelog lists each change.
+The promise holds from version 1.0.0 on. Until then, a new version can still break a script. The changelog lists each change.
 :::
 
 ## Sign in

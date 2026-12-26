@@ -167,7 +167,7 @@ export const thumbnailDocs: RouteDoc[] = [
     summary: "Set a basemap's thumbnail",
     description: `The picture the admin panel shows for the basemap, captured from the form's preview in the browser. ${stored}`,
     auth: "admin",
-    internal: true,
+    stability: "internal",
     params: { id: "The basemap's id." },
     rawBody,
     responses: {
@@ -191,7 +191,7 @@ export const thumbnailDocs: RouteDoc[] = [
     description:
       "The picture shown for the basemap in the admin panel. The basemap's `thumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: { id: "The basemap's id." },
     responses: imageAnswer,
     errors: [
@@ -207,7 +207,7 @@ export const thumbnailDocs: RouteDoc[] = [
     summary: "Set a layer's thumbnail",
     description: `The picture the catalogue shows for the layer, captured from its preview in the browser. ${stored}`,
     auth: "manage",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     rawBody,
     responses: { 200: { description: "Stored.", schema: ThumbnailAnswer } },
@@ -221,7 +221,7 @@ export const thumbnailDocs: RouteDoc[] = [
     summary: "Set a map's thumbnail",
     description: `The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. ${stored}`,
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: { id: "The map's id." },
     rawBody,
     responses: { 200: { description: "Stored.", schema: ThumbnailAnswer } },
@@ -248,7 +248,7 @@ export const thumbnailDocs: RouteDoc[] = [
     description:
       "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     params: { id: "The map's id." },
     responses: imageAnswer,
     errors: [

@@ -247,7 +247,7 @@ export const settingsDocs: RouteDoc[] = [
     description:
       "Whether public maps and layers are listed at /explore, with its title and intro, and how many would be listed (D-122).",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     responses: { 200: { description: "The setting.", schema: CatalogueSettingsSchema } },
   },
   {
@@ -259,7 +259,7 @@ export const settingsDocs: RouteDoc[] = [
     description:
       "Changes the given fields only. Off, the catalogue's pages and API answer 404 and the sitemap is empty; on, search engines are invited to /explore and public maps (D-124). Other replicas see a change within about 10 seconds.",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     body: CatalogueBody,
     bodyExamples: { on: { enabled: true, title: "Open data", intro: "" } },
     responses: { 200: { description: "The setting.", schema: CatalogueSettingsSchema } },
@@ -277,7 +277,7 @@ export const settingsDocs: RouteDoc[] = [
       "The latest public maps and layers, or those that match `q`, also while the catalogue is off.",
     query: ItemsQuery,
     auth: "admin",
-    internal: true,
+    stability: "internal",
     responses: { 200: { description: "The items.", schema: ItemsAnswer } },
   },
   ...IMAGE_USES.map(
@@ -290,7 +290,7 @@ export const settingsDocs: RouteDoc[] = [
       description:
         "Stores the picture under a new name (D-199). It shows nowhere until `PATCH /settings/catalogue` names it; one that is never named is deleted after a day.",
       auth: "admin",
-      internal: true,
+      stability: "internal",
       rawBody: {
         contentType: "image/webp",
         description: `The image itself, at most ${MAX_IMAGE_BYTES[use] / 1024} KiB: PNG, JPEG or WebP, with the matching \`Content-Type\`.`,
@@ -315,7 +315,7 @@ export const settingsDocs: RouteDoc[] = [
     summary: "A picture of the catalogue, for its settings",
     description: "Also while the catalogue is off, or the picture isn't in use.",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     params: { name: "The picture's name." },
     responses: imageAnswer,
     errors: [{ status: 404, code: "image_not_found", when: "No such picture." }],

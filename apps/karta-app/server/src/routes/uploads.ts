@@ -258,6 +258,7 @@ export const uploadDocs: RouteDoc[] = [
     description:
       "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.",
     auth: "publisher",
+    stability: "stable",
     responses: {
       200: {
         description: "The settings.",
@@ -289,6 +290,7 @@ export const uploadDocs: RouteDoc[] = [
     description:
       "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.",
     auth: "publisher",
+    stability: "stable",
     query: ListQuery,
     responses: {
       200: {
@@ -312,6 +314,7 @@ export const uploadDocs: RouteDoc[] = [
       `Upload URLs last ${UPLOAD_URL_LIFETIME / 60} minutes.`,
     ].join("\n"),
     auth: "publisher",
+    stability: "stable",
     body: CreateBody,
     bodyExamples: {
       "A GeoPackage": {
@@ -349,6 +352,7 @@ export const uploadDocs: RouteDoc[] = [
     description:
       "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.",
     auth: "publisher",
+    stability: "stable",
     params: UPLOAD_ID,
     responses: {
       200: {
@@ -370,6 +374,7 @@ export const uploadDocs: RouteDoc[] = [
     summary: "Get URLs for parts",
     description: `Pre-signed PUT URLs for parts of a multipart upload, up to ${MAX_PARTS_PER_CALL} per call. Parts are numbered from 1. Also for a zip of photos (D-190), by whoever manages its layer.`,
     auth: "publisher",
+    stability: "stable",
     params: UPLOAD_ID,
     body: PartsBody,
     responses: {
@@ -409,6 +414,7 @@ export const uploadDocs: RouteDoc[] = [
     ].join("\n"),
     bodyOptional: true,
     auth: "publisher",
+    stability: "stable",
     params: UPLOAD_ID,
     body: CompleteBody,
     responses: {
@@ -507,6 +513,7 @@ export const uploadDocs: RouteDoc[] = [
     description:
       "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change. Aborting a zip of photos (D-190) also ends its import; whoever manages the layer can.",
     auth: "publisher",
+    stability: "stable",
     params: UPLOAD_ID,
     responses: {
       200: { description: "The aborted upload.", schema: z.strictObject({ upload: UploadSchema }) },
@@ -522,6 +529,7 @@ export const uploadDocs: RouteDoc[] = [
     description:
       "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.",
     auth: "publisher",
+    stability: "stable",
     params: UPLOAD_ID,
     responses: { 204: { description: "Deleted." } },
     errors: [

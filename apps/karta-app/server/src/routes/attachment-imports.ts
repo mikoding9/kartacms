@@ -341,6 +341,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     summary: "List imports of photos",
     description: "The last 20, newest first. They are kept for 30 days after they end.",
     auth: "manage",
+    stability: "stable",
     params: LAYER,
     responses: {
       200: {
@@ -367,6 +368,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       "Files are found by name: `A-12.jpg`, `A-12_1.jpg` or `A-12/any.jpg` for the feature whose field says A-12, by their folder alone, or the field holds the file's name. Upper and lower case don't matter. A file that fits several features is added to none. The zip is deleted when the import is over, or after a day without an answer.",
     ].join("\n"),
     auth: "manage",
+    stability: "stable",
     params: LAYER,
     body: CreateBody,
     bodyExamples: {
@@ -411,6 +413,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Get an import of photos",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     responses: { 200: { description: "The import.", schema: One } },
     errors: [layerGone, importGone],
@@ -424,6 +427,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "Checks that the zip has arrived and starts the job that reads it. A zip sent in parts lists every part's ETag. Asking twice is harmless.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     body: CompleteBody,
     bodyOptional: true,
@@ -453,6 +457,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "What `start` would do now; nothing is changed. Without `field`, Karta suggests the one by which the most files find a feature. Without `way`, the one that finds the most.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     query: PreviewQuery,
     responses: {
@@ -480,6 +485,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "By path. While the import is a preview, `field` and `way` say how the files are matched; without them, as `…/preview` would. Once it has started they are ignored. Empty until the zip has been read.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     query: FilesQuery,
     responses: {
@@ -509,6 +515,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "Matches the files again and starts the job that adds them, if the result is exactly the preview's. While it runs, the layer's data can't be replaced, nor its attachments turned off.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     body: StartBody,
     bodyExamples: {
@@ -545,6 +552,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "One that has not started is deleted with its zip, and `import` is null. One that is adding files stops at the next; what was added stays, and can be undone. Asking twice is harmless.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     responses: {
       200: {
@@ -563,6 +571,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     description:
       "Deletes what the import added, also while attachments are turned off. Each can be restored for 30 days, as after a delete by hand. What others added stays.",
     auth: "manage",
+    stability: "stable",
     params: IMPORT,
     responses: {
       200: {
