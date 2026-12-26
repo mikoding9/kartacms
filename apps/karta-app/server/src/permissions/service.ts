@@ -8,10 +8,12 @@
  * and edit everything, and need no team. A rule is accepted only while the
  * layer is a live, private vector layer with no build queued or running
  * (D-086), checked after the layer row is locked, so it cannot race a switch
- * to cached or a publish.
+ * to cached or a publish. A rule doesn't close the public maps that show the
+ * layer whole to everyone; the request can ask to make them private with it (D-225).
  */
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import type { AuditService } from "../audit/service.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
@@ -23,6 +25,12 @@ import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import { canExport } from "../exports/access.js";
 import type { DbOrTx } from "../jobs/service.js";
+import {
+  type MakingPrivate,
+  type MapRef,
+  makePrivateMapsOpening,
+  opensLayerSql,
+} from "../maps/make-private.js";
 import { type PermissionJson, rowFilterText } from "../teams/service.js";
 import { layerAccess, teamsAccess } from "../tiles/access.js";
 import { liveAttributesFor, ruleFits } from "./fit.js";
@@ -70,6 +78,10 @@ export interface PermissionService {
    * manage one (D-169); undefined leaves each as it is. Write on a layer that
    * cannot be edited is 409 not_editable. Manage needs the whole layer: with a
    * row rule it is 409 manage_needs_whole_read, and a new rule takes it away.
+   *
+   * With `makePrivate` and a row rule, the public maps that show the layer whole
+   * to everyone are made private in the same transaction, in that admin's name
+   * (D-225), and named in `madePrivate`. Without it they stay public.
    */
   put(
     layerId: string,
@@ -78,7 +90,8 @@ export interface PermissionService {
     exportAllowed?: boolean | undefined,
     writeAllowed?: boolean | undefined,
     manageAllowed?: boolean | undefined,
-  ): Promise<PermissionJson>;
+    makePrivate?: MakingPrivate | undefined,
+  ): Promise<{ permission: PermissionJson; madePrivate: MapRef[] }>;
   /** Removes the team's read permission, and with it the export, write and manage ones. */
   remove(layerId: string, teamId: string): Promise<void>;
   /** The team, for the "View as" tile token (D-084); undefined if unknown. */
@@ -122,7 +135,7 @@ export interface PermissionService {
     layerIds: readonly string[],
   ): Promise<Set<string>>;
   /** The public maps that read the layer whole for everyone, whatever its row rules (D-170). */
-  publicMapsOpening(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
+  publicMapsOpening(layerId: string): Promise<MapRef[]>;
 }
 
 const EMPTY: Pick<CatalogSnapshot, "permissionsByTeam"> = { permissionsByTeam: new Map() };
@@ -186,7 +199,11 @@ const permissionColumns = {
 
 export function createPermissionService(
   db: Db,
-  options: { dataSchema?: string | undefined } = {},
+  options: {
+    dataSchema?: string | undefined;
+    /** For the maps made private with a row rule (D-225), in the same transaction. */
+    audit?: Pick<AuditService, "record"> | undefined;
+  } = {},
 ): PermissionService {
   const dataSchema = options.dataSchema ?? "karta_data";
 
@@ -359,7 +376,9 @@ export function createPermissionService(
       };
     },
 
-    async put(layerId, teamId, rowFilter, exportAllowed, writeAllowed, manageAllowed) {
+    async put(layerId, teamId, rowFilter, exportAllowed, writeAllowed, manageAllowed, makePrivate) {
+      const audit = options.audit;
+      if (makePrivate && !audit) throw new Error("Making maps private needs the audit log.");
       const id = await transact(db, async (tx) => {
         // Locked first: a switch to cached, a publish or a change to public
         // waits for this, or this sees its result (D-086).
@@ -477,14 +496,19 @@ export function createPermissionService(
           await notifyCatalog(tx, { entity: "map", id: map.id, action: "update" });
         }
         await notifyCatalog(tx, { entity: "permission", id: row.id, action: "update" });
-        return { teamId: found.id, layerId: layer.id };
+        // Only with a rule: a team that reads the whole layer sees no more on a public map.
+        const madePrivate =
+          makePrivate && audit && rule !== null
+            ? await makePrivateMapsOpening(tx, audit, layer.id, { teamId: found.id }, makePrivate)
+            : [];
+        return { teamId: found.id, layerId: layer.id, madePrivate };
       });
       const [json] = await permissions(
         db,
         and(eq(schema.permissions.layerId, id.layerId), eq(schema.permissions.teamId, id.teamId)),
       );
       if (!json) throw layerNotFound(layerId);
-      return json;
+      return { permission: json, madePrivate: id.madePrivate };
     },
 
     async remove(layerId, teamId) {
@@ -590,14 +614,7 @@ export function createPermissionService(
       return db
         .select({ id: schema.maps.id, slug: schema.maps.slug, title: schema.maps.title })
         .from(schema.maps)
-        .innerJoin(schema.mapLayers, eq(schema.mapLayers.mapId, schema.maps.id))
-        .where(
-          and(
-            eq(schema.mapLayers.layerId, layerId),
-            eq(schema.maps.visibility, "public"),
-            sql`${layerId}::uuid = any(${schema.maps.openedLayerIds})`,
-          ),
-        )
+        .where(opensLayerSql(layerId))
         .orderBy(asc(schema.maps.title), asc(schema.maps.id));
     },
 

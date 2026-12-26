@@ -233,7 +233,7 @@ async function main(): Promise<void> {
   const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
   // Uploaded rasters' display tiles, from the same reader and cache (D-102).
   const rasters = rasterTiles(pmtiles);
-  const permissions = createPermissionService(db, { dataSchema: config.dataSchema });
+  const permissions = createPermissionService(db, { dataSchema: config.dataSchema, audit });
   // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
