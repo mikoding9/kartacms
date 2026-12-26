@@ -66,6 +66,28 @@ export interface IconSettings {
   size: number;
 }
 
+/**
+ * Size from a number: circles and lines are drawn from the smallest size at
+ * `min` to the largest at `max`. Values outside are drawn as the nearest end,
+ * and features without a value as the smallest.
+ */
+export interface SizeSettings {
+  attribute: string;
+  min: number;
+  max: number;
+  /** Circle radius at `min` and at `max`, by area: the square root of the value's place. */
+  radius: [number, number];
+  /** Line width at `min` and at `max`, in proportion. */
+  width: [number, number];
+}
+
+/** Sizes grow from `from` to `to`, where they are `factor` times as large. */
+export interface ZoomSettings {
+  from: number;
+  to: number;
+  factor: number;
+}
+
 export interface EditorModelV1 {
   version: 1;
   kind: "simple" | "categorized" | "graduated";
@@ -85,6 +107,10 @@ export interface EditorModelV1 {
   icon: IconSettings | null;
   /** Remote vector layers only (D-095): the source layer every style layer reads. */
   sourceLayer?: string | null;
+  /** Circle radius and line width from a number, instead of `radius` and `lineWidth`. */
+  size?: SizeSettings | null;
+  /** Radius, widths and the icon grow when zooming in. */
+  zoom?: ZoomSettings | null;
 }
 
 export type EditorModel = EditorModelV1;
@@ -191,6 +217,23 @@ function readGraduated(value: unknown): GraduatedSettings | null {
   };
 }
 
+const isPair = (value: unknown): value is [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every(isNumber);
+
+function readSize(value: unknown): SizeSettings | null {
+  if (!isObject(value)) return null;
+  const { attribute, min, max, radius, width } = value;
+  if (typeof attribute !== "string" || !isNumber(min) || !isNumber(max)) return null;
+  if (!isPair(radius) || !isPair(width)) return null;
+  return { attribute, min, max, radius: [radius[0], radius[1]], width: [width[0], width[1]] };
+}
+
+function readZoom(value: unknown): ZoomSettings | null {
+  if (!isObject(value)) return null;
+  const { from, to, factor } = value;
+  return isNumber(from) && isNumber(to) && isNumber(factor) ? { from, to, factor } : null;
+}
+
 /** The model in a style's metadata, or null when there is none or it is not one we can read. */
 export function readModel(metadata: StyleSpec["metadata"]): EditorModel | null {
   const value = metadata?.[EDITOR_KEY];
@@ -215,6 +258,12 @@ export function readModel(metadata: StyleSpec["metadata"]): EditorModel | null {
   };
   if (typeof value.sourceLayer === "string" && value.sourceLayer !== "")
     model.sourceLayer = value.sourceLayer;
+  const size = readSize(value.size);
+  if (size) model.size = size;
+  else if (value.size !== undefined && value.size !== null) return null;
+  const zoom = readZoom(value.zoom);
+  if (zoom) model.zoom = zoom;
+  else if (value.zoom !== undefined && value.zoom !== null) return null;
   if (kind === "categorized" && !model.categorized) return null;
   if (kind === "graduated" && !model.graduated) return null;
   return model;
@@ -294,6 +343,88 @@ export function usesIcon(model: EditorModel): model is EditorModel & { icon: Ico
   return model.kind === "simple" && model.icon !== null && model.icon.name !== "";
 }
 
+// ------------------------------------------------------------ sizes
+
+export const DEFAULT_ZOOM: ZoomSettings = { from: 6, to: 14, factor: 3 };
+
+/** The size settings that draw: a field is chosen and the range has two ends. */
+export function sizeOf(model: EditorModel): SizeSettings | null {
+  const size = model.size;
+  return size && size.attribute !== "" && size.max > size.min ? size : null;
+}
+
+/** The zoom settings that draw: two zooms in order and a factor that changes something. */
+export function zoomOf(model: EditorModel): ZoomSettings | null {
+  const zoom = model.zoom;
+  return zoom && zoom.to > zoom.from && zoom.factor > 0 && zoom.factor !== 1 ? zoom : null;
+}
+
+const times = (size: number, factor: number) =>
+  factor === 1 ? size : Math.round(size * factor * 100) / 100;
+
+/**
+ * The field's value as a number. Without a value, or with one that is no
+ * number, it is `min`: the smallest size. Tiles may carry a number as text.
+ */
+const sizeValue = (size: SizeSettings) => [
+  "to-number",
+  ["coalesce", ["get", size.attribute], size.min],
+  size.min,
+];
+
+/**
+ * A size that grows with zoom. MapLibre takes `["zoom"]` only in an
+ * `interpolate` or `step` at the top of an expression, so the zoom curve is
+ * the outside and the size, a number or an expression over the data, is its
+ * output at each end.
+ */
+function byZoom(model: EditorModel, sizeAt: (factor: number) => unknown): unknown {
+  const zoom = zoomOf(model);
+  if (!zoom) return sizeAt(1);
+  return ["interpolate", ["linear"], ["zoom"], zoom.from, sizeAt(1), zoom.to, sizeAt(zoom.factor)];
+}
+
+/**
+ * The circle radius. From a field it is by area: the radius follows the square
+ * root of the value's place in the range, so that a circle's area, which is
+ * what the eye compares, follows the value. `interpolate` holds the largest
+ * size above the range, and `max` the smallest below it.
+ */
+export function circleRadius(model: EditorModel): unknown {
+  const size = sizeOf(model);
+  if (!size) return byZoom(model, (factor) => times(model.radius, factor));
+  const place = ["/", ["-", sizeValue(size), size.min], ["-", size.max, size.min]];
+  const [smallest, largest] = size.radius;
+  return byZoom(model, (factor) => [
+    "interpolate",
+    ["linear"],
+    ["sqrt", ["max", 0, place]],
+    0,
+    times(smallest, factor),
+    1,
+    times(largest, factor),
+  ]);
+}
+
+/** The line width; from a field it is in proportion to the value, held at both ends of the range. */
+export function lineWidth(model: EditorModel): unknown {
+  const size = sizeOf(model);
+  if (!size) return byZoom(model, (factor) => times(model.lineWidth, factor));
+  const [smallest, largest] = size.width;
+  return byZoom(model, (factor) => [
+    "interpolate",
+    ["linear"],
+    sizeValue(size),
+    size.min,
+    times(smallest, factor),
+    size.max,
+    times(largest, factor),
+  ]);
+}
+
+const strokeWidth = (model: EditorModel) =>
+  byZoom(model, (factor) => times(model.strokeWidth, factor));
+
 function pointLayer(model: EditorModel, color: unknown, types: string[] | null): StyleLayer {
   if (usesIcon(model)) {
     return withFilter(
@@ -302,7 +433,7 @@ function pointLayer(model: EditorModel, color: unknown, types: string[] | null):
         type: "symbol",
         layout: {
           "icon-image": iconImage(model.icon),
-          "icon-size": model.icon.size,
+          "icon-size": byZoom(model, (factor) => times(model.icon.size, factor)),
           "icon-allow-overlap": true,
         },
         // MapLibre ignores the colour of an icon that is not recolourable (D-149).
@@ -311,15 +442,18 @@ function pointLayer(model: EditorModel, color: unknown, types: string[] | null):
       types,
     );
   }
+  const size = sizeOf(model);
   return withFilter(
     {
       id: "circle",
       type: "circle",
+      // Small circles over large ones, so that they can still be seen and clicked.
+      ...(size ? { layout: { "circle-sort-key": ["-", sizeValue(size)] } } : {}),
       paint: {
-        "circle-radius": model.radius,
+        "circle-radius": circleRadius(model),
         "circle-color": color,
         "circle-opacity": model.opacity,
-        "circle-stroke-width": model.strokeWidth,
+        "circle-stroke-width": strokeWidth(model),
         "circle-stroke-color": model.strokeColor,
       },
     },
@@ -333,7 +467,11 @@ function lineLayer(model: EditorModel, color: unknown, types: string[] | null): 
       id: "line",
       type: "line",
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": color, "line-width": model.lineWidth, "line-opacity": model.opacity },
+      paint: {
+        "line-color": color,
+        "line-width": lineWidth(model),
+        "line-opacity": model.opacity,
+      },
     },
     types,
   );
@@ -349,7 +487,7 @@ function polygonLayers(model: EditorModel, color: unknown, types: string[] | nul
       {
         id: "outline",
         type: "line",
-        paint: { "line-color": model.strokeColor, "line-width": model.strokeWidth },
+        paint: { "line-color": model.strokeColor, "line-width": strokeWidth(model) },
       },
       types,
     ),

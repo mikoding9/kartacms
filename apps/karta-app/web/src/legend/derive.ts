@@ -11,6 +11,7 @@
 import type { StyleLayer } from "../api/types.ts";
 import { type FieldView, formatField, formatLine } from "../fields/format.ts";
 import { bendRamp, type Ramp } from "./ramp.ts";
+import { outlineWidth } from "./swatch.ts";
 import type {
   Legend,
   LegendBlock,
@@ -429,6 +430,105 @@ const readDash = (value: unknown): number[] | undefined => {
     : undefined;
 };
 
+// ------------------------------------------------------------ sizes
+
+/** A circle radius or line width that follows a number: the size at each of a few values. */
+interface SizeRule {
+  attribute: string;
+  values: number[];
+  sizes: number[];
+  signature: string;
+}
+
+/** Rows of one size rule, at most. */
+const MAX_SIZES = 5;
+
+const isLinear = (type: unknown) =>
+  Array.isArray(type) && type.length === 1 && type[0] === "linear";
+
+/** `["-", a, b]` of two numbers. */
+const difference = (value: unknown): [unknown, unknown] | null =>
+  Array.isArray(value) && value.length === 3 && value[0] === "-" ? [value[1], value[2]] : null;
+
+/**
+ * The visual editor's size by area (styles/model.ts): the square root of the
+ * value's place between two ends, as the input of an `interpolate` from 0 to 1.
+ */
+function readPlace(input: unknown): { attribute: string; min: number; max: number } | null {
+  if (!Array.isArray(input) || input.length !== 2 || input[0] !== "sqrt") return null;
+  const held: unknown = input[1];
+  if (!Array.isArray(held) || held.length !== 3 || held[0] !== "max" || held[1] !== 0) return null;
+  const place: unknown = held[2];
+  if (!Array.isArray(place) || place.length !== 3 || place[0] !== "/") return null;
+  const [above, range] = [difference(place[1]), difference(place[2])];
+  if (!above || !range) return null;
+  const attribute = attributeOf(above[0]);
+  const [max, min] = range;
+  if (attribute === null || !isNumber(min) || !isNumber(max) || above[1] !== min || !(max > min)) {
+    return null;
+  }
+  return { attribute, min, max };
+}
+
+/** A value between two ends that reads well: two digits, when that is still between them. */
+function between(from: number, to: number): number {
+  const middle = (from + to) / 2;
+  const round = Number(middle.toPrecision(2));
+  return round > from && round < to ? round : middle;
+}
+
+/**
+ * A size that follows a number in the data: an `interpolate` over an attribute,
+ * straight or by area, also as the output of a zoom curve, where the legend
+ * shows the highest zoom. Null for a constant and for anything else.
+ */
+function readSize(value: unknown): SizeRule | null {
+  if (!Array.isArray(value) || value[0] !== "interpolate") return null;
+  const [, type, input, ...rest] = value;
+  if (Array.isArray(input) && input[0] === "zoom") return readSize(rest.at(-1));
+  if (!isLinear(type)) return null;
+  const stops = readStops(rest, (size) => (isNumber(size) && size >= 0 ? String(size) : null));
+  if (!stops || stops.values.length < 2) return null;
+  const sizes = stops.outputs.map(Number);
+  const rule = (attribute: string, values: number[], shown: number[]): SizeRule => ({
+    attribute,
+    values,
+    sizes: shown,
+    signature: JSON.stringify([attribute, values]),
+  });
+  const place = readPlace(input);
+  const [first, last] = [sizes[0] as number, sizes.at(-1) as number];
+  if (place) {
+    if (stops.values.length !== 2 || stops.values[0] !== 0 || stops.values[1] !== 1) return null;
+    const middle = between(place.min, place.max);
+    const at = Math.sqrt((middle - place.min) / (place.max - place.min));
+    return rule(
+      place.attribute,
+      [place.min, middle, place.max],
+      [first, first + (last - first) * at, last],
+    );
+  }
+  const attribute = attributeOf(input);
+  if (attribute === null) return null;
+  const { values } = stops;
+  if (values.length === 2) {
+    const [min, max] = values as [number, number];
+    const middle = between(min, max);
+    const at = (middle - min) / (max - min);
+    return rule(attribute, [min, middle, max], [first, first + (last - first) * at, last]);
+  }
+  // A curve with more stops: its own stops, spread evenly when there are many.
+  const count = Math.min(MAX_SIZES, values.length);
+  const picked = Array.from({ length: count }, (_, index) =>
+    Math.round((index * (values.length - 1)) / (count - 1)),
+  );
+  return rule(
+    attribute,
+    picked.map((at) => values[at] as number),
+    picked.map((at) => sizes[at] as number),
+  );
+}
+
 // ------------------------------------------------------------ parts and shapes
 
 type Geometry = "Point" | "LineString" | "Polygon";
@@ -456,6 +556,8 @@ interface Shape {
   image?: Rule;
   /** A line's strokes from the bottom; a fill's or circle's one outline. */
   strokes: Stripe[];
+  /** A circle's radius or a line's width, when a number in the data decides it. */
+  size?: SizeRule;
 }
 
 const GEOMETRY_NAMES = new Set(["Point", "LineString", "Polygon"]);
@@ -563,11 +665,13 @@ function readShape(layer: StyleLayer, idPrefix: string, step: number): Shape | n
         opacity: number("line-opacity", 1),
         ...(dash ? { dash } : {}),
       });
-      return { ...base, kind: "line", main: null };
+      const size = special ? null : readSize(paint["line-width"]);
+      return { ...base, kind: "line", main: null, ...(size ? { size } : {}) };
     }
     case "circle": {
       const width = number("circle-stroke-width", 0);
       const radius = number("circle-radius", 5);
+      const size = readSize(paint["circle-radius"]);
       if (width > 0 && !isOff("circle-stroke-opacity")) {
         base.strokes.push({
           rule: color("circle-stroke-color"),
@@ -586,6 +690,7 @@ function readShape(layer: StyleLayer, idPrefix: string, step: number): Shape | n
               radius,
             },
         radius,
+        ...(size ? { size } : {}),
       };
     }
     case "symbol": {
@@ -844,6 +949,10 @@ function build(input: LegendInput): Legend | null {
   const blocks: LegendBlock[] = [];
   /** The rows of layers with one colour each, together in one block. */
   let plain: LegendRow[] | null = null;
+  /** The rows of each size rule, which a circle and a line may share. */
+  const sized = new Map<string, LegendRow[]>();
+  /** The block that explains the colours by an attribute. */
+  const coloured = new Map<string, LegendBlock>();
   for (const { lead, shapes } of groups) {
     if (lead.kind === "classes") {
       const field = fieldOf(lead.input.attribute);
@@ -856,35 +965,79 @@ function build(input: LegendInput): Legend | null {
         );
       });
       if (rows.length > 0) {
-        blocks.push({ kind: "rows", heading: headingOf(lead.input.attribute), rows });
+        const block: LegendBlock = { kind: "rows", heading: headingOf(lead.input.attribute), rows };
+        blocks.push(block);
+        if (lead.input.attribute !== null) coloured.set(lead.input.attribute, block);
       }
     } else if (lead.kind === "gradient") {
       if (!place()) continue;
       const heatmap = shapes[0]?.kind === "heatmap";
       const field = fieldOf(lead.attribute);
       const text = (value: number) => formatField(value, withoutLabels(field), format).text;
-      blocks.push({
+      const block: LegendBlock = {
         kind: "gradient",
         heading: headingOf(lead.attribute),
         gradient: gradientOf(lead, shapes[0], opacity, heatmap ? null : text),
-      });
+      };
+      blocks.push(block);
+      if (lead.attribute !== null) coloured.set(lead.attribute, block);
       if (lead.noData !== null) {
         const rows = row("nodata", () => "No data", symbolsAt(shapes, 0, opacity));
         if (rows.length > 0) blocks.push({ kind: "rows", heading: null, rows });
       }
     } else {
       const id = shapes[0]?.id ?? "";
-      const symbols = symbolsAt(shapes, 0, opacity);
+      // What is drawn in graded sizes is shown by its size rows alone.
+      const symbols = symbolsAt(
+        shapes.filter((shape) => !shape.size),
+        0,
+        opacity,
+      );
       const rows =
         groups.length === 1
           ? row("single", () => null, symbols)
           : row(`layer:${id}`, () => id, symbols);
-      if (rows.length === 0) continue;
-      if (plain) plain.push(...rows);
-      else {
-        plain = rows;
-        blocks.push({ kind: "rows", heading: null, rows });
+      if (rows.length > 0) {
+        if (plain) plain.push(...rows);
+        else {
+          plain = rows;
+          blocks.push({ kind: "rows", heading: null, rows });
+        }
       }
+    }
+    // Sizes that carry a value: a few graded circles or lines, with their values.
+    for (const shape of shapes) {
+      const { size } = shape;
+      if (!size) continue;
+      const pictures = sizeSymbols(shape, size, opacity);
+      const known = sized.get(size.signature);
+      if (known) {
+        known.forEach((made, index) => {
+          const picture = pictures[index];
+          if (picture && made.symbols.length < MAX_SYMBOLS) made.symbols.push(picture);
+        });
+        continue;
+      }
+      const field = withoutLabels(fieldOf(size.attribute));
+      const text = (value: number) => formatField(value, field, format).text;
+      const end = size.values.length - 1;
+      const rows = size.values.flatMap((value, index) => {
+        const picture = pictures[index];
+        const label = () =>
+          index === 0
+            ? `${text(value)} or less`
+            : index === end
+              ? `${text(value)} or more`
+              : text(value);
+        return picture ? row(`size:${value}`, label, [picture]) : [];
+      });
+      if (rows.length === 0) continue;
+      sized.set(size.signature, rows);
+      const heading = headingOf(size.attribute);
+      // One field for colour and size: two lists under one name would read as a mistake.
+      const colour = coloured.get(size.attribute);
+      if (colour) colour.heading = `${heading}, by colour`;
+      blocks.push({ kind: "rows", heading: colour ? `${heading}, by size` : heading, rows });
     }
   }
 
@@ -896,6 +1049,38 @@ function build(input: LegendInput): Legend | null {
     else first.heading = settings.title;
   }
   return more > 0 ? { blocks, more } : { blocks };
+}
+
+/** In the colour of what has one colour; else grey, as the colour says something else. */
+const SIZE_COLOR = "#6b7280";
+/** A line's widest swatch (swatch.ts). */
+const MAX_LINE = 9;
+
+/** The shape at each of its rule's sizes, drawn to fit a swatch, in proportion. */
+function sizeSymbols(shape: Shape, size: SizeRule, opacity: number): LegendSymbol[] {
+  const plain = "signature" in leadingRule(shape) ? null : symbolAt(shape, 0, opacity);
+  const largest = Math.max(...size.sizes);
+  if (shape.kind === "line") {
+    const stroke = plain?.kind === "line" ? plain.strokes.at(-1) : undefined;
+    const scale = Math.min(1, MAX_LINE / Math.max(1, largest));
+    return size.sizes.map((width) => ({
+      kind: "line",
+      strokes: [
+        {
+          color: stroke?.color ?? SIZE_COLOR,
+          opacity: stroke?.opacity ?? 1,
+          ...(stroke?.dash ? { dash: stroke.dash } : {}),
+          width: Math.max(1, width * scale),
+        },
+      ],
+    }));
+  }
+  const circle: LegendSymbol & { kind: "circle" } =
+    plain?.kind === "circle" ? plain : { kind: "circle", color: SIZE_COLOR, opacity: 1, radius: 0 };
+  // As large as a swatch draws a circle (swatch.ts).
+  const room = 7.5 - (circle.outline ? outlineWidth(circle.outline) : 0);
+  const scale = Math.min(1, room / Math.max(1, largest));
+  return size.sizes.map((radius) => ({ ...circle, radius: Math.max(2, radius * scale) }));
 }
 
 function valuesOf(key: ClassKey): (string | number | null)[] {
