@@ -9,6 +9,7 @@ import Memory from "../art/Memory.astro";
 import Mode from "../art/Mode.astro";
 import Senecio from "../art/Senecio.astro";
 import Ticket from "../art/Ticket.astro";
+import mapCharts from "../assets/screens/screen-map-charts.webp";
 import styleEditor from "../assets/screens/screen-landing.webp";
 import ButtonLink from "../components/ButtonLink.astro";
 import Site from "../layouts/Site.astro";
@@ -250,6 +251,28 @@ const parts = [
     </figure>
   </section>
 
+  <section class="wrap how">
+    <h2>A page that answers questions</h2>
+    <p class="intro">
+      Give a map a page of its own, with your texts, colours, numbers and charts. They follow what
+      is in view, and a click on a chart filters the map.
+    </p>
+    <figure class="shot near">
+      <div class="frame">
+        <Image
+          src={mapCharts}
+          alt="A map of earthquakes around the Pacific. Beside it, the number of earthquakes in view and three charts: how deep they are, how strong, and how many in each year."
+          widths={[640, 1080, 1600, 2560]}
+          sizes="(min-width: 1240px) 1160px, 94vw"
+        />
+      </div>
+      <figcaption>
+        A page made in Karta. Earthquakes from the U.S. Geological Survey, magnitude 6 and more
+        since 2000. <a href={links.charts}>How to add numbers, charts and filters</a>
+      </figcaption>
+    </figure>
+  </section>
+
   <section class="band run night" id="demo">
     <div class="wrap halves">
       <div>
@@ -425,6 +448,7 @@ const parts = [
       <div>
         <h2>Where the project stands</h2>
         <ul class="links">
+          <li><a href={links.compare}>Which one fits you? Karta, GeoServer, GeoNode and Martin</a></li>
           <li><a href={links.roadmap}>Roadmap</a></li>
           <li><a href={links.limitations}>Known limitations</a></li>
           <li><a href={links.changelog}>Changelog</a></li>
@@ -628,6 +652,9 @@ const parts = [
   .how {
     padding-block: clamp(56px, 8vw, 104px);
   }
+  .how + .how {
+    padding-top: 0;
+  }
   .steps {
     display: grid;
     gap: 48px 32px;
@@ -642,6 +669,9 @@ const parts = [
   }
   .shot {
     margin: clamp(56px, 8vw, 96px) 0 0;
+  }
+  .near {
+    margin-top: 32px;
   }
   .shot img {
     min-height: 200px;
@@ -729,6 +759,7 @@ const parts = [
   }
   .more a,
   .memory a,
+  .shot a,
   .links a {
     color: var(--karta-color-link);
     text-decoration-thickness: 1px;
@@ -736,6 +767,7 @@ const parts = [
   }
   .more a:hover,
   .memory a:hover,
+  .shot a:hover,
   .links a:hover {
     color: var(--karta-color-link-hover);
   }

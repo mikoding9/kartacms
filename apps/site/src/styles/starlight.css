@@ -204,3 +204,20 @@ button[data-open-modal] {
   border: 1px solid var(--karta-color-border);
   border-radius: var(--karta-radius-card);
 }
+
+/* A table with five columns or more, such as the one that compares tools: smaller, so that it
+   fits beside the menu. Where it doesn't, it scrolls and its first column stays in sight. */
+.sl-markdown-content table:has(th:nth-child(5)) {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.sl-markdown-content table:has(th:nth-child(5)) :is(th, td) {
+  min-width: 6.6rem;
+  padding-inline: 0 0.75rem;
+  overflow-wrap: break-word;
+}
+.sl-markdown-content table:has(th:nth-child(5)) :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--sl-color-bg);
+}

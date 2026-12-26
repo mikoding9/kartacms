@@ -40,6 +40,10 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - Uploaded fonts do not work on top of a vector basemap.
 - Chinese, Japanese and Korean, and scripts such as Devanagari and Khmer, are drawn in a font of the reader's device, whatever font the style names.
 
+- Numbers and charts are added up from the table at each new view. On layers of many millions of rows, the larger charts can take too long and are refused.
+- Numbers and charts of a published layer come from its table, which can be newer than the map.
+- There is no time slider, and no chart of two fields against each other.
+
 ## People
 
 - There are four fixed roles. You cannot make your own.
@@ -53,5 +57,5 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - The included PostgreSQL, storage and Hatchet do not encrypt their connections. Keep them on one machine or a private network.
 - Karta limits sign-in attempts, and nothing else. For other limits, use what stands in front of it.
 - Email that cannot be sent is not tried again.
-- There are no measured figures for memory and processor use.
+- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits, not on a rented server. There are no figures for processor use.
 - Before version 1.0.0, a release can change the API. The changelog says how.

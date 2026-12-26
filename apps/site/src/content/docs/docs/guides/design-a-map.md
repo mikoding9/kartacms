@@ -32,6 +32,8 @@ Numbers and charts follow what is in view as visitors move the map. Choose **The
 
 The ready-made page **Dashboard** starts with one of each.
 
+![A map of earthquakes with a panel beside it: the number in view, bars for the depth, a histogram of the strength and a line by year.](../../../../assets/screens/screen-map-charts.webp)
+
 :::note
 Everyone who can open the map sees these totals. They count only rows that the visitor may read, but a total of the whole layer also tells about places that are not in view. Filters help visitors look; they do not protect data.
 :::

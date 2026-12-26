@@ -21,7 +21,7 @@ It is a fair question. I wanted to go in a different direction, and a different 
 
 GeoServer speaks many standards and reads many kinds of data. GeoNode builds a complete data portal around it. People depend on that breadth. Karta does less on purpose: one database, web maps drawn in the browser, and a few modern standards. To get there inside those projects, I would have had to ask them to give up things their users need.
 
-So Karta is not a replacement, and it can stand beside them. GeoServer can read the same PostGIS database, and Karta can show a WMS layer from GeoServer.
+So Karta is not a replacement, and it can stand beside them. GeoServer can read the same PostGIS database, and Karta can show a WMS layer from GeoServer. [Which one fits you?](/docs/project/which-one-fits-you/) compares them.
 
 ## What I refuse to compromise on
 

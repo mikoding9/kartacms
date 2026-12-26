@@ -28,6 +28,8 @@ export const links = {
   changelog: "/docs/project/changelog/",
   contributing: "/docs/project/contributing/",
   why: "/docs/project/why-karta/",
+  charts: "/docs/guides/design-a-map/#add-numbers-charts-and-filters",
+  compare: "/docs/project/which-one-fits-you/",
   requirements: "/docs/operate/requirements/",
   modes: "/docs/concepts/#three-ways-to-serve-a-layer",
   licence: "/docs/project/licence-and-brand/",
