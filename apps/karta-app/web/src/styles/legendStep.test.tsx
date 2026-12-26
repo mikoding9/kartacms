@@ -41,7 +41,7 @@ it("in the style editor", () => {
 
 it("in the map editor", async () => {
   const style = { id: "s", layerId: "l", name: "S", spec: { layers }, isDefault: true };
-  stubFetch({ "GET /api/layers/l/styles": { body: { styles: [style] } } });
+  stubFetch({});
   const info = {
     id: "l",
     slug: "dem",
@@ -76,6 +76,7 @@ it("in the map editor", async () => {
       allLayers={[]}
       onChange={vi.fn()}
       onZoomTo={vi.fn()}
+      stylesById={{ l: [style] as never }}
       startingStyles={{}}
       getImage={none}
       openIds={new Set(["l"])}

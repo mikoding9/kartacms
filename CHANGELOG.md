@@ -62,9 +62,11 @@ Error codes and statuses:
 - **You can check a release before you run it** (D-222). The images and the deploy bundle are signed by the workflow that built them, and each image has a signed list of what is in it. [How to check them](docs/operations.md#check-a-release-before-running-it), and what that proves.
 - **A weekly look for known vulnerabilities** in Karta's dependencies, in the images of the latest release and in the other images of the Compose files (D-222). The result is in one public issue.
 - **The size of the visitor's page is watched.** `pnpm size` measures what a browser downloads to show a map at `/m/…`: 552 kB after gzip now, most of it MapLibre, and 42 kB more that comes only when a map needs it. CI warns when a change adds more than 5%.
+- `GET /api/layers` takes `id`, one or up to 100 ids, and `include=styles`, which adds each layer's styles to it (D-226). You get only the layers you read, as before.
 
 ### Changed
 
+- **The map editor asks for the styles of all its layers in one request,** not in one for each (D-226). A map with 100 layers made 100 requests when it opened.
 - **The panel says which version runs:** under the sign-in card, and in the bottom right corner of the dashboard and the pages that the sidebar opens, with a link to that version's notes. On a phone it is at the end of the menu.
 - **The bundled Caddy passes on only the bucket on the storage address** (D-221). RustFS's admin interface and its `/health` answer 404 there. If a monitor asks `/health` on the storage address, let it ask Karta's `/api/health`.
 - `scripts/restore.sh` checks that it may list and write the storage before it replaces the database. `scripts/backup.sh` names the setting when storage refuses its key.

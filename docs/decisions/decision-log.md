@@ -2401,3 +2401,12 @@ Reason: a check at the start reaches every operator, and a page of instructions 
 - **The webhooks page shows who set up each one,** and marks it when that person is no active admin any more or was deleted. It looks at how things are now, so it also holds for a role that single sign-on, the command line or the clean-up script changed. The name of a deleted person isn't kept.
 
 Reason: a webhook tells an address outside what happens in Karta, and the person who chose that address may have left. But others may rely on it, and only people know which it is.
+
+## Decisions on requests that grow with an installation (2026-12-26)
+
+<a id="d-226"></a>
+**D-226. The panel makes no request per layer of a map, and takes no list whole that grows with the installation. Extends [D-143](#d-143).**
+- **The map editor gets the styles of all its layers in one request.** `GET /api/layers` takes `id`, one or up to 100 ids, which is the most layers a map has, and `include=styles`, which adds `styles` to each layer as `GET /api/layers/{id}/styles` gives them. Before, a map with 100 layers made 100 requests.
+- **No new route, and nothing in the map's own answer:** the editor draws its draft, which can hold layers that the saved map doesn't have, so it asks by id. The list of layers already leaves out what the caller doesn't read, and the styles are those of the layers on the page and of no other. An id of a layer that is closed to the caller, or that doesn't exist, is left out without a word, as the two must look the same ([D-085](#d-085)).
+- **The answer repeats what the editor knows about these layers.** A field list to trim it isn't worth a second way to ask.
+

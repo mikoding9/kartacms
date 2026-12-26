@@ -36,6 +36,7 @@ import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
+import type { StyleService } from "../styles/service.js";
 import type { UploadService } from "../uploads/service.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
 import { JobSchema, tooManyLoads } from "./jobs.js";
@@ -50,6 +51,10 @@ import {
   sortParam,
   Total,
 } from "./list-query.js";
+import { StyleSchema } from "./style-schema.js";
+
+/** The most ids `GET /api/layers` takes: the most layers a map has. */
+const MAX_LAYER_IDS = 100;
 
 /** What `GET /api/layers` sorts by (D-143). */
 const LAYER_SORTS = ["title", "updated", "created", "kind", "mode"] as const;
@@ -59,6 +64,23 @@ const LayerListQuery = z.strictObject({
   mode: anyOf(["live", "cached", "published"], "layers in this mode").optional(),
   visibility: anyOf(["private", "public"], "layers with this visibility").optional(),
   source: anyOf(["postgis_table", "upload", "remote"], "layers from this source").optional(),
+  id: z
+    .string()
+    .transform((text) =>
+      text
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.uuid()).min(1).max(MAX_LAYER_IDS))
+    .optional()
+    .meta({
+      description: `Only the layers with these ids: one, or up to ${MAX_LAYER_IDS} separated by commas. One the caller doesn't read, or that doesn't exist, is left out.`,
+    }),
+  include: anyOf(["styles"], "what to add to each layer").optional().meta({
+    description:
+      "What to add to each layer: `styles`, its styles as `GET /api/layers/{id}/styles` gives them (D-226).",
+  }),
   q: Search("the title, slug or keywords").optional(),
   sort: sortParam(LAYER_SORTS, "title").optional(),
   limit: Limit.optional().meta({
@@ -471,6 +493,7 @@ export function layerRoutes(
   remote?: Pick<RemoteService, "forLayers"> | undefined,
   uploads?: Pick<UploadService, "checkUnused" | "tryDelete"> | undefined,
   people: NamePeople = nameOwn,
+  styles?: Pick<StyleService, "listFor"> | undefined,
 ): Hono<AuthEnv> {
   // Without the service a non-admin reads no layer (fail closed).
   const permissions = permissionService ?? noPermissions;
@@ -494,8 +517,21 @@ export function layerRoutes(
   routes.get("/layers", async (c) => {
     const parsed = parseListQuery(c, LayerListQuery);
     if ("response" in parsed) return parsed.response;
-    const readable = await present.many(await registry.list(), c.var.user);
-    return c.json(listLayers(readable, parsed.data));
+    const { id, include } = parsed.data;
+    const wanted = id && new Set(id);
+    const all = await registry.list();
+    const readable = await present.many(
+      wanted ? all.filter((layer) => wanted.has(layer.id)) : all,
+      c.var.user,
+    );
+    const page = listLayers(readable, parsed.data);
+    if (!include?.includes("styles")) return c.json(page);
+    // Only of the layers the caller reads: the page holds no other (D-085).
+    const found = await styles?.listFor(page.layers);
+    return c.json({
+      ...page,
+      layers: page.layers.map((layer) => ({ ...layer, styles: found?.get(layer.id) ?? [] })),
+    });
   });
 
   routes.post("/layers", async (c) => {
@@ -990,6 +1026,10 @@ export const LayerSchema = named(
     canDownloadOriginal: z.boolean().meta({
       description:
         "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded.",
+    }),
+    styles: z.array(StyleSchema).optional().meta({
+      description:
+        "The layer's styles, the default first: only in the list, and only with `include=styles` (D-226).",
     }),
   }),
 );

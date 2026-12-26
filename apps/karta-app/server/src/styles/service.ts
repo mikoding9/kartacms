@@ -4,7 +4,7 @@
  * the same transaction and never bump the layer revision: tiles do not change
  * (D-051).
  */
-import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import { hasPlainTable, NOT_PLAIN_MESSAGE } from "../data/plain-tables.js";
 import type { Db } from "../db/client.js";
@@ -61,12 +61,20 @@ export interface AttributeStats {
   };
 }
 
+/** A layer and the style it shows by default. */
+export type LayerDefault = Pick<Layer, "id" | "defaultStyleId">;
+
 /**
  * `actor` is who asks: they must manage the layer (D-169), which each change
  * checks in its transaction. Null is the server itself, with every right.
  */
 export interface StyleService {
   list(layerId: string): Promise<StyleJson[]>;
+  /**
+   * The styles of several layers at once, as `list` gives them, by layer id.
+   * Who asks must read each of these layers: the caller sees to that.
+   */
+  listFor(layers: readonly LayerDefault[]): Promise<Map<string, StyleJson[]>>;
   get(layerId: string, styleId: string): Promise<StyleJson>;
   create(layerId: string, input: NewStyle, actor: Manager | null): Promise<StyleJson>;
   update(
@@ -204,18 +212,45 @@ export function createStyleService(
     }
   }
 
+  /** Two queries, however many layers (D-226). */
+  async function listFor(layers: readonly LayerDefault[]): Promise<Map<string, StyleJson[]>> {
+    const byLayer = new Map<string, StyleJson[]>(layers.map((layer) => [layer.id, []]));
+    if (layers.length === 0) return byLayer;
+    const ids = [...byLayer.keys()];
+    const rows = await db
+      .select()
+      .from(schema.styles)
+      .where(inArray(schema.styles.layerId, ids))
+      .orderBy(asc(schema.styles.name), asc(schema.styles.id));
+    const used = await db
+      .select({ styleId: schema.mapLayers.styleId, n: sql<number>`count(*)::int` })
+      .from(schema.mapLayers)
+      .where(and(inArray(schema.mapLayers.layerId, ids), isNotNull(schema.mapLayers.styleId)))
+      .groupBy(schema.mapLayers.styleId);
+    const usedBy = new Map(used.map((r) => [r.styleId, r.n]));
+    const defaults = new Map(layers.map((layer) => [layer.id, layer.defaultStyleId]));
+    for (const row of rows) {
+      byLayer
+        .get(row.layerId)
+        ?.push(styleToJson(row, defaults.get(row.layerId) ?? null, usedBy.get(row.id) ?? 0));
+    }
+    // The default first, the others by name.
+    for (const [id, styles] of byLayer) {
+      byLayer.set(id, [
+        ...styles.filter((s) => s.isDefault),
+        ...styles.filter((s) => !s.isDefault),
+      ]);
+    }
+    return byLayer;
+  }
+
   return {
     async list(layerId) {
       const layer = await getLayer(layerId);
-      const rows = await db
-        .select()
-        .from(schema.styles)
-        .where(eq(schema.styles.layerId, layerId))
-        .orderBy(asc(schema.styles.name), asc(schema.styles.id));
-      const used = await usage(db, layerId);
-      const styles = rows.map((r) => styleToJson(r, layer.defaultStyleId, used.get(r.id) ?? 0));
-      return [...styles.filter((s) => s.isDefault), ...styles.filter((s) => !s.isDefault)];
+      return (await listFor([layer])).get(layer.id) ?? [];
     },
+
+    listFor,
 
     async get(layerId, styleId) {
       const layer = await getLayer(layerId);

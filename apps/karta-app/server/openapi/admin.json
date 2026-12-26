@@ -3982,6 +3982,24 @@
             }
           },
           {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "Only the layers with these ids: one, or up to 100 separated by commas. One the caller doesn't read, or that doesn't exist, is left out.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to add to each layer: `styles`, its styles as `GET /api/layers/{id}/styles` gives them (D-226).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -42085,6 +42103,13 @@
           "canDownloadOriginal": {
             "type": "boolean",
             "description": "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded."
+          },
+          "styles": {
+            "description": "The layer's styles, the default first: only in the list, and only with `include=styles` (D-226).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Style"
+            }
           }
         },
         "required": [

@@ -1027,6 +1027,7 @@ function MapEditor({
                 styleErrors={styleErrors}
                 groupErrors={errors.groups}
                 filterErrors={filterErrors}
+                stylesById={stylesById}
                 startingStyles={startingStyles}
                 getImage={getImage}
                 onZoomTo={(layerId) => {
