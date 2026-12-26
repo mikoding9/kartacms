@@ -1,0 +1,378 @@
+---
+/* A form that goes to a Google spreadsheet (feedback/README.md), and the other ways to reach Miko. */
+import { getCollection } from "astro:content";
+import ButtonLink from "../components/ButtonLink.astro";
+import Site from "../layouts/Site.astro";
+import { feedback, links } from "../links";
+
+/* The titles of the documentation's pages: a link there names the page by its address. */
+const pages = Object.fromEntries(
+  (await getCollection("docs"))
+    .filter(({ id, data }) => /^docs(\/|$)/.test(id) && !data.draft)
+    .map(({ id, data }) => [`/${id}/`, data.title]),
+);
+
+/* feedback/Code.gs has the same names, and refuses others. */
+const types = [
+  { value: "missing", label: "Something is missing", hint: "What did you want to do, and what do you use for it today?" },
+  { value: "broken", label: "Something is broken", hint: "What did you do, and what happened? Add the version of Karta if you know it." },
+  { value: "unclear", label: "Something is hard to understand", hint: "Which page or which step? What did you expect?" },
+  { value: "question", label: "I have a question", hint: "Leave your email address too, so that you get an answer." },
+  { value: "made", label: "I made something with Karta", hint: "A link is welcome. What is it for?" },
+  { value: "other", label: "Something else", hint: "" },
+];
+---
+
+<Site
+  title="Feedback on kartaCMS"
+  description="Say what is missing, what broke or what you made with kartaCMS, the open-source CMS for maps."
+>
+  <div class="wrap page">
+    <h1>Tell me what is missing</h1>
+    <p class="lead">
+      What stopped you? What did you expect to find? What did you make? Short and blunt is fine.
+      Everything here goes to Miko (@mikoding), who builds Karta.
+    </p>
+
+    {
+      feedback.form && (
+        <section aria-labelledby="write">
+          <h2 id="write">Write a message</h2>
+          <noscript>
+            <p class="note">The form needs JavaScript. You can also use one of the other ways below.</p>
+          </noscript>
+          <form id="feedback" data-to={feedback.form} data-pages={JSON.stringify(pages)} hidden>
+            <div id="about" class="about" hidden>
+              <p>About the page <a href={links.docs} /></p>
+              <button type="button" class="plain">Not about this page</button>
+              <input type="hidden" name="page" />
+            </div>
+            <div class="field">
+              <label for="type">What kind of feedback is it?</label>
+              <div class="select">
+              <select id="type" name="type" required>
+                <option value="">Choose one</option>
+                {types.map(({ value, label, hint }) => (
+                  <option value={value} data-hint={hint}>{label}</option>
+                ))}
+              </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="message">Your message</label>
+              <p id="message-hint" class="hint" />
+              <textarea
+                id="message"
+                name="message"
+                rows="7"
+                maxlength="4000"
+                required
+                aria-describedby="message-hint"
+              />
+            </div>
+            <div class="field">
+              <label for="email">
+                Your email address <span class="optional">(optional)</span>
+              </label>
+              <p id="email-hint" class="hint">Only if you would like an answer.</p>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                maxlength="200"
+                autocomplete="email"
+                aria-describedby="email-hint"
+              />
+            </div>
+            {/* People don't see this one. A program that fills in every field does. */}
+            <div class="trap" aria-hidden="true">
+              <label for="website">Leave this empty</label>
+              <input id="website" name="website" tabindex="-1" autocomplete="off" />
+            </div>
+            <button type="submit">Send</button>
+            <p class="small">
+              What you send and the time are stored in a Google
+              spreadsheet that only Miko can open. They are used to answer you and to improve Karta,
+              and deleted after 4 months. Please leave out passwords and other people's data.
+            </p>
+          </form>
+          <p id="result" role="status" tabindex="-1" />
+        </section>
+      )
+    }
+
+    <section aria-labelledby="other">
+      <h2 id="other">{feedback.form ? "Other ways" : "How to reach me"}</h2>
+      <ul>
+        <li>
+          <a href={feedback.discussions}>Ask or discuss on GitHub</a>. Others can read it and answer too.
+        </li>
+        <li><a href={feedback.issues}>Report a bug or ask for a feature on GitHub</a>.</li>
+        {
+          feedback.email && (
+            <li>
+              Write to <a href={`mailto:${feedback.email}`}>{feedback.email}</a>.
+            </li>
+          )
+        }
+        <li>
+          Found a security problem? <a href={links.security}>Report it privately</a>, not here.
+        </li>
+      </ul>
+      <p class="more">
+        Your problem may already be known: see the <a href={links.limitations}>known limitations</a>{" "}
+        and the <a href={links.roadmap}>roadmap</a>.
+      </p>
+      {!feedback.form && <ButtonLink href={feedback.discussions} icon="github">Open the discussions</ButtonLink>}
+    </section>
+  </div>
+</Site>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("#feedback");
+  const result = document.querySelector<HTMLElement>("#result");
+
+  if (form && result) {
+    const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
+    form.hidden = false;
+
+    const type = form.querySelector("select");
+    const hint = form.querySelector("#message-hint");
+    const showHint = () => {
+      if (hint) hint.textContent = type?.selectedOptions[0]?.dataset.hint ?? "";
+    };
+    type?.addEventListener("change", showHint);
+    // A browser may bring back the last choice.
+    showHint();
+
+    // From the link under a page of the documentation. Only pages that exist are named.
+    const path = new URLSearchParams(location.search).get("page") ?? "";
+    const pages = new Map<string, string>(Object.entries(JSON.parse(form.dataset.pages ?? "{}")));
+    const title = pages.get(path);
+    const about = form.querySelector<HTMLElement>("#about");
+    const link = about?.querySelector("a");
+    const page = about?.querySelector("input");
+    if (title && about && link && page) {
+      link.href = path;
+      link.textContent = title;
+      page.value = path;
+      about.hidden = false;
+      about.querySelector("button")?.addEventListener("click", () => {
+        page.value = "";
+        about.hidden = true;
+        type?.focus();
+      });
+    }
+
+    const say = (text: string, kind: "wait" | "sent" | "failed") => {
+      result.textContent = text;
+      result.dataset.kind = kind;
+    };
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!button || button.getAttribute("aria-disabled") === "true") return;
+      const fields = Object.fromEntries(new FormData(form));
+      if (String(fields.message).trim() === "") {
+        say("Please write a message first.", "failed");
+        form.querySelector("textarea")?.focus();
+        return;
+      }
+      button.setAttribute("aria-disabled", "true");
+      say("Sending…", "wait");
+      try {
+        // As plain text: Apps Script can't answer the browser's question before a JSON request.
+        const response = await fetch(form.dataset.to ?? "", {
+          method: "POST",
+          body: JSON.stringify(fields),
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          signal: AbortSignal.timeout(30_000),
+        });
+        const answer = await response.json();
+        if (answer.ok === true) {
+          form.hidden = true;
+          say("Thank you. Your message has arrived.", "sent");
+          result.focus();
+        } else if (answer.error === "full") {
+          say("Too many messages came in today. Please try tomorrow, or use GitHub below.", "failed");
+        } else {
+          say("Your message was not accepted. Check the fields, or use GitHub below.", "failed");
+        }
+      } catch {
+        say(
+          "I can't tell if your message arrived. It is still in the form: try again, or use GitHub below.",
+          "failed",
+        );
+      } finally {
+        button.removeAttribute("aria-disabled");
+      }
+    });
+  }
+</script>
+
+<style>
+  .page {
+    padding-block: clamp(40px, 7vw, 80px);
+  }
+  .page > * {
+    max-width: 640px;
+  }
+  h1 {
+    font-family: var(--karta-font-heading);
+    font-size: clamp(30px, 5vw, 44px);
+  }
+  h2 {
+    font-family: var(--karta-font-heading);
+    font-size: 22px;
+  }
+  .lead {
+    margin-top: 16px;
+    color: var(--karta-color-text-secondary);
+    font-size: 18px;
+  }
+  section {
+    margin-top: 40px;
+  }
+  form {
+    display: grid;
+    gap: 20px;
+    justify-items: start;
+    margin-top: 16px;
+  }
+  form[hidden] {
+    display: none;
+  }
+  .field {
+    width: 100%;
+  }
+  label {
+    font-weight: 500;
+  }
+  .optional,
+  .hint,
+  .small {
+    color: var(--karta-color-text-secondary);
+    font-weight: 400;
+  }
+  .hint,
+  .small {
+    font-size: 14px;
+  }
+  input,
+  select,
+  textarea {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--karta-color-text-muted);
+    border-radius: var(--karta-radius-small);
+    background: var(--karta-color-surface);
+    color: var(--karta-color-text);
+    font: inherit;
+  }
+  .select {
+    position: relative;
+  }
+  select {
+    min-height: 46px;
+    padding-right: 44px;
+    appearance: none;
+  }
+  /* The chevron, at the same distance from the edge as the text. */
+  .select::after {
+    position: absolute;
+    top: calc(50% - 7px);
+    right: 18px;
+    width: 9px;
+    height: 9px;
+    border: solid var(--karta-color-text-secondary);
+    border-width: 0 2px 2px 0;
+    content: "";
+    pointer-events: none;
+    transform: rotate(45deg);
+  }
+  .about {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    width: 100%;
+    padding: 8px 14px;
+    border-radius: var(--karta-radius-small);
+    background: var(--karta-color-primary-tint);
+  }
+  .about[hidden] {
+    display: none;
+  }
+  textarea {
+    resize: vertical;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--karta-color-primary);
+    outline-offset: 2px;
+  }
+  .trap {
+    position: absolute;
+    left: -10000px;
+  }
+  button {
+    min-height: 48px;
+    padding: 8px 28px;
+    border: 0;
+    border-radius: var(--karta-radius-small);
+    background: var(--karta-color-primary);
+    color: var(--karta-color-on-primary);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  button:hover {
+    background: var(--karta-color-primary-hover);
+  }
+  .plain,
+  .plain:hover {
+    min-height: 32px;
+    padding: 4px 0;
+    background: none;
+    color: var(--karta-color-text);
+    font-size: 14px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  button[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: default;
+  }
+  #result:not(:empty),
+  .note {
+    margin-top: 16px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--karta-color-text-muted);
+    background: var(--karta-color-surface);
+  }
+  #result[data-kind="sent"] {
+    border-color: var(--karta-color-primary);
+  }
+  #result[data-kind="failed"] {
+    border-color: var(--karta-ochre);
+  }
+  ul {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+    padding-left: 20px;
+  }
+  .more {
+    margin-block: 20px;
+  }
+  .page a:not(:global(.button)) {
+    color: var(--karta-color-link);
+    text-underline-offset: 3px;
+  }
+</style>

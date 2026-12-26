@@ -18,7 +18,21 @@ export const demo = {
   url: "https://demo.kartacms.com/login",
 };
 
+/*
+ * The ways to reach Miko, on /feedback/. An empty form or email address is not shown:
+ * feedback/README.md says how to get the form's.
+ */
+export const feedback = {
+  // Public, not a secret: every visitor's browser sends to it.
+  form: (import.meta.env.PUBLIC_FEEDBACK_FORM ??
+    "https://script.google.com/macros/s/AKfycbwmO68Hb9vA2P7ilQrjdNkp-CnbHrkWvc-NQASVsnVNEWQMTY5pkUDRJqY0XZR1f1cq/exec") as string,
+  email: "" as string,
+  discussions: `${REPOSITORY}/discussions`,
+  issues: `${REPOSITORY}/issues/new/choose`,
+};
+
 export const links = {
+  feedback: "/feedback/",
   docs: "/docs/",
   concepts: "/docs/concepts/",
   getStarted: "/docs/quick-start/",

@@ -42,6 +42,8 @@ A merge does not deploy the site: someone runs these commands.
 | `LICENSE.md` | Which licence covers what: CC BY 4.0 for the text, MIT for the code examples |
 | `astro.config.mjs` | Site address, logo, fonts, sidebar |
 | `src/pages/index.astro` | The landing page |
+| `src/pages/feedback.astro` | The feedback page |
+| `feedback/` | The script behind its form, and how to set it up |
 | `src/art/` | The landing page's pictures, icons and motion, drawn in code |
 | `src/links.ts` | Where the landing page's links go, and the version shown |
 | `src/styles/theme.css` | The brand's light and dark values, for the whole site |
