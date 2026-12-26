@@ -421,6 +421,13 @@
       "when": 1798249982844,
       "tag": "0059_map_design_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798259338099,
+      "tag": "0060_map_versions",
+      "breakpoints": true
     }
   ]
 }
