@@ -3,7 +3,7 @@ title: Webhooks
 description: "Tell another system when a layer or map changes, or when a job fails."
 ---
 
-Let Karta tell another system when something changes. Karta sends a signed message to an address of yours. Admins set this up under **Settings**, in **Webhooks**. The server needs [`KARTA_SECRETS_KEY`](/docs/operate/settings/#secrets).
+Let Karta tell another system when something changes. Karta sends a signed message to an address of yours. Admins set this up under **Settings**, in **Webhooks**. The server needs [`KARTA_SECRETS_KEY`](/docs/operate/settings/#secrets). A new installation has it. One from before 1.0 may not.
 
 ## Add one
 

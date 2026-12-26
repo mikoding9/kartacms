@@ -385,16 +385,24 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
         await ask("GET", url, person),
         await ask("PATCH", `${url}/${m.version}`, person, { name: "Mine" }),
         await restore(m, person),
+        await ask("DELETE", `${url}/${m.version}`, person),
       ].map((r) => `${r.status} ${r.body.error}`);
     };
-    expect(await calls(vic)).toEqual(Array(3).fill("404 map_not_found"));
+    expect(await calls(vic)).toEqual(Array(4).fill("404 map_not_found"));
     await ask("PUT", `/api/maps/${map.id}/teams/${town.id}`, pat, {});
-    expect(await calls(vic)).toEqual(Array(3).fill("403 map_not_editable"));
+    expect(await calls(vic)).toEqual(Array(4).fill("403 map_not_editable"));
     // Another map's version, though both maps are theirs.
     const [, ...mixed] = await calls(pat, { ...map, version: other.version });
-    expect(mixed).toEqual(Array(2).fill("404 version_not_found"));
+    expect(mixed).toEqual(Array(3).fill("404 version_not_found"));
     const [, ...nonsense] = await calls(pat, { ...map, version: "nope" });
-    expect(nonsense).toEqual(Array(2).fill("404 version_not_found"));
+    expect(nonsense).toEqual(Array(3).fill("404 version_not_found"));
+    expect(
+      (
+        await sql("select count(*)::int as n from karta.map_versions where id = any($1)", [
+          [map.version, other.version],
+        ])
+      ).rows,
+    ).toEqual([{ n: 2 }]);
 
     // A key can't, nor an admin by a session that is older than their role.
     const maps = createMapService(db);
@@ -408,8 +416,16 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
     expect(await asAda({ id: "k", name: "k", prefix: "k", access: "write" })).toBe(
       "key_not_allowed",
     );
+    const deleting = api.mapVersions.remove(map.id, map.version, {
+      ...by,
+      key: { id: "k", name: "k", prefix: "k", access: "write" },
+    } as never);
+    await expect(deleting).rejects.toMatchObject({ code: "key_not_allowed" });
     // Nor the owner of a map that an admin took over with a map key in the meantime.
     await giveKey(map.id);
+    expect(
+      (await ask("DELETE", `/api/maps/${map.id}/versions/${map.version}`, pat)).body.error,
+    ).toBe("map_not_editable");
     const asPat = maps.restore(
       map.id,
       map.version,

@@ -146,6 +146,13 @@ export interface Layer {
   canDownloadOriginal: boolean;
   /** The teams with `manage`: all of them for admins, for others only their own. */
   managedBy: TeamRef[];
+  /**
+   * The table's size as PostgreSQL last estimated it; null where there is no table or
+   * nothing is known. Absent from older servers.
+   */
+  dataSize?: { features: number; bytes: number } | null;
+  /** A team has a row rule on it; only said to who manages the layer. */
+  hasRowRules?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock?: EditBlock | null;
   /** What an edit may do (D-192); null while `editBlock` is set. Says nothing of the caller: `canEdit` does. */
@@ -705,6 +712,10 @@ export interface CreateUploadInput {
   contentType: string;
   /** The team the upload and its layers belong to; only admins may leave it out (D-169). */
   teamId?: string;
+  /** The layer whose data the file replaces: only checked here, and sent again at /complete. */
+  replaceLayerId?: string;
+  /** With `replaceLayerId`: don't refuse for the photos and files that are lost (D-186). */
+  dropAttachments?: boolean;
 }
 
 /** POST /api/uploads answers one of these. */
@@ -1444,6 +1455,14 @@ export interface ExportJson {
   /** The layer's revision moved on since the export ran. */
   stale: boolean;
   downloadable: boolean;
+  /** Why a built export can't be downloaded; null when it can, and while there is no file. */
+  downloadBlocked:
+    | "expired"
+    | "requester_gone"
+    | "layer_unavailable"
+    | "not_allowed"
+    | "access_changed"
+    | null;
   /** Who asked for it; in the admin list (`?all=true`). */
   requestedBy?: PersonRef | null;
 }

@@ -57,6 +57,16 @@ A **row rule** lets a team see only the rows that match, for example `district i
 A public map shows its layers whole to everyone. A row rule does not protect a layer that is on a public map.
 :::
 
+When you save a row rule on a layer that public maps show, Karta names those maps first. You then choose:
+
+- **Make private and save.** The maps become private together with the rule. They no longer open for visitors, and they leave the catalogue. An admin can make them public again.
+- **Save and leave public.** The rule is saved. Everyone still sees all rows on those maps, people in the team too.
+- **Cancel.** Nothing changes.
+
+Karta never makes a map private by itself. A public layer cannot have a row rule at all.
+
+A script saves a rule with `PUT /api/layers/{id}/permissions/{teamId}`. `GET /api/layers/{id}/maps` lists the maps beforehand: those with `opensLayer` show every row. Send `"publicMaps": "makePrivate"` with the rule to make them private in the same step. Without it they stay public, and the answer names them in `publicMaps`.
+
 ## When someone leaves
 
 The menu at the end of each person's row has both:

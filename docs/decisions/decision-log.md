@@ -1597,6 +1597,7 @@ Reason: the people who know the data should publish it without asking an admin, 
 - **Withdrawing is always allowed:** the owner can make their own map private, or delete it, whatever happened to its layers since, unless a map key or an admin's share holds it.
 - **Taking a closed layer off is allowed too:** the owner can save the map without it, as long as nothing else stands in the way. Until then the layer is hidden from visitors, its name from everyone who can't read it (the owner included), and the map's picture from anyone it might show it to.
 - **A row rule added later** doesn't close the public maps an admin or a managing team opened the layer on. The answer that stores the rule names those maps, and the panel shows them.
+  *Extended by [D-225](#d-225): the panel asks before the rule is stored, and offers to make those maps private with it.*
 
 Reason: publishing to the world is a bigger step than publishing to colleagues, so an organisation turns it on where it trusts it.
 
@@ -2402,6 +2403,20 @@ Reason: a check at the start reaches every operator, and a page of instructions 
 
 Reason: a webhook tells an address outside what happens in Karta, and the person who chose that address may have left. But others may rely on it, and only people know which it is.
 
+## Decisions on row rules and public maps (2026-12-26)
+
+<a id="d-225"></a>
+**D-225. Before a row rule is stored, Karta names the public maps that show the layer whole, and offers to make them private with it. It never does so by itself. Extends [D-170](#d-170).**
+- **What "public" means here: a public map that opens the layer** (`maps.opened_layer_ids`, D-170). Everyone reads the layer whole through it, in the viewer, the catalogue and `/ogc` with `?map=`. A public map that doesn't open the layer shows nothing of it. A public layer never has a row rule: the rule is refused, and making the layer public removes its rules after a confirmation ([D-086](#d-086)). So there is nothing more to ask about.
+- **The panel asks when a row rule is saved and such maps exist,** also when the rule is only changed. The dialog names the maps and has three ways out: make them private and save the rule, save the rule and leave them public, or cancel. It says that everyone still sees all rows on a map that stays public. When the maps can't be looked up it asks too, and says so.
+- **It happens together with the rule or not at all:** `publicMaps: "makePrivate"` is a field of the request that stores the permission, and works in its transaction. A request without it, or with `"keep"`, does what it did before: the rule is stored and the answer names the maps in `publicMaps`. Nothing is refused that was taken before ([D-220](#d-220)).
+- **It means all such maps at that moment,** not a list of ids: one that is made public while the dialog is open is meant too. The answer lists them in `madePrivate`.
+- **A map made private this way is as one an admin made private by hand:** it opens no layer, leaves the catalogue, and someone else's stays private until an admin makes it public again ([D-208](#d-208)). Each is in the audit log as a change of visibility by that admin, with the layer and the team of the rule.
+- **Only admins give a row rule, and an admin may make any map private,** so there is no map the person in the dialog sees and can't change. The dialog still counts maps it is told of without a name.
+- **`GET /api/layers/{id}/maps` is promised now** (`stable`): it is how a script learns of those maps beforehand (`opensLayer`).
+
+Reason: a row rule says that a team must not see some rows, and a public map shows them to everyone, that team included. Telling the admin afterwards leaves the rows open until they act. But a public map may be public on purpose, with a rule that is about editing or exports, and closing it breaks links and embeds: only people know which it is.
+
 ## Decisions on requests that grow with an installation (2026-12-26)
 
 <a id="d-226"></a>
@@ -2416,3 +2431,17 @@ Reason: a webhook tells an address outside what happens in Karta, and the person
 
 Reason: both were measured for M46 (`docs/speed.md`). Neither is felt at 200 maps and 100 layers, but each grows without an end, and a later change of the default would be a break.
 
+## Decisions on deleting an earlier version of a map (2026-12-26)
+
+<a id="d-228"></a>
+**D-228. A person can delete an earlier version of a map. Extends [D-217](#d-217).**
+- **Who:** whoever may edit the map, asked at the request, with a session; API keys are refused. The same people list, name and restore versions, and they can read what the version holds anyway.
+- **Which:** any version, with a name or without. Not the one that is the map as it is now (409 `version_current`): the map stays as it is, and the next save would only keep it again. To take something out of the map itself, change the map, save it, and delete the versions that still hold it.
+- **It is for good.** Nothing is kept to bring it back, and its preview is gone at once.
+- **Pictures go the way they always go** ([D-203](#d-203)): the clean-up deletes what no design, no draft and no version has named for a day. So a picture that only the deleted version named is deleted about a day later, and one that the map, a draft or another version names stays. Until then, those who may edit the map can still read it if they know its name. There is no second way to delete a picture: the day is there because an open tab can still bring the picture back with undo.
+- **The audit log says** who deleted a version of which map, with the version's name and time. Nothing of what it held.
+- **A draft isn't touched.** Someone else's unsaved changes may still hold the same text; they are theirs, and go when they save or drop them.
+- **Not "delete all earlier versions".** It would be a second route with its own audit entry and its own question in the panel. One at a time covers the mistake this is for; it can come later if people ask.
+- `DELETE /api/maps/{id}/versions/{versionId}` is an addition ([D-220](#d-220)), internal as the other routes of versions.
+
+Reason: a text or a picture saved by mistake, a private note or a wrong photo, stayed readable in the map's earlier versions for 30 days, or for ever in one with a name, to everyone who may edit the map. Only waiting removed it.

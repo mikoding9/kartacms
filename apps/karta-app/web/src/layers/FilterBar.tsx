@@ -9,7 +9,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useEffect, useId, useRef, useState } from "react";
 import { LuFilter, LuPlus, LuX } from "react-icons/lu";
 import type { Layer, LayerAttribute } from "../api/types.ts";
-import { kindOf } from "../permissions/ruleDraft.ts";
+import { kindOf, readerTimeZone } from "../permissions/ruleDraft.ts";
 import { IconButton, Select } from "../ui/index.tsx";
 import { FieldName } from "./FieldName.tsx";
 import { FilterControl } from "./FilterControl.tsx";
@@ -177,7 +177,7 @@ function FilterChip({
     : chipTakesList(chip.op)
       ? "Commas separate values, so a value cannot contain one."
       : kind === "timestamptz"
-        ? `In your time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`
+        ? `In your time zone (${readerTimeZone()}).`
         : null;
   return (
     <li

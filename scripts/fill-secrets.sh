@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gives every secret in .env that still has its example value ("change-me…") a random
-# one, for a new installation (D-223). It changes no other line and prints no value, and
-# only you can read .env afterwards. Running it again is safe: it fills what is left.
+# one, for a new installation (D-223); KARTA_SECRETS_KEY gets 32 bytes in base64. It
+# changes no other line and prints no value, and only you can read .env afterwards. Running it again is safe: it fills what is left.
 #
 # Usage: scripts/fill-secrets.sh            fill in .env
 #        scripts/fill-secrets.sh --check    change nothing; exit 1 if KARTA_PUBLIC_APP_URL
@@ -121,6 +121,13 @@ fi
 # --- Fill in ---------------------------------------------------------------------------
 random() {
   local value
+  # The key that encrypts stored secrets is 32 bytes in base64, not a password.
+  if [[ "$1" == KARTA_SECRETS_KEY ]]; then
+    value="$(head -c 32 /dev/urandom | base64 | tr -d ' \n')"
+    [[ ${#value} -eq 44 ]] || die "no random numbers from /dev/urandom. Nothing was changed"
+    printf '%s' "$value"
+    return
+  fi
   value="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
   [[ ${#value} -eq 48 ]] || die "no random numbers from /dev/urandom. Nothing was changed"
   # Hatchet wants upper case, lower case and a digit.

@@ -7,6 +7,7 @@ import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import type { TileTokenSource } from "../map/tileToken.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch, tokenRoute } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
+import { readerTimeZone } from "./ruleDraft.ts";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
@@ -103,6 +104,7 @@ function renderTab(routes: StubRoutes = {}) {
     [`GET ${PATH}`]: { body: { layer } },
     "GET /api/teams": { body: { teams: TEAMS } },
     [`GET ${PATH}/permissions`]: { body: PERMISSIONS },
+    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
     ...routes,
   });
   const rendered = renderAt(
@@ -166,6 +168,181 @@ describe("Can manage (D-169)", () => {
   });
 });
 
+describe("a row rule on a layer that public maps show (D-225)", () => {
+  const WEST = { attr: "region", op: "eq", value: "West" } as const;
+  const CITY = { id: "m1", slug: "city", title: "City" };
+  const COAST = { id: "m2", slug: "coast", title: "Coast" };
+  const onMaps = (maps: object[], otherOpening = 0) => ({
+    body: {
+      maps: maps.map((map) => ({ ...map, blocksDelete: false, opensLayer: true })),
+      otherMaps: otherOpening,
+      otherOpening,
+    },
+  });
+  const save = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Edit access of Viewer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+  const puts = (calls: { method: string; body?: unknown }[]) =>
+    calls.filter((call) => call.method === "PUT").map((call) => call.body);
+
+  it("asks before it stores the rule, and names the maps", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/maps`]: {
+        body: {
+          maps: [
+            { ...CITY, blocksDelete: false, opensLayer: true },
+            { ...COAST, blocksDelete: false, opensLayer: true },
+            { id: "m3", slug: "own", title: "Own", blocksDelete: false, opensLayer: false },
+          ],
+          otherMaps: 0,
+          otherOpening: 0,
+        },
+      },
+    });
+    await save();
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Everyone still sees every row on public maps",
+    });
+    expect(dialog).toHaveTextContent(
+      "The rule hides rows from Viewer only. These public maps show every row of this layer to everyone: City, Coast.",
+    );
+    expect(dialog).toHaveTextContent(
+      "If you leave them public, everyone still sees all rows there, people in Viewer too.",
+    );
+    expect(within(dialog).queryByText("Own")).toBeNull();
+    expect(within(dialog).getByRole("link", { name: "City" })).toHaveAttribute("href", "/maps/m1");
+    expect(puts(calls)).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(puts(calls)).toEqual([]);
+    // The editor is still open, with the rule as it was.
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("makes the maps private with the rule, and says which", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/maps`]: onMaps([CITY, COAST]),
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        body: {
+          permission: permission({ rowFilter: WEST }),
+          publicMaps: [],
+          madePrivate: [CITY, COAST],
+        },
+      },
+    });
+    await save();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Make 2 maps private and save" }),
+    );
+    expect(await screen.findByText("The rule is saved. Private now: City, Coast.")).toBeVisible();
+    expect(puts(calls)).toMatchObject([{ publicMaps: "makePrivate" }]);
+    expect(screen.queryByText(/still show every row/)).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("leaves them public when the person says so, and goes on naming them", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/maps`]: onMaps([CITY]),
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        body: { permission: permission({ rowFilter: WEST }), publicMaps: [CITY], madePrivate: [] },
+      },
+    });
+    await save();
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Everyone still sees every row on a public map",
+    });
+    expect(dialog).toHaveTextContent(
+      "This public map shows every row of this layer to everyone: City.",
+    );
+    expect(dialog).toHaveTextContent("If you leave it public, everyone still sees all rows there");
+    expect(dialog).not.toHaveTextContent(/These public maps|them/);
+    expect(
+      within(dialog).getByRole("button", { name: "Make this map private and save" }),
+    ).toBeInTheDocument();
+    // The main action first, then the other way on, then Cancel.
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Make this map private and save", "Save and leave public", "Cancel"]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and leave public" }));
+    const link = await screen.findByRole("link", { name: "City" });
+    expect(link.parentElement).toHaveTextContent("These public maps still show every row: City.");
+    expect(puts(calls)).toMatchObject([{ publicMaps: "keep" }]);
+  });
+
+  it("counts the maps the person can't open, and offers the same", async () => {
+    renderTab({ [`GET ${PATH}/maps`]: onMaps([CITY], 2) });
+    await save();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("everyone: City and 2 maps you can't open.");
+    expect(dialog).toHaveTextContent("If you leave them public");
+    expect(
+      within(dialog).getByRole("button", { name: "Make 3 maps private and save" }),
+    ).toBeInTheDocument();
+  });
+
+  it("asks too when the maps can't be looked up", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/maps`]: { status: 500, body: { error: "internal", message: "no" } },
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        body: { permission: permission({ rowFilter: WEST }), publicMaps: [], madePrivate: [] },
+      },
+    });
+    await save();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "The public maps that show this layer could not be looked up. If there are any, they show every row to everyone.",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Make them private and save" }),
+    );
+    await waitFor(() => expect(puts(calls)).toMatchObject([{ publicMaps: "makePrivate" }]));
+  });
+
+  it("asks nothing without such a map, or for a team that reads the whole layer", async () => {
+    const { calls } = renderTab({
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        body: { permission: permission({ rowFilter: WEST }), publicMaps: [] },
+      },
+      [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
+    });
+    await save();
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]).not.toHaveProperty("publicMaps");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const before = calls.filter((call) => call.path.endsWith("/maps")).length;
+    await userEvent.click(await screen.findByRole("button", { name: "Edit access of Staff" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(2));
+    expect(puts(calls)[1]).not.toHaveProperty("publicMaps");
+    expect(calls.filter((call) => call.path.endsWith("/maps")).length).toBe(before);
+  });
+
+  it("shows the server's refusal in the editor, with the dialog closed", async () => {
+    renderTab({
+      [`GET ${PATH}/maps`]: onMaps([CITY]),
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        status: 409,
+        body: {
+          error: "row_rule_not_allowed",
+          message: "A build of this layer is queued or running.",
+          reason: "build_active",
+        },
+      },
+    });
+    await save();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Make this map private and save" }),
+    );
+    expect(await screen.findByText(/A build is running\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+});
+
 describe("Permissions tab", () => {
   it("names the public maps a new row rule doesn't reach (D-170)", async () => {
     const saved = permission({ rowFilter: { attr: "region", op: "eq", value: "West" } });
@@ -202,6 +379,36 @@ describe("Permissions tab", () => {
       within(table.getByRole("row", { name: "Guests" })).getByText("No access"),
     ).toBeInTheDocument();
     expect(table.queryByRole("row", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("says a rule's time in the reader's zone in the Teams table", async () => {
+    const seen = {
+      ...layer,
+      attributes: [...layer.attributes, { name: "seen", type: "timestamp with time zone" }],
+    };
+    const stored = "2026-05-01T05:00:00Z";
+    const at = new Date(stored);
+    const two = (n: number) => String(n).padStart(2, "0");
+    const local = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+    const words = `seen ≥ “${local}” (times in ${readerTimeZone()})`;
+    renderTab({
+      [`GET ${PATH}`]: { body: { layer: seen } },
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({
+              rowFilter: { attr: "seen", op: "ge", value: stored },
+              rowFilterText: `seen ≥ “${stored}”`,
+            }),
+          ],
+        },
+      },
+    });
+    const table = await teams();
+    const row = within(table.getByRole("row", { name: "Viewer" }));
+    expect(row.getByText(`where ${words}`)).toBeInTheDocument();
+    expect(row.queryByText(/05:00:00Z/)).not.toBeInTheDocument();
   });
 
   it("marks a rule that no longer fits the table's columns (D-132)", async () => {

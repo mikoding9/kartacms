@@ -60,7 +60,8 @@ Runs kartaCMS with Docker Compose from the published images, without the
 source. Run every command from this directory.
 
 1. \`cp .env.example .env\`, then \`scripts/fill-secrets.sh\`: it replaces every
-   \`change-me\` value with a random one. With them, Karta starts only on a
+   \`change-me\` value with a random one, and makes the key that encrypts
+   stored secrets (\`KARTA_SECRETS_KEY\`). With them, Karta starts only on a
    \`localhost\` address. Your first sign-in is \`KARTA_ADMIN_EMAIL\` and
    \`KARTA_ADMIN_PASSWORD\` in \`.env\`: change the email to yours.
    Set \`KARTA_PUBLIC_APP_URL\`, \`KARTA_PUBLIC_STORAGE_URL\` and
