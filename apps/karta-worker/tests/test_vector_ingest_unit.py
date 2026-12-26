@@ -270,6 +270,22 @@ def test_ogr2ogr_args_points_and_shapefiles() -> None:
     assert args[args.index("-a_srs") + 1] == "EPSG:4326"
 
 
+@pytest.mark.parametrize("name", ["-overwrite", "--config", "-", "-1", '-a"b', "-c\\d\\"])
+def test_a_layer_name_is_never_an_option(name: str) -> None:
+    args = vi.ogr2ogr_args(
+        plan(source_layer=name, name=name),
+        config={},
+        conninfo="dbname=karta",
+        schema="karta_data",
+        comment="c",
+    )
+    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
+    at = args.index("/vsis3/karta/dev/uploads/x.gpkg") + 1
+    assert name not in args[at:]
+    query = f'SELECT * FROM "{quoted}"'  # noqa: S608
+    assert args[at : at + 5] == ["-dialect", "OGRSQL", "-sql", query, "-nln"]
+
+
 def test_ogrinfo_args() -> None:
     args = vi.ogrinfo_args("/vsis3/b/k.fgb", "FlatGeobuf", {"X": "1"})
     assert args == [

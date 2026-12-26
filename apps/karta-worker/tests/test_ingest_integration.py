@@ -26,6 +26,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import time
 import uuid
@@ -458,6 +459,36 @@ def test_geopackage_with_two_layers(env: Env) -> None:
     assert by_table[rivers]["srid"] == 32748
     names = [a["name"] for a in by_table[rivers]["attributes"]]
     assert names == ["karta_fid", "name", "length_km"]
+
+
+@pytest.mark.parametrize("name", ["-overwrite", "--config", '-a"b\\'])
+def test_a_layer_whose_name_looks_like_an_option(env: Env, tmp_path: Path, name: str) -> None:
+    """It is loaded like any other, and the file's other layer stays out of it."""
+    path = tmp_path / "x.gpkg"
+    shutil.copy(FIXTURES / "two_layers.gpkg", path)
+    old = "rivers"
+    with sqlite3.connect(path) as conn:
+        triggers = conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall()
+        for (trigger,) in triggers:
+            conn.execute(f'DROP TRIGGER "{trigger}"')
+        quoted = name.replace('"', '""')
+        conn.execute(f'ALTER TABLE "{old}" RENAME TO "{quoted}"')
+        for table in ("gpkg_contents", "gpkg_geometry_columns", "gpkg_ogr_contents"):
+            conn.execute(f"UPDATE {table} SET table_name = ? WHERE table_name = ?", (name, old))  # noqa: S608
+        conn.execute("DELETE FROM gpkg_extensions WHERE table_name = ?", (old,))
+    expected = env.ingest(*env.upload("two_layers.gpkg"))
+    upload_id = env.upload_data(path.read_bytes(), "x.gpkg")
+    job_id = env.new_job("vector_ingest", {"upload_id": upload_id}, upload_id=upload_id)
+    result = env.ingest(upload_id, job_id)
+
+    def contents(tables: list[str]) -> list[Any]:
+        rows = [
+            env.q(sql.SQL("SELECT * FROM {} ORDER BY 1").format(sql.Identifier(env.schema, t)))
+            for t in tables
+        ]
+        return sorted(rows, key=str)
+
+    assert contents(result["tables"]) == contents(expected["tables"])
 
 
 def test_geojson(env: Env) -> None:

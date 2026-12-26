@@ -617,6 +617,19 @@ def ogrinfo_args(source: str, driver: str, config: dict[str, str]) -> list[str]:
     ]
 
 
+def source_layer_args(name: str) -> list[str]:
+    """What tells ogr2ogr to read one layer of the source.
+
+    The name comes from the file. ogr2ogr takes a word that starts with a dash as an
+    option, and has no ``--`` to end them, so such a layer is named inside a query, which
+    gives the same features, fields and geometry type.
+    """
+    if not name.startswith("-"):
+        return [name]
+    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
+    return ["-dialect", "OGRSQL", "-sql", f'SELECT * FROM "{quoted}"']  # noqa: S608
+
+
 def ogr2ogr_args(
     plan: LayerPlan,
     *,
@@ -642,7 +655,7 @@ def ogr2ogr_args(
         plan.source,
     ]
     if plan.source_layer is not None:
-        args.append(plan.source_layer)
+        args += source_layer_args(plan.source_layer)
     args += [
         "-nln",
         plan.table,
