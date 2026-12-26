@@ -6,6 +6,7 @@
  * how they combine. The Data tab applies them once typing settles.
  */
 import { Menu } from "@base-ui/react/menu";
+import { attributeKind } from "@karta/job-types/row-rule";
 import { useEffect, useId, useRef, useState } from "react";
 import { LuFilter, LuPlus, LuX } from "react-icons/lu";
 import type { Layer, LayerAttribute } from "../api/types.ts";
@@ -13,7 +14,7 @@ import { kindOf } from "../permissions/ruleDraft.ts";
 import { IconButton, Select } from "../ui/index.tsx";
 import { FieldName } from "./FieldName.tsx";
 import { FilterControl } from "./FilterControl.tsx";
-import { distinctLabel } from "./fieldText.ts";
+import { distinctLabel, KIND_TEXT } from "./fieldText.ts";
 import {
   type Chip,
   chipTakesList,
@@ -94,7 +95,9 @@ export function FilterBar({
                   className="flex cursor-default items-center justify-between gap-4 px-3 py-1.5 text-sm outline-none select-none data-highlighted:bg-neutral-100"
                 >
                   <FieldName name={attribute.name} label={distinctLabel(layer, attribute.name)} />
-                  <span className="text-xs text-neutral-500">{attribute.type}</span>
+                  <span className="text-xs text-neutral-500" title={attribute.type}>
+                    {KIND_TEXT[attributeKind(attribute.type)]}
+                  </span>
                 </Menu.Item>
               ))}
             </Menu.Popup>

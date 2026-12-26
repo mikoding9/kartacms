@@ -84,6 +84,7 @@ Error codes and statuses:
 - A chart whose heading is its field's name, as on the ready-made page "Dashboard", is named after its new field when you change the field, the kind of chart or the layer. A heading that you wrote stays.
 - The settings of a panel or a block open at their top, where they opened as far down as the list before them was scrolled.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- "Add filter" lists each field with a plain word for what it holds ("Number", "Date and time"), as the Fields section does, and no longer with the column's type (`double precision`): in a map's filter, the Data tab and exports.
 
 ### Security
 

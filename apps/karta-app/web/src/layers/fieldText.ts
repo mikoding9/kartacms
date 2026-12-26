@@ -5,10 +5,22 @@
  * (column)", since that is where the column's own name matters.
  */
 import type { Layer } from "../api/types.ts";
-import { choiceLabel, type FieldView, formatField } from "../fields/format.ts";
+import { choiceLabel, type FieldKind, type FieldView, formatField } from "../fields/format.ts";
 import { fieldLabel, fieldViews } from "../fields/layerFields.ts";
 import { markdownLine } from "../fields/markdown.ts";
 import { cut, formatCell, formatNumber, orderColumns, TEXT_LIMIT } from "./items.ts";
+
+/** A plain word for what a field holds, in place of the column's type. */
+export const KIND_TEXT: Record<FieldKind, string> = {
+  text: "Text",
+  number: "Number",
+  boolean: "Yes or no",
+  date: "Date",
+  timestamp: "Date and time",
+  timestamptz: "Date and time",
+  uuid: "Unique id",
+  other: "Other",
+};
 
 /** "Area (area_ha)", or the column's name when it has no label. */
 export function fieldOption(layer: Pick<Layer, "fields">, name: string): string {
