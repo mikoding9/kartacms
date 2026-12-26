@@ -80,6 +80,7 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - A long list with a search box, such as the field that heads a popup, selects the name in it when you go to it: what you type takes its place, where it was added to it and found "No matches".
+- A new chart or filter, and the ready-made page "Dashboard", start with a field that suits them: one with few values by its name and type (`status`, `magType`, a yes or no) for a chart's parts and a filter's list, and a number that isn't a coordinate, a time or an identifier for a histogram or a sum. An address, a link or a long text comes only when the layer has nothing else. Karta judges by the fields' names and types, not by their values.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
 
 ### Security
