@@ -393,7 +393,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A publisher cannot give another team access to a layer they manage; an admin does. They can share a map of it with teams that already read it. [D-169]
 - An upload's team can't be changed afterwards. Files uploaded before 0.4.0, or by an admin without a team, are for admins only, even when a team manages the layer made from them. [D-169]
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
-- Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
+- A non-admin can't duplicate a map that shows a layer none of their teams reads (a public map with a private layer, or one an admin shared): the panel offers Duplicate and says why it was refused. [D-085]
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
 - "Last used" of an API key is up to 10 minutes behind, and counts from the upgrade to 0.6.0 on. The last uses before a replica is killed can be lost. [D-198]
 - Maps draw Chinese, Japanese, Korean, and scripts from Devanagari to Khmer in the reader's own font, whatever font the label has. [D-198]

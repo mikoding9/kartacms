@@ -2,7 +2,8 @@
  * The maps list at /maps (the dashboard is home since D-145), most recently
  * updated first. Admins see every map; others their own maps and public maps
  * (D-085). New map asks for a title and opens the editor; a card the user may
- * edit can be renamed and deleted, and admins can duplicate any map.
+ * edit can be renamed and deleted, and everyone can duplicate a map they see:
+ * the copy is their own private map.
  *
  * D-152: each map shows its picture, through the panel's own URL whatever the
  * visibility; search, a "show" filter and the sort live in the URL; grid or
@@ -58,7 +59,7 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
-import { mapMessage } from "./messages.ts";
+import { duplicateMessage, mapMessage } from "./messages.ts";
 import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = "/api/maps";
@@ -163,7 +164,7 @@ export function MapsHomePage() {
   }
 
   const actions: MapActions = {
-    duplicate: canAdminister ? (map) => setTitleAction({ kind: "duplicate", map }) : null,
+    duplicate: (map) => setTitleAction({ kind: "duplicate", map }),
     rename: (map) => setTitleAction({ kind: "rename", map }),
     makePrivate: (map) => void makePrivate(map),
     remove: (map) => {
@@ -473,8 +474,8 @@ function MapsToolbar({
 }
 
 interface MapActions {
-  /** Null when the user may not duplicate (admins only). */
-  duplicate: ((map: MapSummary) => void) | null;
+  /** For every map in the list: the server copies any map its caller reads (D-085). */
+  duplicate: (map: MapSummary) => void;
   rename: (map: MapSummary) => void;
   makePrivate: (map: MapSummary) => void;
   remove: (map: MapSummary) => void;
@@ -503,14 +504,11 @@ function MapMenu({ map, actions }: { map: MapSummary; actions: MapActions }) {
       },
     });
   }
-  if (actions.duplicate) {
-    const duplicate = actions.duplicate;
-    items.push({
-      label: "Duplicate",
-      icon: <LuCopy className="size-4" aria-hidden />,
-      onSelect: () => duplicate(map),
-    });
-  }
+  items.push({
+    label: "Duplicate",
+    icon: <LuCopy className="size-4" aria-hidden />,
+    onSelect: () => actions.duplicate(map),
+  });
   if (editable) {
     items.push({
       label: "Rename",
@@ -848,6 +846,7 @@ function MapTitleDialog({
       : action.kind === "rename"
         ? action.map.title
         : `${action.map.title} (copy)`.slice(0, 200);
+  const isAdmin = can(useCurrentUser(), "administer");
   const [title, setTitle] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -881,7 +880,10 @@ function MapTitleDialog({
               });
       await onDone(result.map);
     } catch (caught) {
-      setError(mapMessage(caught));
+      // An admin reads every layer: for them the code means one deleted meanwhile.
+      setError(
+        action.kind === "duplicate" && !isAdmin ? duplicateMessage(caught) : mapMessage(caught),
+      );
       setBusy(false);
     }
   }

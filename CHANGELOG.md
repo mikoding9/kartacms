@@ -84,6 +84,7 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- **Everyone can duplicate a map they see,** from its ⋯ menu on the Maps page; the copy is their own private map. Only admins had the item, although the API copied a map for anyone. When the map shows a layer that none of your teams reads, the panel says so.
 
 ### Security
 
