@@ -62,6 +62,7 @@ Browsers must reach object storage as well as `karta-app`, because public files 
 **Without the source**, from the deploy bundle attached to each [release](https://github.com/mikoding9/kartacms/releases) (`kartacms-deploy-X.Y.Z.tar.gz`, made by `scripts/deploy-bundle.sh`): it holds the presets and blocks (not the development ones), the Caddy, PostgreSQL, RustFS and Hatchet files they mount, the backup, restore, `db-setup` and `storage-setup` scripts, and an `.env.example` with `COMPOSE_FILE=deploy/compose.yaml`, `KARTA_VERSION` set to the release, and the `*.localhost` addresses of the production-like check.
 
 ```sh
+# first check where it comes from: docs/operations.md, "Check a release before running it"
 tar -xzf kartacms-deploy-X.Y.Z.tar.gz && cd kartacms-X.Y.Z
 cp .env.example .env              # change every change-me value; set the two public URLs
 docker compose pull
@@ -162,7 +163,9 @@ Each version tag (`vX.Y.Z`) publishes two images to GHCR, for linux/amd64 and li
 - `latest` is the newest release that isn't a pre-release. Compose pulls `KARTA_VERSION`, `latest` when unset; production should set one exact version, as the deploy bundle does.
 - The workflow refuses a tag that doesn't match `package.json`'s `version` or has no section in `CHANGELOG.md`. It runs the worker's tool check on both architectures before tagging anything.
 - The packages must be public for an anonymous `docker compose pull`.
-- To release: set `version` in `package.json`, move the *Unreleased* lines of `CHANGELOG.md` into a section for the version, commit, then push an annotated tag `vX.Y.Z`. The workflow can also be run by hand for an existing tag.
+- To release: set `version` in `package.json`, move the *Unreleased* lines of `CHANGELOG.md` into a section for the version, commit, then push an annotated tag `vX.Y.Z`. To repeat a release that failed, repeat the failed jobs, within 7 days, or run the workflow by hand on the tag (`gh workflow run release.yml --ref vX.Y.Z`). It refuses to move an image tag that is published to other images, and leaves a published bundle as it is.
+- Run by hand on a branch, the workflow is a dry run: it builds the images and the bundle, checks the tools and lists the contents, and publishes and signs nothing. Do one after changing the workflow or a Dockerfile.
+- The images and the bundle are signed, and each image has a signed list of its contents (D-222): [how to check them](../operations.md#check-a-release-before-running-it).
 - After a release, empty the list in `apps/karta-app/server/openapi/breaking.md` (D-220): it names the breaks since the last release, and CI fails on `main` until those lines are gone.
 
 ## Local development
