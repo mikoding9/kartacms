@@ -18,7 +18,7 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 
 - In a registered table, features can be corrected, not added or deleted.
 - A replaced or reloaded file removes the edits, photos and PDFs of the layer.
-- Excel files are not read. CSV files must be UTF-8.
+- Excel files are not read. A CSV file that is not UTF-8 is read as Windows-1252. You cannot choose another encoding.
 - From KML, only the name, the description and the shape are read.
 - One export holds one layer. Remote layers cannot be exported.
 - Rasters in NetCDF or HDF are refused, and a raster cannot be loaded from a web address by hand.
