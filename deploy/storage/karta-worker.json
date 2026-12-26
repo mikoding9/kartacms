@@ -1,0 +1,65 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadFiles",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::BUCKET/PREFIXuploads/*",
+        "arn:aws:s3:::BUCKET/PREFIXbuilds/*",
+        "arn:aws:s3:::BUCKET/PREFIXexports/*",
+        "arn:aws:s3:::BUCKET/PREFIXattachments/*",
+        "arn:aws:s3:::BUCKET/PREFIXsprites/*/icons/*",
+        "arn:aws:s3:::BUCKET/PREFIXfonts/*/source.*"
+      ]
+    },
+    {
+      "Sid": "StoreWhatJobsMake",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:AbortMultipartUpload"],
+      "Resource": [
+        "arn:aws:s3:::BUCKET/PREFIXbuilds/*",
+        "arn:aws:s3:::BUCKET/PREFIXexports/*",
+        "arn:aws:s3:::BUCKET/PREFIXattachments/*",
+        "arn:aws:s3:::BUCKET/PREFIXsprites/*/builds/*",
+        "arn:aws:s3:::BUCKET/PREFIXfonts/*/builds/*"
+      ]
+    },
+    {
+      "Sid": "CleanUp",
+      "Effect": "Allow",
+      "Action": ["s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::BUCKET/PREFIXuploads/*",
+        "arn:aws:s3:::BUCKET/PREFIXbuilds/*",
+        "arn:aws:s3:::BUCKET/PREFIXexports/*",
+        "arn:aws:s3:::BUCKET/PREFIXattachments/*",
+        "arn:aws:s3:::BUCKET/PREFIXsprites/*",
+        "arn:aws:s3:::BUCKET/PREFIXfonts/*",
+        "arn:aws:s3:::BUCKET/PREFIXthumbnails/*",
+        "arn:aws:s3:::BUCKET/PREFIXcatalogue/*"
+      ]
+    },
+    {
+      "Sid": "FindOldFiles",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::BUCKET"],
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "PREFIXuploads/*",
+            "PREFIXbuilds/*",
+            "PREFIXexports/*",
+            "PREFIXattachments/*",
+            "PREFIXsprites/*",
+            "PREFIXfonts/*",
+            "PREFIXthumbnails/*",
+            "PREFIXcatalogue/*"
+          ]
+        }
+      }
+    }
+  ]
+}
