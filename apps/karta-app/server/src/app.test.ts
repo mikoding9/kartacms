@@ -79,6 +79,8 @@ function make(
         builds: unused,
         rasterBuilds: unused,
         editStates: unused,
+        tableSizes: unused,
+        rowRuled: unused,
         reprocess: unused,
         files: unused,
       },

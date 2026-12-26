@@ -54,6 +54,7 @@ import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { FieldsSection, hasOwnFields } from "./FieldsSection.tsx";
 import { useFieldChanges, useFollowFieldChanges } from "./fieldChanges.ts";
+import { LargeLayerHint } from "./LargeLayerHint.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
 import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
@@ -330,6 +331,10 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
   const { version } = useFieldChanges(layer.id);
   return (
     <div>
+      {/* Above the map it explains: a large live layer's map may stay empty. */}
+      <div className="mb-4 empty:hidden">
+        <LargeLayerHint layer={layer} />
+      </div>
       <div
         className={cx(
           "h-[28rem] overflow-hidden rounded-lg border border-neutral-200 bg-surface",

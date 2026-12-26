@@ -52,6 +52,7 @@ import { refuseFieldChange } from "./open-jobs.js";
 import { jobSettings, type RasterSettingsInput, rasterSettingsProblems } from "./raster.js";
 import { allStartingStyles } from "./starting-styles.js";
 import { checkTables, tableEditBlock } from "./table-check.js";
+import { type TableSize, tableSizes } from "./table-size.js";
 
 export type Layer = typeof schema.layers.$inferSelect;
 
@@ -321,6 +322,10 @@ export interface LayerRegistry {
   files(id: string): Promise<LayerFile[]>;
   /** Whether and how each layer can be edited now, by id (D-125, D-192). */
   editStates(layers: readonly Layer[]): Promise<Map<string, EditState>>;
+  /** How large each layer's table is by the planner's figures, by id; none where unknown. */
+  tableSizes(layers: readonly Layer[]): Promise<Map<string, TableSize>>;
+  /** Of these layers, those on which a team has a row rule. */
+  rowRuled(layerIds: readonly string[]): Promise<Set<string>>;
 }
 
 /** What can be done with a layer's features: all of an upload, less of a registered table (D-192). */
@@ -840,6 +845,22 @@ export function createLayerRegistry(
         );
       }
       return result;
+    },
+
+    tableSizes: (layers) => tableSizes(db, layers),
+
+    async rowRuled(layerIds) {
+      if (layerIds.length === 0) return new Set();
+      const rows = await db
+        .selectDistinct({ layerId: schema.permissions.layerId })
+        .from(schema.permissions)
+        .where(
+          and(
+            inArray(schema.permissions.layerId, [...layerIds]),
+            isNotNull(schema.permissions.rowFilter),
+          ),
+        );
+      return new Set(rows.map((r) => r.layerId));
     },
 
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),

@@ -4,6 +4,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { Job, Layer, UploadDetail } from "../api/types.ts";
+import { LargeLayerHint } from "../layers/LargeLayerHint.tsx";
 import { Card } from "../layers/shared.tsx";
 import { isPhotoImport as isPhotoImportType, refusal } from "../photoImport/notices.ts";
 import {
@@ -292,6 +293,11 @@ function JobResult({ job }: { job: Job }) {
           </Row>
         )}
       </dl>
+      {succeeded &&
+        job.type === "vector_ingest" &&
+        hintLayerIds(job).map((layerId) => (
+          <NewLayerHint key={layerId} layerId={layerId} named={layerIds.length > 1} />
+        ))}
       {succeeded && job.result?.team_gone === true && (
         <div className="mt-4">
           <Alert tone="warning">
@@ -300,6 +306,21 @@ function JobResult({ job }: { job: Job }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** The layers a finished load made or filled, a few at most: each is asked for once. */
+const hintLayerIds = (job: Job): string[] =>
+  (job.layerIds.length > 0 ? job.layerIds : job.layerId ? [job.layerId] : []).slice(0, 5);
+
+/** Right after a load: a large layer is read live, so its map may be empty. Say it here. */
+function NewLayerHint({ layerId, named }: { layerId: string; named: boolean }) {
+  const { data } = useSWR<{ layer: Layer }, ApiError>(`/api/layers/${encodeURIComponent(layerId)}`);
+  if (!data) return null;
+  return (
+    <div className="mt-4 empty:hidden">
+      <LargeLayerHint layer={data.layer} subject={named ? `“${data.layer.title}”` : undefined} />
+    </div>
   );
 }
 
