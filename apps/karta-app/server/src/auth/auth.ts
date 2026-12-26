@@ -8,8 +8,8 @@ import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { reason } from "../reason.js";
-import { authLogger } from "./log.js";
 import { endAccess } from "../users/password.js";
+import { authLogger } from "./log.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
 

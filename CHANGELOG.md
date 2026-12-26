@@ -77,7 +77,7 @@ Error codes and statuses:
 
 ### Security
 
-From our own review before 1.0 (D-223). Nothing to set.
+From our own review before 1.0 (D-223). Upgrade `karta-app` and the worker together, and read the points on `KARTA_TRUST_PROXY`, `KARTA_PROXY_ALLOW_PRIVATE` and `KARTA_WORKER_MEMORY` below.
 
 - **Invite and reset links that don't work are refused before any slow work,** and each client has 10 tries a minute. Before, requests with a made-up link could slow the server down.
 - **Routes of the sign-in library that Karta doesn't use are closed.** Through one, a person's name could be of any length. Names have at most 100 characters in the database now, and migration 0063 shortens longer ones.
