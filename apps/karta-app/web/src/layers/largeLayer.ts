@@ -64,12 +64,14 @@ const WHY = "Read live, it is slow or empty when seen whole.";
 
 /**
  * The hint for this layer and this person, or null when there is none to give.
- * `subject` names the layer where several are shown.
+ * `subject` names the layer where several are shown. `whoIsSaid`: the page already
+ * says who can change the layer, so the hint does not say it a second time.
  */
 export function largeLayerHint(
   layer: LargeLayerFacts,
   canAdminister: boolean,
   subject = "This layer",
+  whoIsSaid = false,
 ): LargeLayerHintText | null {
   if (!isLargeLive(layer)) return null;
   const features = layer.dataSize?.features ?? 0;
@@ -79,8 +81,11 @@ export function largeLayerHint(
       : `${subject} is large.`;
   const start = `${size} ${WHY}`;
   if (!layer.canManage) {
+    const how = `${start} Publishing makes it fast.`;
     return {
-      text: `${start} Publishing makes it fast. Only admins and the publishers of a team that manages this layer can publish it.`,
+      text: whoIsSaid
+        ? how
+        : `${how} Only admins and the publishers of a team that manages this layer can publish it.`,
       action: "none",
     };
   }

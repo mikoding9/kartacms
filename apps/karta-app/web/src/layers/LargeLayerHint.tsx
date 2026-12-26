@@ -32,7 +32,10 @@ export function LargeLayerHint({
   variant = "notice",
   subject,
   onReview,
+  whoIsSaid = false,
 }: {
+  /** The page says above who can change the layer: the hint leaves that sentence out. */
+  whoIsSaid?: boolean;
   layer: HintLayer;
   /** `line`: small text under a row of the map editor. */
   variant?: "notice" | "line";
@@ -42,7 +45,7 @@ export function LargeLayerHint({
   onReview?: (() => void) | undefined;
 }) {
   const canAdminister = can(useCurrentUser(), "administer");
-  const hint = largeLayerHint(layer, canAdminister, subject);
+  const hint = largeLayerHint(layer, canAdminister, subject, whoIsSaid);
   if (!hint) return null;
   return (
     <Offer

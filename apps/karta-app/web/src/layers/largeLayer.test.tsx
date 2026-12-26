@@ -7,14 +7,18 @@ import { LargeLayerHint } from "./LargeLayerHint.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 import { isLargeLive, LARGE_LAYER_BYTES, largeLayerHint, roughCount } from "./largeLayer.ts";
 
-const user = vi.hoisted(() => ({ canAdminister: true }));
+const user = vi.hoisted(() => ({ canAdminister: true, editor: false }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    role: user.canAdminister ? "admin" : "publisher",
-    abilities: user.canAdminister ? ["administer", "manage_layers"] : ["manage_layers"],
+    role: user.canAdminister ? "admin" : user.editor ? "editor" : "publisher",
+    abilities: user.canAdminister
+      ? ["administer", "manage_layers"]
+      : user.editor
+        ? ["edit_features"]
+        : ["manage_layers"],
     teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
@@ -24,6 +28,7 @@ vi.mock("../map/LayerMap.tsx", () => ({
 
 beforeEach(() => {
   user.canAdminister = true;
+  user.editor = false;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -121,6 +126,10 @@ describe("the rule for a large live layer", () => {
       text: `This layer has about 2.5 million features. ${WHY} Publishing makes it fast. Only admins and the publishers of a team that manages this layer can publish it.`,
       action: "none",
     });
+    // Where the page already says who can change the layer.
+    expect(largeLayerHint(large(UNMANAGED), false, "This layer", true)?.text).toBe(
+      `This layer has about 2.5 million features. ${WHY} Publishing makes it fast.`,
+    );
   });
 
   it("says that publishing removes row rules, and never offers it in one click", () => {
@@ -278,6 +287,21 @@ describe("on the layer's page", () => {
     const map = await screen.findByTestId("layer-map");
     expect(hint.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("button", { name: "Publish this layer" })).toBeInTheDocument();
+  });
+
+  it("says who can publish only once to someone who can't manage the layer", async () => {
+    user.canAdminister = false;
+    user.editor = true;
+    stubFetch({ [`GET ${PATH}`]: { body: { layer: large(UNMANAGED) } } });
+    renderAt(`/layers/${ID}`, <LayerDetailPage id={ID} />);
+    const hint = await screen.findByText(/has about 2.5 million features/);
+    expect(hint).toHaveTextContent(
+      `This layer has about 2.5 million features. ${WHY} Publishing makes it fast.`,
+    );
+    expect(hint).not.toHaveTextContent("Only admins");
+    // The page's own notice says it, once.
+    expect(screen.getAllByText(/Only admins and the publishers of a team/)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Publish this layer" })).not.toBeInTheDocument();
   });
 
   it("on the Publishing tab, opens the Publish section for a layer with row rules", async () => {

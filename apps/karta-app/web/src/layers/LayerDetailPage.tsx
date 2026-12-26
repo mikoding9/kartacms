@@ -333,7 +333,7 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
     <div>
       {/* Above the map it explains: a large live layer's map may stay empty. */}
       <div className="mb-4 empty:hidden">
-        <LargeLayerHint layer={layer} />
+        <LargeLayerHint layer={layer} whoIsSaid={!canManage} />
       </div>
       <div
         className={cx(
