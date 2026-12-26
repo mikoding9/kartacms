@@ -5,6 +5,15 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.8.1
+
+26 December 2026. Fixes.
+
+- Numbers and charts that follow the map no longer stay empty until the visitor moves it.
+- Large vector tiles are compressed behind any proxy, not only behind the bundled Caddy.
+- A chart has the map's colour for every value, also for one the style colours as "all others".
+- A job waits up to a day for a free worker. After five minutes it was dropped.
+
 ## 0.8.0
 
 26 December 2026. Numbers, charts and filters on a map's page.

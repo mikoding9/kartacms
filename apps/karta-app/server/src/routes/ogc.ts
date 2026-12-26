@@ -47,6 +47,7 @@ import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import { mapTilesUrl, rasterSource } from "../styles/raster.js";
 import { isPublicRead, layerAccess, mapFromQuery, tileCacheControl } from "../tiles/access.js";
+import { gzipTile } from "../tiles/gzip.js";
 import type { RasterTileReader } from "../tiles/pmtiles.js";
 import { credentialQuery } from "../tiles/query.js";
 import { rasterServe, rasterTileAnswer, rasterTileFormat } from "../tiles/raster.js";
@@ -582,29 +583,32 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       // as unknown as any other layer.
       if (!tile) return notFound(c);
       deps.countTile?.(layer.mode, tile.cache);
-      const { bytes } = tile;
       const headers: Record<string, string> = {
         ETag: tile.etag,
         // Cached and published tiles revalidate too, so a refresh or a
         // rebuild is never hidden (D-074, D-079).
         "Cache-Control": tileCacheControl(layer, via),
       };
-      const vary = isPublicRead(layer, via) ? [] : ["Authorization"];
-      // A published tile is sent gzipped or not by the request's Accept-Encoding.
-      if (tile.build) vary.push("Accept-Encoding");
-      if (vary.length) headers.Vary = vary.join(", ");
+      // Sent gzipped or not by the request's Accept-Encoding (D-079, D-218).
+      headers.Vary = [
+        ...(isPublicRead(layer, via) ? [] : ["Authorization"]),
+        "Accept-Encoding",
+      ].join(", ");
       if (tile.cache) headers["X-Karta-Cache"] = tile.cache;
       if (tile.build) headers["X-Karta-Build"] = tile.build;
       // RFC 9110 §13.1.2: If-None-Match uses the weak comparison.
       if (tile.notModified) return c.body(null, 304, headers);
       // 20-057 /req/core/tc-error B: a tile with no content inside the limits
       // may be answered with 204 (empty tile) or 200 with a blank body.
-      if (bytes.byteLength === 0) return c.body(null, 204, headers);
+      if (tile.bytes.byteLength === 0) return c.body(null, 204, headers);
+      const sent = tile.contentEncoding
+        ? { bytes: tile.bytes, headers: { "Content-Encoding": tile.contentEncoding } }
+        : await gzipTile(tile.bytes, tile.etag, c.req.header("Accept-Encoding"));
       // A Node Buffer from pg is ArrayBufferLike-typed; Response takes it as is.
-      return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
+      return c.body(sent.bytes as Uint8Array<ArrayBuffer>, 200, {
         ...headers,
         "Content-Type": MEDIA.mvt,
-        ...(tile.contentEncoding ? { "Content-Encoding": tile.contentEncoding } : {}),
+        ...sent.headers,
       });
     },
   );

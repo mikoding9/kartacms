@@ -13,7 +13,6 @@ vi.mock("maplibre-gl", () => {
     setLayoutProperty = vi.fn();
     setStyle = vi.fn();
     setFilter = vi.fn();
-    isStyleLoaded = () => true;
     getBounds = () => ({
       getWest: () => 13,
       getSouth: () => 52,

@@ -2166,3 +2166,10 @@ Reason: the viewer stays small, and six kinds of chart are less code than fittin
 - After 24 hours Hatchet drops the run, and the check for lost jobs marks the job as failed.
 
 Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task says otherwise. Found in the measurements for Milestone 44: with one slot, the third of three large rasters never ran, and stayed "queued". The same happens to every job sent while the worker is away for longer than that.
+
+**D-218. karta-app gzips vector tiles itself. Refines [D-014](#d-014) and [D-079](#d-079).**
+- Live and cached tiles, and those of a remote server, are gzipped at level 4 when they are 1 KB or more and the client accepts it. Published tiles already were, as built.
+- The tile cache keeps the plain bytes, and the ETag stays their hash. A gzipped answer carries it as a weak one, since other bytes are sent; `If-None-Match` compares weakly, so it still ends in 304.
+- JSON and the panel's files are left to the proxy in front, as before.
+
+Reason: only the bundled Caddy compressed tiles. Behind Cloudflare, which leaves this content type alone, or a proxy without the setting, they went out plain: on the demo, one tile of a world map was 1.4 MB instead of 0.6 MB. Level 4 took 15 ms for that tile; the default, 6, takes 27 ms and saves another 2%.

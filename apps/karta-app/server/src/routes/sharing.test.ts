@@ -161,7 +161,7 @@ describe("?map= on the tile path (D-071)", () => {
     const through = await get(tile("secret", "?map=open"));
     expect(through.status).toBe(200);
     expect(through.headers.get("cache-control")).toBe("public, no-cache");
-    expect(through.headers.get("vary")).toBeNull();
+    expect(through.headers.get("vary")).toBe("Accept-Encoding");
     expect((await get(tile("secret"))).status).toBe(404);
     // A layer the public map does not hold stays private.
     expect((await get(tile("hidden", "?map=open"))).status).toBe(404);
@@ -217,7 +217,7 @@ describe("?map= on the tile path (D-071)", () => {
     const res = await get(tile("secret", "?map=city"), bearer(await mapToken(CITY.id)));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-cache");
-    expect(res.headers.get("vary")).toBe("Authorization");
+    expect(res.headers.get("vary")).toBe("Authorization, Accept-Encoding");
   });
 
   it("never lets a map token read another map's private layer", async () => {
@@ -316,7 +316,7 @@ describe("/pub/maps/:slug/style.json with sharing", () => {
     expect((await get("/pub/layers/hidden/style.json?map=partly")).status).toBe(404);
     const own = await get(tile("hidden", "?map=partly"), bearer(adminKey.key));
     expect(own.headers.get("cache-control")).toBe("private, no-cache");
-    expect(own.headers.get("vary")).toBe("Authorization");
+    expect(own.headers.get("vary")).toBe("Authorization, Accept-Encoding");
   });
 
   it("serves a private map to its map key and map token, privately", async () => {
