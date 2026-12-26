@@ -591,6 +591,56 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       );
     });
 
+    it("tells nothing of a layer that closed to them since (D-223)", async () => {
+      const before = (await json(await api("GET", `/exports/${exportId}`, undefined, "vic")))
+        .export;
+      const { slug, title } = before.layer;
+      expect(before.stale).toBe(true);
+      const search = async (q: string, who?: string) =>
+        json(
+          await api(
+            "GET",
+            `/exports?all=true&limit=200&q=${encodeURIComponent(q)}`,
+            undefined,
+            who,
+          ),
+        );
+      const found = (list: { exports: { id: string }[] }) => list.exports.map((e) => e.id);
+      expect(found(await search(title, "vic"))).toContain(exportId);
+
+      const { rows: had } = await sqlAs(
+        "delete from karta.permissions where layer_id = $1 returning *",
+        [ids.places],
+      );
+      try {
+        const res = await json(await api("GET", `/exports/${exportId}`, undefined, "vic"));
+        expectDocumented("getExport", 200, res);
+        const got = res.export;
+        expect(got).toMatchObject({ layer: null, stale: false, downloadable: false });
+        expect(got.filename).toMatch(/^export-\d{8}\.gpkg$/);
+        const listed = await json(await api("GET", "/exports?limit=200", undefined, "vic"));
+        expect(listed.exports.find((e: { id: string }) => e.id === exportId)).toEqual(got);
+        for (const q of [title, slug]) {
+          const mine = await search(q, "vic");
+          expect(found(mine)).not.toContain(exportId);
+          expect(mine.total).toBe(mine.exports.length);
+          // An admin finds it still.
+          expect(found(await search(q))).toContain(exportId);
+        }
+        // They find it by the name they see.
+        expect(found(await search("export-", "vic"))).toContain(exportId);
+      } finally {
+        for (const row of had) {
+          await sqlAs(
+            "insert into karta.permissions select * from jsonb_populate_record(null::karta.permissions, $1)",
+            [JSON.stringify(row)],
+          );
+        }
+      }
+      const after = (await json(await api("GET", `/exports/${exportId}`, undefined, "vic"))).export;
+      expect(after).toEqual(before);
+    });
+
     it("refuses the download under another access rule than the export's (D-113)", async () => {
       const exportAs = async (who: string) => {
         await finishAll();

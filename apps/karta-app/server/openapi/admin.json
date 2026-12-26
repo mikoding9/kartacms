@@ -41079,7 +41079,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null once the layer is deleted."
+            "description": "Null once the layer is deleted, or closed to the caller (D-223)."
           },
           "format": {
             "type": "string",
@@ -41134,7 +41134,8 @@
             "description": "Null: all of them."
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "description": "`<slug>-<date>.<ext>`; `export-<date>.<ext>` when the layer is closed to the caller by now (D-223)."
           },
           "size": {
             "anyOf": [
@@ -41214,7 +41215,7 @@
           },
           "stale": {
             "type": "boolean",
-            "description": "The layer's data changed since the export was made."
+            "description": "The layer's data changed since the export was made. False when the layer is closed to the caller."
           },
           "downloadable": {
             "type": "boolean",

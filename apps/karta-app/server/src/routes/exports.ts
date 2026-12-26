@@ -177,13 +177,16 @@ export const ExportSchema = named(
     layer: z
       .strictObject({ id: Uuid, slug: z.string(), title: z.string() })
       .nullable()
-      .meta({ description: "Null once the layer is deleted." }),
+      .meta({ description: "Null once the layer is deleted, or closed to the caller (D-223)." }),
     format: z.enum(EXPORT_FORMATS),
     crs: z.string().meta({ description: "`EPSG:<code>`." }),
     filters: RowRuleJson.nullable().meta({ description: "The request's filters, as a rule." }),
     filtersText: z.string().nullable().meta({ description: "The filters in plain words." }),
     attributes: z.array(z.string()).nullable().meta({ description: "Null: all of them." }),
-    filename: z.string(),
+    filename: z.string().meta({
+      description:
+        "`<slug>-<date>.<ext>`; `export-<date>.<ext>` when the layer is closed to the caller by now (D-223).",
+    }),
     size: z.number().int().nullable().meta({ description: "Bytes; null until it is built." }),
     featureCount: z.number().int().nullable(),
     status: z.enum(JOB_STATUSES).meta({ description: "Its job's status." }),
@@ -193,7 +196,10 @@ export const ExportSchema = named(
     requestedBy: Person.nullable().meta({ description: "Null once the user is deleted." }),
     createdAt: Timestamp,
     expiresAt: Timestamp,
-    stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
+    stale: z.boolean().meta({
+      description:
+        "The layer's data changed since the export was made. False when the layer is closed to the caller.",
+    }),
     downloadable: z.boolean().meta({
       description:
         "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read.",
