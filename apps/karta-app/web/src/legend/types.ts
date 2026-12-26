@@ -40,6 +40,11 @@ export interface LegendRow {
   defaultLabel: string | null;
   /** More than one for a mixed-geometry layer. */
   symbols: LegendSymbol[];
+  /**
+   * The values it stands for, null being no value; for `other`, those it does not:
+   * they have a colour of their own, or are not drawn. Absent for other rows.
+   */
+  values?: readonly (string | number | null)[];
 }
 
 export interface LegendGradient {
