@@ -36,6 +36,10 @@
       "description": "Published files: a redirect to a signed storage URL."
     },
     {
+      "name": "Map numbers",
+      "description": "What the numbers, charts and filters on a map's page show."
+    },
+    {
       "name": "Search",
       "description": "The shared map viewer's search: a map's features, and places from the operator's geocoder."
     },
@@ -1604,6 +1608,147 @@
           },
           "504": {
             "description": "`upstream_timeout`: The remote server did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
+    "/maps/{slug}/data/{block}": {
+      "get": {
+        "operationId": "getMapBlockData",
+        "tags": [
+          "Map numbers"
+        ],
+        "summary": "What a number, chart or filter on a map's page shows",
+        "description": "Works out one `number`, `chart` or `filter` block of the map's saved design from the rows of its layer (D-211). The layer is read through the map, as its tiles are: row rules and the map's own filter apply. A caller chooses the box and the values of the map's own filters, nothing else.\n\nAnswers are kept for a minute. A query that takes longer than `KARTA_TOTALS_TIMEOUT_SECONDS` is refused, never estimated. 1200 requests a minute per client address.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The map's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "block",
+            "in": "path",
+            "required": true,
+            "description": "The block's id in the design.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": false,
+            "description": "west,south,east,north in degrees: what is in view. Not used by a block of the whole layer.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "required": false,
+            "description": "What is chosen, as JSON by the id of the filter or the clicked chart: `{\"kind\":{\"in\":[\"Park\",null]},\"area\":{\"from\":10,\"to\":90},\"open\":{\"on\":true}}`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "By `kind`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapBlockData"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: `bbox` or `filters` is not of its form.\n\n`invalid_filter`: `filters` names a block that filters nothing, or a value that doesn't fit its field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or the caller cannot read it.\n\n`block_not_found`: The design has no such block, or the caller can't read its layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`block_not_usable`: The field is gone or of another type, or the layer has no rows in Karta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`totals_too_slow`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4124,6 +4269,599 @@
                                             "id",
                                             "type"
                                           ]
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                            },
+                                            "show": {
+                                              "type": "object",
+                                              "properties": {
+                                                "desktop": {
+                                                  "type": "boolean"
+                                                },
+                                                "phone": {
+                                                  "type": "boolean"
+                                                },
+                                                "embed": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "const": "number"
+                                            },
+                                            "heading": {
+                                              "description": "Makes it a section that folds.",
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "folded": {
+                                              "type": "boolean"
+                                            },
+                                            "layer": {
+                                              "type": "string",
+                                              "maxLength": 100,
+                                              "description": "The id of a vector layer on the map; its rows are read as its tiles are."
+                                            },
+                                            "measure": {
+                                              "description": "The number of rows, by default, or something of a field.",
+                                              "type": "object",
+                                              "properties": {
+                                                "of": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "count",
+                                                    "sum",
+                                                    "avg",
+                                                    "min",
+                                                    "max"
+                                                  ]
+                                                },
+                                                "field": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 200,
+                                                  "description": "One of the layer's fields."
+                                                }
+                                              },
+                                              "required": [
+                                                "of"
+                                              ]
+                                            },
+                                            "rows": {
+                                              "description": "What is in view, by default, or the whole layer.",
+                                              "type": "string",
+                                              "enum": [
+                                                "view",
+                                                "all"
+                                              ]
+                                            },
+                                            "text": {
+                                              "description": "With `{value}` where the number goes, such as `{value} parks in view`.",
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "decimals": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 6
+                                            },
+                                            "size": {
+                                              "type": "string",
+                                              "enum": [
+                                                "s",
+                                                "m",
+                                                "l",
+                                                "xl"
+                                              ]
+                                            },
+                                            "align": {
+                                              "type": "string",
+                                              "enum": [
+                                                "start",
+                                                "center",
+                                                "end"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "type",
+                                            "layer"
+                                          ],
+                                          "description": "One number, worked out from the layer's rows (D-211)."
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                            },
+                                            "show": {
+                                              "type": "object",
+                                              "properties": {
+                                                "desktop": {
+                                                  "type": "boolean"
+                                                },
+                                                "phone": {
+                                                  "type": "boolean"
+                                                },
+                                                "embed": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "const": "chart"
+                                            },
+                                            "heading": {
+                                              "description": "Makes it a section that folds.",
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "folded": {
+                                              "type": "boolean"
+                                            },
+                                            "layer": {
+                                              "type": "string",
+                                              "maxLength": 100,
+                                              "description": "The id of a vector layer on the map; its rows are read as its tiles are."
+                                            },
+                                            "form": {
+                                              "type": "string",
+                                              "enum": [
+                                                "bars",
+                                                "pie",
+                                                "ring",
+                                                "stack",
+                                                "histogram",
+                                                "line"
+                                              ],
+                                              "description": "`bars`, `pie`, `ring` and `stack` have a part for each value of `field`; `histogram` equal steps of a number; `line` a date."
+                                            },
+                                            "field": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 200,
+                                              "description": "One of the layer's fields."
+                                            },
+                                            "measure": {
+                                              "description": "The number of rows, by default, or something of a field.",
+                                              "type": "object",
+                                              "properties": {
+                                                "of": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "count",
+                                                    "sum",
+                                                    "avg",
+                                                    "min",
+                                                    "max"
+                                                  ]
+                                                },
+                                                "field": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 200,
+                                                  "description": "One of the layer's fields."
+                                                }
+                                              },
+                                              "required": [
+                                                "of"
+                                              ]
+                                            },
+                                            "rows": {
+                                              "description": "What is in view, by default, or the whole layer.",
+                                              "type": "string",
+                                              "enum": [
+                                                "view",
+                                                "all"
+                                              ]
+                                            },
+                                            "limit": {
+                                              "description": "The most values that get a part, the largest first; the rest is one part. 10 for bars, else 6.",
+                                              "type": "integer",
+                                              "minimum": 2,
+                                              "maximum": 20
+                                            },
+                                            "sort": {
+                                              "description": "The order of the bars: the largest first, by default, or by their value.",
+                                              "type": "string",
+                                              "enum": [
+                                                "size",
+                                                "value"
+                                              ]
+                                            },
+                                            "steps": {
+                                              "description": "About how many steps a histogram has, 15 by default: they end at round numbers.",
+                                              "type": "integer",
+                                              "minimum": 5,
+                                              "maximum": 30
+                                            },
+                                            "every": {
+                                              "description": "The step of a line; by default what suits the dates.",
+                                              "type": "string",
+                                              "enum": [
+                                                "day",
+                                                "week",
+                                                "month",
+                                                "year"
+                                              ]
+                                            },
+                                            "by": {
+                                              "description": "A line for each value of this field, 5 at most, and one for the rest.",
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 200
+                                            },
+                                            "decimals": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 6
+                                            },
+                                            "clicks": {
+                                              "description": "A click on a part filters the map by its value, by default.",
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "type",
+                                            "layer",
+                                            "form",
+                                            "field"
+                                          ],
+                                          "description": "A chart of the layer's rows (D-211)."
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                            },
+                                            "show": {
+                                              "type": "object",
+                                              "properties": {
+                                                "desktop": {
+                                                  "type": "boolean"
+                                                },
+                                                "phone": {
+                                                  "type": "boolean"
+                                                },
+                                                "embed": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "const": "filter"
+                                            },
+                                            "heading": {
+                                              "description": "Makes it a section that folds.",
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "folded": {
+                                              "type": "boolean"
+                                            },
+                                            "layer": {
+                                              "type": "string",
+                                              "maxLength": 100,
+                                              "description": "The id of a vector layer on the map; its rows are read as its tiles are."
+                                            },
+                                            "field": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 200,
+                                              "description": "One of the layer's fields."
+                                            },
+                                            "form": {
+                                              "type": "string",
+                                              "enum": [
+                                                "values",
+                                                "range",
+                                                "dates",
+                                                "switch"
+                                              ],
+                                              "description": "A list of the field's values, two numbers, two dates, or a switch that leaves the rows where the field is true."
+                                            },
+                                            "label": {
+                                              "description": "Beside the switch; absent: the field's name.",
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "also": {
+                                              "description": "Other layers that it filters as well, each by a field of its own.",
+                                              "maxItems": 10,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "layer": {
+                                                    "type": "string",
+                                                    "maxLength": 100,
+                                                    "description": "The id of a vector layer on the map; its rows are read as its tiles are."
+                                                  },
+                                                  "field": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 200,
+                                                    "description": "One of the layer's fields."
+                                                  }
+                                                },
+                                                "required": [
+                                                  "layer",
+                                                  "field"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "type",
+                                            "layer",
+                                            "field",
+                                            "form"
+                                          ],
+                                          "description": "Lets visitors choose which rows they see (D-213)."
                                         }
                                       ]
                                     }
@@ -5214,6 +5952,314 @@
           }
         },
         "description": "A style's legend settings, from its `metadata[\"karta:legend\"]` (D-161). They never change how the map is drawn."
+      },
+      "MapBlockData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "number"
+              },
+              "rows": {
+                "type": "number",
+                "description": "How many rows it was worked out from."
+              },
+              "published": {
+                "description": "The map draws a published file; these rows are the table's, which can be newer.",
+                "type": "boolean",
+                "const": true
+              },
+              "value": {
+                "description": "A date as text; null where no row has a value.",
+                "type": [
+                  "number",
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "rows",
+              "value"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "parts"
+              },
+              "rows": {
+                "type": "number",
+                "description": "How many rows it was worked out from."
+              },
+              "published": {
+                "description": "The map draws a published file; these rows are the table's, which can be newer.",
+                "type": "boolean",
+                "const": true
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "description": "Null: the rows without a value.",
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "y": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "inexact": {
+                      "description": "The value was shortened, or is a whole number too large for JSON's numbers.",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "y"
+                  ]
+                }
+              },
+              "rest": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "values": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "y": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "values",
+                      "y"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The values without a part of their own, taken together."
+              }
+            },
+            "required": [
+              "kind",
+              "rows",
+              "parts",
+              "rest"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "histogram"
+              },
+              "rows": {
+                "type": "number",
+                "description": "How many rows it was worked out from."
+              },
+              "published": {
+                "description": "The map draws a published file; these rows are the table's, which can be newer.",
+                "type": "boolean",
+                "const": true
+              },
+              "from": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "counts": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "The rows from `from + i × step` up to, not including, the next step."
+              }
+            },
+            "required": [
+              "kind",
+              "rows",
+              "from",
+              "step",
+              "counts"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "line"
+              },
+              "rows": {
+                "type": "number",
+                "description": "How many rows it was worked out from."
+              },
+              "published": {
+                "description": "The map draws a published file; these rows are the table's, which can be newer.",
+                "type": "boolean",
+                "const": true
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "rest": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "description": "The first day of each step that has rows, and the measure."
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "points"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "rows",
+              "every",
+              "lines"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "range"
+              },
+              "rows": {
+                "type": "number",
+                "description": "How many rows it was worked out from."
+              },
+              "published": {
+                "description": "The map draws a published file; these rows are the table's, which can be newer.",
+                "type": "boolean",
+                "const": true
+              },
+              "min": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "rows",
+              "min",
+              "max"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "dates"
+              },
+              "rows": {
+                "type": "number",
+                "description": "How many rows it was worked out from."
+              },
+              "published": {
+                "description": "The map draws a published file; these rows are the table's, which can be newer.",
+                "type": "boolean",
+                "const": true
+              },
+              "min": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "rows",
+              "min",
+              "max"
+            ]
+          }
+        ],
+        "description": "What a number, chart or filter on a map's page shows (D-211)."
       },
       "MapGroup": {
         "type": "object",

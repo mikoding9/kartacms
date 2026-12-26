@@ -173,11 +173,16 @@ class Env:
         out: dict[str, Any] = {}
         for table in sorted({t for t, _ in FIELD_COLUMNS}):
             names = sorted(c for t, c in FIELD_COLUMNS if t == table)
+            where = sql.SQL("{} = %s").format(
+                sql.Identifier("id" if table == "layers" else "layer_id")
+            )
+            if table == "maps":
+                where = sql.SQL("id IN (SELECT map_id FROM karta.map_layers WHERE layer_id = %s)")
             out[table] = self.q(
-                sql.SQL("SELECT {} FROM karta.{} WHERE {} = %s ORDER BY {}").format(
+                sql.SQL("SELECT {} FROM karta.{} WHERE {} ORDER BY {}").format(
                     sql.SQL(", ").join(sql.Identifier(n) for n in names),
                     sql.Identifier(table),
-                    sql.Identifier("id" if table == "layers" else "layer_id"),
+                    where,
                     sql.Identifier("map_id" if table == "map_layers" else "id"),
                 ),
                 layer_id,
@@ -598,6 +603,35 @@ def named(name: str) -> dict[str, Any]:
     }
 
 
+def design(name: str, layer_id: str) -> dict[str, Any]:
+    """A map's page that names a layer's field wherever it can, and another layer's as well."""
+    other = "00000000-0000-4000-8000-000000000000"
+    blocks: list[dict[str, Any]] = [
+        {"id": "a", "type": "title", "text": "kind"},
+        {"id": "b", "type": "chart", "form": "bars", "layer": layer_id, "field": name},
+        {
+            "id": "c",
+            "type": "chart",
+            "form": "line",
+            "layer": layer_id,
+            "field": "size",
+            "by": name,
+            "measure": {"of": "max", "field": name},
+        },
+        {"id": "d", "type": "number", "layer": layer_id, "measure": {"of": "sum", "field": name}},
+        {"id": "e", "type": "chart", "form": "bars", "layer": other, "field": "kind"},
+        {
+            "id": "f",
+            "type": "filter",
+            "form": "values",
+            "layer": other,
+            "field": "kind",
+            "also": [{"layer": layer_id, "field": name}, {"layer": other, "field": "kind"}],
+        },
+    ]
+    return {"version": 1, "panels": [{"id": "p", "place": "left", "blocks": blocks}]}
+
+
 def full_layer(env: Env, name: str = "kind") -> tuple[str, str]:
     """A layer whose every setting names its field. Returns (layer, map)."""
     layer_id = new_layer(env, {name: "text", "size": "decimal"})
@@ -621,6 +655,11 @@ def full_layer(env: Env, name: str = "kind") -> tuple[str, str]:
         "UPDATE karta.map_layers SET interaction = %s::jsonb, style = %s::jsonb WHERE map_id = %s",
         json.dumps(says["interaction"]),
         json.dumps(says["style"]),
+        map_id,
+    )
+    env.q(
+        "UPDATE karta.maps SET design = %s::jsonb WHERE id = %s",
+        json.dumps(design(name, layer_id)),
         map_id,
     )
     env.map(layer_id)
@@ -666,6 +705,8 @@ def test_rename_reaches_every_place(env: Env) -> None:
     assert says["filter"] in [m["filter"] for m in after["map_layers"]]
     assert says["interaction"] in [m["interaction"] for m in after["map_layers"]]
     assert says["style"] in [m["style"] for m in after["map_layers"]]
+    page = env.one("SELECT design FROM karta.maps WHERE id = %s", map_id)["design"]
+    assert page == design(ODD, layer_id)
     assert {
         "before": feature(says["history"]),
         "after": feature({**says["history"], "size": 3}),

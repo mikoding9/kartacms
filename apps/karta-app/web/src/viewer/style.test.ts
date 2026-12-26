@@ -138,6 +138,7 @@ describe("readViewerMeta", () => {
 
   it("copes with missing metadata", () => {
     expect(readViewerMeta({})).toEqual({
+      filterFields: {},
       title: "Map",
       mapSlug: null,
       design: null,

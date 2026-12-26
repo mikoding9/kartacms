@@ -101,6 +101,27 @@ const Action = z.discriminatedUnion("type", [
   }),
 ]);
 
+const heading = label.optional().meta({ description: "Makes it a section that folds." });
+const folded = z.boolean().optional();
+const layerId = z.string().max(100).meta({
+  description: "The id of a vector layer on the map; its rows are read as its tiles are.",
+});
+const field = z.string().min(1).max(200).meta({ description: "One of the layer's fields." });
+const rows = z.enum(["view", "all"]).optional().meta({
+  description: "What is in view, by default, or the whole layer.",
+});
+const Measure = z
+  .strictObject({
+    of: z.enum(["count", "sum", "avg", "min", "max"]),
+    field: field.optional(),
+  })
+  .refine((m) => (m.of === "count") === (m.field === undefined), {
+    message: "Name a field, but not for `count`.",
+    path: ["field"],
+  })
+  .optional()
+  .meta({ description: "The number of rows, by default, or something of a field." });
+
 const Block = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
@@ -196,6 +217,93 @@ const Block = z.discriminatedUnion("type", [
     line: z.boolean().optional().meta({ description: "A line, by default; false: only space." }),
     space: z.int().min(0).max(200).optional().meta({ description: "In pixels." }),
   }),
+  z
+    .strictObject({
+      ...base,
+      type: z.literal("number"),
+      heading,
+      folded,
+      layer: layerId,
+      measure: Measure,
+      rows,
+      text: label.optional().meta({
+        description: "With `{value}` where the number goes, such as `{value} parks in view`.",
+      }),
+      decimals: z.int().min(0).max(6).optional(),
+      size: z.enum(["s", "m", "l", "xl"]).optional(),
+      align: align.optional(),
+    })
+    .meta({ description: "One number, worked out from the layer's rows (D-211)." }),
+  z
+    .strictObject({
+      ...base,
+      type: z.literal("chart"),
+      heading,
+      folded,
+      layer: layerId,
+      form: z.enum(["bars", "pie", "ring", "stack", "histogram", "line"]).meta({
+        description:
+          "`bars`, `pie`, `ring` and `stack` have a part for each value of `field`; `histogram` equal steps of a number; `line` a date.",
+      }),
+      field,
+      measure: Measure,
+      rows,
+      limit: z.int().min(2).max(20).optional().meta({
+        description:
+          "The most values that get a part, the largest first; the rest is one part. 10 for bars, else 6.",
+      }),
+      sort: z.enum(["size", "value"]).optional().meta({
+        description: "The order of the bars: the largest first, by default, or by their value.",
+      }),
+      steps: z.int().min(5).max(30).optional().meta({
+        description:
+          "About how many steps a histogram has, 15 by default: they end at round numbers.",
+      }),
+      every: z.enum(["day", "week", "month", "year"]).optional().meta({
+        description: "The step of a line; by default what suits the dates.",
+      }),
+      by: field.optional().meta({
+        description: "A line for each value of this field, 5 at most, and one for the rest.",
+      }),
+      decimals: z.int().min(0).max(6).optional(),
+      clicks: z.boolean().optional().meta({
+        description: "A click on a part filters the map by its value, by default.",
+      }),
+    })
+    .refine((c) => !["pie", "ring", "stack"].includes(c.form) || c.measure?.of !== "avg", {
+      message: "Averages don't add up to a whole; use bars.",
+      path: ["measure"],
+    })
+    .refine(
+      (c) =>
+        !["pie", "ring", "stack"].includes(c.form) || !["min", "max"].includes(c.measure?.of ?? ""),
+      { message: "They don't add up to a whole; use bars.", path: ["measure"] },
+    )
+    .refine((c) => c.form !== "histogram" || c.measure === undefined || c.measure.of === "count", {
+      message: "A histogram counts rows.",
+      path: ["measure"],
+    })
+    .meta({ description: "A chart of the layer's rows (D-211)." }),
+  z
+    .strictObject({
+      ...base,
+      type: z.literal("filter"),
+      heading,
+      folded,
+      layer: layerId,
+      field,
+      form: z.enum(["values", "range", "dates", "switch"]).meta({
+        description:
+          "A list of the field's values, two numbers, two dates, or a switch that leaves the rows where the field is true.",
+      }),
+      label: label.optional().meta({ description: "Beside the switch; absent: the field's name." }),
+      also: z
+        .array(z.strictObject({ layer: layerId, field }))
+        .max(10)
+        .optional()
+        .meta({ description: "Other layers that it filters as well, each by a field of its own." }),
+    })
+    .meta({ description: "Lets visitors choose which rows they see (D-213)." }),
 ]);
 
 export const PLACES = [
@@ -213,6 +321,9 @@ export const PLACES = [
   "dock-top",
   "dock-bottom",
 ] as const;
+
+/** One block, for the editor, which asks what it shows before it is saved (D-211). */
+export const PageBlockSchema = Block;
 
 const Panel = z.strictObject({
   ...base,

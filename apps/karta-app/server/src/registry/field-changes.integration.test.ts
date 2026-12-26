@@ -452,6 +452,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
         maps: [mine, shared].sort((a, b) => (a.title < b.title ? -1 : 1)),
         otherMaps: 1,
         mapStyles: 1,
+        mapBlocks: 0,
         rowRules: 1,
         settings: ["fields", "search", "time", "featureId"],
       });

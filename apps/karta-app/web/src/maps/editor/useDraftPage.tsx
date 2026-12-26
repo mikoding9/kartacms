@@ -1,10 +1,12 @@
 /** What the visitor's page needs, taken from the draft (D-203): see PageData. */
 import type { PageDesign } from "@karta/job-types/map-page";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { Basemap, Style, StyleLayer } from "../../api/types.ts";
+import { fieldViews } from "../../fields/layerFields.ts";
 import type { GetImage } from "../../legend/icon.ts";
 import type { PageData } from "../../page/context.ts";
+import { type AskRows, readRows } from "../../page/data/rows.ts";
 import type { ViewerLayer } from "../../viewer/style.ts";
 import { SearchBox } from "../../viewer/ViewerTools.tsx";
 import type { MapDraft } from "../draft.ts";
@@ -13,6 +15,10 @@ import type { LayerInfo } from "../MapLayersPanel.tsx";
 import { draftLegend } from "./draftLegend.ts";
 
 const nothing = () => {};
+const NO_CHOICES = {};
+
+const viewsOf = ({ attributes, geometryColumn = null, fields }: LayerInfo) =>
+  attributes ? fieldViews({ attributes, geometryColumn, ...(fields && { fields }) }) : [];
 
 function searchesPlaces(map: MapLibreMap | null): boolean {
   // Undefined until the first style is there.
@@ -56,7 +62,7 @@ export function useDraftPage({
           title: info.title,
           styleLayerIds: [],
           visible: layer.visible,
-          fields: [],
+          fields: viewsOf(info),
           popupTitle: null,
           legend: null,
           group: layer.groupId ?? null,
@@ -90,6 +96,25 @@ export function useDraftPage({
     (name: string) => `/api/maps/${encodeURIComponent(mapId)}/images/${name}`,
     [mapId],
   );
+  const latest = useRef(items);
+  latest.current = items;
+  /** The filters of the draft's layers: a change of one asks again. */
+  const filters = JSON.stringify(layersOf(items).map(({ layerId, filter }) => [layerId, filter]));
+  const ask = useMemo<AskRows>(() => {
+    void filters;
+    const url = `/api/maps/${encodeURIComponent(mapId)}/block-data`;
+    return async (block, { bbox }, signal) => {
+      const filter = layersOf(latest.current).find((l) => l.layerId === block.layer)?.filter;
+      return readRows(
+        await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ block, filter: filter ?? null, ...(bbox && { bbox }) }),
+          signal,
+        }),
+      );
+    };
+  }, [mapId, filters]);
   if (!design) return null;
 
   // Whether places can be searched is the server's: the saved map's style says it.
@@ -104,6 +129,7 @@ export function useDraftPage({
     ),
   );
   return {
+    rows: { ask, choices: NO_CHOICES, onChoose: nothing },
     ...parts,
     groups,
     design,

@@ -21,6 +21,7 @@ __all__ = [
     "FIELD_COLUMNS",
     "OTHER_COLUMNS",
     "map_style",
+    "rename_in_design",
     "rename_in_interaction",
     "rename_in_rule",
     "rename_in_style",
@@ -41,6 +42,7 @@ FIELD_COLUMNS: dict[tuple[str, str], str] = {
     ("map_layers", "filter"): "map filters",
     ("map_layers", "interaction"): "texts of popups and labels on maps",
     ("map_layers", "style"): "styles of one map alone",
+    ("maps", "design"): "numbers, charts and filters on maps' pages",
     ("permissions", "row_filter"): "row rules",
     ("feature_edits", "before"): "edit history",
     ("feature_edits", "after"): "edit history",
@@ -122,7 +124,6 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("maps", "groups"): "groups of layers",
     ("maps", "keywords"): "text for people",
     ("map_drafts", "doc"): "unsaved: the editor shows which of its filters no longer work",
-    ("maps", "design"): "how its page looks; the texts of its popups are in map_layers",
     ("map_teams", "granted_layer_ids"): "ids",
     ("instance_settings", "value"): "settings of the instance",
     ("remote_sources", "url"): "remote layers have no fields here",
@@ -175,6 +176,43 @@ def rename_in_interaction(settings: Any, old: str, new: str) -> Any:
     return {
         key: _tokens(value, lambda n: new if n == old else n) if key in ("text", "label") else value
         for key, value in settings.items()
+    }
+
+
+# --- Numbers, charts and filters on a map's page (D-211) -------------------------------
+
+DATA_BLOCKS = frozenset({"number", "chart", "filter"})
+
+
+def rename_in_design(design: Any, layer_id: str, old: str, new: str) -> Any:
+    """The design with the field's new name in the blocks that read this layer."""
+
+    def name(value: Any) -> Any:
+        return new if value == old else value
+
+    def block(node: Any) -> Any:
+        if not isinstance(node, dict) or node.get("type") not in DATA_BLOCKS:
+            return node
+        out = dict(node)
+        if node.get("layer") == layer_id:
+            out |= {key: name(node[key]) for key in ("field", "by") if key in node}
+            if isinstance(node.get("measure"), dict) and "field" in node["measure"]:
+                out["measure"] = {**node["measure"], "field": name(node["measure"]["field"])}
+        if isinstance(node.get("also"), list):
+            out["also"] = [
+                {**o, "field": name(o.get("field"))} if o.get("layer") == layer_id else o
+                for o in node["also"]
+            ]
+        return out
+
+    if not isinstance(design, dict) or not isinstance(design.get("panels"), list):
+        return design
+    return {
+        **design,
+        "panels": [
+            {**panel, "blocks": [block(b) for b in panel.get("blocks", [])]}
+            for panel in design["panels"]
+        ],
     }
 
 

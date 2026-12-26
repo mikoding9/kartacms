@@ -49,6 +49,7 @@ Leave these out to use the included PostgreSQL.
 | `KARTA_WORKER_DATABASE_URL` | For the worker, as `karta_worker` |
 | `KARTA_LISTEN_DATABASE_URL` | A direct address, if the first one goes through a pooler in transaction mode |
 | `KARTA_DB_STATEMENT_TIMEOUT` | The longest a query may take. `30s` by default |
+| `KARTA_TOTALS_TIMEOUT_SECONDS` | How long a number or a chart on a map's page may take to work out, 1 to 60 seconds. 3 by default |
 
 Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
 

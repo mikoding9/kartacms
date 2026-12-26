@@ -229,7 +229,7 @@ export function RemoveFieldDialog({
 
 function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
   const canAdminister = can(useCurrentUser(), "administer");
-  const { styles, maps, otherMaps, mapStyles, rowRules } = usage;
+  const { styles, maps, otherMaps, mapStyles, mapBlocks, rowRules } = usage;
   const settings = usage.settings.filter((setting) => setting !== "featureId");
   const mapCount = maps.length + otherMaps;
   return (
@@ -286,6 +286,12 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
           {count(mapStyles, "map has a style of its own", "maps have styles of their own")} that{" "}
           {mapStyles === 1 ? "uses" : "use"} it, and would draw every feature as if the value were
           empty.
+        </p>
+      )}
+      {mapBlocks > 0 && (
+        <p className="mt-3">
+          {count(mapBlocks, "map shows", "maps show")} a number, a chart or a filter of it, which
+          would stop working.
         </p>
       )}
       {styles.length > 0 && (

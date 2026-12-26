@@ -24,6 +24,7 @@ import { createThumbnailService, thumbnailDropper } from "./catalogue/thumbnails
 import { loadConfig, redactSmtpUrl } from "./config.js";
 import { validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
+import { createTotalsService } from "./data/totals.js";
 import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
@@ -174,6 +175,11 @@ async function main(): Promise<void> {
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
   // One read-only data service behind OGC API Features and the item API (D-087).
   const data = createDataService(db, { sortMaxRows: config.sortMaxRows });
+  // A third of the connections at most, so that tiles always find one (D-212).
+  const totals = createTotalsService(db, {
+    timeoutMs: config.totalsTimeoutSeconds * 1000,
+    atOnce: Math.max(1, Math.floor(config.databasePoolMax / 3)),
+  });
   // Outbound requests to URLs an admin typed go through the guard (rule 13).
   const outbound = (accept: string, maxBytes: number) =>
     createSafeFetcher({
@@ -278,6 +284,7 @@ async function main(): Promise<void> {
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
       mapDrafts,
+      totals,
       draftEvents,
       // As /pub builds them for visitors.
       mapStyles: createMapStyles({
@@ -397,6 +404,11 @@ async function main(): Promise<void> {
       }),
       catalogue,
       settings,
+      totals: {
+        service: totals,
+        limit: fixedWindowLimiter({ limit: 1200, windowMs: 60_000 }),
+        clientAddress: clientAddress(config.trustProxy),
+      },
       // The viewer's search (D-134, D-135), limited per client address.
       search: {
         data,

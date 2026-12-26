@@ -8,7 +8,7 @@ import {
   safeAddress,
 } from "@karta/job-types/map-page";
 import { Marker, ScaleControl } from "maplibre-gl";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   LuCompass,
   LuImageDown,
@@ -26,6 +26,9 @@ import { LegendView, Swatch } from "../legend/Legend.tsx";
 import { layerList } from "../viewer/style.ts";
 import { usePage } from "./context.ts";
 import { LayerSwitcher, LEGEND_ROWS, SectionButton } from "./LayerSwitcher.tsx";
+
+/** Only a page that has a chart, a number or a filter loads them (D-214). */
+const DataBlockView = lazy(() => import("./data/DataBlocks.tsx"));
 
 export function BlockView({ block, panel }: { block: PageBlock; panel: PagePanel }): ReactNode {
   switch (block.type) {
@@ -51,19 +54,27 @@ export function BlockView({ block, panel }: { block: PageBlock; panel: PagePanel
       return <Tools block={block} panel={panel} />;
     case "scale":
       return <Scale block={block} />;
+    case "number":
+    case "chart":
+    case "filter":
+      return (
+        <Suspense>
+          <DataBlockView block={block} />
+        </Suspense>
+      );
     case "divider":
       return <Divider block={block} />;
   }
 }
 
-const ALIGN = { start: "text-left", center: "text-center", end: "text-right" } as const;
-const SIZES = {
+export const ALIGN = { start: "text-left", center: "text-center", end: "text-right" } as const;
+export const SIZES = {
   s: "text-sm",
   m: "text-base",
   l: "text-xl leading-snug",
   xl: "text-3xl leading-tight",
 } as const;
-const FOCUS =
+export const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600";
 
 function Title({ block: { text, size = "m", align = "start" } }: { block: BlockOf<"title"> }) {
@@ -78,7 +89,7 @@ function Title({ block: { text, size = "m", align = "start" } }: { block: BlockO
 }
 
 /** With a heading, a section that folds. */
-function Section({
+export function Section({
   heading,
   folded = false,
   children,

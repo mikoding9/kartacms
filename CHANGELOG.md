@@ -6,6 +6,18 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **Numbers, charts and filters on a map's page** (D-211 to D-214), as blocks in the Layout drawer. A number counts rows, or gives the sum, average, smallest or largest of a field. Charts are bars, a pie, a ring, one bar in parts, a histogram or a line over time. They follow what is in view.
+- **Visitors can filter a map** by values, numbers, dates or a switch, or with a click on a part of a chart. The map, the numbers and the other charts follow, and the address keeps the choice.
+- The ready-made page Dashboard starts with a number, a chart and a filter of the map's layers.
+- `KARTA_TOTALS_TIMEOUT_SECONDS` (3): how long a number or a chart may take to work out before it is refused.
+- `GET /pub/maps/{slug}/data/{block}`: what a block shows, for the map's own page.
+
+### Changed
+
+- Renaming a field renames it in the pages of maps too, and removing one says how many maps' pages use it.
+
 ## [0.7.2] - 2026-12-26
 
 Fixes for the map builder. Nothing to do when upgrading from 0.7.1; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26).

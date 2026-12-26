@@ -9,10 +9,13 @@ import type { GetImage } from "../legend/icon.ts";
 import type { Legend } from "../legend/types.ts";
 import type { MeasureMode } from "../viewer/measure.ts";
 import type { ViewerGroup, ViewerLayer } from "../viewer/style.ts";
+import type { PageRows } from "./data/rows.ts";
 
 export interface PageData {
   design: PageDesign;
   screen: PageScreen;
+  /** For numbers, charts and filters (D-211). */
+  rows: PageRows;
   title: string;
   description: string | null;
   /** Bottom first, as the style has them. */

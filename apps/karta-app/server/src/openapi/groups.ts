@@ -253,6 +253,10 @@ export const PUB_GROUP: DocGroup = {
     },
     { name: "Files", description: "Published files: a redirect to a signed storage URL." },
     {
+      name: "Map numbers",
+      description: "What the numbers, charts and filters on a map's page show.",
+    },
+    {
       name: "Search",
       description:
         "The shared map viewer's search: a map's features, and places from the operator's geocoder.",

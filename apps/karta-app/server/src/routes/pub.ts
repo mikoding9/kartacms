@@ -12,9 +12,12 @@ import { APP_NAME } from "../brand.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
+import { type BlockDataRequest, blockData } from "../data/block-data.js";
+import { BlockDataBody, blockDataQuery } from "../data/block-data-docs.js";
 import { SEARCH_QUERY, searchMap, searchQuery } from "../data/search.js";
 import type { DataService } from "../data/service.js";
-import { errorJson } from "../errors.js";
+import type { TotalsService } from "../data/totals.js";
+import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geocoder.js";
 import { openMapImage } from "../maps/images.js";
 import type { CountTile } from "../metrics/requests.js";
@@ -91,6 +94,10 @@ export interface PubDeps {
   attachments?: PublicAttachments | undefined;
   /** Said on public maps whose owner has a personal team (D-208). */
   personalMapNote?: string | undefined;
+  /** Numbers and charts on a map's page (D-211), with their own limit per address. */
+  totals?:
+    | { service: TotalsService; limit: RateLimiter; clientAddress?: ClientAddress }
+    | undefined;
   /** The catalogue setting (D-122). */
   settings?: Pick<SettingsService, "catalogue"> | undefined;
   /**
@@ -411,6 +418,43 @@ export function pubRoutes(deps: PubDeps): Hono {
     const decision = search.limits.features.hit((search.clientAddress ?? connectionAddress)(c));
     if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
     return c.json({ results: await searchMap(search.data, who, map, snapshot, q) });
+  });
+
+  /**
+   * What a number, a chart or a filter on the map's page shows (D-211). Only what the
+   * saved design names is worked out, with the rights of whoever asks.
+   */
+  pub.get("/maps/:slug/data/:block", async (c) => {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const slug = c.req.param("slug");
+    const map = snapshot.mapsBySlug.get(slug);
+    if (!map || !canReadMap(who, map)) {
+      return c.json(
+        errorJson("map_not_found", `No map with slug ${slug}, or the caller cannot read it.`),
+        404,
+      );
+    }
+    c.header("Cache-Control", "private, no-store");
+    const { totals } = deps;
+    const decision = totals?.limit.hit((totals.clientAddress ?? connectionAddress)(c));
+    if (decision?.ok === false) return rateLimited(c, decision.retryAfterSeconds);
+    if (!totals) return c.json(errorJson("block_not_found", "Totals are not served here."), 404);
+    const request: BlockDataRequest = {
+      who,
+      map,
+      snapshot,
+      block: c.req.param("block"),
+      bbox: c.req.query("bbox"),
+      filters: c.req.query("filters"),
+    };
+    try {
+      return c.json(await blockData(totals.service, request));
+    } catch (e) {
+      if (e instanceof ApiError) return apiErrorResponse(e, c);
+      throw e;
+    }
   });
 
   /**
@@ -989,6 +1033,11 @@ const PlaceResults = named(
     ),
   }),
 );
+const invalidBlockQuery: ErrorDoc = {
+  status: 400,
+  code: "invalid_query",
+  when: "`bbox` or `filters` is not of its form.",
+};
 const invalidQuery: ErrorDoc = {
   status: 400,
   code: "invalid_query",
@@ -999,6 +1048,11 @@ const rateLimitedDoc: ErrorDoc = {
   code: "rate_limited",
   when: "Too many searches from this address; `Retry-After` says when to try again.",
 };
+
+const BlockDataQuery = z.object({
+  ...blockDataQuery,
+  api_key: apiKeyParam,
+});
 
 const AttachmentsQuery = z.object({
   data: z.string().meta({
@@ -1072,6 +1126,45 @@ export const pubDocs: RouteDoc[] = [
       invalidQuery,
       { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
       rateLimitedDoc,
+    ],
+  },
+  {
+    method: "get",
+    path: "/maps/:slug/data/:block",
+    operationId: "getMapBlockData",
+    tag: "Map numbers",
+    summary: "What a number, chart or filter on a map's page shows",
+    description: [
+      "Works out one `number`, `chart` or `filter` block of the map's saved design from the rows of its layer (D-211). The layer is read through the map, as its tiles are: row rules and the map's own filter apply. A caller chooses the box and the values of the map's own filters, nothing else.",
+      "",
+      "Answers are kept for a minute. A query that takes longer than `KARTA_TOTALS_TIMEOUT_SECONDS` is refused, never estimated. 1200 requests a minute per client address.",
+    ].join("\n"),
+    auth: "tile",
+    params: { slug: "The map's slug.", block: "The block's id in the design." },
+    query: BlockDataQuery,
+    responses: { 200: { description: "By `kind`.", schema: BlockDataBody } },
+    errors: [
+      ...tokenErrors,
+      invalidBlockQuery,
+      {
+        status: 400,
+        code: "invalid_filter",
+        when: "`filters` names a block that filters nothing, or a value that doesn't fit its field.",
+      },
+      { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
+      {
+        status: 404,
+        code: "block_not_found",
+        when: "The design has no such block, or the caller can't read its layer.",
+      },
+      {
+        status: 422,
+        code: "block_not_usable",
+        when: "The field is gone or of another type, or the layer has no rows in Karta.",
+      },
+      rateLimitedDoc,
+      { status: 503, code: "totals_too_slow", when: "Too much data to add up in time." },
+      { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
     ],
   },
   {
