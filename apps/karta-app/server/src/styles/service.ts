@@ -6,6 +6,7 @@
  */
 import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
+import { hasPlainTable, NOT_PLAIN_MESSAGE } from "../data/plain-tables.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
@@ -121,7 +122,10 @@ function cleanName(name: string): string {
   return trimmed;
 }
 
-export function createStyleService(db: Db, options: { pubBaseUrl: string }): StyleService {
+export function createStyleService(
+  db: Db,
+  options: { pubBaseUrl: string; dataSchema?: string | undefined },
+): StyleService {
   const pubBaseUrl = options.pubBaseUrl.replace(/\/+$/, "");
 
   const layerNotFound = (id: string) => notThere("layer", id);
@@ -332,6 +336,9 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
           "attribute_not_found",
           `The layer has no attribute named "${attributeName}".`,
         );
+      }
+      if (!(await hasPlainTable(db, layer, options.dataSchema ?? "karta_data"))) {
+        throw new ApiError(404, "attribute_not_found", NOT_PLAIN_MESSAGE);
       }
       // Names from introspection, always quoted as identifiers (rule 14).
       const table = sql`${sql.identifier(layer.sourceSchema)}.${sql.identifier(layer.sourceTable)}`;

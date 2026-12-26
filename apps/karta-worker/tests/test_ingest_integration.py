@@ -731,6 +731,91 @@ def test_cleaning_up_waits_for_a_run_that_is_registering_the_table(env: Env) -> 
     assert len(layer_rows(env, upload_id)) == 1
 
 
+# --- Only plain tables become layers (D-223) -----------------------------------------------
+
+# What another program with the worker's rights could have made of the table: {t} is
+# the table, {o} another one, {f} a function or type.
+NOT_PLAIN = {
+    "a view": "ALTER TABLE {t} RENAME TO {o}; CREATE VIEW {t} AS SELECT * FROM {o}",
+    "a trigger": (
+        "CREATE FUNCTION {f}() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'; "
+        "CREATE TRIGGER t BEFORE INSERT ON {t} FOR EACH ROW EXECUTE FUNCTION {f}()"
+    ),
+    "a rule": "CREATE RULE r AS ON DELETE TO {t} DO INSTEAD NOTHING",
+    "a policy": "CREATE POLICY p ON {t} USING (true)",
+    "row security": "ALTER TABLE {t} ENABLE ROW LEVEL SECURITY",
+    "a child": "CREATE TABLE {o} () INHERITS ({t})",
+    "a default": (
+        "CREATE FUNCTION {f}() RETURNS text LANGUAGE sql AS 'SELECT NULL::text'; "
+        "ALTER TABLE {t} ALTER COLUMN name SET DEFAULT {f}()"
+    ),
+    "a default of PostgreSQL's own that runs SQL": (
+        "ALTER TABLE {t} ALTER COLUMN name "
+        "SET DEFAULT query_to_xml('SELECT 1', true, true, '')::text"
+    ),
+    "a check": "ALTER TABLE {t} ADD CHECK (karta_fid > 0)",
+    "an index on an expression": "CREATE INDEX ON {t} (lower(name))",
+    "a type": "CREATE DOMAIN {f} AS text; ALTER TABLE {t} ALTER COLUMN name TYPE {f}",
+}
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["new", "replace"])
+@pytest.mark.parametrize("kind", NOT_PLAIN)
+def test_what_is_not_a_plain_table_becomes_no_layer(
+    env: Env, monkeypatch: pytest.MonkeyPatch, kind: str, replace: bool
+) -> None:
+    layer = load_points(env, points(2)) if replace else None
+    upload_id = env.upload_data(points(3), "sites.geojson")
+    seen: dict[str, str] = {}
+    hold = vector_ingest._Ingest._hold_table
+
+    def changed_first(self: Any, conn: psycopg.Connection, table: str) -> None:
+        # Another program with the worker's rights was at the table in the meantime.
+        if not seen:
+            for key, name in (("t", table), ("o", f"{table[:50]}_o"), ("f", f"{table[:50]}_f")):
+                seen[key] = sql.Identifier(env.schema, name).as_string(env.admin)
+            # The new name of a renamed table takes no schema.
+            change = NOT_PLAIN[kind].replace("RENAME TO {o}", f'RENAME TO "{table[:50]}_o"')
+            conn.execute(change.format(**seen))
+        hold(self, conn, table)
+
+    monkeypatch.setattr(vector_ingest._Ingest, "_hold_table", changed_first)
+    with pytest.raises(IngestError):
+        if layer:
+            env.replace(str(layer["id"]), upload_id)
+        else:
+            job_id = env.new_job("vector_ingest", {"upload_id": upload_id}, upload_id=upload_id)
+            env.ingest(upload_id, job_id)
+    assert_failed(env, upload_id, env.jobs[-1], "could not be loaded safely")
+    assert layer_rows(env, upload_id) == []
+    if layer:
+        assert env.layer(str(layer["id"]))["source_table"] == layer["source_table"]
+
+
+def test_the_defaults_of_a_files_fields_are_plain(env: Env, tmp_path: Path) -> None:
+    path = tmp_path / "defaults.gpkg"
+    source = tmp_path / "sites.geojson"
+    source.write_bytes(points(2))
+    subprocess.run(  # noqa: S603
+        ["ogr2ogr", "-f", "GPKG", str(path), str(source)],  # noqa: S607
+        check=True,
+    )
+    with sqlite3.connect(path) as db:
+        [name] = db.execute("SELECT table_name FROM gpkg_contents").fetchone()
+        for column in (
+            "a INTEGER DEFAULT 5",
+            "b REAL DEFAULT -1.5",
+            "c TEXT DEFAULT 'x''y'",
+            "d TEXT(10) DEFAULT 'short'",
+            "e DATETIME DEFAULT '2024-01-02T03:04:05Z'",
+            "g MEDIUMINT DEFAULT 3",
+        ):
+            db.execute(f'ALTER TABLE "{name}" ADD COLUMN {column}')
+    db.close()
+    layer = load_points(env, path.read_bytes(), "defaults.gpkg")
+    assert {"a", "b", "c", "d", "e", "g"} <= set(names(layer["attributes"]))
+
+
 # --- drop_uploaded_table -----------------------------------------------------------------
 
 

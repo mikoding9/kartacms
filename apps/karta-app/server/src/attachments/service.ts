@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { structuralEditBlock } from "../data/editable.js";
+import { hasPlainTable } from "../data/plain-tables.js";
 import { featureIdInfo, keyParam, keyText, parseKey, source } from "../data/query.js";
 import {
   type EditUser,
@@ -271,6 +272,9 @@ export function createAttachmentService(
       if (!layer.attachmentsEnabled || !id || !data || token !== dataToken(data)) return [];
       const key = parseKey(id.kind, fid);
       if (key === undefined) throw itemNotFound(fid);
+      if (!(await hasPlainTable(db, layer, options.dataSchema, { log }))) {
+        throw layerNotFound(layerId);
+      }
       const mayEdit = rights.write.read ? ruleSql(rights.write.rowFilter, layer) : sql`false`;
       const { rows } = await db.execute<{ may_edit: boolean }>(sql`
         select coalesce(${mayEdit}, false) as may_edit from ${source(layer).table} t

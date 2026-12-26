@@ -60,6 +60,7 @@ from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.plain_tables import why_not_plain
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
@@ -868,6 +869,7 @@ class _Ingest:
                 layer = self._check_layer(self._read_layer(conn, lock=True))
                 old_table = str(layer["source_table"])
                 self._hold_table(conn, table)
+                self._require_plain(conn, table)
                 # Adding or restoring one takes the layer's lock too, so none is missed.
                 attached = attachments.count_live(conn, layer_id)
                 if attached and not self.payload.drop_attachments:
@@ -1067,6 +1069,13 @@ class _Ingest:
         """Keep the table from being dropped until this transaction ends (_drop_table)."""
         table = sql.Identifier(self.schema, name)
         conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(table))
+
+    def _require_plain(self, conn: psycopg.Connection, name: str) -> None:
+        """karta_app uses a layer's table with its own rights: only a plain one (D-223)."""
+        reason = why_not_plain(conn, self.schema, name)
+        if reason is not None:
+            log.error("job %s: refused %s.%s: it %s", self.job_id, self.schema, name, reason)
+            raise IngestError(messages.internal_error("The file could not be loaded safely."))
 
     def _gdal_config(self, key: str) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, self.deps.storage.vsis3_path(key))
@@ -1283,6 +1292,7 @@ class _Ingest:
                 app_role = grants.app_role_exists(conn)
                 for plan in plans:
                     self._hold_table(conn, plan.table)
+                    self._require_plain(conn, plan.table)
                     if app_role:  # D-050, D-127: only if the role exists
                         grants.grant_table_for_editing(conn, self.schema, plan.table)
                     row = conn.execute(

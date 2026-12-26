@@ -132,7 +132,7 @@ async function main(): Promise<void> {
 
   // The catalog cache serves the tile path, so only replicas with /ogc and /pub keep one.
   const catalog = new CatalogCache({
-    load: () => loadCatalog(db),
+    load: () => loadCatalog(db, undefined, config.dataSchema),
     listenUrl: role.tiles ? config.listenDatabaseUrl : undefined,
     ttlMs: config.catalogTtlMs,
     log,
@@ -288,7 +288,7 @@ async function main(): Promise<void> {
       jobs,
       events: jobEvents,
       tokens,
-      styles: createStyleService(db, { pubBaseUrl }),
+      styles: createStyleService(db, { pubBaseUrl, dataSchema: config.dataSchema }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps,
@@ -374,6 +374,7 @@ async function main(): Promise<void> {
         jobs,
         uploads,
         perFeature: config.attachments.perFeature,
+        dataSchema: config.dataSchema,
         userStorageMaxBytes,
         log,
       }),

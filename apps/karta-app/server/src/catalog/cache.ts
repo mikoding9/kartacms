@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm";
 import pg from "pg";
 import { can, type UserRole } from "../auth/roles.js";
+import { layersNotPlain, notPlainMessage } from "../data/plain-tables.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { translateFilter } from "../maps/arrange.js";
@@ -302,6 +303,7 @@ export function permissionsByTeam(
 export async function loadCatalog(
   db: Db,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
+  dataSchema = "karta_data",
 ): Promise<CatalogSnapshot> {
   const {
     revision: _,
@@ -351,7 +353,14 @@ export async function loadCatalog(
   const remoteRows = await db.select().from(schema.remoteSources);
   const remotes = new Map(remoteRows.map((r) => [r.layerId, r]));
   const remoteSecrets = new Map<string, Buffer>();
+  // Fail closed: karta-app never reads what isn't a plain table with its rights (D-223).
+  const notPlain = await layersNotPlain(db, dataSchema);
   const rows: CachedLayer[] = layerRows.flatMap((l): CachedLayer[] => {
+    const reason = notPlain.get(l.id);
+    if (reason !== undefined) {
+      log(notPlainMessage(l.id, reason));
+      return [];
+    }
     if (l.sourceType === "remote") {
       const r = remotes.get(l.id);
       const options = RemoteOptions.safeParse(r?.options ?? {});
