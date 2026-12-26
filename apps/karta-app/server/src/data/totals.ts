@@ -24,6 +24,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { forEveryone } from "../net/asker.js";
 import { canonicalJson } from "../permissions/canonical.js";
 import {
   type BoundsRow,
@@ -283,7 +284,7 @@ export function createTotalsService(db: Db, options: TotalsOptions = {}): Totals
       const key = keyOf(block, q, found?.revision ?? 0);
       const known = answers.get(key);
       if (known && known.until > now()) return known.answer;
-      const answer = ask(block, q);
+      const answer = forEveryone(() => ask(block, q));
       answers.delete(key);
       answers.set(key, { answer, until: now() + ttlMs });
       for (const old of answers.keys()) {

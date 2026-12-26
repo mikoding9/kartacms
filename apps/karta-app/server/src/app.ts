@@ -3,6 +3,9 @@ import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js
 import type { ServerRoles } from "./config.js";
 import { errorJson, noSuchRoute } from "./errors.js";
 import type { Metrics } from "./metrics/metrics.js";
+import { rememberAsker } from "./net/asker.js";
+import { type ClientAddress, connectionAddress } from "./net/client-address.js";
+import { overloaded } from "./net/overload.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
@@ -22,6 +25,8 @@ export interface AppOptions {
    * them, the root files are not served and the viewer page goes out as built.
    */
   pages?: PageDeps | undefined;
+  /** For the queue of the public queries (D-223); the connection's address by default. */
+  clientAddress?: ClientAddress | undefined;
   /** `GET /api/metrics` (D-183), in every role; without it nothing is counted. */
   metrics?: Pick<Metrics, "middleware" | "handler"> | undefined;
 }
@@ -55,11 +60,18 @@ export function createApp(options: AppOptions): Hono {
       const answer: Response = error.getResponse();
       return c.newResponse(answer.body, answer);
     }
+    const busy = overloaded(c, error);
+    if (busy) {
+      return /^\/(api|pub)(\/|$)/.test(c.req.path)
+        ? c.json(errorJson(busy.code, busy.message), 503)
+        : c.text(busy.message, 503);
+    }
     console.error(error);
     return /^\/(api|pub)(\/|$)/.test(c.req.path)
       ? c.json(errorJson("internal_error", INTERNAL_ERROR), 500)
       : c.text("Internal Server Error", 500);
   });
+  app.use("*", rememberAsker(options.clientAddress ?? connectionAddress));
   if (options.metrics) {
     app.use("*", options.metrics.middleware);
     // Before the groups: a tiles replica serves no /api, and no session is needed.

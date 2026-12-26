@@ -25,6 +25,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
+import { noTurn } from "../net/overload.js";
 import { ifNoneMatchTags, matchesIfNoneMatch, tileEtag } from "./etag.js";
 import { type LiveTileOptions, liveTileSql } from "./live.js";
 import { type PmtilesReader, publishedTiles } from "./pmtiles.js";
@@ -234,7 +235,7 @@ export function createTileService(
         found = result.rows[0];
         if (!found) return undefined; // Deleted since the catalog last loaded.
       } catch (e) {
-        if (sqlState(e) === QUERY_CANCELED) throw e;
+        if (sqlState(e) === QUERY_CANCELED || noTurn(e)) throw e;
         warnOnce(
           "lookup",
           `Could not read the tile cache; serving tiles live: ${

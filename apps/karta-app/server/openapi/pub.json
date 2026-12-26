@@ -370,6 +370,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": []
@@ -709,6 +719,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1152,6 +1172,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1880,7 +1910,7 @@
             }
           },
           "503": {
-            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.",
+            "description": "`totals_timed_out`: Too much data to add up in time.\n\n`totals_busy`: Too many totals are being worked out.\n\n`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2231,6 +2261,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2338,6 +2378,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5761,6 +5811,16 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`server_busy`: Too many requests wait for the database (D-223); `Retry-After` says when to try again.\n\n`query_timed_out`: It took longer than `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`; ask for less.",
             "content": {
               "application/json": {
                 "schema": {

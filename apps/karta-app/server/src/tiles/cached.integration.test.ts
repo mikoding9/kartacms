@@ -8,6 +8,7 @@ import { type CachedLayer, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService, type JobService } from "../jobs/service.js";
+import { TooBusyError } from "../net/fair-queue.js";
 import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
 import { apiRoutes } from "../routes/api.js";
 import { ogcRoutes } from "../routes/ogc.js";
@@ -373,6 +374,23 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       } finally {
         await testDb.query("superuser", "grant insert, update on karta.tile_cache to karta_app");
       }
+    });
+
+    it("doesn't draw a tile instead of looking it up when no turn came (D-223)", async () => {
+      const layer = await cached("points");
+      let asked = 0;
+      const refusing = {
+        execute: async () => {
+          asked += 1;
+          throw new Error("Failed query", { cause: new TooBusyError() });
+        },
+      } as unknown as Db;
+      const busy = createTileService(refusing, createLiveTileEngine(refusing), {
+        log: (m) => logs.push(m),
+      });
+      await expect(busy.tile(layer, ...BERLIN)).rejects.toThrow("Failed query");
+      expect(asked).toBe(1);
+      expect(logs).toEqual([]);
     });
 
     it("does not hide render errors", async () => {

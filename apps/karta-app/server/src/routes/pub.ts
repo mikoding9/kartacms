@@ -22,6 +22,7 @@ import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geoc
 import { openMapImage } from "../maps/images.js";
 import type { CountTile } from "../metrics/requests.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
+import { overloadErrors, serverBusy } from "../net/overload.js";
 import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
@@ -1129,6 +1130,7 @@ export const pubDocs: RouteDoc[] = [
       invalidQuery,
       { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
       rateLimitedDoc,
+      ...overloadErrors,
     ],
   },
   {
@@ -1169,6 +1171,7 @@ export const pubDocs: RouteDoc[] = [
       rateLimitedDoc,
       { status: 503, code: "totals_timed_out", when: "Too much data to add up in time." },
       { status: 503, code: "totals_busy", when: "Too many totals are being worked out." },
+      serverBusy,
     ],
   },
   {
@@ -1188,6 +1191,7 @@ export const pubDocs: RouteDoc[] = [
       dataMissing,
       layerMissing("No such layer, or the caller cannot read it."),
       rateLimitedDoc,
+      ...overloadErrors,
     ],
   },
   {
@@ -1208,6 +1212,7 @@ export const pubDocs: RouteDoc[] = [
       { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
       layerMissing("The map has no such layer, or the caller cannot read it."),
       rateLimitedDoc,
+      ...overloadErrors,
     ],
   },
   {

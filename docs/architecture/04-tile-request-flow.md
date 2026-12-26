@@ -10,6 +10,7 @@ Every tile request starts the same way (D-044):
    - Admin sessions are never accepted here.
 3. The layer's configuration, mode, visibility, permissions, row filters and map membership come from the in-memory catalog cache. With a map-scoped token, the tile engine checks that the layer belongs to that map.
 4. `?map=<slug>` names the map the request comes through (D-071). It is resolved from the cache; an unknown slug counts as absent.
+5. A tile, a page of features, a search or a total that needs the database takes a turn (`src/db/public.ts`, D-223). Such queries have a part of the connections to themselves, at most seven in ten, and end after `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`. Whoever finds no free connection waits in a queue in memory, fairly between client addresses, for as long at most. Then the answer is 503 with `Retry-After`. What waits for a client that has gone is dropped.
 
 Revocation is bounded: a revoked key or changed permission takes effect within the token lifetime at worst, usually within seconds.
 
@@ -51,7 +52,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
   - A row rule on a layer that is not live, or one that no longer fits the layer's attributes, gives nothing from that team (fail closed, D-086); other teams still count.
   - Permissions and their parsed rules come from the catalog cache, so this adds no database round trip (D-044).
 - **The collections list** shows the layers the caller can read by these rules, except through a map.
-- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_api_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
+- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_api_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204. When the database has too much to do, or a query takes too long, the answer is 503 with `Retry-After` (D-223).
 - **Compression**: `karta-app` gzips a tile of 1 KB or more itself for a client that accepts it, and marks its ETag as weak (D-218). A proxy in front has nothing left to do.
 - **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that opens it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
 - **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.

@@ -27,6 +27,8 @@ export interface MetricsOptions {
   token: string;
   role: ServerRoles;
   db: Db;
+  /** The connections for public queries (D-223): counted with the others. */
+  publicDb?: Db | undefined;
   catalog: Pick<CatalogCache, "ageMs" | "listening">;
   log: (message: string) => void;
 }
@@ -53,7 +55,9 @@ export function createMetrics(options: MetricsOptions): Metrics {
       : async () => [];
 
   function own(): Family[] {
-    const pool = db.$client;
+    const pools = [db, ...(options.publicDb ? [options.publicDb] : [])].map((d) => d.$client);
+    const sum = (of: (pool: Db["$client"]) => number) => pools.reduce((n, p) => n + of(p), 0);
+    const idle = sum((p) => p.idleCount);
     const families: Family[] = [
       {
         name: "karta_build_info",
@@ -66,21 +70,21 @@ export function createMetrics(options: MetricsOptions): Metrics {
         help: "Connections of this replica's pool, by state.",
         type: "gauge",
         samples: [
-          { labels: { state: "used" }, value: pool.totalCount - pool.idleCount },
-          { labels: { state: "idle" }, value: pool.idleCount },
+          { labels: { state: "used" }, value: sum((p) => p.totalCount) - idle },
+          { labels: { state: "idle" }, value: idle },
         ],
       },
       {
         name: "karta_db_pool_max_connections",
         help: "The most connections the pool opens.",
         type: "gauge",
-        samples: [{ value: pool.options.max }],
+        samples: [{ value: sum((p) => p.options.max) }],
       },
       {
         name: "karta_db_pool_waiting",
         help: "Queries waiting for a connection.",
         type: "gauge",
-        samples: [{ value: pool.waitingCount }],
+        samples: [{ value: sum((p) => p.waitingCount) }],
       },
     ];
     // Without tiles a replica keeps no catalogue: it loads one when asked, so its age says nothing.

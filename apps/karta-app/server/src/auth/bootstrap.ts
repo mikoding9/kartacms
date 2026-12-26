@@ -18,10 +18,10 @@ export async function ensureFirstAdmin(
   db: Db,
   admin: { email: string; password: string } | undefined,
 ): Promise<FirstAdminResult> {
-  const lockClient = await db.$client.connect();
-  try {
-    await lockClient.query("select pg_advisory_lock($1)", [FIRST_ADMIN_LOCK_KEY]);
-    const [{ count } = { count: 0 }] = await db
+  // All of it on one connection: the pool may have no second one (D-223).
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${FIRST_ADMIN_LOCK_KEY}::bigint)`);
+    const [{ count } = { count: 0 }] = await tx
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.users);
     if (count > 0) return "users-exist";
@@ -29,29 +29,24 @@ export async function ensureFirstAdmin(
 
     const ctx = await auth.$context;
     const passwordHash = await ctx.password.hash(admin.password);
-    // User and credential account in one transaction: never a user without a password.
-    await db.transaction(async (tx) => {
-      const [user] = await tx
-        .insert(schema.users)
-        .values({
-          name: "Administrator",
-          email: admin.email,
-          emailVerified: true,
-          role: "admin",
-        })
-        .returning({ id: schema.users.id });
-      if (!user) throw new Error("Creating the first admin returned no row.");
-      await tx.insert(schema.accounts).values({
-        userId: user.id,
-        // better-auth's email-and-password provider.
-        providerId: "credential",
-        accountId: user.id,
-        password: passwordHash,
-      });
+    // User and credential account together: never a user without a password.
+    const [user] = await tx
+      .insert(schema.users)
+      .values({
+        name: "Administrator",
+        email: admin.email,
+        emailVerified: true,
+        role: "admin",
+      })
+      .returning({ id: schema.users.id });
+    if (!user) throw new Error("Creating the first admin returned no row.");
+    await tx.insert(schema.accounts).values({
+      userId: user.id,
+      // better-auth's email-and-password provider.
+      providerId: "credential",
+      accountId: user.id,
+      password: passwordHash,
     });
     return "created";
-  } finally {
-    await lockClient.query("select pg_advisory_unlock($1)", [FIRST_ADMIN_LOCK_KEY]);
-    lockClient.release();
-  }
+  });
 }

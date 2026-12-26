@@ -139,7 +139,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - PostgreSQL lets every login connect to databases such as `postgres` unless you `REVOKE CONNECT ... FROM PUBLIC`, and see the names of all databases and roles. Use neutral names, not your clients'.
 - Give each instance its own bucket and Hatchet tenant: they are not separated inside one.
 - Not on a server with a single install; the script refuses.
-- Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, and some for each running task of the worker. PostgreSQL allows 100 in all by default (`max_connections`). `--connection-limit N` holds the app and the worker to N each, `KARTA_WORKER_SLOTS` limits the tasks, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
+- Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, and some for each running task of the worker. PostgreSQL allows 100 in all by default (`max_connections`). In a replica that serves tiles, up to seven in ten of the pool are for what visitors ask for, with a queue in front, and the rest is for sign-in, the panel and the jobs (D-223). `--connection-limit N` holds the app and the worker to N each, `KARTA_WORKER_SLOTS` limits the tasks, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
 - `scripts/backup.sh` doesn't know instances: dump each database with `pg_dump`. To restore one on another server, run `db-setup.sh --instance` there first, for the roles.
 
 `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler.

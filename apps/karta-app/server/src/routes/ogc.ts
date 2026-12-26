@@ -8,6 +8,7 @@ import { featureCrs } from "../data/crs.js";
 import { ParamError } from "../data/params.js";
 import type { DataService } from "../data/service.js";
 import type { CountTile } from "../metrics/requests.js";
+import { overloaded } from "../net/overload.js";
 import {
   featureCollectionFields,
   featureCollectionText,
@@ -105,7 +106,12 @@ export interface OgcFeatures {
 }
 
 /** OGC-style exception report (OGC API Common Part 1, /req/core/http-status-codes). */
-function exception(c: Context, status: 400 | 401 | 404 | 500, code: string, description: string) {
+function exception(
+  c: Context,
+  status: 400 | 401 | 404 | 500 | 503,
+  code: string,
+  description: string,
+) {
   return c.json({ code, description }, status);
 }
 
@@ -175,7 +181,14 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       origin: "*",
       allowMethods: ["GET", "HEAD", "OPTIONS"],
       allowHeaders: ["Authorization", "If-None-Match", "Accept"],
-      exposeHeaders: ["ETag", "WWW-Authenticate", "X-Karta-Cache", "X-Karta-Build", "Content-Crs"],
+      exposeHeaders: [
+        "ETag",
+        "WWW-Authenticate",
+        "Retry-After",
+        "X-Karta-Cache",
+        "X-Karta-Build",
+        "Content-Crs",
+      ],
       maxAge: 86400,
     }),
   );
@@ -195,6 +208,11 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   });
 
   ogc.onError((e, c) => {
+    const busy = overloaded(c, e);
+    if (busy) {
+      const code = busy.code === "server_busy" ? "ServerBusy" : "QueryTimedOut";
+      return exception(c, 503, code, busy.message);
+    }
     console.error(e);
     return exception(c, 500, "ServerError", "The server failed to answer the request.");
   });
