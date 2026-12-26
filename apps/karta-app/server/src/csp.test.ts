@@ -53,22 +53,24 @@ describe.each(dirs)("the %s pages", (kind, dir) => {
     return app;
   }
 
-  it.skipIf(!there)("allow their inline script and nothing else inline", async () => {
-    for (const [path, framing] of [
-      ["/", "'none'"],
-      ["/layers/x", "'none'"],
-      ["/docs/api", "'none'"],
-      ["/index.html", "'none'"],
-      ["/m/city", "*"],
-      ["/explore", "*"],
-      ["/viewer.html", "*"],
+  it.skipIf(!there)("allow their inline scripts and nothing else inline", async () => {
+    for (const [path, framing, file] of [
+      ["/", "'none'", "index.html"],
+      ["/layers/x", "'none'", "index.html"],
+      ["/docs/api", "'none'", "index.html"],
+      ["/index.html", "'none'", "index.html"],
+      ["/m/city", "*", "viewer.html"],
+      ["/explore", "*", "viewer.html"],
+      ["/viewer.html", "*", "viewer.html"],
     ] as const) {
       const res = await served().request(path);
       const html = await res.text();
       const policy = directives(res.headers.get("content-security-policy"));
-      const [first] = inlineScriptHashes(html);
-      expect(first, path).toBeDefined();
-      expect(policy.get("script-src"), path).toEqual(["'self'", first]);
+      // The file's own: the theme's, and in the built viewer page the one that asks for
+      // the map's files (M46). The script in the title is not among them.
+      const own = inlineScriptHashes(readFileSync(join(dir, file), "utf8"));
+      expect(own.length, path).toBeGreaterThan(0);
+      expect(policy.get("script-src"), path).toEqual(["'self'", ...own]);
       expect(policy.get("frame-ancestors"), path).toEqual([framing]);
       expect(policy.get("base-uri"), path).toEqual(["'none'"]);
       expect(policy.get("object-src"), path).toEqual(["'none'"]);
