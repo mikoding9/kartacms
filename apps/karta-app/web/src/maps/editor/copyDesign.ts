@@ -1,5 +1,5 @@
 /** The design of another map for this one (D-203), with its pictures. */
-import { keepDataBlocks } from "@karta/job-types/map-data";
+import { CLOSED, designForReader, keepDataBlocks } from "@karta/job-types/map-data";
 import { type MapDesign, picturesOf } from "@karta/job-types/map-page";
 import { api } from "../../api/client.ts";
 import type { KartaMap } from "../../api/types.ts";
@@ -8,7 +8,9 @@ const images = (mapId: string) => `/api/maps/${encodeURIComponent(mapId)}/images
 
 /** Only layers of this map: a list without one of them would show nothing. */
 export function forLayers(from: MapDesign, layerIds: ReadonlySet<string>): MapDesign {
-  const design = keepDataBlocks(from, (id) => layerIds.has(id));
+  // Without what stands for the other map's hidden layers (D-223).
+  const seen = designForReader(from, (id) => id !== CLOSED);
+  const design = keepDataBlocks(seen, (id) => layerIds.has(id));
   const kept = (only: readonly string[] | undefined) => {
     const left = only?.filter((id) => layerIds.has(id));
     return left && left.length > 0 ? left : undefined;

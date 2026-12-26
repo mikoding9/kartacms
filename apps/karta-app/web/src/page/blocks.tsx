@@ -64,6 +64,9 @@ export function BlockView({ block, panel }: { block: PageBlock; panel: PagePanel
       );
     case "divider":
       return <Divider block={block} />;
+    case "closed":
+      // Only in the editor: visitors get nothing of it (D-223).
+      return <p className="text-sm text-neutral-500">Hidden: about a layer you can't see.</p>;
   }
 }
 

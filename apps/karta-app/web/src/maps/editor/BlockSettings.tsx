@@ -59,15 +59,20 @@ export function BlockSettings(props: BlockSettingsProps) {
           onValueChange={onMoveTo}
         />
       )}
-      <ShowOn show={block.show} onChange={(show) => onChange({ show })} />
-      <OwnLook>
-        <LookFields
-          kind="block"
-          look={block.look}
-          outer={props.look}
-          onChange={(look) => onChange({ look })}
-        />
-      </OwnLook>
+      {/* The server keeps a hidden block as it was, whatever is set here (D-223). */}
+      {block.type !== "closed" && (
+        <>
+          <ShowOn show={block.show} onChange={(show) => onChange({ show })} />
+          <OwnLook>
+            <LookFields
+              kind="block"
+              look={block.look}
+              outer={props.look}
+              onChange={(look) => onChange({ look })}
+            />
+          </OwnLook>
+        </>
+      )}
     </div>
   );
 }
@@ -307,6 +312,13 @@ function Own(props: BlockSettingsProps) {
     case "chart":
     case "filter":
       return <DataSettings block={block} sources={props.sources} onChange={onChange} />;
+    case "closed":
+      return (
+        <p className="text-sm text-neutral-700">
+          This block is about a layer you can't see. It stays as it is when you save, and you can
+          move it or take it off.
+        </p>
+      );
     case "divider":
       return (
         <>

@@ -43,6 +43,7 @@
  *   its layers. A change that names its author needs the person's row anyway,
  *   and deleting a person updates their maps.
  */
+import { CLOSED, designForReader, fillClosed } from "@karta/job-types/map-data";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { Below } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
@@ -91,6 +92,7 @@ import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 import { checkSpec } from "../styles/check.js";
 import { checkFilter, checkGroups, groupsInUse, translateFilter } from "./arrange.js";
+import { designFor } from "./closed.js";
 import { readableDesign } from "./design.js";
 import { keepVersion, type MapVersionDoc, type VersionLayer, versionOf } from "./keep-version.js";
 import { readableBy, sharedWith } from "./readers.js";
@@ -226,7 +228,10 @@ export interface MapJson extends MapSummaryJson {
   layers: MapLayerJson[];
   /** Those that hold one of `layers` (D-174), bottom first. */
   groups: schema.MapGroup[];
-  /** How its page looks (D-202); null: as a map without a design. */
+  /**
+   * How its page looks (D-202); null: as a map without a design. It names no layer
+   * that is closed to the actor; its owner gets a marker for a block about one (D-223).
+   */
   design: MapDesign | null;
 }
 
@@ -268,7 +273,7 @@ export interface MapDocument {
   layers: readonly MapLayerInput[];
   /** Absent: none. One without a layer is dropped (D-174). */
   groups?: readonly schema.MapGroup[] | undefined;
-  /** Absent: kept as it is; null: none. */
+  /** Absent: kept as it is; null: none. A marker stands for the block the map has (D-223). */
   design?: MapDesign | null | undefined;
   /** An admin confirms that granting shares also grant the added layers (D-168). */
   grantLayers?: boolean | undefined;
@@ -1015,7 +1020,12 @@ export function createMapService(
       ...toSummary(row),
       layers,
       groups: groupsInUse(row.groups, layers),
-      design: row.design,
+      design: await designFor(
+        tx,
+        row.design,
+        actor && { id: actor.id, isAdmin: actor.isAdmin, owns: row.ownerId === actor.id },
+        layers,
+      ),
     };
   }
 
@@ -1650,7 +1660,9 @@ export function createMapService(
               noBasemap: doc.noBasemap,
               view: doc.view,
               groups: groupsInUse(doc.groups ?? [], doc.layers),
-              ...(doc.design !== undefined ? { design: doc.design } : {}),
+              ...(doc.design !== undefined
+                ? { design: doc.design && fillClosed(doc.design, current.design) }
+                : {}),
               revision: sql`${schema.maps.revision} + 1`,
               updatedAt: new Date(),
             })
@@ -1784,6 +1796,9 @@ export function createMapService(
       const source = await getIn(db, id, actor);
       // An owner is still told of a layer they can't read, without its title; the copy leaves it out.
       const layers = source.layers.filter(({ layer }) => layer.title !== null);
+      const closed = new Set(
+        source.layers.flatMap((l) => (l.layer.title === null ? l.layerId : [])),
+      );
       return insertMap(
         {
           title: title ?? copyTitle(source.title),
@@ -1793,7 +1808,9 @@ export function createMapService(
           noBasemap: source.noBasemap,
           view: source.view,
           groups: groupsInUse(source.groups, layers),
-          design: source.design,
+          design:
+            source.design &&
+            designForReader(source.design, (id) => id !== CLOSED && !closed.has(id)),
           ownerId,
         },
         // A filter that no longer works is copied too: the copy looks the same.

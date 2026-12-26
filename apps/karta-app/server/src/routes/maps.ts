@@ -509,7 +509,8 @@ export const MapSchema = named(
       description: "The groups that hold one of `layers` (D-174), bottom first.",
     }),
     design: MapDesignSchema.nullable().meta({
-      description: "How its page looks (D-202); null: as a map without a design.",
+      description:
+        "How its page looks (D-202); null: as a map without a design. It names no layer that is closed to the caller; for the map's owner a `closed` block stands for one about such a layer, and goes back with a save (D-223).",
     }),
   }),
 );

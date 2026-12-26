@@ -5039,6 +5039,121 @@
                                             "form"
                                           ],
                                           "description": "Lets visitors choose which rows they see (D-213)."
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,39}$",
+                                              "description": "Unique within the design; own CSS can name it as `data-id`."
+                                            },
+                                            "show": {
+                                              "type": "object",
+                                              "properties": {
+                                                "desktop": {
+                                                  "type": "boolean"
+                                                },
+                                                "phone": {
+                                                  "type": "boolean"
+                                                },
+                                                "embed": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "description": "Where it shows; everywhere by default."
+                                            },
+                                            "look": {
+                                              "type": "object",
+                                              "properties": {
+                                                "background": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "text": {
+                                                  "description": "By default what reads well on `background`.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "accent": {
+                                                  "description": "Of buttons, links and what is chosen.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "border": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
+                                                "borderWidth": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 8
+                                                },
+                                                "radius": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "shadow": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none",
+                                                    "s",
+                                                    "m",
+                                                    "l"
+                                                  ]
+                                                },
+                                                "opacity": {
+                                                  "description": "Of the background, in percent; less lets the map through.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 100
+                                                },
+                                                "blur": {
+                                                  "description": "How much the map behind is blurred.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 40
+                                                },
+                                                "padding": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "gap": {
+                                                  "description": "Between the blocks of a panel.",
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 60
+                                                },
+                                                "font": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "headingFont": {
+                                                  "type": "string",
+                                                  "pattern": "^(?:[a-z0-9-]{1,40}|upload:[0-9a-f-]{36})$",
+                                                  "description": "The name of a bundled font, such as `lora`, or `upload:` and an uploaded font's id."
+                                                },
+                                                "fontSize": {
+                                                  "type": "integer",
+                                                  "minimum": 10,
+                                                  "maximum": 28
+                                                }
+                                              },
+                                              "description": "How it looks (D-204). What is absent is as in the panel, or the page."
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "const": "closed"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "type"
+                                          ],
+                                          "description": "In an answer, stands for a block about a layer that the caller can't see (D-223). A save that sends it back keeps that block as it is, where the marker is now; one without it takes the block off. A marker that stands for nothing is left out."
                                         }
                                       ]
                                     }
@@ -5313,7 +5428,7 @@
                                     "layer": {
                                       "type": "string",
                                       "maxLength": 100,
-                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat."
+                                      "description": "The id of an elevation layer on the map: a data raster in metres. Without it, or for someone who may not read it, the ground is flat. `closed` in an answer stands for a layer that the caller can't see; sent back, the terrain stays as it is."
                                     },
                                     "exaggeration": {
                                       "type": "number",
