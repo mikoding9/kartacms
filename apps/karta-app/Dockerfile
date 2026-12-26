@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # karta-app image: the Hono server and the built admin SPA it serves.
 # Build context: the repository root.
 #   docker build -f apps/karta-app/Dockerfile -t kartacms/karta-app:local .
@@ -18,11 +18,23 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential ca-certificates curl git pkg-config libsqlite3-dev zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
+ARG RUSTUP_VERSION=1.29.4
 ARG RUST_VERSION=1.100.1
 ARG BUILD_PBF_GLYPHS_VERSION=1.5.1
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-      | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+# rustup-init itself, checked against its hash, not the script that fetches the
+# newest one. The hashes: https://static.rust-lang.org/rustup/archive/<version>/<target>/rustup-init.sha256
+RUN arch="$(uname -m)" \
+ && case "$arch" in \
+      x86_64) sha=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 ;; \
+      aarch64) sha=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;; \
+      *) echo "no rustup hash for $arch" >&2; exit 1 ;; \
+    esac \
+ && curl --proto '=https' --tlsv1.2 -sSfo /tmp/rustup-init \
+      "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/$arch-unknown-linux-gnu/rustup-init" \
+ && echo "$sha  /tmp/rustup-init" | sha256sum -c - \
+ && chmod +x /tmp/rustup-init \
+ && /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}" \
  && cargo install --locked --root /opt/tools "build_pbf_glyphs@${BUILD_PBF_GLYPHS_VERSION}"
 
 # The bundled fonts' glyphs (D-064): the TTFs pinned in deploy/fonts/fonts.json,

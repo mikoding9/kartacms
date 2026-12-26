@@ -2251,3 +2251,27 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 - **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
+
+## Decisions on trusting a release (2026-12-26)
+
+<a id="d-222"></a>
+**D-222. Releases are signed with GitHub's attestations, and a scan notices known vulnerabilities without stopping other work. Refines [D-147](#d-147).**
+
+**Signing.**
+- **GitHub's attestations, without cosign beside them.** They are Sigstore signatures by the identity of the release workflow at the tag, so there is no key to keep or lose. They are pushed to the registry too, and cosign 3 can check them there without a GitHub account. A second signature would add nothing.
+- **For each platform's image and for the index** that a tag names: one statement of where it was built, and the list of contents (SPDX, by Syft). The index has the lists of both platforms, so that nobody has to look up a digest first.
+- **BuildKit's own provenance is off.** It was unsigned, and it makes each platform's digest that of another index.
+- **The jobs that build images can't sign,** and those that sign build nothing. Building runs the code of many others.
+- **What is published stays.** A repeated release doesn't move an image tag to other images, and doesn't replace the bundle.
+- **A release is built without a cache** and on pinned parts: the Dockerfile syntax and the base images by digest, tippecanoe by commit, rustup by hash. Ubuntu's packages in the worker are updated at each build: the GDAL image is rebuilt too rarely. So the same commit can give other bytes on another day; the list of contents says which.
+- **By hand on a branch, the workflow is a dry run.** It signs nothing, because a signature goes into a public log for good.
+
+**The scan** (`scripts/vulnerability-scan.py`, `.github/workflows/scan.yml`).
+- **Grype,** as a container pinned by digest in `.github/tools/Dockerfile`, where Dependabot moves it. It needs no account. Its database is downloaded first and the scan then runs without a network, so nothing about us can leave.
+- Not Trivy, which does the same: its releases and its action were taken over in March 2026 ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). Not OSV-Scanner: by default it sends package names and versions to osv.dev and deps.dev, and we would have to sort out severity and fixes ourselves.
+- **It fails on critical and high ones that have a fix,** in pull requests that change a lockfile, a Dockerfile or the scan itself. Others don't run it, and it must not become a required check: a hole found today is no reason to stop them.
+- **Once a week** it looks at `main`, at the latest release and at the images that the Compose blocks pin. One issue holds the result. Its text is replaced each week; a comment comes only when the list for our own parts changed, or when the scan didn't work.
+- **The images of others are only listed.** All we can do is move the digest, which Dependabot proposes anyway.
+- **An exception has a reason and an end date.** One that has ended fails the scan, also when its vulnerability is gone, so that the file stays short.
+
+Reason: Karta asks people to run its images beside their data. They should be able to check that these come from this repository, and we should hear of a hole before they tell us.

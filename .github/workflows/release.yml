@@ -3,50 +3,60 @@ name: Release
 # For a version tag (vX.Y.Z): publishes the karta-app and karta-worker images
 # to GHCR, each built natively on amd64 and arm64 and joined into one
 # multi-arch tag, then creates the GitHub Release from the tag's CHANGELOG
-# section, with the deploy bundle attached (D-147). Run it by hand to publish a tag pushed before this
-# workflow existed, or to repeat a failed run.
+# section, with the deploy bundle attached (D-147).
+#
+# Everything published carries a signed statement of where it was built, and
+# the images a signed list of what is in them (D-222). The jobs that sign don't
+# build, and those that build can't sign.
+#
+# By hand: run it on a tag to repeat a release that failed
+# (`gh workflow run release.yml --ref vX.Y.Z`). It never replaces what is
+# published. On a branch it is a dry run: it builds and checks everything, and
+# publishes and signs nothing.
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: The version tag to release, for example v0.1.0
-        required: true
 
 permissions:
   contents: read
 
 env:
-  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   # GHCR names must be lowercase; the repository's name already is.
   IMAGE_PREFIX: ghcr.io/${{ github.repository }}
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   check:
     name: Check the tag
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
-      - name: The tag exists and matches the release version
+      - name: The tag matches the release version
+        id: version
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::$TAG is not a version tag (vX.Y.Z)."; exit 1
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::notice::A dry run on $GITHUB_REF_NAME: nothing is published or signed."
+            { echo "publish=false"; echo "version=0.0.0-dry-run"; } >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null \
-            || { echo "::error::There is no tag $TAG."; exit 1; }
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$tag is not a version tag (vX.Y.Z)."; exit 1
+          fi
           version="$(jq -r .version package.json)"
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::package.json says $version, the tag says $TAG."; exit 1
+          if [ "v$version" != "$tag" ]; then
+            echo "::error::package.json says $version, the tag says $tag."; exit 1
           fi
           grep -qF "## [$version]" CHANGELOG.md \
             || { echo "::error::CHANGELOG.md has no section for $version."; exit 1; }
+          { echo "publish=true"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.image }} (${{ matrix.arch }})
@@ -79,10 +89,10 @@ jobs:
             runner: ubuntu-24.04-arm
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+      PUBLISH: ${{ needs.check.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -91,9 +101,10 @@ jobs:
             org.opencontainers.image.title=${{ matrix.image }}
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.licenses=${{ matrix.licenses }}
-            org.opencontainers.image.version=${{ env.TAG }}
+            org.opencontainers.image.version=v${{ env.VERSION }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -106,34 +117,159 @@ jobs:
           target: ${{ matrix.target }}
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Pushed untagged; the publish job tags the multi-arch index.
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+          # Pushed untagged; the publish job tags the multi-arch index. A dry run
+          # keeps the image on the runner.
+          outputs: ${{ env.PUBLISH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,oci-mediatypes=true,push=true', env.IMAGE) || format('type=docker,name={0}:dry-run', env.IMAGE) }}
+          # BuildKit's own statements are unsigned, and would make the digest
+          # that of an index. The attest job makes signed ones.
+          provenance: false
+          sbom: false
+          # No cache: a release is built from its commit, with today's updates of
+          # the system, and not from layers that another run left.
+          no-cache: true
+      - name: The image to look at
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::The build gave no digest."; exit 1; }
+            docker pull --quiet "$IMAGE@$DIGEST"
+            echo "BUILT=$IMAGE@$DIGEST" >> "$GITHUB_ENV"
+          else
+            echo "BUILT=$IMAGE:dry-run" >> "$GITHUB_ENV"
+          fi
+          mkdir "$RUNNER_TEMP/image"
+          echo "$DIGEST" > "$RUNNER_TEMP/image/digest"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
       - name: Check the worker's tools
         if: matrix.image == 'karta-worker'
-        run: docker run --rm "$IMAGE@$DIGEST" python -m karta_worker --check-tools
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-      - name: Keep the digest
+        run: docker run --rm "$BUILT" python -m karta_worker --check-tools
+      - name: List what is in the image (SBOM)
         run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+          syft="$(sed -n 's/^FROM \(.*@sha256:.*\) AS syft$/\1/p' .github/tools/Dockerfile)"
+          docker save "$BUILT" -o "$RUNNER_TEMP/image.tar"
+          docker run --rm --network none -e SYFT_CHECK_FOR_APP_UPDATE=false -v "$RUNNER_TEMP/image.tar:/image.tar:ro" "$syft" \
+            scan docker-archive:/image.tar --source-name "$IMAGE" --source-version "$VERSION-$ARCH" \
+            -o spdx-json > "$RUNNER_TEMP/image/sbom.spdx.json"
+          rm "$RUNNER_TEMP/image.tar"
+          # An attestation takes 16 MB, and a list without packages is a mistake.
+          jq -e '.spdxVersion == "SPDX-2.3" and (.packages | length) > 50' "$RUNNER_TEMP/image/sbom.spdx.json"
+          test "$(wc -c < "$RUNNER_TEMP/image/sbom.spdx.json")" -lt 16000000
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digests-${{ matrix.image }}-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
+          name: image-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7 # a failed job can be repeated for as long
+
+  bundle:
+    name: Release notes and deploy bundle
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      # A dry run shows the notes of what isn't released yet.
+      SECTION: ${{ needs.check.outputs.publish == 'true' && needs.check.outputs.version || 'Unreleased' }}
+      REF: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Release notes from CHANGELOG.md
+        run: |
+          # The version's section, without its heading or the link references;
+          # repository links point at the tag.
+          awk -v h="## [$SECTION]" '
+            index($0, h) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on && !/^\[[^]]+\]: / { print }
+          ' CHANGELOG.md \
+            | perl -pe 's{\]\((?!https?://|#)([^)]+)\)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{REF}/$1)}g' \
+            > notes.md
+          {
+            echo
+            echo "### Images"
+            echo
+            echo "For linux/amd64 and linux/arm64:"
+            echo
+            echo '```'
+            for i in karta-app karta-worker; do echo "$IMAGE_PREFIX/$i:$VERSION"; done
+            echo '```'
+            echo
+            echo "### Deploy bundle"
+            echo
+            echo "\`kartacms-deploy-$VERSION.tar.gz\` runs this version from the images above without the source: the Compose presets, the files they mount, the backup and setup scripts, and an \`.env.example\` set to this version. Unpack it, follow its README, or see [Published images](https://github.com/$GITHUB_REPOSITORY/blob/$REF/docs/architecture/05-deployment.md#published-images)."
+            echo
+            echo "### Check them first"
+            echo
+            echo "The images and the bundle are signed by the workflow that built them. [How to check them, and what that proves](https://github.com/$GITHUB_REPOSITORY/blob/$REF/docs/operations.md#check-a-release-before-running-it):"
+            echo
+            echo '```'
+            echo "gh attestation verify oci://$IMAGE_PREFIX/karta-app:$VERSION --repo $GITHUB_REPOSITORY --source-ref refs/tags/v$VERSION"
+            echo '```'
+          } >> notes.md
+          cat notes.md
+      - name: Make the deploy bundle
+        run: scripts/deploy-bundle.sh "$VERSION" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle
+          path: |
+            notes.md
+            dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    name: Sign ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [check, build]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      attestations: write
+      id-token: write # the identity that signs: this workflow, at this tag
+      packages: write # the statements are kept beside the image too
+    strategy:
+      matrix:
+        image: [karta-app, karta-worker]
+        arch: [amd64, arm64]
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image
+      - id: image
+        run: echo "digest=$(cat "$RUNNER_TEMP/image/digest")" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Where it was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false # only for repositories of an organization
+      - name: What is in it
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/image/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false # only for repositories of an organization
 
   publish:
     name: Publish ${{ matrix.image }}
-    needs: build
+    needs: [check, attest]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      attestations: write
+      id-token: write # signs the index, whose digest is known only here
       packages: write
     strategy:
       matrix:
@@ -146,95 +282,160 @@ jobs:
             licenses: AGPL-3.0-only
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-${{ matrix.image }}-*
-          merge-multiple: true
+          path: ${{ runner.temp }}/images
+          pattern: image-${{ matrix.image }}-*
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           flavor: latest=false
           tags: |
-            type=semver,pattern={{version}},value=${{ env.TAG }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
-            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
+            type=semver,pattern={{version}},value=v${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ env.VERSION }}
+            type=raw,value=latest,enable=${{ !contains(env.VERSION, '-') }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A tag that people have pulled never changes. Repeating only the failed
+      # jobs brings the same images; a full repeat builds others.
+      - name: This version isn't published with other images
+        working-directory: ${{ runner.temp }}/images
+        run: |
+          if ! docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > ../published.json 2> ../error; then
+            grep -qi "not found" ../error && exit 0
+            cat ../error; exit 1
+          fi
+          jq -r '.manifests[].digest' ../published.json | sort > ../published
+          if ! cat ./*/digest | sort | diff ../published -; then
+            echo "::error::$IMAGE:$VERSION is published already, with other images. Repeat only the failed jobs, or release a new version."
+            exit 1
+          fi
       - name: Tag the multi-arch image
-        working-directory: ${{ runner.temp }}/digests
+        id: index
+        working-directory: ${{ runner.temp }}/images
         run: |
           tags=()
           while read -r t; do tags+=(-t "$t"); done < <(jq -r '.tags[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
           refs=()
-          for d in *; do refs+=("$IMAGE@sha256:$d"); done
+          for d in */digest; do refs+=("$IMAGE@$(cat "$d")"); done
+          test "${#refs[@]}" = 2
           docker buildx imagetools create "${tags[@]}" \
             --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
             --annotation "index:org.opencontainers.image.licenses=$LICENSES" \
-            --annotation "index:org.opencontainers.image.version=$TAG" \
+            --annotation "index:org.opencontainers.image.version=v$VERSION" \
             "${refs[@]}"
-          docker buildx imagetools inspect "$IMAGE:${TAG#v}"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          echo "digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)" >> "$GITHUB_OUTPUT"
         env:
           DESCRIPTION: ${{ matrix.description }}
           LICENSES: ${{ matrix.licenses }}
+      # The index is what a tag names, so what people check first.
+      - name: Where the index was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false # only for repositories of an organization
+      - name: What is in it (amd64)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/images/image-${{ matrix.image }}-amd64/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false # only for repositories of an organization
+      - name: What is in it (arm64)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/images/image-${{ matrix.image }}-arm64/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false # only for repositories of an organization
+      - name: Check it as docs/operations.md says
+        run: |
+          check() {
+            # A statement can take a moment to show.
+            for wait in 10 30 0; do
+              gh attestation verify "oci://$IMAGE$1" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref "$GITHUB_REF" "${@:2}" && return
+              sleep "$wait"
+            done
+            echo "::error::$IMAGE$1 can't be verified ${*:2}"
+            exit 1
+          }
+          sbom=(--predicate-type https://spdx.dev/Document/v2.3)
+          check ":$VERSION"
+          check ":$VERSION" --bundle-from-oci
+          check ":$VERSION" "${sbom[@]}"
+          for d in "$RUNNER_TEMP"/images/*/digest; do
+            check "@$(cat "$d")"
+            check "@$(cat "$d")" "${sbom[@]}"
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   release:
     name: GitHub Release
-    needs: publish
+    needs: [check, publish, bundle]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
+      attestations: write
       contents: write
+      id-token: write # signs the bundle
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      BUNDLE: dist/kartacms-deploy-${{ needs.check.outputs.version }}.tar.gz
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ env.TAG }}
-      - name: Release notes from CHANGELOG.md
+          name: bundle
+      - name: Is the bundle published already?
+        id: published
         run: |
-          version="${TAG#v}"
-          # The version's section, without its heading or the link references;
-          # repository links point at the tag.
-          awk -v h="## [$version]" '
-            index($0, h) == 1 { on = 1; next }
-            on && /^## \[/ { exit }
-            on && !/^\[[^]]+\]: / { print }
-          ' CHANGELOG.md \
-            | perl -pe 's{\]\((?!https?://|#)([^)]+)\)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{TAG}/$1)}g' \
-            > notes.md
-          {
-            echo
-            echo "### Images"
-            echo
-            echo "For linux/amd64 and linux/arm64:"
-            echo
-            echo '```'
-            for i in karta-app karta-worker; do echo "$IMAGE_PREFIX/$i:$version"; done
-            echo '```'
-            echo
-            echo "### Deploy bundle"
-            echo
-            echo "\`kartacms-deploy-$version.tar.gz\` runs this version from the images above without the source: the Compose presets, the files they mount, the backup and setup scripts, and an \`.env.example\` set to this version. Unpack it, follow its README, or see [Published images](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/architecture/05-deployment.md#published-images)."
-          } >> notes.md
-          cat notes.md
-      - name: Make the deploy bundle
-        run: scripts/deploy-bundle.sh "${TAG#v}" dist
+          if ! names="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2> error.txt)"; then
+            cat error.txt
+            grep -qi "release not found" error.txt
+          elif grep -qxF "${BUNDLE#dist/}" <<<"$names"; then
+            echo "bundle=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign the bundle
+        if: steps.published.outputs.bundle != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.BUNDLE }}
       - name: Create or update the release
         run: |
-          version="${TAG#v}"
-          bundle="dist/kartacms-deploy-$version.tar.gz"
           prerelease=()
-          [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}"
-            gh release upload "$TAG" "$bundle" --clobber
+          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "kartaCMS $VERSION" --notes-file notes.md "${prerelease[@]}"
+            if [ "$PUBLISHED" = true ]; then
+              echo "::notice::The bundle was published before, and stays as it is."
+            else
+              gh release upload "$GITHUB_REF_NAME" "$BUNDLE"
+            fi
           else
-            gh release create "$TAG" --verify-tag --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}" "$bundle"
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "kartaCMS $VERSION" --notes-file notes.md "${prerelease[@]}" "$BUNDLE"
           fi
         env:
-          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ steps.published.outputs.bundle }}
+      - name: Check the published bundle as docs/operations.md says
+        run: |
+          mkdir download
+          gh release download "$GITHUB_REF_NAME" --pattern "${BUNDLE#dist/}" --dir download
+          gh attestation verify "download/${BUNDLE#dist/}" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"

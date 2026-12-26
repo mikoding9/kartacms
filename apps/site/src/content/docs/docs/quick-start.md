@@ -10,8 +10,8 @@ This setup is for trying Karta. It uses plain HTTP and addresses that work only 
 ## 1. Get the files
 
 ```sh
-curl -L https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/kartacms-deploy-KARTA_RELEASE.tar.gz \
-  | tar -xz
+curl -LO https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/kartacms-deploy-KARTA_RELEASE.tar.gz
+tar -xzf kartacms-deploy-KARTA_RELEASE.tar.gz
 cd kartacms-KARTA_RELEASE
 ```
 

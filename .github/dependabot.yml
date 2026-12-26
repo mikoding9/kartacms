@@ -28,7 +28,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    directories: [/apps/karta-app, /apps/karta-worker]
+    directories: [/apps/karta-app, /apps/karta-worker, /.github/tools]
     schedule: { interval: weekly, day: monday }
 
   # The pinned images of the Compose blocks (D-144, D-147); karta-app and
