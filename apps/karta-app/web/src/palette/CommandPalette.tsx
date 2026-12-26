@@ -194,8 +194,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     searching && can(user, "manage_layers") ? searchKey("/api/jobs", q) : null,
     SWR_OPTIONS,
   );
-  // Maps, users and teams have no server search; their lists are small and loaded once.
-  const maps = useSWR<{ maps: MapSummary[] }>(searching ? "/api/maps" : null, SWR_OPTIONS);
+  const maps = useSWR<{ maps: MapSummary[] }>(
+    searching ? searchKey("/api/maps", q) : null,
+    SWR_OPTIONS,
+  );
+  // Users and teams have no server search; their lists are small and loaded once.
   const users = useSWR<{ users: UserJson[] }>(searching && admin ? USERS_KEY : null, SWR_OPTIONS);
 
   const teams = useSWR<{ teams: TeamJson[] }>(searching && admin ? TEAMS_KEY : null, SWR_OPTIONS);
@@ -344,15 +347,12 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
           },
           {
             group: "Maps",
-            items: (maps.data?.maps ?? [])
-              .filter((map) => map.title.toLowerCase().includes(needle))
-              .slice(0, LIMIT)
-              .map((map) => ({
-                id: `map:${map.id}`,
-                group: "Maps" as const,
-                label: map.title,
-                href: `/maps/${map.id}`,
-              })),
+            items: (maps.data?.maps ?? []).slice(0, LIMIT).map((map) => ({
+              id: `map:${map.id}`,
+              group: "Maps" as const,
+              label: map.title,
+              href: `/maps/${map.id}`,
+            })),
           },
           {
             group: "Users",

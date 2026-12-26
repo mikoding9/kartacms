@@ -106,6 +106,7 @@ import { leftOutLines, versionLabel, versionUrl } from "./editor/versions.ts";
 import { layersOf, updateLayer } from "./items.ts";
 import { drawnFilter } from "./layerFilter.ts";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
+import { isMapsList } from "./list.ts";
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import { mapMessage } from "./messages.ts";
@@ -471,7 +472,7 @@ function MapEditor({
         setNeedsPicture(false);
         const thumbnailUrl = await uploadThumbnail({ kind: "map", id: mapId }, image);
         setSaved((current) => (current.id === mapId ? { ...current, thumbnailUrl } : current));
-        void globalMutate("/api/maps");
+        void globalMutate(isMapsList);
         setLocalThumbnail(previewUrl(image));
       });
     } catch (error) {
@@ -563,7 +564,7 @@ function MapEditor({
         { method: "POST", body: { visibility: "private" } },
       );
       takeSharing(result.map);
-      void globalMutate("/api/maps");
+      void globalMutate(isMapsList);
       toast.success("The map is private.");
     } catch (error) {
       toast.error(mapMessage(error), "The map could not be made private");
@@ -598,7 +599,7 @@ function MapEditor({
       setSaved(result.map);
       history.replace(draftFromMap(result.map));
       onSaved(result.map);
-      void globalMutate("/api/maps");
+      void globalMutate(isMapsList);
       toast.success("Saved.");
       if (shot) void saveThumbnail(result.map.id, shot, result.map.revision);
     } catch (error) {
@@ -652,7 +653,7 @@ function MapEditor({
     setLocalThumbnail(null);
     setNeedsPicture(true);
     onSaved(map);
-    void globalMutate("/api/maps");
+    void globalMutate(isMapsList);
     const left = leftOutLines(leftOut);
     if (left.length === 0) toast.success(`Restored ${versionLabel(version)}.`);
     else {

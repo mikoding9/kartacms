@@ -16462,16 +16462,126 @@
           "Maps"
         ],
         "summary": "List maps",
-        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
+        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs. Most recently changed first by default; one page with `limit`, every match without it (D-226). Empty parameters count as absent.\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
         "x-stability-level": "stable",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the title, description or keywords, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "description": "`me`: only the caller's own maps; `others`: only those of other people.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "me",
+                "others"
+              ]
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "description": "Only maps with this visibility: one of `private`, `public`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "listed",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only maps that are in the catalogue when public (D-208); `false`: only those that are left out of it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "editable",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only maps the caller may change (`canEdit`); `false`: only those the caller may not.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `title`, `updated`, `created`, `layers`, `owner`, with `-` in front for descending; `-updated` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "title",
+                "-title",
+                "updated",
+                "-updated",
+                "created",
+                "-created",
+                "layers",
+                "-layers",
+                "owner",
+                "-owner"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200. Without it, every map that matches.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The maps, most recently changed first, without their layers.",
+            "description": "The maps (one page with `limit`), without their layers, and how many match.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
+                    },
                     "maps": {
                       "type": "array",
                       "items": {
@@ -16675,8 +16785,19 @@
                     }
                   },
                   "required": [
+                    "total",
                     "maps"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

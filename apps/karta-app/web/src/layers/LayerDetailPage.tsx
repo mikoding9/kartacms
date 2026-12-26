@@ -67,6 +67,7 @@ const LayerMap = lazy(() =>
 );
 
 import { APP_NAME } from "../brand/name.ts";
+import { isMapsList } from "../maps/list.ts";
 import { MapLinks } from "../maps/MapLinks.tsx";
 import {
   Alert,
@@ -442,7 +443,7 @@ function LayerHeader({
         method: "POST",
         body: { title: layer.title, layerIds: [layer.id] },
       });
-      void mutate("/api/maps");
+      void mutate(isMapsList);
       navigate(`/maps/${result.map.id}`);
     } catch (error) {
       toast.error(layerMessage(error));

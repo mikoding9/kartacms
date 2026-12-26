@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KartaMap, MapSummary } from "../api/types.ts";
-import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { makeLayer, mapsList, renderAt, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { MapsHomePage, sharingLabel } from "./MapsHomePage.tsx";
 
@@ -89,20 +89,16 @@ describe("MapsHomePage", () => {
     user.canAdminister = false;
     const locked = { visibility: "public", canEdit: false, canMakePublic: false } as const;
     const { calls } = renderAtHome({
-      "GET /api/maps": {
-        body: {
-          maps: [
-            summary({ ...locked, title: "Open" }),
-            summary({ ...locked, id: "m2", title: "Keyed", activeKeyCount: 1 }),
-            summary({
-              ...locked,
-              id: "m3",
-              title: "Granted",
-              teams: [{ id: "t1", name: "Field", grants: true }],
-            }),
-          ],
-        },
-      },
+      "GET /api/maps": mapsList([
+        summary({ ...locked, title: "Open" }),
+        summary({ ...locked, id: "m2", title: "Keyed", activeKeyCount: 1 }),
+        summary({
+          ...locked,
+          id: "m3",
+          title: "Granted",
+          teams: [{ id: "t1", name: "Field", grants: true }],
+        }),
+      ]),
       "POST /api/maps/m1/visibility": { body: { map: asMap(summary()) } },
     });
     await screen.findByRole("link", { name: "Open" });
@@ -119,7 +115,7 @@ describe("MapsHomePage", () => {
   });
 
   it("lists the maps as cards", async () => {
-    renderAtHome({ "GET /api/maps": { body: { maps: MAPS } } });
+    renderAtHome({ "GET /api/maps": mapsList(MAPS) });
     expect(await screen.findByRole("link", { name: "City parks" })).toHaveAttribute(
       "href",
       "/maps/m1",
@@ -135,16 +131,12 @@ describe("MapsHomePage", () => {
 
   it("marks public and key-shared maps", async () => {
     renderAtHome({
-      "GET /api/maps": {
-        body: {
-          maps: [
-            summary({ id: "m1", title: "Open", visibility: "public", activeKeyCount: 2 }),
-            summary({ id: "m2", title: "One key", activeKeyCount: 1 }),
-            summary({ id: "m3", title: "Shared", activeKeyCount: 3 }),
-            summary({ id: "m4", title: "Closed" }),
-          ],
-        },
-      },
+      "GET /api/maps": mapsList([
+        summary({ id: "m1", title: "Open", visibility: "public", activeKeyCount: 2 }),
+        summary({ id: "m2", title: "One key", activeKeyCount: 1 }),
+        summary({ id: "m3", title: "Shared", activeKeyCount: 3 }),
+        summary({ id: "m4", title: "Closed" }),
+      ]),
     });
     await screen.findByRole("link", { name: "Open" });
     expect(within(card("Open")).getByText("Public")).toBeInTheDocument();
@@ -156,7 +148,7 @@ describe("MapsHomePage", () => {
 
   it("prompts to add a layer first when there are none", async () => {
     renderAtHome({
-      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/maps": mapsList([]),
       "GET /api/layers": { body: { layers: [] } },
     });
     expect(await screen.findByRole("link", { name: "Add a layer" })).toHaveAttribute(
@@ -168,7 +160,7 @@ describe("MapsHomePage", () => {
 
   it("creates a map and opens the editor", async () => {
     const { calls, current } = renderAtHome({
-      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/maps": mapsList([]),
       "GET /api/layers": { body: { layers: [makeLayer()] } },
       "POST /api/maps": ({ body }) => ({
         status: 201,
@@ -186,7 +178,7 @@ describe("MapsHomePage", () => {
   it("duplicates a map with a title", async () => {
     let maps = [...MAPS];
     const { calls } = renderAtHome({
-      "GET /api/maps": () => ({ body: { maps } }),
+      "GET /api/maps": mapsList(() => maps),
       "POST /api/maps/m1/duplicate": ({ body }) => {
         const copy = summary({ id: "m3", title: (body as { title: string }).title });
         maps = [copy, ...maps];
@@ -206,7 +198,7 @@ describe("MapsHomePage", () => {
   it("renames a map", async () => {
     let maps = [...MAPS];
     const { calls } = renderAtHome({
-      "GET /api/maps": () => ({ body: { maps } }),
+      "GET /api/maps": mapsList(() => maps),
       "PATCH /api/maps/m2": ({ body }) => {
         const renamed = { ...(maps[1] as MapSummary), ...(body as object) };
         maps = [maps[0] as MapSummary, renamed];
@@ -226,9 +218,13 @@ describe("MapsHomePage", () => {
   });
 
   it("deletes a map after confirmation", async () => {
+    let maps = [...MAPS];
     const { calls } = renderAtHome({
-      "GET /api/maps": { body: { maps: MAPS } },
-      "DELETE /api/maps/m2": { status: 204 },
+      "GET /api/maps": mapsList(() => maps),
+      "DELETE /api/maps/m2": () => {
+        maps = maps.filter((map) => map.id !== "m2");
+        return { status: 204 };
+      },
     });
     await choose("Rivers", "Delete");
     const dialog = await screen.findByRole("alertdialog", { name: "Delete “Rivers”?" });
@@ -244,20 +240,16 @@ describe("MapsHomePage", () => {
   it("shows non-admins their maps and public maps, editing only their own (D-085)", async () => {
     user.canAdminister = false;
     renderAtHome({
-      "GET /api/maps": {
-        body: {
-          maps: [
-            summary({ canEdit: true }),
-            summary({
-              id: "m9",
-              title: "Shared rivers",
-              visibility: "public",
-              owner: { id: "u9", name: "Ada" },
-              canEdit: false,
-            }),
-          ],
-        },
-      },
+      "GET /api/maps": mapsList([
+        summary({ canEdit: true }),
+        summary({
+          id: "m9",
+          title: "Shared rivers",
+          visibility: "public",
+          owner: { id: "u9", name: "Ada" },
+          canEdit: false,
+        }),
+      ]),
     });
     await screen.findByRole("listitem", { name: "City parks" });
     expect(await menuItems("City parks")).toEqual(["Rename", "Delete"]);
@@ -303,21 +295,17 @@ describe("MapsHomePage, finding maps (D-152)", () => {
 
   it("shows each map's picture through the panel's URL, or a placeholder", async () => {
     renderAtHome({
-      "GET /api/maps": {
-        body: {
-          maps: [
-            summary({ panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t1" }),
-            summary({ id: "m2", title: "Rivers", panelThumbnailUrl: null }),
-            summary({
-              id: "m3",
-              title: "Roads",
-              panelThumbnailUrl: null,
-              layerCount: 6,
-              layerTitles: ["A", "B", "C", "D", "E"],
-            }),
-          ],
-        },
-      },
+      "GET /api/maps": mapsList([
+        summary({ panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t1" }),
+        summary({ id: "m2", title: "Rivers", panelThumbnailUrl: null }),
+        summary({
+          id: "m3",
+          title: "Roads",
+          panelThumbnailUrl: null,
+          layerCount: 6,
+          layerTitles: ["A", "B", "C", "D", "E"],
+        }),
+      ]),
     });
     await screen.findByRole("link", { name: "City parks" });
     expect(card("City parks").querySelector("img")).toHaveAttribute(
@@ -333,15 +321,11 @@ describe("MapsHomePage, finding maps (D-152)", () => {
 
   it("searches, filters to my maps and sorts by title, in the URL", async () => {
     const { current } = renderAtHome({
-      "GET /api/maps": {
-        body: {
-          maps: [
-            summary({ id: "a", title: "Zoning", keywords: ["planning"] }),
-            summary({ id: "b", title: "Bus stops", owner: { id: "u9", name: "Ada" } }),
-            summary({ id: "c", title: "Allotments" }),
-          ],
-        },
-      },
+      "GET /api/maps": mapsList([
+        summary({ id: "a", title: "Zoning", keywords: ["planning"] }),
+        summary({ id: "b", title: "Bus stops", owner: { id: "u9", name: "Ada" } }),
+        summary({ id: "c", title: "Allotments" }),
+      ]),
     });
     await screen.findByRole("link", { name: "Zoning" });
     const titles = () =>
@@ -362,8 +346,67 @@ describe("MapsHomePage, finding maps (D-152)", () => {
     expect(current()).toContain("sort=title");
   });
 
+  it("asks for one page, and lets the server search, filter and sort (D-226)", async () => {
+    const many = Array.from({ length: 60 }, (_, index) =>
+      summary({
+        id: `m${index}`,
+        title: `Map ${String(index).padStart(2, "0")}`,
+        updatedAt: new Date(Date.UTC(2026, 11, 20, 0, 60 - index)).toISOString(),
+      }),
+    );
+    const { calls, current } = renderAtHome({ "GET /api/maps": mapsList(many) });
+    await screen.findByRole("link", { name: "Map 00" });
+    const asked = () => calls.filter((call) => call.path === "/api/maps").map((call) => call.url);
+    expect(asked()).toEqual(["/api/maps?sort=-updated&limit=50"]);
+    expect(screen.getByRole("list", { name: "Maps" }).children).toHaveLength(50);
+    expect(screen.getByText("60 maps")).toBeInTheDocument();
+    const pages = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(pages).getByText("1–50 of 60")).toBeInTheDocument();
+
+    await userEvent.click(within(pages).getByRole("button", { name: "Next page" }));
+    await screen.findByRole("link", { name: "Map 59" });
+    expect(asked().at(-1)).toBe("/api/maps?sort=-updated&limit=50&offset=50");
+    expect(screen.getByRole("list", { name: "Maps" }).children).toHaveLength(10);
+    expect(current()).toContain("page=2");
+
+    // A search starts at the first page again.
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search maps" }), "Map 07");
+    await waitFor(() => expect(screen.getByText("1 map")).toBeInTheDocument());
+    expect(asked().at(-1)).toBe("/api/maps?q=Map+07&sort=-updated&limit=50");
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Search maps" }));
+    await waitFor(() => expect(screen.getByText("60 maps")).toBeInTheDocument());
+
+    await chooseOption(screen.getByRole("combobox", { name: "Show" }), "Public, not listed");
+    await waitFor(() =>
+      expect(asked().at(-1)).toBe(
+        "/api/maps?visibility=public&listed=false&sort=-updated&limit=50",
+      ),
+    );
+    expect(await screen.findByText("No maps match")).toBeInTheDocument();
+  });
+
+  it("sorts the list by a column on the server, and passes over a sort it doesn't know", async () => {
+    localStorage.setItem("karta.maps.layout", "list");
+    const stub = stubFetch({
+      "GET /api/maps": mapsList([
+        summary({ id: "a", title: "Zoning", layerCount: 1 }),
+        summary({ id: "b", title: "Bus stops", layerCount: 7 }),
+      ]),
+    });
+    renderAt("/maps?sort=-updatedAt", <MapsHomePage />);
+    const table = await screen.findByRole("table", { name: "Maps" });
+    expect(stub.calls[0]?.url).toBe("/api/maps?sort=-updated&limit=50");
+    await userEvent.click(within(table).getByRole("button", { name: /Layers/ }));
+    await waitFor(() => expect(stub.calls.at(-1)?.url).toBe("/api/maps?sort=layers&limit=50"));
+    const titles = () =>
+      within(table)
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+    await waitFor(() => expect(titles()).toEqual(["Zoning", "Bus stops"]));
+  });
+
   it("switches to a list with bulk delete, and keeps the choice", async () => {
-    const { unmount } = renderAtHome({ "GET /api/maps": { body: { maps: MAPS } } });
+    const { unmount } = renderAtHome({ "GET /api/maps": mapsList(MAPS) });
     await screen.findByRole("link", { name: "City parks" });
     await userEvent.click(screen.getByRole("button", { name: "List view" }));
     const table = await screen.findByRole("table", { name: "Maps" });
@@ -372,7 +415,7 @@ describe("MapsHomePage, finding maps (D-152)", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     unmount();
 
-    renderAtHome({ "GET /api/maps": { body: { maps: MAPS } } });
+    renderAtHome({ "GET /api/maps": mapsList(MAPS) });
     expect(await screen.findByRole("table", { name: "Maps" })).toBeInTheDocument();
   });
 });

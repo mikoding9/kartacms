@@ -33,6 +33,17 @@ import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RowRuleJson } from "./layers.js";
+import {
+  anyOf,
+  contains,
+  Limit,
+  Offset,
+  pageOf,
+  parseListQuery,
+  Search,
+  sortParam,
+  Total,
+} from "./list-query.js";
 
 /** Web Mercator's latitude limit, as the contract rounds it. */
 const MAX_LAT = 85.06;
@@ -197,6 +208,92 @@ export function forCaller<
   };
 }
 
+/** What `GET /api/maps` sorts by (D-226). */
+const MAP_SORTS = ["title", "updated", "created", "layers", "owner"] as const;
+
+const flag = (yes: string, no: string) =>
+  z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .meta({ description: `\`true\`: only ${yes}; \`false\`: only ${no}.` });
+
+/**
+ * As the list of layers (D-143), but a parameter the list doesn't know is
+ * passed over: it took none before, so it refused none (D-226).
+ */
+const MapListQuery = z.object({
+  q: Search("the title, description or keywords").optional(),
+  owner: z.enum(["me", "others"]).optional().meta({
+    description: "`me`: only the caller's own maps; `others`: only those of other people.",
+  }),
+  visibility: anyOf(["private", "public"], "maps with this visibility").optional(),
+  listed: flag(
+    "maps that are in the catalogue when public (D-208)",
+    "those that are left out of it",
+  ).optional(),
+  editable: flag("maps the caller may change (`canEdit`)", "those the caller may not").optional(),
+  sort: sortParam(MAP_SORTS, "-updated").optional(),
+  limit: Limit.optional().meta({
+    description: "Rows per page, 1 to 200. Without it, every map that matches.",
+  }),
+  offset: Offset.optional(),
+});
+type MapListFilter = z.output<typeof MapListQuery>;
+
+interface ListedMap {
+  id: string;
+  title: string;
+  description: string | null;
+  keywords: string[];
+  visibility: MapVisibility;
+  listed: boolean;
+  canEdit: boolean;
+  layerCount: number;
+  owner: { id: string; name: string | null } | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}
+
+/**
+ * Filters, sorts and pages the maps the caller reads, in memory (D-226), as
+ * the layers are. Without `sort` they stay as the service ordered them.
+ */
+function listMaps<T extends ListedMap>(maps: T[], filter: MapListFilter, userId: string) {
+  const { q, owner, visibility, listed, editable, sort } = filter;
+  const matches = maps.filter(
+    (map) =>
+      (!owner || (map.owner?.id === userId) === (owner === "me")) &&
+      (!visibility || visibility.includes(map.visibility)) &&
+      (listed === undefined || map.listed === listed) &&
+      (editable === undefined || map.canEdit === editable) &&
+      (!q ||
+        contains(map.title, q) ||
+        contains(map.description, q) ||
+        map.keywords.some((keyword) => contains(keyword, q))),
+  );
+  const time = (value: Date | string) => new Date(value).getTime();
+  const key = (map: T): string | number =>
+    sort?.field === "title"
+      ? map.title.toLocaleLowerCase()
+      : sort?.field === "created"
+        ? time(map.createdAt)
+        : sort?.field === "layers"
+          ? map.layerCount
+          : sort?.field === "owner"
+            ? (map.owner?.name ?? "").toLocaleLowerCase()
+            : time(map.updatedAt);
+  const sign = sort?.descending ? -1 : 1;
+  const sorted = sort
+    ? matches.toSorted((a, b) => {
+        const ka = key(a);
+        const kb = key(b);
+        const byKey = ka < kb ? -1 : ka > kb ? 1 : 0;
+        return sign * (byKey || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      })
+    : matches;
+  return { maps: pageOf(sorted, filter.offset ?? 0, filter.limit), total: matches.length };
+}
+
 const ShareTeamBody = z.strictObject({ grantLayers: z.boolean().optional() });
 
 /**
@@ -223,9 +320,17 @@ export function mapRoutes(
   const actorOf = (user: CurrentUser): MapActor => mapActor(user, unreadable);
 
   routes.get("/maps", async (c) => {
+    const parsed = parseListQuery(c, MapListQuery);
+    if ("response" in parsed) return parsed.response;
     const user = c.var.user;
     const list = await maps.list(actorOf(user));
-    return c.json({ maps: list.map((m) => forCaller(m, user)) });
+    return c.json(
+      listMaps(
+        list.map((m) => forCaller(m, user)),
+        parsed.data,
+        user.id,
+      ),
+    );
   });
 
   routes.post("/maps", async (c) => {
@@ -567,13 +672,15 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "List maps",
     description:
-      "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.",
+      "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs. Most recently changed first by default; one page with `limit`, every match without it (D-226). Empty parameters count as absent.",
     auth: "user",
     stability: "stable",
+    query: MapListQuery,
     responses: {
       200: {
-        description: "The maps, most recently changed first, without their layers.",
+        description: "The maps (one page with `limit`), without their layers, and how many match.",
         schema: z.strictObject({
+          total: Total,
           maps: z.array(
             z.strictObject({
               ...mapSummaryFields,

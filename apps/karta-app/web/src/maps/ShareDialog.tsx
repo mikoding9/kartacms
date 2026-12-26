@@ -45,6 +45,7 @@ import {
   Tooltip,
 } from "../ui/index.tsx";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
+import { isMapsList } from "./list.ts";
 import { mapMessage } from "./messages.ts";
 import { embedSnippet, keyLink, viewerUrl } from "./share.ts";
 
@@ -209,7 +210,7 @@ function TeamsSection({
           : { method: "DELETE" },
       );
       onMapChange(result.map);
-      void mutate("/api/maps");
+      void mutate(isMapsList);
       await reload();
       setConfirm(null);
     } catch (caught) {
@@ -347,7 +348,7 @@ function VisibilitySection({
         { method: "POST", body: { visibility } },
       );
       onMapChange(result.map);
-      void mutate("/api/maps");
+      void mutate(isMapsList);
       setConfirmPublic(false);
     } catch (caught) {
       setError(mapMessage(caught));
@@ -414,7 +415,7 @@ function VisibilitySection({
               { method: "PUT", body: { listed } },
             );
             onMapChange(result.map);
-            void mutate("/api/maps");
+            void mutate(isMapsList);
           }}
         />
       )}
@@ -556,7 +557,7 @@ function KeysSection({
       await mutate((current) => ({ keys: [result.key, ...(current?.keys ?? [])] }), {
         revalidate: false,
       });
-      void globalMutate("/api/maps");
+      void globalMutate(isMapsList);
     } catch (caught) {
       setCreateError(toMessage(caught));
     } finally {
@@ -690,7 +691,7 @@ function KeysSection({
                 : current,
             { revalidate: false },
           );
-          void globalMutate("/api/maps");
+          void globalMutate(isMapsList);
         }}
       />
     </Section>
