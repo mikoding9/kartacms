@@ -155,6 +155,8 @@ export function isAllowedAddress(address: string, allowPrivate: boolean): boolea
 export interface AllowPrivate {
   /** The entries as configured, normalised. */
   readonly entries: readonly string[];
+  /** Whether the host itself is listed, by its name. */
+  names(hostname: string): boolean;
   /**
    * Whether a private address may be reached, given the host name the
    * request named (the address itself, for a literal-IP URL).
@@ -223,6 +225,7 @@ export function parseAllowPrivate(text: string | undefined): AllowPrivate {
 
   return {
     entries,
+    names: (hostname) => hosts.has(normaliseHost(hostname)),
     allows(hostname, address) {
       if (isMetadataAddress(address) || normalise(address).family === 0) return false;
       return hosts.has(normaliseHost(hostname)) || inRanges(address);

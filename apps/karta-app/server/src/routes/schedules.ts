@@ -225,6 +225,11 @@ export const scheduleDocs: RouteDoc[] = [
       },
       { status: 422, code: "url_required", when: "An uploaded layer, and no address." },
       { status: 422, code: "schedule_not_supported", when: "A remote layer." },
+      {
+        status: 429,
+        code: "too_many_checks",
+        when: "Two other new addresses of the caller are still being looked up.",
+      },
       unavailable,
     ],
   },

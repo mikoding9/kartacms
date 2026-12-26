@@ -14,6 +14,7 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { reason } from "../maintenance.js";
+import { HostLimiter } from "../net/limiter.js";
 import { isAllowedHeaderName, isAllowedHeaderValue } from "../net/safe-fetch.js";
 import { type Downloader, OutboundError } from "../net/types.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
@@ -27,6 +28,8 @@ export type ScheduleRow = typeof schema.layerSchedules.$inferSelect;
 
 /** After this many failures in a row a schedule stops (D-176). */
 export const MAX_FAILURES = 10;
+/** Addresses that one person can have looked up at once, on this replica (D-223). */
+const MAX_CHECKS = 2;
 /** The most failures the bell is given. */
 const FAILURE_LIST_LIMIT = 20;
 
@@ -150,6 +153,24 @@ export function createScheduleService(
     wake?: (() => void) | undefined;
   },
 ): ScheduleService {
+  const checks = new HostLimiter({ maxInFlight: MAX_CHECKS, queue: 0, queueTimeoutMs: 0 });
+
+  /** Asks the DNS for one person, who then waits for the answer before asking for much more. */
+  async function checking<T>(userId: string, work: () => Promise<T>): Promise<T> {
+    const done = await checks.acquire(userId).catch(() => {
+      throw new ApiError(
+        429,
+        "too_many_checks",
+        "Other addresses of yours are still being checked. Try again in a few seconds.",
+      );
+    });
+    try {
+      return await work();
+    } finally {
+      done();
+    }
+  }
+
   async function json(tx: DbOrTx, row: ScheduleRow): Promise<ScheduleJson> {
     const [person] = row.setBy
       ? await tx
@@ -257,8 +278,10 @@ export function createScheduleService(
         // the download makes the same check on every connection.
         const { url, moved } = source(await find(db, layerId), input);
         if (moved) {
-          await checkAddress(url, user.isAdmin);
-          if (user.isAdmin && !(await isPublic(url))) approvedUrl = url;
+          await checking(user.id, async () => {
+            await checkAddress(url, user.isAdmin);
+            if (user.isAdmin && !(await isPublic(url))) approvedUrl = url;
+          });
         }
       }
       try {

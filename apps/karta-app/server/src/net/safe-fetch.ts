@@ -6,7 +6,7 @@
  * - refuses internal, private, link-local and otherwise special addresses
  *   (unless `allowPrivate`, or the proxy's allowlist, D-094), checked on the
  *   address the socket actually connects to: host names are resolved inside
- *   the socket's `lookup` hook and every resolved address is checked there, so
+ *   the socket's `lookup` hook (by ./resolve.ts, D-223) and every resolved address is checked there, so
  *   DNS rebinding between a check and the connect is not possible; literal IPs
  *   are checked before connecting. Cloud metadata addresses are always refused;
  * - follows redirects by hand, re-checking every hop, and refuses
@@ -30,7 +30,7 @@
  * hold the URL: callers may show them to admins.
  */
 
-import { promises as dnsPromises, type LookupAddress, type LookupOptions } from "node:dns";
+import type { LookupOptions } from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
@@ -39,6 +39,7 @@ import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import { type AllowPrivate, isAllowedAddress, isMetadataAddress } from "./addresses.js";
 import { HostLimiter } from "./limiter.js";
+import { createResolver, type HostResolver } from "./resolve.js";
 import {
   type Download,
   type Downloader,
@@ -52,15 +53,14 @@ import {
 
 export { isAllowedAddress, isMetadataAddress } from "./addresses.js";
 
-/** Resolves a host name to all its addresses. */
-export type HostResolver = (hostname: string) => Promise<LookupAddress[]>;
+export type { HostResolver } from "./resolve.js";
 
 /**
  * Test seam, deliberately not part of the public contract in ./types.ts.
  * Production code calls createSafeFetcher(options) without it.
  */
 export interface SafeFetchInternals {
-  /** Replaces DNS resolution (default: dns.promises.lookup with all: true). */
+  /** Replaces DNS resolution (default: ./resolve.ts). */
   lookup?: HostResolver | undefined;
   /** Addresses for which this returns true are allowed even if private. */
   allowAddress?: ((address: string) => boolean) | undefined;
@@ -642,8 +642,9 @@ function createCore(core: CoreOptions): Core {
   };
 }
 
-export function defaultResolver(): HostResolver {
-  return (hostname) => dnsPromises.lookup(hostname, { all: true });
+/** Without a thread for names that a person typed (D-223). */
+export function defaultResolver(allowPrivate?: AllowPrivate): HostResolver {
+  return createResolver({ isListed: allowPrivate && ((host) => allowPrivate.names(host)) });
 }
 
 /** The basemap fetcher (D-070): a fresh socket per request. */
@@ -705,7 +706,7 @@ export function createProxyFetcher(
   options: ProxyFetchOptions,
   internals: Pick<SafeFetchInternals, "lookup"> = {},
 ): ProxyFetcher {
-  const resolveHost = internals.lookup ?? defaultResolver();
+  const resolveHost = internals.lookup ?? defaultResolver(options.allowPrivate);
   const allowed = (address: string, hostname: string): boolean =>
     isAllowedAddress(address, false) || options.allowPrivate.allows(hostname, address);
   const maxRedirects = options.maxRedirects ?? 3;
@@ -770,7 +771,7 @@ export function createDownloader(
     maxBytes: options.maxBytes,
     maxRedirects: options.maxRedirects ?? 5,
     accept: undefined,
-    resolveHost: internals.lookup ?? defaultResolver(),
+    resolveHost: internals.lookup ?? defaultResolver(options.allowPrivate),
     allowed: anywhere,
   });
   const approved: Allowed = (address, hostname) =>
