@@ -71,8 +71,8 @@ importers:
         specifier: ^6.3.1
         version: 6.3.1
       nodemailer:
-        specifier: ^10.6.8
-        version: 10.6.8
+        specifier: ^11.1.0
+        version: 11.1.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -3765,8 +3765,8 @@ packages:
   node-mock-http@1.0.5:
     resolution: {integrity: sha512-KQyt/wLjG3TAc7DOUhpqWzgd4ERxR80JOlTK5VE5R1S12IaPVN5qkj4klBce9HPG1Njuup4Sb5bljaT34lIyjw==}
 
-  nodemailer@10.6.8:
-    resolution: {integrity: sha512-Z4WeCSM29G73P3h4ootS2M78AmFIqj5Th4mPT4oiJCZQr+UARQjS41qrqVGvdnt6roD341TXliqT0tuqD1Gg1A==}
+  nodemailer@11.1.0:
+    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
     engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
@@ -8410,7 +8410,7 @@ snapshots:
 
   node-mock-http@1.0.5: {}
 
-  nodemailer@10.6.8: {}
+  nodemailer@11.1.0: {}
 
   normalize-path@3.0.0: {}
 
