@@ -1075,6 +1075,7 @@ export const pubDocs: RouteDoc[] = [
     description:
       "An uploaded font that the map's saved design uses for its texts (D-204), for whoever may read the map. A private map's needs the same credentials as its style.",
     auth: "tile",
+    stability: "stable",
     params: { slug: "The map's slug.", id: "The font's id, from the design." },
     responses: fontAnswer,
     errors: [
@@ -1095,6 +1096,7 @@ export const pubDocs: RouteDoc[] = [
     description:
       "A picture that the map's saved design names (D-203), for whoever may read the map. A private map's needs the same credentials as its style.",
     auth: "tile",
+    stability: "stable",
     params: { slug: "The map's slug.", name: "The picture's name." },
     responses: imageAnswer,
     errors: [
@@ -1118,6 +1120,7 @@ export const pubDocs: RouteDoc[] = [
       "At most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
     ].join("\n"),
     auth: "tile",
+    stability: "stable",
     params: { slug: "The map's slug." },
     query: SearchQuery,
     responses: { 200: { description: "The features found.", schema: SearchResults } },
@@ -1140,6 +1143,7 @@ export const pubDocs: RouteDoc[] = [
       "Answers are kept for a minute. A query that takes longer than `KARTA_TOTALS_TIMEOUT_SECONDS` is refused, never estimated. 1200 requests a minute per client address.",
     ].join("\n"),
     auth: "tile",
+    stability: "stable",
     params: { slug: "The map's slug.", block: "The block's id in the design." },
     query: BlockDataQuery,
     responses: { 200: { description: "By `kind`.", schema: BlockDataBody } },
@@ -1175,6 +1179,7 @@ export const pubDocs: RouteDoc[] = [
     summary: "List a feature's photos and PDFs",
     description: `${ATTACHMENTS} Read as the layer's tiles are, without a map; row rules apply.`,
     auth: "tile",
+    stability: "stable",
     params: { slug: "The layer's slug.", fid: "The feature id." },
     query: AttachmentsQuery,
     responses: { 200: { description: "The attachments, in order.", schema: AttachmentsBody } },
@@ -1193,6 +1198,7 @@ export const pubDocs: RouteDoc[] = [
     summary: "List a feature's photos and PDFs through a map",
     description: `${ATTACHMENTS} Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).`,
     auth: "tile",
+    stability: "stable",
     params: { slug: "The map's slug.", layerSlug: "The layer's slug.", fid: "The feature id." },
     query: AttachmentsQuery,
     responses: { 200: { description: "The attachments, in order.", schema: AttachmentsBody } },
@@ -1216,6 +1222,7 @@ export const pubDocs: RouteDoc[] = [
       "30 searches a minute per client address; answers are cached for 10 minutes.",
     ].join("\n"),
     auth: "public",
+    stability: "stable",
     query: PlaceQuery,
     responses: { 200: { description: "The places found.", schema: PlaceResults } },
     errors: [
@@ -1238,6 +1245,7 @@ export const pubDocs: RouteDoc[] = [
     description:
       "A MapLibre style with the layer, in its default style or `?style=`, over a basemap: the default basemap, `?basemap=<id>`, or none with `?basemap=none`. Sprites and glyphs point to /pub. A basemap whose style cannot be fetched is left out (`karta:basemapStatus`).",
     auth: "tile",
+    stability: "stable",
     params: { slug: "The layer's slug." },
     query: LayerStyleQuery,
     responses: {
@@ -1269,6 +1277,7 @@ export const pubDocs: RouteDoc[] = [
       "`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
     ].join("\n"),
     auth: "tile",
+    stability: "stable",
     params: { slug: "The map's slug." },
     query: MapStyleQuery,
     responses: {
@@ -1290,6 +1299,7 @@ export const pubDocs: RouteDoc[] = [
     description:
       "For a raster layer whose values are encoded in RGB (D-105): its /pub tile URL, zooms, bounds and encoding. Other layers have their TileJSON on /ogc.",
     auth: "tile",
+    stability: "stable",
     params: { slug: "The layer's slug." },
     query: LayerQuery,
     responses: {
@@ -1317,6 +1327,7 @@ export const pubDocs: RouteDoc[] = [
       "Access is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown and unreadable layers answer `layer_not_found`; a tile not served here, or out of the zoom range, `tile_not_found`.",
     ].join("\n"),
     auth: "tile",
+    stability: "stable",
     params: {
       slug: "The layer's slug.",
       z: "Zoom level.",
@@ -1364,6 +1375,7 @@ export const pubDocs: RouteDoc[] = [
     description:
       "Checks access as for the layer's tiles, then redirects to a short-lived signed URL on the storage host (D-080); PMTiles clients then send their range requests there. The address stays the same across rebuilds. A layer with a row rule for the caller is refused: a file cannot be filtered (D-043). `HEAD` works too.",
     auth: "tile",
+    stability: "stable",
     params: { slug: "The layer's slug." },
     query: LayerQuery,
     responses: {
@@ -1390,6 +1402,7 @@ export const pubDocs: RouteDoc[] = [
     description:
       "A file of a sprite set's current build (D-063). Sprites are public: no token is read (D-065). Styles name the current revision, which is cached for a year; another revision gets the current build, revalidated.",
     auth: "public",
+    stability: "stable",
     params: {
       slug: "The sprite set's slug.",
       revision: "The build revision, as in the style's sprite URL.",
@@ -1424,6 +1437,7 @@ export const pubDocs: RouteDoc[] = [
     summary: "A glyph range",
     description: `Glyphs of one range for a font stack (D-064): the first font of the stack that ${APP_NAME} has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).`,
     auth: "public",
+    stability: "stable",
     params: {
       fontstack: "Font names separated by commas, e.g. `Noto Sans Regular,Open Sans Regular`.",
       file: "`<start>-<end>.pbf`: a range of 256 code points, `0-255` to `65280-65535`.",

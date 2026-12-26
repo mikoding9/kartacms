@@ -117,6 +117,11 @@ const KEY_NOTES = {
   none: "**API key:** none; sign in.",
 } as const;
 
+const STABILITY_NOTES = {
+  stable: "**Stable:** part of the API promise.",
+  internal: "**Internal:** used by the admin panel; may change without notice.",
+} as const;
+
 const securityOf = (route: RouteDoc): Json[] => [
   ...AUTH_SECURITY[route.auth],
   ...(keyOf(route) ? [{ apiKeyBearer: [] }] : []),
@@ -251,8 +256,7 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
   };
   const notes: string[] = [];
   if (route.description) notes.push(route.description);
-  if (route.internal)
-    notes.push("**Internal:** used by the admin panel; may change without notice.");
+  notes.push(STABILITY_NOTES[route.stability]);
   if (route.auth === "admin") notes.push("Admins only.");
   if (route.auth === "publisher") notes.push("Publishers and admins only.");
   if (route.auth === "manage")
@@ -260,7 +264,7 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
   const key = keyOf(route);
   if (key !== undefined) notes.push(KEY_NOTES[key ?? "none"]);
   if (notes.length > 0) op.description = notes.join("\n\n");
-  if (route.internal) op["x-internal-use"] = true;
+  op["x-stability-level"] = route.stability;
   if (parameters.length > 0) op.parameters = parameters;
 
   if (route.body) {

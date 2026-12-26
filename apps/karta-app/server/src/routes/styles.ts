@@ -173,6 +173,7 @@ export const styleDocs: RouteDoc[] = [
     summary: "List a layer's styles",
     description: "The default style first, then by name.",
     auth: "user",
+    stability: "stable",
     params: { id: "The layer's id." },
     responses: {
       200: { description: "The styles.", schema: z.strictObject({ styles: z.array(StyleSchema) }) },
@@ -188,6 +189,7 @@ export const styleDocs: RouteDoc[] = [
     description:
       "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).",
     auth: "manage",
+    stability: "stable",
     params: { id: "The layer's id." },
     body: CreateBody,
     responses: { 201: { description: "The new style.", schema: StyleBody } },
@@ -207,6 +209,7 @@ export const styleDocs: RouteDoc[] = [
     tag: "Styles",
     summary: "Get a style",
     auth: "user",
+    stability: "stable",
     params: STYLE_PARAMS,
     responses: { 200: { description: "The style.", schema: StyleBody } },
     errors: [layerNotFound, styleNotFound],
@@ -219,6 +222,7 @@ export const styleDocs: RouteDoc[] = [
     summary: "Change a style",
     description: "Renames the style or replaces its spec. Maps that use it change with it.",
     auth: "manage",
+    stability: "stable",
     params: STYLE_PARAMS,
     body: UpdateBody,
     responses: { 200: { description: "The changed style.", schema: StyleBody } },
@@ -243,6 +247,7 @@ export const styleDocs: RouteDoc[] = [
     summary: "Delete a style",
     description: "Maps that used it fall back to the layer's default style.",
     auth: "manage",
+    stability: "stable",
     params: STYLE_PARAMS,
     responses: { 204: { description: "Deleted." } },
     errors: [
@@ -263,6 +268,7 @@ export const styleDocs: RouteDoc[] = [
     summary: "Make a style the default",
     description: "Maps that did not choose a style use the default.",
     auth: "manage",
+    stability: "stable",
     params: STYLE_PARAMS,
     responses: {
       200: {
@@ -280,7 +286,7 @@ export const styleDocs: RouteDoc[] = [
     summary: "Get an attribute's statistics",
     description: `For the visual style editor: counts, the ${TOP_VALUES} most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.`,
     auth: "manage",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id.", name: "The attribute's name." },
     query: StatsQuery,
     responses: {

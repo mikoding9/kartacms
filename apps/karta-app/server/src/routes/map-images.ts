@@ -75,6 +75,7 @@ export const mapImageDocs: RouteDoc[] = [
     summary: "Send a picture for a map's page",
     description: `A picture for the map's \`design\` (D-203), at most 2 MB. It counts in the caller's storage. A design can name ${DESIGN_LIMITS.pictures}; one that no design and no draft names is deleted after a day.`,
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id." },
     rawBody: {
       contentType: "image/webp",
@@ -119,6 +120,7 @@ export const mapImageDocs: RouteDoc[] = [
     description:
       "A picture that the map's design names, for whoever may read the map; to whoever may edit it, also one that isn't saved yet. Visitors get those of the saved design from `/pub/maps/{slug}/images/{name}`.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id.", name: "The picture's name." },
     responses: imageAnswer,
     errors: [noMap, { status: 404, code: "image_not_found", when: "The map has no such picture." }],

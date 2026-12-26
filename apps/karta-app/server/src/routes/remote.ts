@@ -198,7 +198,7 @@ export const remoteDocs: RouteDoc[] = [
     description:
       "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.",
     auth: "admin",
-    internal: true,
+    stability: "internal",
     body: ProbeBody,
     responses: {
       200: {
@@ -232,6 +232,7 @@ export const remoteDocs: RouteDoc[] = [
       "- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.",
     ].join("\n"),
     auth: "admin",
+    stability: "stable",
     body: CreateBody,
     bodyExamples: {
       "XYZ raster tiles": {
@@ -267,6 +268,7 @@ export const remoteDocs: RouteDoc[] = [
     description:
       "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The layer's id." },
     body: PatchBody,
     responses: {

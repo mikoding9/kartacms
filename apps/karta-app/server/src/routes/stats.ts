@@ -69,7 +69,7 @@ export const statsDocs: RouteDoc[] = [
     description:
       "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.",
     auth: "user",
-    internal: true,
+    stability: "internal",
     responses: { 200: { description: "The figures.", schema: StatsSchema } },
   },
 ];

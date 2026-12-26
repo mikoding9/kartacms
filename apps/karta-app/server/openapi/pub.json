@@ -3,7 +3,7 @@
   "info": {
     "title": "Karta public delivery",
     "version": "0.8.1",
-    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.\n\nAll of it is part of the [API promise](https://kartacms.com/docs/reference/api-stability/), which holds from version 1.0.0 on.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -60,7 +60,8 @@
           "Catalogue"
         ],
         "summary": "Search the public catalogue",
-        "description": "Public maps and public layers (D-122), never private ones, whoever asks. Only while an admin has turned the catalogue on.\n\n`q` matches the title, description and keywords; `keyword` keeps items with that keyword; both ignore case. The answer also has the most used keywords, for filters.",
+        "description": "Public maps and public layers (D-122), never private ones, whoever asks. Only while an admin has turned the catalogue on.\n\n`q` matches the title, description and keywords; `keyword` keeps items with that keyword; both ignore case. The answer also has the most used keywords, for filters.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "q",
@@ -381,7 +382,8 @@
           "Catalogue"
         ],
         "summary": "A picture of the catalogue's look",
-        "description": "The logo or the picture behind the heading (D-199), only while the catalogue is on and shows it.",
+        "description": "The logo or the picture behind the heading (D-199), only while the catalogue is on and shows it.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "name",
@@ -450,7 +452,8 @@
           "Catalogue"
         ],
         "summary": "A public layer's catalogue page",
-        "description": "A listed layer's metadata, its links for developers (style, TileJSON, OGC API) and the public maps that use it. Only while the catalogue is on.",
+        "description": "A listed layer's metadata, its links for developers (style, TileJSON, OGC API) and the public maps that use it. Only while the catalogue is on.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -725,7 +728,8 @@
           "Sprites and glyphs"
         ],
         "summary": "A glyph range",
-        "description": "Glyphs of one range for a font stack (D-064): the first font of the stack that Karta has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).",
+        "description": "Glyphs of one range for a font stack (D-064): the first font of the stack that Karta has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "fontstack",
@@ -807,7 +811,8 @@
           "Search"
         ],
         "summary": "Search places",
-        "description": "Asks the operator's geocoder (`KARTA_GEOCODER_URL`, D-135) for places, in the language of `Accept-Language`. karta-app makes the request itself, through its outbound guard.\n\n30 searches a minute per client address; answers are cached for 10 minutes.",
+        "description": "Asks the operator's geocoder (`KARTA_GEOCODER_URL`, D-135) for places, in the language of `Accept-Language`. karta-app makes the request itself, through its outbound guard.\n\n30 searches a minute per client address; answers are cached for 10 minutes.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "q",
@@ -891,7 +896,8 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.",
+        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "The server is up.",
@@ -941,7 +947,8 @@
           "Files"
         ],
         "summary": "A published layer's PMTiles file",
-        "description": "Checks access as for the layer's tiles, then redirects to a short-lived signed URL on the storage host (D-080); PMTiles clients then send their range requests there. The address stays the same across rebuilds. A layer with a row rule for the caller is refused: a file cannot be filtered (D-043). `HEAD` works too.",
+        "description": "Checks access as for the layer's tiles, then redirects to a short-lived signed URL on the storage host (D-080); PMTiles clients then send their range requests there. The address stays the same across rebuilds. A layer with a row rule for the caller is refused: a file cannot be filtered (D-043). `HEAD` works too.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1041,7 +1048,8 @@
           "Attachments"
         ],
         "summary": "List a feature's photos and PDFs",
-        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read as the layer's tiles are, without a map; row rules apply.",
+        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read as the layer's tiles are, without a map; row rules apply.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1174,7 +1182,8 @@
           "Styles"
         ],
         "summary": "A layer's style, ready to load",
-        "description": "A MapLibre style with the layer, in its default style or `?style=`, over a basemap: the default basemap, `?basemap=<id>`, or none with `?basemap=none`. Sprites and glyphs point to /pub. A basemap whose style cannot be fetched is left out (`karta:basemapStatus`).",
+        "description": "A MapLibre style with the layer, in its default style or `?style=`, over a basemap: the default basemap, `?basemap=<id>`, or none with `?basemap=none`. Sprites and glyphs point to /pub. A basemap whose style cannot be fetched is left out (`karta:basemapStatus`).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1470,7 +1479,8 @@
           "Raster data"
         ],
         "summary": "A data raster's TileJSON",
-        "description": "For a raster layer whose values are encoded in RGB (D-105): its /pub tile URL, zooms, bounds and encoding. Other layers have their TileJSON on /ogc.",
+        "description": "For a raster layer whose values are encoded in RGB (D-105): its /pub tile URL, zooms, bounds and encoding. Other layers have their TileJSON on /ogc.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1571,7 +1581,8 @@
           "Raster data"
         ],
         "summary": "A data raster's or proxied remote layer's tile",
-        "description": "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.\n- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.\n\nAccess is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown and unreadable layers answer `layer_not_found`; a tile not served here, or out of the zoom range, `tile_not_found`.",
+        "description": "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.\n- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.\n\nAccess is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown and unreadable layers answer `layer_not_found`; a tile not served here, or out of the zoom range, `tile_not_found`.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1748,7 +1759,8 @@
           "Map numbers"
         ],
         "summary": "What a number, chart or filter on a map's page shows",
-        "description": "Works out one `number`, `chart` or `filter` block of the map's saved design from the rows of its layer (D-211). The layer is read through the map, as its tiles are: row rules and the map's own filter apply. A caller chooses the box and the values of the map's own filters, nothing else.\n\nAnswers are kept for a minute. A query that takes longer than `KARTA_TOTALS_TIMEOUT_SECONDS` is refused, never estimated. 1200 requests a minute per client address.",
+        "description": "Works out one `number`, `chart` or `filter` block of the map's saved design from the rows of its layer (D-211). The layer is read through the map, as its tiles are: row rules and the map's own filter apply. A caller chooses the box and the values of the map's own filters, nothing else.\n\nAnswers are kept for a minute. A query that takes longer than `KARTA_TOTALS_TIMEOUT_SECONDS` is refused, never estimated. 1200 requests a minute per client address.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1899,7 +1911,8 @@
           "Styles"
         ],
         "summary": "A font of a map's page",
-        "description": "An uploaded font that the map's saved design uses for its texts (D-204), for whoever may read the map. A private map's needs the same credentials as its style.",
+        "description": "An uploaded font that the map's saved design uses for its texts (D-204), for whoever may read the map. A private map's needs the same credentials as its style.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -1998,7 +2011,8 @@
           "Styles"
         ],
         "summary": "A picture on a map's page",
-        "description": "A picture that the map's saved design names (D-203), for whoever may read the map. A private map's needs the same credentials as its style.",
+        "description": "A picture that the map's saved design names (D-203), for whoever may read the map. A private map's needs the same credentials as its style.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -2097,7 +2111,8 @@
           "Attachments"
         ],
         "summary": "List a feature's photos and PDFs through a map",
-        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).",
+        "description": "Photos in two sizes without metadata, and PDFs as downloads (D-186, D-187), at signed addresses that work for a few minutes. Empty when there are none, when the layer's attachments are off or private to someone else, when `data` is of data that was replaced, for two minutes after the tiles changed to new data, and for a feature the caller can't read. Counted with the map searches: 60 a minute per client address. Read through the map, as its tiles are; row rules apply, and where the map shows only some rows of the layer, only those have any (D-175).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -2239,7 +2254,8 @@
           "Search"
         ],
         "summary": "Search a map's features",
-        "description": "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply. Where the map shows only some rows of a layer, only those are found (D-175).\n\nAt most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
+        "description": "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply. Where the map shows only some rows of a layer, only those are found (D-175).\n\nAt most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -2352,7 +2368,8 @@
           "Styles"
         ],
         "summary": "A map's style, ready to load",
-        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\nA layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.\n\nWhat the map changes in its own basemap, and its globe, sky, light and terrain (D-205), are in the document.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
+        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\nA layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.\n\nWhat the map changes in its own basemap, and its globe, sky, light and terrain (D-205), are in the document.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -5558,7 +5575,8 @@
           "Service"
         ],
         "summary": "This document",
-        "description": "The OpenAPI 3.1 document of these routes, generated from the code (D-109).",
+        "description": "The OpenAPI 3.1 document of these routes, generated from the code (D-109).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "responses": {
           "200": {
             "description": "An OpenAPI 3.1 document.",
@@ -5595,7 +5613,8 @@
           "Sprites and glyphs"
         ],
         "summary": "A sprite sheet",
-        "description": "A file of a sprite set's current build (D-063). Sprites are public: no token is read (D-065). Styles name the current revision, which is cached for a year; another revision gets the current build, revalidated.",
+        "description": "A file of a sprite set's current build (D-063). Sprites are public: no token is read (D-065). Styles name the current revision, which is cached for a year; another revision gets the current build, revalidated.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "slug",
@@ -5691,7 +5710,8 @@
           "Catalogue"
         ],
         "summary": "A thumbnail",
-        "description": "The picture of a public map or layer, captured in the browser (D-123). Served while a public map or layer points at it, whatever the catalogue setting; Karta renders nothing itself. A new picture gets a new id, so this one never changes.",
+        "description": "The picture of a public map or layer, captured in the browser (D-123). Served while a public map or layer points at it, whatever the catalogue setting; Karta renders nothing itself. A new picture gets a new id, so this one never changes.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
         "parameters": [
           {
             "name": "id",

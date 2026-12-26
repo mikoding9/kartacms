@@ -571,6 +571,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.",
     auth: "user",
+    stability: "stable",
     responses: {
       200: {
         description: "The maps, most recently changed first, without their layers.",
@@ -601,6 +602,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.",
     auth: "user",
+    stability: "stable",
     body: CreateBody,
     responses: { 201: { description: "The map.", schema: OneMap } },
     errors: [duplicateLayer, tooLarge, layerNotFound],
@@ -614,6 +616,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "A non-admin reads their own maps, public ones and those shared with a team of theirs.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id." },
     responses: { 200: { description: "The map, with its layers.", schema: OneMap } },
     errors: [mapNotFound],
@@ -636,6 +639,7 @@ export const mapDocs: RouteDoc[] = [
       "When an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
     ].join("\n"),
     auth: "user",
+    stability: "stable",
     keyRefused:
       "With an API key: `visibility` that isn't the map's own, `grantLayers`, a layer added to a map that has a map key, or an added layer that others would read through the map, public or shared. A key's save opens nothing: what a public map opens stays as it was, less the layers taken off.",
     params: { id: "The map's id." },
@@ -701,6 +705,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id." },
     body: PatchBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
@@ -726,6 +731,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       'Copies a map the caller can read, with its layers, their groups and filters, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.',
     auth: "user",
+    stability: "stable",
     params: { id: "The map to copy." },
     bodyOptional: true,
     body: DuplicateBody,
@@ -749,6 +755,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it. What an admin makes public is listed in the catalogue; another's map waits for an admin (`PUT /api/maps/{id}/listing`). When an admin makes someone else's map private, only an admin can make it public again (D-208).",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id." },
     body: VisibilityBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
@@ -773,6 +780,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "A map that isn't listed opens for anyone with its link, and stays out of the catalogue, the sitemap and search engines (D-208). Making the map private takes it out.",
     auth: "admin",
+    stability: "stable",
     params: { id: "The map's id." },
     body: ListingBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
@@ -791,6 +799,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id.", teamId: "The team's id." },
     bodyOptional: true,
     body: ShareTeamBody,
@@ -821,6 +830,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id." },
     responses: {
       200: {
@@ -849,6 +859,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id.", teamId: "The team's id." },
     responses: { 200: { description: "The map.", schema: OneMap } },
     errors: [mapNotFound, notEditable],
@@ -862,6 +873,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.",
     auth: "user",
+    stability: "stable",
     params: { id: "The map's id." },
     responses: { 204: { description: "Deleted." } },
     errors: [notEditable, mapNotFound],
@@ -875,7 +887,7 @@ export const mapDocs: RouteDoc[] = [
     description:
       "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.",
     auth: "manage",
-    internal: true,
+    stability: "internal",
     params: { id: "The layer's id." },
     responses: {
       200: {

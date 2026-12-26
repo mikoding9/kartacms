@@ -367,6 +367,7 @@ export const catalogueDocs: RouteDoc[] = [
     description:
       "The logo or the picture behind the heading (D-199), only while the catalogue is on and shows it.",
     auth: "public",
+    stability: "stable",
     params: { name: "The picture's name, from `look`." },
     responses: {
       200: {
@@ -395,6 +396,7 @@ export const catalogueDocs: RouteDoc[] = [
       "`q` matches the title, description and keywords; `keyword` keeps items with that keyword; both ignore case. The answer also has the most used keywords, for filters.",
     ].join("\n"),
     auth: "public",
+    stability: "stable",
     query: CatalogueQuery,
     responses: {
       200: {
@@ -414,6 +416,7 @@ export const catalogueDocs: RouteDoc[] = [
     description:
       "A listed layer's metadata, its links for developers (style, TileJSON, OGC API) and the public maps that use it. Only while the catalogue is on.",
     auth: "public",
+    stability: "stable",
     params: { slug: "The layer's slug." },
     responses: {
       200: { description: "The layer.", schema: CatalogueLayerSchema },
@@ -431,6 +434,7 @@ export const catalogueDocs: RouteDoc[] = [
     summary: "A thumbnail",
     description: `The picture of a public map or layer, captured in the browser (D-123). Served while a public map or layer points at it, whatever the catalogue setting; ${APP_NAME} renders nothing itself. A new picture gets a new id, so this one never changes.`,
     auth: "public",
+    stability: "stable",
     params: { id: "The thumbnail's id, from `thumbnailUrl`." },
     responses: {
       200: {

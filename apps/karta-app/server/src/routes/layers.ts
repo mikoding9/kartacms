@@ -1037,6 +1037,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "List PostGIS tables to register",
     description: `Tables, views and materialized views with a geometry column that ${APP_NAME}'s database role can read: what the database owner has granted. ${APP_NAME}'s own schemas are left out.`,
     auth: "admin",
+    stability: "stable",
     responses: {
       200: {
         description: "The tables, by schema and name.",
@@ -1080,6 +1081,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
     auth: "user",
+    stability: "stable",
     query: LayerListQuery,
     responses: {
       200: {
@@ -1096,6 +1098,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Register a PostGIS table",
     description: `Makes a layer from a table or view ${APP_NAME} can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.`,
     auth: "admin",
+    stability: "stable",
     body: RegisterBody,
     bodyExamples: {
       "A table": { schema: "public", table: "parks", title: "City parks" },
@@ -1147,6 +1150,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Get a layer",
     description: "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).",
     auth: "user",
+    stability: "stable",
     params: LAYER_ID,
     responses: {
       200: { description: "The layer.", schema: LayerBody },
@@ -1179,6 +1183,7 @@ export const layerDocs: RouteDoc[] = [
       "- `attachments` (D-186): `enabled` lets the features of an uploaded layer have photos and PDFs; turning it off hides them and keeps them. `private` keeps them from visitors, map keys and shared maps. No revision bump; a published layer may be built again once, so that its popups can show them.",
     ].join("\n"),
     auth: "manage",
+    stability: "stable",
     keyRefused:
       "With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds; a change that would remove a row rule; `attachments` with `private: false`, or with `enabled: true` where they aren't private after the change.",
     params: LAYER_ID,
@@ -1282,6 +1287,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "A layer that isn't listed stays public, and out of the catalogue, the sitemap and search engines (D-208). What an admin makes public is listed at once; a publisher's layer waits for an admin. Making the layer private takes it out.",
     auth: "admin",
+    stability: "stable",
     params: LAYER_ID,
     body: ListingBody,
     responses: { 200: { description: "The layer.", schema: LayerBody } },
@@ -1296,6 +1302,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).",
     auth: "manage",
+    stability: "stable",
     keyRefused: "With an admin's API key, when a team has a row rule on the layer.",
     params: LAYER_ID,
     query: DeleteQuery,
@@ -1344,7 +1351,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).",
     auth: "manage",
-    internal: true,
+    stability: "internal",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1370,6 +1377,7 @@ export const layerDocs: RouteDoc[] = [
     description: `Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside ${APP_NAME}. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.`,
     bodyOptional: true,
     auth: "manage",
+    stability: "stable",
     keyRefused: "With an admin's API key, when the refresh would remove a row rule.",
     params: LAYER_ID,
     body: RefreshBody,
@@ -1407,7 +1415,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Get tile cache statistics",
     description: "Counted from the cache when asked (D-075).",
     auth: "manage",
-    internal: true,
+    stability: "internal",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1436,6 +1444,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: { 202: { description: "The purge job.", schema: JobAccepted } },
     errors: [rasterAlwaysPublished],
@@ -1450,6 +1459,7 @@ export const layerDocs: RouteDoc[] = [
       "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.",
     bodyOptional: true,
     auth: "manage",
+    stability: "stable",
     keyRefused:
       "With an API key: `dropRowRules` or `wholeLayerRead`, or, an admin's, when a team has a row rule on the layer.",
     params: LAYER_ID,
@@ -1486,6 +1496,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1526,6 +1537,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1569,6 +1581,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.",
     auth: "manage",
+    stability: "stable",
     params: LAYER_ID,
     body: ReprocessBody,
     responses: { 202: { description: "The build job.", schema: JobAccepted } },
@@ -1592,6 +1605,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "The teams that may read the layer, by team name, and whether a row rule can be added now.",
     auth: "admin",
+    stability: "stable",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1618,6 +1632,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
     auth: "admin",
+    stability: "stable",
     params: { ...LAYER_ID, teamId: "The team's id." },
     body: PermissionBody,
     responses: {
@@ -1668,6 +1683,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Removes the team's read permission and, with it, its export, write and manage permissions.",
     auth: "admin",
+    stability: "stable",
     params: { ...LAYER_ID, teamId: "The team's id." },
     responses: { 204: { description: "Removed, or there was none." } },
     errors: [
