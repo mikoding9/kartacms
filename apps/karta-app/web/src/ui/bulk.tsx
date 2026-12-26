@@ -34,7 +34,9 @@ const plural = (count: number, noun: readonly [string, string]) =>
   `${count} ${count === 1 ? noun[0] : noun[1]}`;
 
 const messageOf = (error: unknown) =>
-  error instanceof ApiError || error instanceof Error ? error.message : "Something went wrong.";
+  error instanceof ApiError || error instanceof Error
+    ? error.message
+    : "Something went wrong. Try again.";
 
 /**
  * Runs `fn` for each item, `BULK_CONCURRENCY` at a time, then shows one toast:

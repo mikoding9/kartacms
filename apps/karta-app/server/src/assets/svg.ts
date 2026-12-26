@@ -84,7 +84,9 @@ function run(bytes: Uint8Array): void {
     }
   });
   parser.on("doctype", () => {
-    throw new Refused("A <!DOCTYPE> (and the entities it can declare) is not allowed.");
+    throw new Refused(
+      "The SVG has a DOCTYPE line, which is not allowed. Save it as plain SVG, or delete that line.",
+    );
   });
   parser.on("processinginstruction", (pi) => {
     throw new Refused(`The processing instruction <?${pi.target}?> is not allowed.`);
@@ -100,7 +102,7 @@ function run(bytes: Uint8Array): void {
       sawRoot = true;
       if (tag.local !== "svg" || tag.uri !== SVG_NS) {
         throw new Refused(
-          `The root element must be <svg xmlns="${SVG_NS}">, not <${tag.name}>${tag.uri ? ` in ${tag.uri}` : ""}.`,
+          `This is not an SVG icon: it must start with <svg xmlns="${SVG_NS}">. Export it again as SVG.`,
         );
       }
     }

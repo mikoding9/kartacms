@@ -98,6 +98,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
+from karta_worker import messages
 from karta_worker.attachment_imports import DROP_ZIP_SQL
 from karta_worker.attachments import BELONGS_SQL
 from karta_worker.db import Database
@@ -1242,7 +1243,7 @@ def run(
         if not outcome["complete"]:
             log.info("cleanup job %s stopped: %s", job_id, result)
             if not job.cancelled:  # Hatchet stopped the run; the row still says running
-                job.fail("The cleanup was stopped before it finished.")
+                job.fail(messages.stopped(messages.NEXT_CLEANUP))
             return {"job_id": str(job_id), "status": "cancelled", **result}
         with db.transaction() as conn:
             job.complete(conn, result)
@@ -1251,7 +1252,9 @@ def run(
         return {"job_id": str(job_id), "status": "cancelled"}
     except Exception as e:
         log.exception("cleanup %s failed", job_id)
-        job.fail("The cleanup failed; see the worker log.")
+        job.fail(
+            messages.internal_error("Old files could not be cleaned up.", messages.NEXT_CLEANUP)
+        )
         raise CleanupError("internal error") from e
     log.info(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "

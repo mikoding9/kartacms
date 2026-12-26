@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import { type JobJson, type JobService, jobToJson } from "../jobs/service.js";
 import type { Storage } from "../storage/types.js";
 
@@ -76,8 +76,7 @@ export function createFontService(
   jobs: Pick<JobService, "record" | "enqueue">,
   options: { bundledFonts: () => readonly string[] },
 ): FontService {
-  const notFound = (id: string) =>
-    new ApiError(404, "font_not_found", `No uploaded font with id ${id}.`);
+  const notFound = (id: string) => notThere("font", id);
 
   async function withJobs(rows: FontRow[]): Promise<FontJson[]> {
     if (rows.length === 0) return [];

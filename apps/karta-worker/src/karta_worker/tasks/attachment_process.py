@@ -35,7 +35,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import AttachmentProcessJob
-from karta_worker import attachment_files, gdal
+from karta_worker import attachment_files, gdal, messages
 from karta_worker.attachment_files import EMPTY_REFUSED, PICTURE_TIMEOUT_SECONDS, Refused
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
@@ -131,7 +131,11 @@ class AttachmentProcess:
         except Exception as e:
             log.exception("attachment_process %s failed", self.job_id)
             self._delete_uploaded()
-            self.job.fail("Looking at the file failed; see the worker log.")
+            self.job.fail(
+                messages.internal_error(
+                    "The photo or PDF could not be checked.", messages.ADD_AGAIN
+                )
+            )
             self._free()
             raise AttachmentError("internal error") from e
 
@@ -229,7 +233,7 @@ class AttachmentProcess:
             log.info("job %s was cancelled", self.job_id)
             self._free()
             return {"status": "cancelled"}
-        self.job.fail("The task runner stopped the job (timed out or cancelled).")
+        self.job.fail(messages.stopped(messages.ADD_AGAIN))
         self._free()
         return {"status": "stopped"}
 

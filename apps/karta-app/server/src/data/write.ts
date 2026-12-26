@@ -38,7 +38,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
 import {
@@ -194,10 +194,14 @@ export interface FeatureEditService extends EditHistory {
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const layerNotFound = (id: string) =>
-  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
+export const layerNotFound = (id: string) => notThere("layer", id);
 export const itemNotFound = (fid: string) =>
-  new ApiError(404, "item_not_found", `No feature with id ${fid} in this layer.`);
+  new ApiError(
+    404,
+    "item_not_found",
+    "This feature doesn't exist, or you may not open it. Someone may have deleted it. Reload the page.",
+    { id: fid },
+  );
 
 export const conflict = (item: Item | null) =>
   new ApiError(412, "edit_conflict", "Someone changed this feature since you opened it.", {
@@ -208,7 +212,15 @@ export const outOfScope = () =>
   new ApiError(403, "out_of_scope", "The new values are outside the rows you may edit.");
 
 export const notEditable = () =>
-  new ApiError(403, "row_not_editable", "You can read this feature but not edit it.");
+  new ApiError(
+    403,
+    "row_not_editable",
+    "You can read this feature but not edit it. Ask an admin for the right to edit it.",
+  );
+
+/** A CHECK of the table refused the values. */
+const checkBroken = (rule: string | undefined) =>
+  `The table doesn't accept these values: they break ${rule ? `its rule “${rule}”` : "one of its rules"}. Change them, or ask whoever manages the table.`;
 
 /** The refusals of a new row: outside the caller's rows first, so its rules say nothing of it. */
 function assertAllowed(row: { in_scope: boolean; broken: number[] }, tests: RuleTest[]): void {
@@ -716,18 +728,15 @@ export function createFeatureEditService(
       );
     }
     if (err.code === "23514") {
-      throw new ApiError(
-        400,
-        "invalid_value",
-        `The values break the table's check ${err.constraint ?? ""}.`.replace(" .", "."),
-        { attribute: err.column ?? "" },
-      );
+      throw new ApiError(400, "invalid_value", checkBroken(err.constraint), {
+        attribute: err.column ?? "",
+      });
     }
     if (err.code === "42501") {
       throw new ApiError(
         409,
         "not_editable",
-        "The app may not write to this layer's table yet. The worker grants it when it starts.",
+        "This layer can't be edited yet. Ask whoever runs this server to restart the worker, which gives the right to.",
       );
     }
     if (err.code.startsWith("22")) {
@@ -783,10 +792,7 @@ export function createFeatureEditService(
       return invalid(linked, `${linked} conflicts with another feature (${err.constraint}).`);
     }
     if (code === "23514" && own) {
-      return invalid(
-        "",
-        `The values break the table's check ${err.constraint ?? ""}.`.replace(" .", "."),
-      );
+      return invalid("", checkBroken(err.constraint));
     }
     // 23502 and 23514 without a table: a domain's.
     if (code.startsWith("22") || code === "23502" || code === "23514") {

@@ -10,3 +10,10 @@ export function can(
 ): boolean {
   return user?.abilities.includes(ability) ?? false;
 }
+
+/** May add data now: what a publisher adds belongs to a team, so they need one (D-169). */
+export const canAddData = (user: Pick<CurrentUser, "abilities" | "teams">): boolean =>
+  can(user, "administer") || (can(user, "manage_layers") && user.teams.length > 0);
+
+/** For a publisher in no team, where others are asked to add data. */
+export const NEEDS_TEAM = "Once an admin adds you to a team, you can upload files here.";

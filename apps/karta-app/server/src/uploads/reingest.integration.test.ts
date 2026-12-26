@@ -305,7 +305,9 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
         replaceLayerId: vectorId,
       }),
     );
-    expect(msg.message).toBe("This layer is a vector layer; the file is a raster.");
+    expect(msg.message).toBe(
+      "This layer holds vector data, and the file is a raster. Choose another file, or upload this one as a new layer.",
+    );
     const id = await upload("c.gpkg");
     expect(
       (await api("POST", `/uploads/${id}/complete`, { replaceLayerId: vectorId }, "vic")).status,
@@ -426,7 +428,8 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     expect(await refused("a.csv", { sourceSrid: 999_999 })).toEqual({
       status: 422,
       error: "srid_not_found",
-      message: "PostGIS does not know the coordinate system with SRID 999999.",
+      message:
+        "Karta knows no coordinate system with the number 999999. Look up its EPSG code, for example on epsg.io.",
     });
     expect(await refused("a.csv", { sourceSrid: 999_999, replaceLayerId: csvLayer })).toMatchObject(
       { status: 422, error: "srid_not_found" },

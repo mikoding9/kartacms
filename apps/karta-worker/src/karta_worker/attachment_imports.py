@@ -24,7 +24,7 @@ from typing import Any, ClassVar
 
 import psycopg
 
-from karta_worker import gdal
+from karta_worker import gdal, messages
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.storage import Storage, StorageError
@@ -299,7 +299,7 @@ class ImportRun:
             # Out of time, or the worker shuts down: a person's stop ends the job first.
             if not self.last_try:
                 raise Interrupted(self.job_id) from why
-            self._fail("The task runner stopped the job (timed out or cancelled).", self.ran_out)
+            self._fail(messages.stopped(messages.SEND_ZIP_AGAIN), self.ran_out)
             return {"status": "stopped"}
         log.info("job %s was cancelled, or another run has it", self.job_id)
         self._free(self.ran_out)
@@ -313,7 +313,12 @@ class ImportRun:
                 return {"status": "cancelled"}
             if isinstance(e, _AWAY) and not self.last_try:
                 raise Interrupted(self.job_id) from e
-            self._fail("The import failed; see the worker log.", self.fault)
+            self._fail(
+                messages.internal_error(
+                    "The photos could not be imported.", messages.SEND_ZIP_AGAIN
+                ),
+                self.fault,
+            )
         except (psycopg.OperationalError, psycopg.InterfaceError) as gone:
             # Nothing can be recorded without the database. The next attempt may find it; after
             # the last one, the cleanup ends the import.
