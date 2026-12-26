@@ -6,6 +6,7 @@ import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
 import { CATALOGUE_DEFAULT } from "./catalogue/settings.js";
 import { parseServerRoles } from "./config.js";
+import { ApiError } from "./errors.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits } from "./net/rate-limit.js";
 import type { ApiDeps } from "./routes/api.js";
@@ -638,6 +639,31 @@ describe("createApp: auth rate limits (D-121)", () => {
     // Another address, and the other auth endpoints, are counted apart.
     expect((await post(app, "sign-in/email", "2.2.2.2")).status).toBe(200);
     expect((await post(app, "sign-out", "1.1.1.1")).status).toBe(200);
+  });
+
+  it("lets 10 tries of an invite or reset link a minute through per address", async () => {
+    const users = {
+      invitation: async () => {
+        throw new ApiError(404, "invalid_link", "No.");
+      },
+    } as unknown as UserService;
+    const app = make(
+      { serverRole: parseServerRoles("all") },
+      { users, rateLimits: createRateLimits(), clientAddress: clientAddress(true) },
+    );
+    const open = (ip: string) =>
+      app.request("/api/invitations/unknown", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": ip },
+        body: JSON.stringify({ password: "a long password" }),
+      });
+    for (let i = 0; i < 10; i++) expect((await open("1.1.1.1")).status).toBe(404);
+    const res = await open("1.1.1.1");
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    // Another address, and signing in, are counted apart.
+    expect((await open("2.2.2.2")).status).toBe(404);
+    expect((await post(app, "sign-in/email", "1.1.1.1")).status).toBe(200);
   });
 
   it("lets 60 other auth requests a minute through per address; reads are not limited", async () => {

@@ -301,6 +301,29 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     }
   }
 
+  /** What a link is for, while it can be used. */
+  async function usableLink(token: string): Promise<InvitationJson> {
+    const [row] = await db
+      .select({
+        kind: schema.invitations.kind,
+        name: schema.users.name,
+        email: schema.users.email,
+        expiresAt: schema.invitations.expiresAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.users, eq(schema.users.id, schema.invitations.userId))
+      .where(
+        and(
+          eq(schema.invitations.tokenHash, hashToken(token)),
+          isNull(schema.invitations.usedAt),
+          sql`${schema.invitations.expiresAt} > now()`,
+          eq(schema.users.status, "active"),
+        ),
+      );
+    if (!row) throw invalidLink();
+    return row;
+  }
+
   const storageLimit = () => options.userStorageMaxBytes ?? null;
 
   return {
@@ -457,29 +480,11 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       });
     },
 
-    async invitation(token) {
-      const [row] = await db
-        .select({
-          kind: schema.invitations.kind,
-          name: schema.users.name,
-          email: schema.users.email,
-          expiresAt: schema.invitations.expiresAt,
-        })
-        .from(schema.invitations)
-        .innerJoin(schema.users, eq(schema.users.id, schema.invitations.userId))
-        .where(
-          and(
-            eq(schema.invitations.tokenHash, hashToken(token)),
-            isNull(schema.invitations.usedAt),
-            sql`${schema.invitations.expiresAt} > now()`,
-            eq(schema.users.status, "active"),
-          ),
-        );
-      if (!row) throw invalidLink();
-      return row;
-    },
+    invitation: usableLink,
 
     async acceptInvitation(token, password) {
+      // Hashing is slow on purpose, and anyone may ask: only for a link that works (D-223).
+      await usableLink(token);
       const passwordHash = await options.hashPassword(password);
       await transact(db, async (tx) => {
         // A link works exactly once: of two concurrent uses, one updates the row.

@@ -176,17 +176,26 @@ export function meRoutes(
  * Invite and reset links (D-082): open routes, with no session. Every link
  * that cannot be used answers the same 404 invalid_link.
  */
-export function invitationRoutes(users: UserService): Hono {
+export function invitationRoutes(
+  users: UserService,
+  options: Pick<PasswordResetOptions, "limits" | "clientAddress"> = {},
+): Hono {
   const routes = new Hono();
   routes.onError(apiErrorResponse);
+  const addressOf = options.clientAddress ?? connectionAddress;
 
   routes.get("/invitations/:token", async (c) =>
     c.json(await users.invitation(c.req.param("token"))),
   );
 
   routes.post("/invitations/:token", async (c) => {
+    const decision = options.limits?.invitations.hit(addressOf(c));
+    if (decision && !decision.ok) return rateLimited(c, decision.retryAfterSeconds);
+    const token = c.req.param("token");
+    // First the link: the answer for a bad one says nothing of the password.
+    await users.invitation(token);
     const body = await parse(PasswordBody, c);
-    await users.acceptInvitation(c.req.param("token"), body.password);
+    await users.acceptInvitation(token, body.password);
     return c.body(null, 204);
   });
 
