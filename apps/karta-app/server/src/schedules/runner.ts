@@ -51,8 +51,8 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobQueue, RunState } from "../jobs/queue.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
-import { reason } from "../maintenance.js";
 import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
+import { reason } from "../reason.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { type SecretBox, SecretDecryptError } from "../secrets.js";
 import {

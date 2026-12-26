@@ -4,7 +4,7 @@
  * do is a timer here: the rounds that find the schedules that are due and the sample
  * data that was loaded (D-219), and the clean-up of uploads (D-155), in ../maintenance.ts.
  */
-import { reason } from "../maintenance.js";
+import { reason } from "../reason.js";
 import { MAX_RETRIES, type ScheduleRunner } from "../schedules/runner.js";
 import type { UploadService } from "../uploads/service.js";
 import {

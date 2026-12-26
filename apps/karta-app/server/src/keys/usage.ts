@@ -6,6 +6,7 @@
 import { inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { reason } from "../reason.js";
 
 const FLUSH_MS = 30_000;
 const AGAIN_AFTER_MS = 10 * 60_000;
@@ -43,7 +44,7 @@ export function createKeyUsage(
           written.delete(id);
           noted.add(id);
         }
-        log(`API keys: could not record their use: ${(error as Error).message}`);
+        log(`API keys: could not record their use: ${reason(error)}`);
       }
     },
     async stop() {

@@ -41,6 +41,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
+import { reason } from "../reason.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { type PersonRef, personRef } from "../users/names.js";
@@ -285,9 +286,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** One line, no longer than max characters. */
 export function shortReason(error: unknown, max = 300): string {
-  const text = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
-  const reason = text || "unknown error";
-  return reason.length > max ? `${reason.slice(0, max - 1)}…` : reason;
+  const text = reason(error).replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 export function createJobService(

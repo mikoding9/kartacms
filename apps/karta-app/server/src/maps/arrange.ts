@@ -14,6 +14,7 @@ import type { MapGroup } from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { constantProblem } from "../filters/rule.js";
 import type { DbOrTx } from "../jobs/service.js";
+import { reason } from "../reason.js";
 
 export const MAX_MAP_GROUPS = 50;
 export const MAX_MAP_GROUP_TITLE = 100;
@@ -61,7 +62,7 @@ export function translateFilter(filter: unknown, layer: MapFilterLayer): MapFilt
       ok: false,
       error: "invalid_filter",
       path: "",
-      reason: `The filter could not be checked: ${String(e)}`,
+      reason: `The filter could not be checked: ${reason(e)}`,
     };
   }
 }

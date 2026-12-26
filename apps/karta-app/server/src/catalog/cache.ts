@@ -19,6 +19,7 @@ import { can, type UserRole } from "../auth/roles.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { translateFilter } from "../maps/arrange.js";
+import { reason } from "../reason.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RemoteOptions, type RemoteProtocol } from "../remote/options.js";
 import type { Basemap } from "../styles/types.js";
@@ -273,7 +274,7 @@ export function permissionsByTeam(
         // A validator bug must cost this permission only, never the whole catalog (D-113).
         check = {
           ok: false,
-          errors: [{ path: "", message: `could not be checked: ${String(e)}` }],
+          errors: [{ path: "", message: `could not be checked: ${reason(e)}` }],
         };
       }
       if (check.ok) rowFilter = check.rule;
@@ -665,9 +666,7 @@ export class CatalogCache {
   /** Marks the snapshot stale and reloads it in the background. */
   invalidate(): void {
     this.generation++;
-    this.reload().catch((e: unknown) =>
-      this.log(`Catalog reload failed: ${e instanceof Error ? e.message : String(e)}`),
-    );
+    this.reload().catch((e: unknown) => this.log(`Catalog reload failed: ${reason(e)}`));
   }
 
   async layerBySlug(slug: string): Promise<CachedLayer | undefined> {

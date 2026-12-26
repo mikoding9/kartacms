@@ -2267,4 +2267,8 @@ Requests to other servers:
 - **What another server sends has limits of its own.** A remote PMTiles file's directory may take 4 MB decompressed (published builds keep 64 MB), and a WMS may list 50,000 layers and styles, inherited ones counted for each layer. Names over 200 characters are left out. Test connection says which limit was passed; for a layer that exists, the log does.
 - **A basemap's style is checked in a thread of its own,** for five seconds at most. MapLibre's check can take minutes on a document within the size limit, and held up every request meanwhile.
 
+Logs:
+- **No log holds a query or its values.** An error of the database is logged by the driver's reason, its code and the constraint or column; a value that PostgreSQL repeats in its message is left out. An unexpected error is logged as its message and its place in the code, not as the whole object. The same holds for better-auth, whose own log printed whole errors, and for an error that ends the process.
+- A basemap's address is logged without its query, which may hold a key.
+
 Reason: comparing domains instead of asking would need a list of who owns which domain, and would still trust neighbours on shared ones.

@@ -23,6 +23,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
+import { reason } from "../reason.js";
 import { ifNoneMatchTags, matchesIfNoneMatch, tileEtag } from "./etag.js";
 import { type LiveTileOptions, liveTileSql } from "./live.js";
 import { type PmtilesReader, publishedTiles } from "./pmtiles.js";
@@ -178,9 +179,7 @@ export function createTileService(
       const bytes = await engine.render(layer, z, x, y);
       warnOnce(
         "store",
-        `Could not store a tile in the tile cache; serving it uncached: ${
-          e instanceof Error ? e.message : String(e)
-        }`,
+        `Could not store a tile in the tile cache; serving it uncached: ${reason(e)}`,
       );
       return { bytes, etag: tileEtag(bytes) };
     }
@@ -219,12 +218,7 @@ export function createTileService(
         if (!found) return undefined; // Deleted since the catalog last loaded.
       } catch (e) {
         if (sqlState(e) === QUERY_CANCELED) throw e;
-        warnOnce(
-          "lookup",
-          `Could not read the tile cache; serving tiles live: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-        );
+        warnOnce("lookup", `Could not read the tile cache; serving tiles live: ${reason(e)}`);
         return live.tile(layer, z, x, y, ifNoneMatch);
       }
 

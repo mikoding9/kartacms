@@ -3,6 +3,7 @@ import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js
 import type { ServerRoles } from "./config.js";
 import { errorJson, noSuchRoute } from "./errors.js";
 import type { Metrics } from "./metrics/metrics.js";
+import { errorForLog } from "./reason.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
@@ -55,7 +56,7 @@ export function createApp(options: AppOptions): Hono {
       const answer: Response = error.getResponse();
       return c.newResponse(answer.body, answer);
     }
-    console.error(error);
+    console.error(`[karta-app] ${errorForLog(error)}`);
     return /^\/(api|pub)(\/|$)/.test(c.req.path)
       ? c.json(errorJson("internal_error", INTERNAL_ERROR), 500)
       : c.text("Internal Server Error", 500);

@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { reason } from "../reason.js";
+import { authLogger } from "./log.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
 
@@ -54,7 +56,7 @@ export function createAuth({
     ? ssoHooks(settings, claims, authDb.hooks, warn, async (userId, change) => {
         await onSignOnChange?.(userId, change).catch((error) =>
           (log ?? console.warn)(
-            `audit: could not record a change by single sign-on: ${(error as Error).message}`,
+            `audit: could not record a change by single sign-on: ${reason(error)}`,
           ),
         );
       })
@@ -65,6 +67,7 @@ export function createAuth({
     basePath: "/api/auth",
     secret,
     trustedOrigins: [publicAppUrl],
+    ...authLogger(warn),
     // Karta uses none of these, and they go round its rules on accounts (D-194).
     disabledPaths: [
       "/link-social",
@@ -171,9 +174,7 @@ export function createAuth({
               return;
             }
             await onSignIn?.(session.userId, `/api/auth${context?.path ?? ""}`).catch((error) =>
-              (log ?? console.warn)(
-                `audit: could not record a sign-in: ${(error as Error).message}`,
-              ),
+              (log ?? console.warn)(`audit: could not record a sign-in: ${reason(error)}`),
             );
           },
         },
