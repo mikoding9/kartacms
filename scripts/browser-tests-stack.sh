@@ -48,7 +48,10 @@ case "${1:-}" in
       KARTA_HATCHET_GRPC_PORT="$((STORAGE_PORT + 4))" \
       KARTA_PUBLIC_APP_URL="$APP_URL" \
       KARTA_PUBLIC_STORAGE_URL="http://localhost:$STORAGE_PORT" \
-      KARTA_STORAGE_CORS_ORIGINS="$APP_URL" > /dev/null
+      KARTA_STORAGE_CORS_ORIGINS="$APP_URL" > "$DIR/ci-env.log"
+    # The lines that hide the new secrets in a GitHub Actions log.
+    [[ -z ${GITHUB_ACTIONS:-} ]] || cat "$DIR/ci-env.log"
+    rm "$DIR/ci-env.log"
     chmod 600 .env
     docker compose up -d --wait hatchet-lite
     for _ in $(seq 1 30); do deploy/hatchet/create-token.sh && break; sleep 2; done
