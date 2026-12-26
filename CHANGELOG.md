@@ -73,6 +73,8 @@ Error codes and statuses:
 
 ### Fixed
 
+- **Search results lie over the map** and no longer push it down, for example on the ready-made page Dashboard. On a phone they open above the search box.
+- **Large circles on the globe can be clicked everywhere,** also near its edge. Only a flat part in the middle answered there.
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
