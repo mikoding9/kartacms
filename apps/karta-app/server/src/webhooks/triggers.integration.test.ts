@@ -261,7 +261,7 @@ describe.skipIf(!adminUrl)("webhook triggers (integration)", () => {
     expect(rows[0].subject_id).toBe(failed);
     expect(rows[0].payload.data).toEqual({
       id: failed,
-      job_type: "vector_ingest",
+      type: "vector_ingest",
       layer: expect.objectContaining({ id: layerId, visibility: "private" }),
     });
     expect(JSON.stringify(rows)).not.toMatch(/secret|Ada/);
