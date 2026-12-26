@@ -176,6 +176,10 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/map-drafts/:id/events", user],
   ["POST", "/maps/:id/block-data", user],
   ["POST", "/map-drafts/:id/camera", user],
+  // Earlier versions (D-217): as drafts.
+  ["GET", "/maps/:id/versions", user],
+  ["PATCH", "/maps/:id/versions/:versionId", user],
+  ["POST", "/maps/:id/versions/:versionId/restore", user],
   ["GET", "/maps/:id/teams", user],
   ["PUT", "/maps/:id/teams/:teamId", user],
   ["DELETE", "/maps/:id/teams/:teamId", user],

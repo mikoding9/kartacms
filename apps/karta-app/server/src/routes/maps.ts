@@ -3,7 +3,6 @@ import {
   type MapDesign,
   MapDesignSchema,
 } from "@karta/job-types/map-design";
-import { safeAddress } from "@karta/job-types/map-page";
 import { BELOW } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
@@ -13,6 +12,7 @@ import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { Keywords } from "../catalogue/keywords.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import { MAX_MAP_GROUP_TITLE, MAX_MAP_GROUPS } from "../maps/arrange.js";
+import { badAddress } from "../maps/design.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import {
   canEditMap,
@@ -98,20 +98,6 @@ export const CreateBody = z.strictObject({
   layerIds: z.array(id).max(MAX_MAP_LAYERS).optional(),
 });
 
-/** The first address in a design that nothing may lead to, such as `javascript:`; null for none. */
-function badAddress(design: MapDesign): string | null {
-  for (const block of (design.panels ?? []).flatMap((panel) => panel.blocks)) {
-    const address =
-      block.type === "picture"
-        ? block.href
-        : block.type === "button" && block.action.type === "link"
-          ? block.action.href
-          : undefined;
-    if (address !== undefined && safeAddress(address) === null) return address;
-  }
-  return null;
-}
-
 /** The editor's Save (D-069). Other fields of a map response are ignored. */
 export const ReplaceBody = z
   .object({
@@ -177,7 +163,7 @@ const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyE
  * With `canEdit` and `canMakePublic` for the caller (D-085, D-133, D-170). Teams are listed in full to
  * admins and the owner; another reader sees only their own.
  */
-function forCaller<
+export function forCaller<
   T extends {
     owner: { id: string } | null;
     visibility: MapVisibility;

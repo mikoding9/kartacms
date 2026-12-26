@@ -81,6 +81,8 @@ import {
   mapPublishableSql,
   mapRowRuleAdminOnly,
   mapTakenDown,
+  mayOpenLayerSql,
+  mayReadLayerSql,
   notOpenedSql,
   notPublic,
 } from "../permissions/managed.js";
@@ -88,6 +90,8 @@ import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 import { checkSpec } from "../styles/check.js";
 import { checkFilter, checkGroups, groupsInUse, translateFilter } from "./arrange.js";
+import { readableDesign } from "./design.js";
+import { keepVersion, type MapVersionDoc, type VersionLayer, versionOf } from "./keep-version.js";
 import { readableBy, sharedWith } from "./readers.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -362,6 +366,29 @@ export function mayWorkOn(map: MapJson, actor: Pick<MapActor, "id" | "isAdmin">)
   return canEditMap(state, actor) || canEditMapWithoutClosed(state, actor);
 }
 
+/** The map, for whoever may work on it: 404 for one they can't read, 403 for one they may not change. */
+export async function mapToWorkOn(
+  maps: Pick<MapService, "get">,
+  id: string,
+  actor: MapActor,
+): Promise<MapJson> {
+  const map = await maps.get(id, actor);
+  if (!mayWorkOn(map, actor)) {
+    throw new ApiError(403, "map_not_editable", "You can't change this map.");
+  }
+  return map;
+}
+
+/** What a restored version had and the map couldn't get back; never which, or why (D-113). */
+export interface LeftOut {
+  /** Layers that are gone, or that the map may not have now. */
+  layers: number;
+  /** Layers whose style is gone or no longer fits: they have their default one. */
+  styles: number;
+  /** The basemap is gone: the map has the default one. */
+  basemap: boolean;
+}
+
 /** Of the given layers, those the team cannot read (D-133). */
 export type TeamUnreadable = (teamId: string, layerIds: readonly string[]) => Promise<string[]>;
 
@@ -376,6 +403,17 @@ export interface MapService {
   create(input: NewMap, ownerId: string | null, actor?: MapActor): Promise<MapJson>;
   replace(id: string, doc: MapDocument, actor?: MapActor): Promise<MapJson>;
   update(id: string, changes: MapChanges, actor?: MapActor): Promise<MapJson>;
+  /**
+   * Saves the map as an earlier version has it (D-217), checked against the
+   * revision like `replace`. The slug and all that decides who sees the map stay.
+   * It opens no layer that its owner and the actor couldn't both open.
+   */
+  restore(
+    id: string,
+    versionId: string,
+    revision: number,
+    actor: MapActor,
+  ): Promise<{ map: MapJson; leftOut: LeftOut }>;
   duplicate(
     id: string,
     title: string | undefined,
@@ -465,6 +503,14 @@ const adminShared = () =>
     403,
     "admin_required",
     "Only admins change this map: an admin shared it with a team.",
+  );
+export const versionNotFound = (id: string) =>
+  new ApiError(404, "version_not_found", `This map has no version with id ${id}.`);
+export const versionUnreadable = () =>
+  new ApiError(
+    422,
+    "version_unreadable",
+    "This version was saved by an older Karta and can't be read any more.",
   );
 const slugTaken = (slug: string) =>
   new ApiError(409, "map_slug_taken", `Another map already uses the slug "${slug}".`);
@@ -1249,6 +1295,132 @@ export function createMapService(
     );
   }
 
+  /**
+   * The layers of a version that the map may have now, repaired where a style is
+   * gone, and those of them that it then opens (D-217). Called with the map and
+   * the layers locked.
+   *
+   * A map that shows its layers to others, being public or having a map key, gets
+   * back only what is open already or what both its owner and the actor could open.
+   * Any other gets what it has now or both may read. An owner who is gone has no say.
+   */
+  async function restorable(
+    tx: Tx,
+    map: MapRow,
+    doc: MapVersionDoc,
+    by: MapActor,
+  ): Promise<{
+    layers: VersionLayer[];
+    openedLayerIds: string[];
+    leftOut: Omit<LeftOut, "basemap">;
+  }> {
+    const ids = doc.layers.map((l) => l.layerId);
+    if (ids.length === 0) {
+      return { layers: [], openedLayerIds: [], leftOut: { layers: 0, styles: 0 } };
+    }
+    const both = (may: typeof mayOpenLayerSql) =>
+      sql<boolean>`(${sql.join(
+        [...new Set([by.id, map.ownerId ?? by.id])].map((id) => may(schema.layers.id, id)),
+        sql` and `,
+      )})`;
+    const rows = await tx
+      .select({
+        layer: schema.layers,
+        mayRead: both(mayReadLayerSql),
+        mayOpen: both(mayOpenLayerSql),
+      })
+      .from(schema.layers)
+      .where(inArray(schema.layers.id, ids));
+    const known = new Map(rows.map((r) => [r.layer.id, r]));
+    const now = await tx
+      .select({
+        layerId: schema.mapLayers.layerId,
+        styleId: schema.mapLayers.styleId,
+        filter: schema.mapLayers.filter,
+        interaction: schema.mapLayers.interaction,
+        style: schema.mapLayers.style,
+        hidden: hiddenFrom(by),
+      })
+      .from(schema.mapLayers)
+      .innerJoin(schema.maps, eq(schema.maps.id, schema.mapLayers.mapId))
+      .innerJoin(schema.layers, eq(schema.layers.id, schema.mapLayers.layerId))
+      .where(eq(schema.mapLayers.mapId, map.id));
+    const present = new Map(now.map((l) => [l.layerId, l]));
+    const isPublic = map.visibility === "public";
+    const { rows: counted } = await tx.execute<{ keys: number }>(
+      sql`select ${activeKeys(sql`${map.id}::uuid`)} as keys`,
+    );
+    const exposed = isPublic || (counted[0]?.keys ?? 0) > 0;
+    const opened = new Set(map.openedLayerIds.filter((id) => present.has(id)));
+    // As the tiles judge it, and as a save asks of an added layer.
+    const unreadable = new Set(
+      by.isAdmin ? [] : await by.unreadable(ids.filter((id) => !present.has(id))),
+    );
+    const mayHave = (id: string): boolean => {
+      const found = known.get(id);
+      if (!found) return false;
+      if (!exposed) return present.has(id) || (found.mayRead && !unreadable.has(id));
+      return (
+        found.layer.visibility === "public" ||
+        (isPublic ? opened.has(id) : present.has(id)) ||
+        found.mayOpen
+      );
+    };
+    const kept = doc.layers.filter((l) => mayHave(l.layerId));
+    const styleIds = kept.flatMap((l) => l.styleId ?? []);
+    const styles =
+      styleIds.length === 0
+        ? []
+        : await tx
+            .select({ id: schema.styles.id, layerId: schema.styles.layerId })
+            .from(schema.styles)
+            .where(inArray(schema.styles.id, styleIds))
+            .orderBy(asc(schema.styles.id))
+            .for("key share");
+    const styleOf = new Map(styles.map((s) => [s.id, s.layerId]));
+    let badStyles = 0;
+    const layers: VersionLayer[] = [];
+    for (const l of kept) {
+      const has = present.get(l.layerId);
+      if (has?.hidden) {
+        // As a save keeps them (`withChecked`): they are told of none.
+        const { styleId, filter, interaction, style } = has;
+        layers.push({ ...l, styleId, filter, interaction, style });
+        continue;
+      }
+      const styleId = l.styleId && styleOf.get(l.styleId) === l.layerId ? l.styleId : null;
+      const layer = known.get(l.layerId)?.layer;
+      const style = l.style && layer && (await fits(tx, layer, l.style)) ? l.style : null;
+      if (styleId !== l.styleId || (l.style && !style)) badStyles++;
+      // A filter that no longer fits stays: the map then shows nothing of the layer,
+      // where without it people would see more rows than its author chose (D-175).
+      layers.push({ ...l, styleId, style });
+    }
+    return {
+      layers,
+      openedLayerIds: isPublic
+        ? layers
+            .map((l) => l.layerId)
+            .filter((id) => {
+              const found = known.get(id);
+              return opened.has(id) || (found?.layer.visibility !== "public" && found?.mayOpen);
+            })
+        : [],
+      leftOut: { layers: doc.layers.length - kept.length, styles: badStyles },
+    };
+  }
+
+  /** Whether the layer can still be drawn with a style it once had. */
+  async function fits(tx: Tx, layer: Layer, style: LayerStyleSpec): Promise<boolean> {
+    try {
+      await checkStyle(tx, layer, style);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError) return false;
+      throw e;
+    }
+  }
+
   /** Inserts a map with a free slug from its title, retrying if another insert takes it first. */
   async function insertMap(
     values: Omit<typeof schema.maps.$inferInsert, "slug"> & { title: string },
@@ -1273,6 +1445,7 @@ export function createMapService(
             .returning({ id: schema.maps.id });
           if (!row) throw new Error("Inserting the map returned no row.");
           await writeLayers(tx, row.id, layers);
+          await keepVersion(tx, row.id, by?.id ?? null);
           await notifyCatalog(tx, { entity: "map", id: row.id, action: "insert" });
           return getIn(tx, row.id, by);
         });
@@ -1397,6 +1570,7 @@ export function createMapService(
           await checkLayers(tx, doc.layers);
           const layers = await withChecked(tx, id, doc.layers, by);
           await refuseOpeningByKey(tx, current, doc, added, by);
+          await keepVersion(tx, id, null);
           await tx
             .update(schema.maps)
             .set({
@@ -1427,6 +1601,7 @@ export function createMapService(
           }
           // With such a share only admins get here (`checkEditable`).
           await updateGrants(tx, id, layerIds, added, doc.grantLayers === true, by?.key);
+          await keepVersion(tx, id, by?.id ?? null);
           await notifyCatalog(tx, { entity: "map", id, action: "update" });
           return getIn(tx, id, by);
         });
@@ -1446,6 +1621,7 @@ export function createMapService(
             changes.title !== undefined ||
             changes.description !== undefined ||
             changes.slug !== undefined;
+          await keepVersion(tx, id, null);
           await tx
             .update(schema.maps)
             .set({
@@ -1457,12 +1633,82 @@ export function createMapService(
               updatedAt: new Date(),
             })
             .where(eq(schema.maps.id, id));
+          await keepVersion(tx, id, by?.id ?? null);
           await notifyCatalog(tx, { entity: "map", id, action: "update" });
           return getIn(tx, id, by);
         });
       } catch (e) {
         foreignKeyError(e);
       }
+    },
+
+    async restore(id, versionId, revision, actor) {
+      refuseKey(actor);
+      const { thumbnailId, ...restored } = await transact(db, async (tx) => {
+        const version = await versionOf(tx, id, versionId);
+        const { row: current, by = actor } = await lockFor(tx, id, actor, {
+          layers: true,
+          adding: version?.doc.layers.map((l) => l.layerId) ?? [],
+        });
+        // As for a save (`replace`).
+        await checkWithdrawable(tx, current, by);
+        if (current.visibility === "public" && !by.isAdmin) {
+          await checkPublishable(tx, id, by, { opened: true });
+        }
+        if (!version) throw versionNotFound(versionId);
+        if (current.revision !== revision) {
+          throw new ApiError(
+            409,
+            "map_changed",
+            "Someone else saved this map since you opened it.",
+          );
+        }
+        const { doc } = version;
+        if (!readableDesign(doc.design)) throw versionUnreadable();
+        const { layers, openedLayerIds, leftOut } = await restorable(tx, current, doc, by);
+        const [basemap] =
+          doc.basemapId === null
+            ? []
+            : await tx
+                .select({ id: schema.basemaps.id })
+                .from(schema.basemaps)
+                .where(eq(schema.basemaps.id, doc.basemapId))
+                .for("key share");
+        await keepVersion(tx, id, null);
+        await tx
+          .update(schema.maps)
+          .set({
+            title: doc.title,
+            description: doc.description,
+            keywords: doc.keywords,
+            basemapId: basemap?.id ?? null,
+            noBasemap: doc.noBasemap,
+            view: doc.view,
+            groups: groupsInUse(doc.groups, layers),
+            design: doc.design ?? null,
+            openedLayerIds,
+            // Who may see the picture is judged by the layers the map has now, and it
+            // shows those it had before (`mapPictureHiddenSql`).
+            thumbnailId: null,
+            thumbnailType: null,
+            revision: sql`${schema.maps.revision} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.maps.id, id));
+        await writeLayers(tx, id, layers);
+        // Nothing counts as added, so the shares grant no layer they didn't (D-168).
+        const layerIds = layers.map((l) => l.layerId);
+        await updateGrants(tx, id, layerIds, [], false, undefined);
+        await keepVersion(tx, id, by.id);
+        await notifyCatalog(tx, { entity: "map", id, action: "update" });
+        return {
+          map: await getIn(tx, id, by),
+          leftOut: { ...leftOut, basemap: doc.basemapId !== null && !basemap },
+          thumbnailId: current.thumbnailId,
+        };
+      });
+      await options.dropThumbnail?.(thumbnailId);
+      return restored;
     },
 
     async duplicate(id, title, ownerId, actor) {

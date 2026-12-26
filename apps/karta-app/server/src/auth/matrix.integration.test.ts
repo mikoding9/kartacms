@@ -188,6 +188,13 @@ const EXPECTED: Record<string, string> = {
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   putMapDraft:
     "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  // Earlier versions (D-217): as drafts.
+  listMapVersions:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  renameMapVersion:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
+  restoreMapVersion:
+    "map_not_editable map_not_editable map_not_editable map_not_found map_not_editable 2xx",
   // Pictures on its page (D-203): read with the map, sent by whoever may edit it.
   getMapImage: "2xx 2xx 2xx map_not_found 2xx 2xx",
   addMapImage:
@@ -782,7 +789,26 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         if (route.path.endsWith("/listing")) {
           await sql("update karta.maps set visibility = 'public' where id = $1", [id]);
         }
-        return { id, teamId: readers.id, name: MAP_PICTURE };
+        const versionId = route.path.includes(":versionId")
+          ? await idOf(
+              `insert into karta.map_versions (map_id, revision, doc) values ($1, 1, $2)`,
+              [
+                id,
+                JSON.stringify({
+                  title: "Before",
+                  description: null,
+                  keywords: [],
+                  basemapId: null,
+                  noBasemap: false,
+                  view: null,
+                  groups: [],
+                  design: null,
+                  layers: [],
+                }),
+              ],
+            )
+          : "";
+        return { id, teamId: readers.id, name: MAP_PICTURE, versionId };
       }
       case "map-drafts":
         return {
@@ -936,6 +962,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       updateMap: { title: "Patched" },
       duplicateMap: {},
       putMapDraft: { version: null, baseRevision: 1, doc: null },
+      renameMapVersion: { name: "Kept" },
+      restoreMapVersion: { revision: 1 },
       askMapBlockData: route.operationId === "askMapBlockData" && {
         block: await blockOf(p.id),
       },

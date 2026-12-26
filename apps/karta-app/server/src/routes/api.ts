@@ -34,6 +34,7 @@ import type { MapDraftService } from "../maps/drafts.js";
 import type { MapImageService } from "../maps/images.js";
 import { teamUnreadableLayers, unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
+import type { MapVersionService } from "../maps/versions.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
@@ -69,6 +70,7 @@ import { layerFieldRoutes } from "./layer-fields.js";
 import { layerPresenter, layerReadGuard, layerRightOf, layerRoutes } from "./layers.js";
 import { mapDraftRoutes } from "./map-drafts.js";
 import { mapImageRoutes } from "./map-images.js";
+import { mapVersionRoutes } from "./map-versions.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { scheduleRoutes } from "./schedules.js";
@@ -104,6 +106,8 @@ export interface ApiDeps {
   maps: MapService;
   /** Drafts and what their preview reads (D-207); without them, their routes answer 503. */
   mapDrafts?: MapDraftService | undefined;
+  /** Earlier versions of maps (D-217); without them, their routes answer 503. */
+  mapVersions?: MapVersionService | undefined;
   draftEvents?: DraftEventSource | undefined;
   /** Numbers and charts on a map's page (D-211). */
   totals?: TotalsService | undefined;
@@ -283,6 +287,10 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       unreadableLayers(deps.catalog, deps.now),
       teamUnreadableLayers(deps.catalog, deps.now),
     ),
+  );
+  api.route(
+    "/",
+    mapVersionRoutes(deps.maps, deps.mapVersions, unreadableLayers(deps.catalog, deps.now)),
   );
   api.route(
     "/",

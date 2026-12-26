@@ -18,8 +18,16 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { translateFilter } from "./arrange.js";
+import { readableDesign } from "./design.js";
 import { DRAFTS_CHANNEL, type DraftEvent } from "./draft-events.js";
-import { type MapActor, type MapLayerInput, type MapService, mayWorkOn } from "./service.js";
+import type { MapVersionDoc } from "./keep-version.js";
+import {
+  type MapActor,
+  type MapLayerInput,
+  type MapService,
+  mapToWorkOn,
+  versionUnreadable,
+} from "./service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -52,6 +60,14 @@ export interface MapDraftJson {
   updatedAt: Date;
 }
 
+/** What a preview shows: a draft, or a version that was kept (D-217). */
+export type PreviewJson =
+  | (MapDraftJson & { kept?: undefined })
+  | (Omit<MapDraftJson, "doc"> & {
+      doc: MapVersionDoc;
+      kept: { name: string | null; createdAt: Date };
+    });
+
 export interface NewDraft {
   /** The version it follows; null when there was none. */
   version: number | null;
@@ -63,8 +79,8 @@ export interface MapDraftService {
   /** One's own draft of the map, or null. */
   mine(mapId: string, actor: MapActor): Promise<MapDraftJson | null>;
   put(mapId: string, draft: NewDraft, actor: MapActor): Promise<MapDraftJson>;
-  /** Any draft, for its preview. 404 unless the actor may edit its map. */
-  get(id: string, actor: MapActor): Promise<MapDraftJson>;
+  /** Any draft, or a version of a map, for its preview. 404 unless the actor may edit its map. */
+  get(id: string, actor: MapActor): Promise<PreviewJson>;
   /** Tells open previews where the editor looks. Only for one's own draft. */
   camera(id: string, view: schema.MapView, actor: MapActor): Promise<void>;
   /** Deletes drafts that nobody touched for `DRAFT_DAYS`. */
@@ -88,15 +104,11 @@ const toJson = (row: typeof schema.mapDrafts.$inferSelect): MapDraftJson => ({
 export function createMapDraftService(db: Db, maps: Pick<MapService, "get">): MapDraftService {
   /** 404 for a map they can't read, 403 for one they may not change. */
   async function checkMap(mapId: string, actor: MapActor): Promise<void> {
-    if (!mayWorkOn(await maps.get(mapId, actor), actor)) {
-      throw new ApiError(403, "map_not_editable", "You can't change this map.");
-    }
+    await mapToWorkOn(maps, mapId, actor);
   }
 
-  async function find(id: string, actor: MapActor): Promise<typeof schema.mapDrafts.$inferSelect> {
-    if (!UUID.test(id)) throw draftNotFound();
-    const [row] = await db.select().from(schema.mapDrafts).where(eq(schema.mapDrafts.id, id));
-    if (!row) throw draftNotFound();
+  /** The row, if its map is one that the actor may work on. */
+  async function allowed<T extends { mapId: string }>(row: T, actor: MapActor): Promise<T> {
     try {
       await checkMap(row.mapId, actor);
     } catch (e) {
@@ -105,6 +117,30 @@ export function createMapDraftService(db: Db, maps: Pick<MapService, "get">): Ma
       throw e;
     }
     return row;
+  }
+
+  async function draftRow(id: string) {
+    if (!UUID.test(id)) throw draftNotFound();
+    const [row] = await db.select().from(schema.mapDrafts).where(eq(schema.mapDrafts.id, id));
+    return row;
+  }
+
+  /** A version never changes, so it is always the first of itself. */
+  async function kept(id: string, actor: MapActor): Promise<PreviewJson> {
+    const [found] = await db.select().from(schema.mapVersions).where(eq(schema.mapVersions.id, id));
+    if (!found) throw draftNotFound();
+    const { mapId, revision, name, createdAt, ...row } = await allowed(found, actor);
+    const doc = row.doc as unknown as MapVersionDoc;
+    if (!readableDesign(doc.design)) throw versionUnreadable();
+    return {
+      id,
+      mapId,
+      baseRevision: revision,
+      version: 1,
+      doc,
+      updatedAt: createdAt,
+      kept: { name, createdAt },
+    };
   }
 
   const own = (mapId: string, actor: MapActor) =>
@@ -139,11 +175,14 @@ export function createMapDraftService(db: Db, maps: Pick<MapService, "get">): Ma
       });
     },
 
-    get: async (id, actor) => toJson(await find(id, actor)),
+    async get(id, actor) {
+      const row = await draftRow(id);
+      return row ? toJson(await allowed(row, actor)) : kept(id, actor);
+    },
 
     async camera(id, view, actor) {
-      const row = await find(id, actor);
-      if (row.userId !== actor.id) throw draftNotFound();
+      const row = await draftRow(id);
+      if (!row || (await allowed(row, actor)).userId !== actor.id) throw draftNotFound();
       await notify(db, { draft: id, camera: view });
     },
 
@@ -165,7 +204,7 @@ async function notify(tx: Pick<Db, "execute">, event: DraftEvent): Promise<void>
  * visibility, shares and opened layers are the saved ones.
  */
 export function drawnDraft(
-  doc: MapDraftDoc,
+  doc: Omit<MapDraftDoc, "slug"> | MapVersionDoc,
   saved: CachedMap,
   snapshot: Pick<CatalogSnapshot, "layersById">,
 ): CachedMap {
