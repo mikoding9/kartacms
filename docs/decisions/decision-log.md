@@ -2251,3 +2251,12 @@ Reason: a break is easily made by renaming a field in a schema, and a reviewer d
 - **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
 
 Reason: after 1.0 each of these would need a new version of the API or years with two names.
+
+## Decisions of the security review (2026-12-26)
+
+<a id="d-223"></a>
+**D-223. What our own security review changed.**
+
+**The browser: what others wrote.**
+- **A remote style is a picture of the ground and says nothing else.** Refines [D-028](#d-028). Its `karta:` metadata is left out, at the root, in sources and in layers, and its sources and layers can't have names that look like Karta's. It is done where a style is put together, so it holds for visitors, embeds, previews, the panel and other map clients.
+- **One function decides which requests carry the tile token** ([D-044](#d-044)), for maps and for everything the page fetches itself. Only this Karta's own `/ogc` and `/pub` get it, whoever named the address.

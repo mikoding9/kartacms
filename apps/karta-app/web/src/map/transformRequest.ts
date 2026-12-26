@@ -1,5 +1,6 @@
 /**
- * Adds the tile token to MapLibre's requests for kartaCMS's own tiles and styles.
+ * Decides which requests carry the tile token: MapLibre's, and those that the panel
+ * and the viewer send themselves. Nothing else may write that header (D-223).
  *
  * The header goes only to same-origin URLs under /ogc/ or /pub/, never to a
  * basemap's third-party hosts, so the token cannot leak off-site. The style's
@@ -25,6 +26,14 @@ export function isKartaUrl(url: string, origin: string = window.location.origin)
 }
 
 /**
+ * The header with the token for a request to `url`; none for an address that isn't
+ * Karta's own, whoever named it.
+ */
+export function tokenHeader(url: string, token: string | undefined): Record<string, string> {
+  return token && isKartaUrl(url) ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
  * MapLibre's transformRequest is called synchronously per request, so it reads
  * the current token through `getToken`; useTileToken keeps that token fresh.
  */
@@ -32,9 +41,7 @@ export function createTransformRequest(
   getToken: () => string | undefined,
 ): RequestTransformFunction {
   return (url): RequestParameters | undefined => {
-    if (!isKartaUrl(url)) return undefined;
-    const token = getToken();
-    if (!token) return undefined;
-    return { url, headers: { Authorization: `Bearer ${token}` } };
+    const headers = tokenHeader(url, getToken());
+    return headers.Authorization ? { url, headers } : undefined;
   };
 }

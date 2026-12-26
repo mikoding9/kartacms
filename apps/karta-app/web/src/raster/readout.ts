@@ -5,7 +5,7 @@
  * Approximate: it is the value at the zoom shown.
  */
 import type { DemEncoding } from "../api/types.ts";
-import { isKartaUrl } from "../map/transformRequest.ts";
+import { tokenHeader } from "../map/transformRequest.ts";
 import { decodeValue, tilePixelAt, tileUrl, tileZoomFor } from "./raster.ts";
 
 /** Tiles kept decoded; a few screens' worth. */
@@ -57,10 +57,7 @@ export function createValueReader(getToken: () => string | undefined) {
       tiles.set(url, cached);
       return cached;
     }
-    const token = getToken();
-    const headers: Record<string, string> =
-      token && isKartaUrl(url) ? { Authorization: `Bearer ${token}` } : {};
-    const promise = fetch(url, { headers })
+    const promise = fetch(url, { headers: tokenHeader(url, getToken()) })
       .then(async (response) => (response.ok ? decodeImage(await response.blob()) : null))
       .catch(() => null);
     tiles.set(url, promise);

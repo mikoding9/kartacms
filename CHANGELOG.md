@@ -71,6 +71,12 @@ Error codes and statuses:
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 
+### Security
+
+From our own review before 1.0 (D-223).
+
+- **The server of a vector basemap could put words, links and a design on maps that use it,** and be sent the short-lived token that reads tiles. Now it gives only the basemap, and the token goes to this Karta alone. If a basemap comes from a server that you don't trust, upgrade soon.
+
 ## [0.8.1] - 2026-12-26
 
 Fixes for charts, tiles and waiting jobs. Nothing to do when upgrading from 0.8.0: no migration, no new setting; coming from 0.6.0, follow the steps of [0.7.0](#070---2026-12-26). Upgrade the worker too, or jobs still wait only five minutes.
