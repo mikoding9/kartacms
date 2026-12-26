@@ -43,6 +43,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     mode: "live",
     cacheMaxAgeSeconds: null,
     visibility: "public",
+    listed: true,
     title: "Roads",
     description: null,
     attribution: null,

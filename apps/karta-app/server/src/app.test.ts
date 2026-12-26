@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseError } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
@@ -8,6 +9,7 @@ import { CATALOGUE_DEFAULT } from "./catalogue/settings.js";
 import { parseServerRoles } from "./config.js";
 import { ApiError } from "./errors.js";
 import { clientAddress } from "./net/client-address.js";
+import { TooBusyError } from "./net/fair-queue.js";
 import { createRateLimits } from "./net/rate-limit.js";
 import type { ApiDeps } from "./routes/api.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "./testing/catalog.js";
@@ -889,5 +891,81 @@ describe("createApp: auth rate limits (D-121)", () => {
     const app = make({ serverRole: parseServerRoles("all") });
     for (let i = 0; i < 20; i++)
       expect((await post(app, "sign-in/email", "4.4.4.4")).status).toBe(200);
+  });
+});
+
+describe("createApp: errors of the public routes (D-223)", () => {
+  const app = make({ serverRole: parseServerRoles("all") });
+
+  it("are never kept: an address that says no today may say yes tomorrow", async () => {
+    for (const path of [
+      "/ogc/collections/private",
+      "/ogc/collections/private/tiles/WebMercatorQuad/0/0/0",
+      "/pub/layers/private/style.json",
+      "/pub/maps/private/style.json",
+      "/pub/no-such-route",
+    ]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("cache-control"), path).toBe("no-store");
+    }
+    // Everything else says for itself how long it is kept.
+    expect((await app.request("/ogc/collections")).headers.get("cache-control")).toBe(
+      "private, no-cache",
+    );
+  });
+
+  it("refuse an address with a NUL, which PostgreSQL has no text for", async () => {
+    for (const path of ["/pub/catalogue/layers/a%00b", "/pub/catalogue?q=%00", "/m/%00"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(400);
+      expect(await res.json(), path).toMatchObject({ error: "invalid_address" });
+    }
+    const ogc = await app.request("/ogc/collections/a%00");
+    expect(ogc.status).toBe(400);
+    expect(await ogc.json()).toMatchObject({ code: "InvalidParameterValue" });
+    // A percent sign of its own is not one.
+    expect((await app.request("/ogc/collections/a%2500")).status).toBe(404);
+  });
+});
+
+describe("when the database has too much to do (D-223)", () => {
+  const failing = (cause: unknown) =>
+    make({ serverRole: parseServerRoles("all") }, {}, () =>
+      // As drizzle wraps it.
+      Promise.reject(new Error("Failed query", { cause })),
+    );
+  const timeout = Object.assign(new DatabaseError("canceling statement", 1, "error"), {
+    code: "57014",
+  });
+
+  it.each([
+    [new TooBusyError(), "server_busy", "ServerBusy"],
+    [timeout, "query_timed_out", "QueryTimedOut"],
+  ])("answers 503, and says when to ask again: %s", async (cause, code, ogcCode) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = failing(cause);
+    const pub = await app.request("/pub/layers/x/style.json");
+    const ogc = await app.request("/ogc/collections");
+    for (const res of [pub, ogc]) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get("retry-after")).toBe("5");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+      expect(res.headers.get("access-control-expose-headers")).toContain("Retry-After");
+    }
+    expect(await pub.json()).toMatchObject({ error: code, message: expect.any(String) });
+    expect(await ogc.json()).toMatchObject({ code: ogcCode, description: expect.any(String) });
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("still answers 500 for what is a fault", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await failing(new Error("broken")).request("/pub/layers/x/style.json")).status).toBe(
+      500,
+    );
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
   });
 });

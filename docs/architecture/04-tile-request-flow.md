@@ -9,7 +9,8 @@ Every tile request starts the same way (D-044):
    - **Nothing**: allowed for public layers and maps.
    - Admin sessions are never accepted here.
 3. The layer's configuration, mode, visibility, permissions, row filters and map membership come from the in-memory catalog cache. With a map-scoped token, the tile engine checks that the layer belongs to that map.
-4. `?map=<slug>` names the map the request comes through (D-071). It is resolved from the cache; an unknown slug counts as absent.
+4. `?map=<slug>` names the map the request comes through (D-071). It is resolved from the cache; an unknown slug counts as absent, and so does a map that the caller can't read (D-223).
+5. A tile, a page of features, a search or a total that needs the database takes a turn (`src/db/public.ts`, D-223). Such queries have a part of the connections to themselves, at most seven in ten, and end after `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`. Whoever finds no free connection waits in a queue in memory, fairly between client addresses, for as long at most. Then the answer is 503 with `Retry-After`. What waits for a client that has gone is dropped.
 
 Revocation is bounded: a revoked key or changed permission takes effect within the token lifetime at worst, usually within seconds.
 
@@ -50,8 +51,8 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
   6. Nothing else.
   - A row rule on a layer that is not live, or one that no longer fits the layer's attributes, gives nothing from that team (fail closed, D-086); other teams still count.
   - Permissions and their parsed rules come from the catalog cache, so this adds no database round trip (D-044).
-- **The collections list** shows the layers the caller can read by these rules, except through a map.
-- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_api_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
+- **The collections list** shows the layers the caller can read by these rules, except through a map. A public layer that no admin lists (D-208) is in it only for someone who could read it if it were private; its own address answers everyone (D-223).
+- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_api_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204. When the database has too much to do, or a query takes too long, the answer is 503 with `Retry-After` (D-223). Errors of `/ogc` and `/pub` carry `Cache-Control: no-store`.
 - **Compression**: `karta-app` gzips a tile of 1 KB or more itself for a client that accepts it, and marks its ETag as weak (D-218). A proxy in front has nothing left to do.
 - **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that opens it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
 - **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.
@@ -69,7 +70,7 @@ OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Query
 
 - **Which layers**: vector layers from a table or an upload, in every mode. Features always come from the source table, so a cached or published layer's features can be newer than its tiles.
 - **Access**: the same credentials, `?map=` and `layerAccess` as tiles, so the same 404s. A row rule is compiled into the query with the same compiler.
-- **Parameters**: `limit` (default 10, at most `KARTA_FEATURES_MAX_LIMIT`, 10,000 by default; a larger value is cut), `bbox` with `bbox-crs`, `datetime` on the layer's time attribute (without one it matches everything), `crs`, `?<attribute>=<value>` equality filters on the queryables, `filter` with `filter-lang` and `filter-crs`, and `cursor` from the `next` and `prev` links. Anything else is refused with 400.
+- **Parameters**: `limit` (default 10, at most `KARTA_FEATURES_MAX_LIMIT`, 10,000 by default; a larger value is cut; a page also ends before its features come to more than 10 MiB, with a next link, D-223), `bbox` with `bbox-crs`, `datetime` on the layer's time attribute (without one it matches everything), `crs`, `?<attribute>=<value>` equality filters on the queryables, `filter` with `filter-lang` and `filter-crs`, and `cursor` from the `next` and `prev` links. Anything else is refused with 400.
 - **CQL2 filters** (D-162, `src/filters/`): `cql2-text` is parsed to the JSON form, the JSON form is checked against the queryables and becomes a filter tree, and the row-rule compiler makes the SQL. The filter is ANDed with the row rule as a condition of its own. For example `?filter=population > 50000 AND name LIKE 'San%'`.
 - **Coordinate systems**: CRS84 by default, EPSG:4326 in latitude/longitude order, EPSG:3857, the storage CRS, and any listed in `KARTA_FEATURES_EXTRA_CRS`. The response says which in `Content-Crs`.
 - **Ids and paging** (D-089): the feature id is the layer's single-column primary key, or a unique column an admin picks. Pages follow the id (keyset), so deep pages stay fast. A layer without an id pages by offset up to 100,000, and `/items/{featureId}` answers 404.
@@ -89,9 +90,10 @@ Live is the only mode with row-level rules (D-043).
 
 ## Mode 2: live with a tile cache
 
-1. The tile engine looks the tile up by layer, z/y/x and the layer's current revision. The revision is read from `karta.layers` in the same statement, so there is no stale-revision window.
+1. The tile engine looks the tile up by layer, z/y/x and the layer's current revision. The revision is read from `karta.layers` in the same statement, so an old tile is never found under a new revision.
 2. **Hit**, and younger than the layer's maximum age: the cached tile goes straight back. A request whose `If-None-Match` matches the stored ETag gets a 304 without the bytes.
 3. **Miss**, or older than the maximum age (**stale**): PostGIS runs `ST_AsMVT`, the tile is stored in the cache under the revision read in the same statement, then returned. Empty tiles are stored too.
+   - What to draw (table, columns, slug) comes from the catalog cache, which can lag behind the database for a moment. So the same statement compares it with `karta.layers`, and a tile drawn from replaced data or with other attributes is returned but not stored (D-223).
 
 The ETag is a hash of the tile bytes, stored with the tile. Responses keep `no-cache`, so clients revalidate every time, and carry `X-Karta-Cache: hit`, `miss` or `stale` (D-074). When two requests miss the same tile at once, both render it and the last write wins.
 

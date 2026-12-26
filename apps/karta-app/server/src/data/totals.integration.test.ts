@@ -11,10 +11,12 @@ import { mapFilterExpression } from "@karta/job-types/map-filter";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { type FilterSpecification, featureFilter } from "@maplibre/maplibre-gl-style-spec";
 import { sql } from "drizzle-orm";
+import type { Context } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CachedLayer, CachedMap } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { ApiError } from "../errors.js";
+import { rememberAsker } from "../net/asker.js";
 import { snapshotOf } from "../testing/catalog.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import type { TileCaller } from "../tiles/types.js";
@@ -400,6 +402,32 @@ describe.skipIf(!adminUrl)("totals of a map's page", () => {
     );
     expect(said.sort()).toEqual(["answered", "answered", "totals_busy"]);
     expect(await refusal(ask(page(chart({ limit: 5 })), {}, nap))).toBe("answered");
+    totals = createTotalsService(db);
+  });
+
+  it("lets one address neither fill the line nor keep the others waiting (D-223)", async () => {
+    totals = createTotalsService(db, { atOnce: 1, waiting: 4 });
+    const nap = { ...layer, sourceTable: "nap" } as CachedLayer;
+    const ended: string[] = [];
+    const from = async (address: string, limit: number) => {
+      let said = "";
+      const context = { req: { raw: {} } } as Context;
+      await rememberAsker(() => address)(context, async () => {
+        said = await refusal(ask(page(chart({ limit })), {}, nap));
+      });
+      ended.push(`${address} ${said}`);
+    };
+    await Promise.all([
+      ...[6, 7, 8, 9].map((limit) => from("greedy", limit)),
+      new Promise((r) => setTimeout(r, 50)).then(() => from("visitor", 10)),
+    ]);
+    expect(ended).toEqual([
+      "greedy totals_busy",
+      "greedy answered",
+      "visitor answered",
+      "greedy answered",
+      "greedy answered",
+    ]);
     totals = createTotalsService(db);
   });
 });

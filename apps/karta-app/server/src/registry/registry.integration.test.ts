@@ -270,6 +270,15 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
       (l) => l?.visibility === "public",
     );
     expect(cached?.title).toBe("City parks");
+    // Whether an admin lists it reaches /ogc/collections too (D-223).
+    for (const listed of [false, true]) {
+      await registry.setListed(id, listed);
+      const after = await eventually(
+        () => cache.layerById(id),
+        (l) => l?.listed === listed,
+      );
+      expect(after?.listed).toBe(listed);
+    }
 
     const zoomed = await registry.update(id, { minZoom: 2, maxZoom: 16 }, null);
     expect(zoomed).toMatchObject({ minZoom: 2, maxZoom: 16, revision: before + 1 });

@@ -23,6 +23,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     mode: "live",
     cacheMaxAgeSeconds: null,
     visibility: "public",
+    listed: true,
     title: "Parcels",
     description: null,
     attribution: null,

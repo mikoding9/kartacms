@@ -24,6 +24,8 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { asker, forEveryone } from "../net/asker.js";
+import { FairQueue } from "../net/fair-queue.js";
 import { canonicalJson } from "../permissions/canonical.js";
 import {
   type BoundsRow,
@@ -211,22 +213,28 @@ async function work(block: DataBlock, q: TotalsSource, run: Run): Promise<BlockD
   return parts(block.field, block.measure, partsLimit(block));
 }
 
-/** Runs at most `atOnce` at a time; past `waiting` more, refuses. */
+/** The longest that a block waits for its turn. */
+const MAX_WAIT_MS = 30_000;
+
+/**
+ * Runs at most `atOnce` at a time, fairly between the addresses that ask
+ * (D-223); past `waiting` more, or half of them from one address, refuses.
+ */
 function turns(atOnce: number, waiting: number) {
-  let running = 0;
-  const queue: (() => void)[] = [];
+  const queue = new FairQueue({
+    slots: atOnce,
+    waiting,
+    waitingEach: Math.ceil(waiting / 2),
+    maxWaitMs: MAX_WAIT_MS,
+  });
   return async <T>(task: () => Promise<T>): Promise<T> => {
-    if (running >= atOnce) {
-      if (queue.length >= waiting) throw busy();
-      // Whoever ends hands its place on, so `running` stays as it is.
-      await new Promise<void>((resolve) => queue.push(resolve));
-    } else running++;
+    const leave = await queue.enter(asker()?.address ?? "").catch(() => {
+      throw busy();
+    });
     try {
       return await task();
     } finally {
-      const next = queue.shift();
-      if (next) next();
-      else running--;
+      leave();
     }
   };
 }
@@ -283,7 +291,7 @@ export function createTotalsService(db: Db, options: TotalsOptions = {}): Totals
       const key = keyOf(block, q, found?.revision ?? 0);
       const known = answers.get(key);
       if (known && known.until > now()) return known.answer;
-      const answer = ask(block, q);
+      const answer = forEveryone(() => ask(block, q));
       answers.delete(key);
       answers.set(key, { answer, until: now() + ttlMs });
       for (const old of answers.keys()) {

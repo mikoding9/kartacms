@@ -27,6 +27,7 @@ import { createDataService } from "./data/service.js";
 import { createTotalsService } from "./data/totals.js";
 import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
+import { createPublicDb, publicShare } from "./db/public.js";
 import { setupDatabase } from "./db/setup.js";
 import { waitForDatabase, waitForSchema } from "./db/wait.js";
 import { createExportService } from "./exports/service.js";
@@ -103,7 +104,21 @@ async function main(): Promise<void> {
     await waitForSchema(config.databaseUrl, { log });
   }
 
-  const db = createDb(config.databaseUrl, config.statementTimeout, config.databasePoolMax);
+  // What anyone may ask for has a part of the connections to itself (D-223).
+  const forPublic = role.tiles ? publicShare(config.databasePoolMax) : 0;
+  const db = createDb(
+    config.databaseUrl,
+    config.statementTimeout,
+    config.databasePoolMax - forPublic,
+  );
+  const publicDb =
+    forPublic > 0
+      ? createPublicDb(config.databaseUrl, {
+          max: forPublic,
+          timeoutMs: config.publicQueryTimeoutMs,
+          statementTimeout: config.statementTimeout,
+        })
+      : db;
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.
   // An unknown EPSG code in KARTA_FEATURES_EXTRA_CRS stops the start (D-088).
   await validateExtraCrs(db, config.featuresExtraCrs);
@@ -133,7 +148,7 @@ async function main(): Promise<void> {
 
   // The catalog cache serves the tile path, so only replicas with /ogc and /pub keep one.
   const catalog = new CatalogCache({
-    load: () => loadCatalog(db),
+    load: (own) => loadCatalog(own ?? db),
     listenUrl: role.tiles ? config.listenDatabaseUrl : undefined,
     ttlMs: config.catalogTtlMs,
     log,
@@ -179,8 +194,10 @@ async function main(): Promise<void> {
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
   // One read-only data service behind OGC API Features and the item API (D-087).
   const data = createDataService(db, { sortMaxRows: config.sortMaxRows });
+  // As `data`, for visitors.
+  const publicData = createDataService(publicDb);
   // A third of the connections at most, so that tiles always find one (D-212).
-  const totals = createTotalsService(db, {
+  const totals = createTotalsService(publicDb, {
     timeoutMs: config.totalsTimeoutSeconds * 1000,
     atOnce: Math.max(1, Math.floor(config.databasePoolMax / 3)),
   });
@@ -212,6 +229,7 @@ async function main(): Promise<void> {
   // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
+  const publicCatalogue = createCatalogueService(publicDb);
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapDrafts = createMapDraftService(db, maps);
   const mapVersions = createMapVersionService(db, maps);
@@ -266,13 +284,21 @@ async function main(): Promise<void> {
   let background: Background | undefined;
   // For the operator's Prometheus (D-183): nothing is counted without a token.
   const metrics = config.metricsToken
-    ? createMetrics({ token: config.metricsToken, role, db, catalog, log })
+    ? createMetrics({
+        token: config.metricsToken,
+        role,
+        db,
+        publicDb: publicDb === db ? undefined : publicDb,
+        catalog,
+        log,
+      })
     : undefined;
 
   const app = createApp({
     serverRole: role,
     webDist: config.webDist,
     metrics,
+    clientAddress: clientAddress(config.trustProxy),
     api: {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
@@ -408,11 +434,11 @@ async function main(): Promise<void> {
         log,
       }),
       rasterTiles: rasters,
-      attachments: createPublicAttachments(db, {
+      attachments: createPublicAttachments(publicDb, {
         storage,
         signedUrlTtlSeconds: config.signedUrlTtlSeconds,
       }),
-      catalogue,
+      catalogue: publicCatalogue,
       settings,
       totals: {
         service: totals,
@@ -421,7 +447,7 @@ async function main(): Promise<void> {
       },
       // The viewer's search (D-134, D-135), limited per client address.
       search: {
-        data,
+        data: publicData,
         geocoder: config.geocoderUrl
           ? createGeocoder({
               template: config.geocoderUrl,
@@ -437,8 +463,9 @@ async function main(): Promise<void> {
     },
     ogc: {
       catalog,
+      listAll: async () => (await settings.catalogue()).listAll,
       // Live, from the tile cache or from the published build, by each layer's mode (D-074, D-079).
-      tiles: createTileService(db, createLiveTileEngine(db), {
+      tiles: createTileService(publicDb, createLiveTileEngine(publicDb), {
         log,
         pmtiles,
       }),
@@ -448,9 +475,13 @@ async function main(): Promise<void> {
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       bundledFonts: glyphs.fonts,
-      features: { data, maxLimit: config.featuresMaxLimit, extraCrs: config.featuresExtraCrs },
+      features: {
+        data: publicData,
+        maxLimit: config.featuresMaxLimit,
+        extraCrs: config.featuresExtraCrs,
+      },
     },
-    pages: { catalogue, settings, publicAppUrl: config.publicAppUrl },
+    pages: { catalogue: publicCatalogue, settings, publicAppUrl: config.publicAppUrl },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     log(`Serving role "${role.name}" on http://${info.address}:${info.port}`);
@@ -537,7 +568,7 @@ async function main(): Promise<void> {
         webhooks: () => webhookSender.stop(),
         "API keys": () => keyUsage.stop(),
       },
-      end: () => db.$client.end(),
+      end: () => Promise.all([...new Set([db, publicDb])].map((d) => d.$client.end())),
       exit: () => process.exit(0),
       log,
     });

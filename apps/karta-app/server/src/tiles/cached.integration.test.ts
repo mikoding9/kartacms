@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { type CachedLayer, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService, type JobService } from "../jobs/service.js";
+import { TooBusyError } from "../net/fair-queue.js";
 import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
 import { apiRoutes } from "../routes/api.js";
 import { ogcRoutes } from "../routes/ogc.js";
@@ -27,16 +29,21 @@ const OGC = `${APP}/ogc`;
 const USER_TABLES = `
   create schema city;
   create table city.points (id integer primary key, name text, geom geometry(Point, 4326) not null);
-  insert into city.points values (1, 'Berlin', ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326));
+  insert into city.points values (1, 'Berlin', ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326)),
+    (2, 'Far away', ST_SetSRID(ST_MakePoint(-170, -60), 4326));
   create table city.other (id integer primary key, geom geometry(Point, 4326) not null);
   insert into city.other values (1, ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326));
   create table city.imagery (id integer primary key, geom geometry(Point, 4326) not null);
+  create table city.races (id integer primary key, name text, geom geometry(Point, 4326) not null);
+  insert into city.races values (1, 'before', ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326));
+  create table city.races_new (like city.races including all);
+  insert into city.races_new values (1, 'after', ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326));
   create table city.secret (id integer primary key, geom geometry(Point, 4326) not null);
   grant usage on schema city to karta_app;
   grant select on all tables in schema city to karta_app;
 `;
 
-/** The z5 tile with Berlin in it, and one with nothing in it (z, x, y). */
+/** The z5 tile with Berlin in it, and one with nothing in it, between the points (z, x, y). */
 const BERLIN: [number, number, number] = [5, 17, 10];
 const NOWHERE: [number, number, number] = [5, 3, 20];
 
@@ -72,7 +79,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     queue = fakeQueue();
     jobs = createJobService(db, queue);
     registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
-    for (const table of ["points", "other", "imagery", "secret"]) {
+    for (const table of ["points", "other", "imagery", "secret", "races"]) {
       const layer = await registry.registerTable({ schema: "city", table });
       ids[table] = layer.id;
       await registry.update(layer.id, { visibility: "public" }, null);
@@ -188,6 +195,26 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect((await service.tile(layer, ...BERLIN))?.cache).toBe("hit");
     });
 
+    it("keeps no empty tile outside the layer's extent, and every other (D-223)", async () => {
+      await clearCache();
+      const layer = await cached("points");
+      const place = async (extent: number[] | null, at: [number, number, number]) => {
+        await clearCache();
+        const tile = await service.tile({ ...layer, extent } as CachedLayer, ...at);
+        expect(tile?.cache).toBe("miss");
+        return [tile?.bytes.byteLength ? "drawn" : "empty", (await rows("points")).length];
+      };
+      const berlin = [13.4, 52.5, 13.4, 52.5];
+      expect(await place(berlin, NOWHERE)).toEqual(["empty", 0]);
+      expect(await place(berlin, BERLIN)).toEqual(["drawn", 1]);
+      // Inside the extent, but nothing there.
+      expect(await place([-180, -80, 180, 80], NOWHERE)).toEqual(["empty", 1]);
+      expect(await place(null, NOWHERE)).toEqual(["empty", 1]);
+      // Rows were added outside since the extent was worked out: kept as any other.
+      expect(await place([100, 0, 101, 1], BERLIN)).toEqual(["drawn", 1]);
+      await clearCache();
+    });
+
     it("answers a matching If-None-Match from the cache without the bytes", async () => {
       await clearCache();
       const layer = await cached("points");
@@ -227,6 +254,122 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect(await rows("other")).toEqual([]);
     });
 
+    describe("a tile drawn from old data is never kept under a newer revision (D-223)", () => {
+      const text = (tile: { bytes: Uint8Array } | undefined) =>
+        Buffer.from(tile?.bytes ?? []).toString("latin1");
+      const sqlAs = (statement: string, params?: unknown[]) =>
+        testDb.query("superuser", statement, params);
+
+      beforeEach(async () => {
+        await sqlAs("update city.races set name = 'before'");
+        await sqlAs(
+          `update karta.layers set source_table = 'races', attributes = $2, mode = 'cached',
+             cache_max_age_seconds = 3600 where id = $1`,
+          [
+            id("races"),
+            JSON.stringify([
+              { name: "id", type: "integer" },
+              { name: "name", type: "text" },
+            ]),
+          ],
+        );
+        await clearCache();
+      });
+
+      /** Asks with the catalog of before the change, then with that of after it. */
+      async function across(change: () => Promise<unknown>) {
+        const before = await cached("races");
+        await change();
+        const late = await service.tile(before, ...BERLIN);
+        return { late, next: await service.tile(await cached("races"), ...BERLIN) };
+      }
+
+      it("when the data was replaced", async () => {
+        const { late, next } = await across(() =>
+          sqlAs(
+            "update karta.layers set source_table = 'races_new', revision = revision + 1 where id = $1",
+            [id("races")],
+          ),
+        );
+        // Whoever asked first gets what was drawn; nobody else does.
+        expect(text(late)).toContain("before");
+        expect(late?.etag).toBe(tileEtag(late?.bytes ?? new Uint8Array()));
+        expect(next?.cache).toBe("miss");
+        expect(text(next)).toContain("after");
+        expect((await service.tile(await cached("races"), ...BERLIN))?.cache).toBe("hit");
+      });
+
+      it("when the attributes changed", async () => {
+        const { late, next } = await across(() =>
+          sqlAs(
+            `update karta.layers set attributes = '[{"name": "id", "type": "integer"}]',
+               revision = revision + 1 where id = $1`,
+            [id("races")],
+          ),
+        );
+        expect(text(late)).toContain("before");
+        expect(next?.cache).toBe("miss");
+        expect(text(next)).not.toContain("before");
+      });
+
+      it("while a refresh is still unknown to the catalog, the new rows are kept", async () => {
+        const { late, next } = await across(async () => {
+          await sqlAs("update city.races set name = 'edited'");
+          await registry.refresh(id("races"), null);
+        });
+        expect(text(late)).toContain("edited");
+        expect(next).toMatchObject({ cache: "hit", etag: late?.etag });
+      });
+
+      it("when a refresh or a replacement lands while the tile is being drawn", async () => {
+        const start = await revision("races");
+        const layer = await cached("races");
+        for (const [i, change] of [
+          async () => {
+            await sqlAs("update city.races set name = 'edited'");
+            await registry.refresh(id("races"), null);
+          },
+          () =>
+            sqlAs(
+              "update karta.layers set source_table = 'races_new', revision = revision + 1 where id = $1",
+              [id("races")],
+            ),
+        ].entries()) {
+          await clearCache();
+          // The statement has begun, and waits at the row it is about to store.
+          const blocker = new pg.Client({ connectionString: testDb.urlFor("superuser") });
+          await blocker.connect();
+          try {
+            await blocker.query("begin");
+            await blocker.query(
+              `insert into karta.tile_cache (layer_id, revision, z, x, y, tile, etag)
+               values ($1, $2, $3, $4, $5, '', 'x')`,
+              [id("races"), start + i, ...BERLIN],
+            );
+            const drawing = service.tile(layer, ...BERLIN);
+            await expect
+              .poll(async () => {
+                const { rows } = await sqlAs(
+                  `select count(*)::int as n from pg_stat_activity
+                   where datname = current_database() and wait_event_type = 'Lock'`,
+                );
+                return rows[0].n;
+              })
+              .toBe(1);
+            await change();
+            await blocker.query("rollback");
+            expect((await drawing)?.cache).toBe("miss");
+          } finally {
+            await blocker.end();
+          }
+          expect((await rows("races")).map((r) => r.revision)).toEqual([start + i]);
+          const next = await service.tile(await cached("races"), ...BERLIN);
+          expect(next?.cache).toBe("miss");
+          expect(text(next)).toContain(i === 0 ? "edited" : "after");
+        }
+      });
+    });
+
     it("answers undefined for a layer deleted since the catalog loaded", async () => {
       const layer = {
         ...(await cached("points")),
@@ -252,6 +395,23 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       } finally {
         await testDb.query("superuser", "grant insert, update on karta.tile_cache to karta_app");
       }
+    });
+
+    it("doesn't draw a tile instead of looking it up when no turn came (D-223)", async () => {
+      const layer = await cached("points");
+      let asked = 0;
+      const refusing = {
+        execute: async () => {
+          asked += 1;
+          throw new Error("Failed query", { cause: new TooBusyError() });
+        },
+      } as unknown as Db;
+      const busy = createTileService(refusing, createLiveTileEngine(refusing), {
+        log: (m) => logs.push(m),
+      });
+      await expect(busy.tile(layer, ...BERLIN)).rejects.toThrow("Failed query");
+      expect(asked).toBe(1);
+      expect(logs).toEqual([]);
     });
 
     it("does not hide render errors", async () => {

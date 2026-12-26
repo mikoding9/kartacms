@@ -56,6 +56,8 @@ export interface Config {
   statementTimeout: string;
   /** The most connections in the pool (KARTA_DB_POOL_MAX, D-210). */
   databasePoolMax: number;
+  /** The longest a query of a visitor may take or wait (D-223), in milliseconds. */
+  publicQueryTimeoutMs: number;
   /** Schema for datasets loaded from uploads (D-048). */
   dataSchema: string;
   storage: {
@@ -450,6 +452,7 @@ const EnvSchema = z
       .default("30s"),
     // Connections of the pool; the LISTEN and maintenance connections are beside it (D-210).
     KARTA_DB_POOL_MAX: z.coerce.number().int().min(2).max(500).default(10),
+    KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(300).default(15),
     KARTA_DATA_SCHEMA: identifier.default("karta_data"),
     KARTA_STORAGE_ENDPOINT: httpUrl,
     KARTA_STORAGE_BUCKET: z.string().min(3),
@@ -836,6 +839,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     migrationDatabaseUrl: e.KARTA_MIGRATION_DATABASE_URL ?? e.KARTA_DATABASE_URL,
     statementTimeout: e.KARTA_DB_STATEMENT_TIMEOUT,
     databasePoolMax: e.KARTA_DB_POOL_MAX,
+    publicQueryTimeoutMs: e.KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS * 1000,
     dataSchema: e.KARTA_DATA_SCHEMA,
     storage: {
       endpoint: e.KARTA_STORAGE_ENDPOINT,

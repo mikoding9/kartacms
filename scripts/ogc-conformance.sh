@@ -41,7 +41,7 @@
 #   OGC_FEATURES_COLLECTIONS  How many collections the suite tests: a number, or -1 for
 #                          all (default -1). Every tested collection must hold features,
 #                          with an integer or text id; the suite reads /collections
-#                          anonymously, so they must be public.
+#                          anonymously, so they must be public and listed.
 #
 # Allowed skips, and why:
 #   tiles     landingPageRetrieval: the Dataset Tilesets class, which kartaCMS does not

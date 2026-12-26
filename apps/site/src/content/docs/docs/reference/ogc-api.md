@@ -29,13 +29,15 @@ Public layers need nothing. For private ones, send an [API key](/docs/guides/api
 
 In the tile addresses, the row `{y}` comes before the column `{x}`. Web Mercator is the only tile grid.
 
+A public layer that no admin lists is in `/ogc/collections` only for people who have rights on it. Its own address works for everyone.
+
 Remote layers, and rasters with values, are not in this list. They are under [`/pub`](/docs/reference/public-api/).
 
 ## Ask for features
 
 | Parameter | What it does |
 |---|---|
-| `limit` | How many in one answer. At most 10,000, unless the operator changed it |
+| `limit` | How many in one answer. At most 10,000, unless the operator changed it. A page of large shapes may hold fewer: follow its `next` link |
 | `bbox` | Only inside a box: west, south, east, north |
 | `datetime` | Only in a period, if the layer has a time attribute |
 | `filter` | Only what matches, in the language CQL2 |

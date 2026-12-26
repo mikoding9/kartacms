@@ -392,10 +392,16 @@ describe("canReadMap", () => {
 describe("mapFromQuery", () => {
   const bySlug = new Map([CITY, OPEN].map((m) => [m.slug, m]));
   it("finds the map by slug; an unknown or empty one is as if absent", () => {
-    expect(mapFromQuery(CITY.slug, bySlug)).toBe(CITY);
-    expect(mapFromQuery("nope", bySlug)).toBeUndefined();
-    expect(mapFromQuery("", bySlug)).toBeUndefined();
-    expect(mapFromQuery(undefined, bySlug)).toBeUndefined();
+    expect(mapFromQuery(CITY.slug, mapKey(CITY.id), bySlug)).toBe(CITY);
+    expect(mapFromQuery("nope", mapKey(CITY.id), bySlug)).toBeUndefined();
+    expect(mapFromQuery("", mapKey(CITY.id), bySlug)).toBeUndefined();
+    expect(mapFromQuery(undefined, mapKey(CITY.id), bySlug)).toBeUndefined();
+  });
+
+  it("is as if absent for whoever cannot read the map (D-223)", () => {
+    expect(mapFromQuery(CITY.slug, { kind: "anonymous" }, bySlug)).toBeUndefined();
+    expect(mapFromQuery(CITY.slug, mapKey(OPEN.id), bySlug)).toBeUndefined();
+    expect(mapFromQuery(OPEN.slug, { kind: "anonymous" }, bySlug)).toBe(OPEN);
   });
 });
 

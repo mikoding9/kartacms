@@ -9,6 +9,7 @@ import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
 import type { LayerAttribute } from "../db/schema.js";
 import { isFeatureCollection } from "../ogc/features.js";
+import { createSemaphore } from "../semaphore.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 import type { ParsedCrs } from "./crs.js";
@@ -20,6 +21,8 @@ export const MAX_SEARCH_ATTRIBUTES = 10;
 export const SEARCH_RESULTS_PER_LAYER = 5;
 /** Layers of one map searched, at most, in map order. */
 export const MAX_SEARCH_LAYERS = 10;
+/** Layers of one search read at once (D-223). */
+const SEARCHED_AT_ONCE = 2;
 /** Length of `q`, trimmed. */
 export const SEARCH_QUERY = { min: 2, max: 100 } as const;
 
@@ -126,15 +129,18 @@ export async function searchMap(
     if (layers.length === MAX_SEARCH_LAYERS) break;
   }
   const needle = q.toLowerCase();
+  const inTurn = createSemaphore(SEARCHED_AT_ONCE);
   const pages = await Promise.all(
     layers.map(async ({ layer, rowFilter, shown, attributes }) => {
-      const page = await data.items({
-        layer,
-        rowFilter,
-        filters: [searchRule(attributes as [string, ...string[]], q), ...(shown ? [shown] : [])],
-        limit: SEARCH_RESULTS_PER_LAYER,
-        crs: CRS84,
-      });
+      const page = await inTurn(() =>
+        data.items({
+          layer,
+          rowFilter,
+          filters: [searchRule(attributes as [string, ...string[]], q), ...(shown ? [shown] : [])],
+          limit: SEARCH_RESULTS_PER_LAYER,
+          crs: CRS84,
+        }),
+      );
       return page.rows.map((row): SearchHit => {
         const texts = attributes.map((name) => [name, row.properties[name]] as const);
         const [attribute, value] = texts.find(

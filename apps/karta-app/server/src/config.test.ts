@@ -45,6 +45,15 @@ describe("loadConfig", () => {
     }
   });
 
+  it("takes the time limit of public queries (D-223)", () => {
+    const name = "KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS";
+    expect(loadConfig(base).publicQueryTimeoutMs).toBe(15_000);
+    expect(loadConfig({ ...base, [name]: "4" }).publicQueryTimeoutMs).toBe(4000);
+    for (const bad of ["0", "301", "2.5", "15s"]) {
+      expect(() => loadConfig({ ...base, [name]: bad })).toThrow(name);
+    }
+  });
+
   it("normalises the public URLs and the storage prefix", () => {
     const config = loadConfig({ ...base, KARTA_STORAGE_PREFIX: "install-1" });
     expect(config.publicAppUrl).toBe("http://localhost:5173");

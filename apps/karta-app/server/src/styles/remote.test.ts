@@ -32,6 +32,7 @@ function remoteLayer(
     mode: "live",
     cacheMaxAgeSeconds: null,
     visibility: "public",
+    listed: true,
     title: "Aerial",
     description: null,
     attribution: null,
