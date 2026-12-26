@@ -355,7 +355,7 @@ function refuseExampleSecrets(env: Record<string, string | undefined>, publicApp
   });
   if (found.length === 0) return;
   throw new Error(
-    `karta-app does not start: these settings still have the value from .env.example, which anyone can read:\n${found.map((name) => `✖ ${name}`).join("\n")}\nThat is allowed only while KARTA_PUBLIC_APP_URL is an address of this machine, such as http://localhost. How to change each one: docs/operations.md, "Replace a secret" (D-223).`,
+    `karta-app does not start: these settings still have the value from .env.example, which anyone can read:\n${found.map((name) => `✖ ${name}`).join("\n")}\nThat is allowed only while KARTA_PUBLIC_APP_URL is an address of this machine, such as http://localhost. On a new installation, scripts/fill-secrets.sh sets them all. With data already: docs/operations.md, "Replace a secret" (D-223).`,
   );
 }
 

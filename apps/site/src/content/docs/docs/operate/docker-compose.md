@@ -20,7 +20,10 @@ curl -L https://github.com/mikoding9/kartacms/releases/download/vKARTA_RELEASE/k
   | tar -xz
 cd kartacms-KARTA_RELEASE
 cp .env.example .env
+scripts/fill-secrets.sh
 ```
+
+The last command gives every password in `.env` a random value of its own, and makes the file readable only for you. It does not print them. Run it before the first start: once there is data, it changes nothing.
 
 ## 2. Fill in `.env`
 
@@ -33,7 +36,13 @@ KARTA_STORAGE_CORS_ORIGINS=https://maps.example.org
 KARTA_PUBLIC_BIND_ADDRESS=0.0.0.0
 ```
 
-Then replace every value that starts with `change-me`. Use a different random value for each. `openssl rand -hex 24` makes one. `HATCHET_ADMIN_PASSWORD` must also have a capital letter, so add one to it. It can have at most 64 characters.
+Your first sign-in, with your own email. `fill-secrets.sh` made the password:
+
+```ini
+KARTA_ADMIN_EMAIL=you@example.org
+```
+
+No value may still start with `change-me`. Those are public, and Karta does not start with them on a public address. If you use services of your own, `fill-secrets.sh` names the passwords that it left for you.
 
 Two settings are worth adding now:
 
@@ -48,7 +57,7 @@ KARTA_ACME_EMAIL=
 Do not leave an optional setting empty. Fill it in or remove the line: some empty values stop Karta from starting.
 :::
 
-The database passwords count when the database is first made. To change one later, change it in PostgreSQL too.
+The database passwords count when the database is first made. To change one later, or any other secret, follow [the steps in the operations guide](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#replace-a-secret).
 
 ## 3. Start
 

@@ -29,7 +29,7 @@ files=(
   deploy/compose/caddy.yaml
   deploy/caddy deploy/postgres deploy/rustfs deploy/storage deploy/hatchet
   scripts/backup.sh scripts/restore.sh scripts/backup-lib.sh
-  scripts/db-setup.sh scripts/storage-setup.sh
+  scripts/fill-secrets.sh scripts/db-setup.sh scripts/storage-setup.sh
 )
 
 name="kartacms-$version"
@@ -59,12 +59,13 @@ cat >"$stage/$name/README.md" <<EOF
 Runs kartaCMS with Docker Compose from the published images, without the
 source. Run every command from this directory.
 
-1. \`cp .env.example .env\`, then change every \`change-me\` value and set
-   \`KARTA_PUBLIC_APP_URL\`, \`KARTA_PUBLIC_STORAGE_URL\` and
+1. \`cp .env.example .env\`, then \`scripts/fill-secrets.sh\`: it replaces every
+   \`change-me\` value with a random one. With them, Karta starts only on a
+   \`localhost\` address. Your first sign-in is \`KARTA_ADMIN_EMAIL\` and
+   \`KARTA_ADMIN_PASSWORD\` in \`.env\`: change the email to yours.
+   Set \`KARTA_PUBLIC_APP_URL\`, \`KARTA_PUBLIC_STORAGE_URL\` and
    \`KARTA_STORAGE_CORS_ORIGINS\` (an \`https://\` address gets a certificate
    from Caddy). The \`*.localhost\` values work as they are, on this machine.
-   \`openssl rand -hex 24\` makes a good password. \`HATCHET_ADMIN_PASSWORD\`
-   needs a capital letter too, and at most 64 characters.
 2. \`docker compose pull\`, then \`docker compose up -d hatchet-lite\`.
 3. \`deploy/hatchet/create-token.sh\`, once: Karta needs this token to start. If
    it fails, Hatchet is still starting: wait a few seconds and run it again.

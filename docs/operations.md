@@ -175,7 +175,9 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 
 ## Replace a secret
 
-`karta-app` and `karta-worker` refuse to start while a secret still has its value from `.env.example`, unless `KARTA_PUBLIC_APP_URL` is an address of this machine: `localhost`, a name under `.localhost`, or a loopback address such as `127.0.0.1` (D-223). Those values are public. The log names the settings, never a value. To replace them, or any other secret:
+`karta-app` and `karta-worker` refuse to start while a secret still has its value from `.env.example`, unless `KARTA_PUBLIC_APP_URL` is an address of this machine: `localhost`, a name under `.localhost`, or a loopback address such as `127.0.0.1` (D-223). Those values are public. The log names the settings, never a value. `deploy/hatchet/create-token.sh` also checks those that only Compose uses, such as `HATCHET_ADMIN_PASSWORD`.
+
+**Before the first start,** `scripts/fill-secrets.sh` gives each of them a random value. It changes nothing when there is data: when `HATCHET_CLIENT_TOKEN` is set, or Docker has a data volume of this Compose project. To replace them later, or any other secret:
 
 1. Back up: `scripts/backup.sh`.
 2. For a database password, change it in PostgreSQL first. PostgreSQL asks for the new one twice, and neither shows nor logs it:

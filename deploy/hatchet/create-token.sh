@@ -23,6 +23,17 @@ if grep -qE '^HATCHET_CLIENT_TOKEN=.+' "$ENV_FILE" && [[ ${1:-} != --force ]]; t
   exit 0
 fi
 
+# karta-app refuses the secrets of .env.example on a public address, but it doesn't see
+# all of them: not PostgreSQL's superuser, Hatchet's dashboard and the storage's root key
+# (D-223). A restore and a renewal (--force) go on, with the warning. The throwaway
+# stacks of the tests copy deploy/ without the script.
+if [[ -x scripts/fill-secrets.sh ]] && ! scripts/fill-secrets.sh --check && [[ ${1:-} != --force ]]; then
+  echo "No token was made. If this is a new installation without any data of yours, start over:" >&2
+  echo "  docker compose down --volumes && scripts/fill-secrets.sh" >&2
+  echo "Otherwise change them one by one: docs/operations.md, \"Replace a secret\"." >&2
+  exit 1
+fi
+
 token=$(docker compose exec -T hatchet-lite /hatchet-admin token create \
   --config /config --tenant-id "$TENANT_ID" --name kartacms | tail -n 1 | tr -d '\r')
 [[ $token == ey* ]] || { echo "Unexpected output from hatchet-admin: $token" >&2; exit 1; }

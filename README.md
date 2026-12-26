@@ -63,7 +63,7 @@ Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md); contributo
 You need Docker, Node 26 (the version in `.node-version`; fnm picks it up) with pnpm, and uv 0.14 or later. Everything else (PostgreSQL + PostGIS, RustFS, Hatchet Lite, GDAL and the tile tools) runs in containers.
 
 ```sh
-cp .env.example .env              # then change the passwords
+cp .env.example .env              # its passwords are fine on localhost, and only there
 cp .env.dev.example .env.dev      # the same passwords: addresses as the host sees them
 docker compose up -d              # deploy/compose.dev.yaml: dependencies, the dev worker, sample data
 deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env

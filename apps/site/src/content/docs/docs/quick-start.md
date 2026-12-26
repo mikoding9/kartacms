@@ -21,16 +21,17 @@ This is a small folder with the Compose files, their settings and a few scripts.
 
 ```sh
 cp .env.example .env
+scripts/fill-secrets.sh
 ```
 
-Open `.env` in a text editor and replace every value that starts with `change-me`. Two of them are your first sign-in:
+The second command gives every password in `.env` a random value. It does not print them.
+
+Open `.env` in a text editor. Your first sign-in is there. Put in your own email, and change the password if you like. It needs at least 12 characters.
 
 ```ini
 KARTA_ADMIN_EMAIL=you@example.org
-KARTA_ADMIN_PASSWORD=a-long-password
+KARTA_ADMIN_PASSWORD=...
 ```
-
-`openssl rand -hex 24` makes a good random value for the others. `HATCHET_ADMIN_PASSWORD` must also have a capital letter, so add one to it. It can have at most 64 characters.
 
 Set this too, so that only your own computer can reach Karta:
 

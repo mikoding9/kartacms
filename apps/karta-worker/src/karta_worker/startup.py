@@ -108,7 +108,8 @@ def refuse_example_secrets(env: Mapping[str, str] | None = None) -> None:
         raise ExampleSecrets(
             "these settings still have the value from .env.example, which anyone can read: "
             f"{', '.join(found)}. That is allowed only while {name} is an address of this "
-            "machine, such as http://localhost. How to change each one: docs/operations.md, "
+            "machine, such as http://localhost. On a new installation, scripts/fill-secrets.sh "
+            "sets them all. With data already: docs/operations.md, "
             '"Replace a secret" (D-223)'
         )
 
