@@ -83,6 +83,9 @@ From our own review before 1.0 (D-223).
 - **Karta no longer starts with the example secrets on a public address.** `karta-app` and `karta-worker` refuse every value that still begins with `change-me`, unless `KARTA_PUBLIC_APP_URL` is `localhost` or a loopback address. Before the upgrade, look for them: `grep change-me .env`. If there are any, replace them as [Replace a secret](docs/operations.md#replace-a-secret) says, first the database passwords in PostgreSQL, then `.env`. Do it soon also without the upgrade: these values are public. If the first admin still has the example password, change it in the panel.
 - **New: `scripts/fill-secrets.sh`** gives every secret in a new `.env` a random value and makes the file readable only for you. On an installation with data it changes nothing. `chmod 600 .env` does the second part there.
 - **Hatchet's token no longer ends unnoticed.** Those that `create-token.sh` made last 90 days, and after that no job starts. Karta now warns admins from 30 days before, on the dashboard, in the log and in `/api/health` (`hatchetToken`), and new tokens last 5 years. **Renew yours at this upgrade:** `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`. With Hatchet Cloud, look at your token's end in its dashboard.
+- **Nobody can make an account in the bundled Hatchet's dashboard by themselves.** Look there for members you don't know. To add someone, see `HATCHET_ALLOW_SIGNUP` in `.env.example`.
+- **The bundled Caddy sends HSTS on `https://` addresses:** browsers then use only HTTPS for these two hosts, on every port, for a year. If another service on the same host name needs plain HTTP, set `KARTA_HSTS_SECONDS=0` before the upgrade.
+- [What to do after a leak](docs/operations.md#after-a-leak), secret by secret.
 
 ## [0.8.1] - 2026-12-26
 

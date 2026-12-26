@@ -202,6 +202,37 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 | `HATCHET_CLIENT_TOKEN` | `deploy/hatchet/create-token.sh --force`, see [Hatchet's token](#hatchets-token) | A short interruption |
 | `HATCHET_ADMIN_PASSWORD` | It only counts when Hatchet makes its database. Change the password in [Hatchet's dashboard](#hatchets-dashboard) and write the new one here too | |
 
+### After a leak
+
+Someone else may know a secret: a copied `.env` or backup, a value in a log or a repository. Replace it at once, before you look into how it happened. The steps are those above, with these differences:
+
+| Leaked | Do this too | What it opened |
+|---|---|---|
+| `KARTA_AUTH_SECRET` | Every sign-in ends by itself. API keys go on working, as they don't depend on it. Look through the audit log for changes nobody made | It protects all sign-ins, so take it that any account could have been used |
+| `KARTA_TILE_TOKEN_SECRET` | **Don't** keep the old value in `KARTA_TILE_TOKEN_PREVIOUS_SECRET`, and remove that line if there is one. Change it on all replicas together | Reading every layer, private ones too |
+| A storage secret | At a provider, delete the old key there. With the bundled RustFS, `docker compose up -d` is enough, and addresses signed with the old key end too. If it was `KARTA_STORAGE_ADMIN_SECRET_KEY`, look in RustFS's console for users and keys that aren't yours | The folders in [Storage keys](#storage-keys); with the admin key, everything in that storage |
+| A database password | End the connections that are open, or they go on with the old password (below) | What that role may do. `karta_app` and `karta_owner` read all data and the accounts, so change `KARTA_AUTH_SECRET` too, and let everyone set a new password. After `postgres` or `karta_owner`, look for roles that aren't yours (`\du` in psql), or restore a backup from before |
+| `HATCHET_CLIENT_TOKEN` | Revoke the old token (below): a new one doesn't end it | Starting jobs, and reading what jobs were given |
+| `HATCHET_ADMIN_PASSWORD` | Look in Hatchet's settings for members and API tokens that aren't yours | The same |
+| `KARTA_SECRETS_KEY` | Move it to `KARTA_SECRETS_PREVIOUS_KEY`, set a new one, save each proxy and schedule secret again and make new webhook secrets, then remove the previous one | Nothing without the database. With it, the secrets of remote layers, schedules and webhooks: change those at the other servers too |
+| All of `.env`, or a backup with it | All of the above, and what you set yourself: the mail password in `KARTA_SMTP_URL`, `KARTA_SSO_CLIENT_SECRET`, `KARTA_METRICS_TOKEN` | Everything |
+
+**A database password.** Change it in PostgreSQL and in `.env`, run `docker compose up -d`, then end what is still connected as that role. Karta connects again by itself:
+
+```sh
+docker compose exec postgres psql -U postgres -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = 'karta_app' AND pid <> pg_backend_pid()"
+```
+
+**The Hatchet token.** Make the new token first, so that jobs go on:
+
+1. `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+2. In [Hatchet's dashboard](#hatchets-dashboard), open the settings, then API Tokens, and revoke every token but the newest.
+3. `docker compose restart hatchet-lite`. Hatchet remembers a token for a while, and takes a revoked one until then.
+
+Afterwards, look at Karta's audit log and at the containers' logs for what you don't recognise. If files or rows may have been changed, restore a backup from before the leak. A leaked API key of a person is revoked in the panel, and needs none of this.
+
+These steps were tried with the bundled services: the old sign-in, tile token, storage keys, signed address, database passwords and Hatchet token were all refused afterwards. Those for a storage provider and for Hatchet Cloud were not.
+
 ## Monitor
 
 `GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up, and under `storage` whether its [storage key](#storage-keys) may do what it needs. `/api/health` also says under `hatchetToken` when [Hatchet's token](#hatchets-token) is about to end; before that it is null. For more, `karta-app` reports metrics in Prometheus form (D-183).
@@ -297,11 +328,13 @@ deploy/hatchet/create-token.sh --force   # --days N for another lifetime
 docker compose up -d
 ```
 
-Run the second command from a shell that has not exported `.env`: Compose would take the old token from the shell. Jobs that wait stay in the queue. With Hatchet Cloud or a Hatchet of your own, make a token in its dashboard, choose its lifetime there, and put it in `.env` on every machine. The old token goes on working until its end; [after a leak](#replace-a-secret), revoke it.
+Run the second command from a shell that has not exported `.env`: Compose would take the old token from the shell. Jobs that wait stay in the queue. With Hatchet Cloud or a Hatchet of your own, make a token in its dashboard, choose its lifetime there, and put it in `.env` on every machine. The old token goes on working until its end; [after a leak](#after-a-leak), revoke it.
 
 ### Hatchet's dashboard
 
 Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; from elsewhere, through an SSH tunnel). Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`.
+
+Nobody can make an account there by themselves (D-223). To add someone, set `HATCHET_ALLOW_SIGNUP=true` in `.env`, run `docker compose up -d hatchet-lite`, and invite them in the dashboard. Once they have their account, remove the line and run the command again.
 
 | Task | What it is |
 |---|---|

@@ -6,6 +6,7 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 - karta-background (D-185) does background work only: no published port, no migrations.
 - karta-app and karta-worker get neither the storage's root key nor the backup's, and
   with the keys of .env.example not the same one (D-221).
+- Nobody can make an account in Hatchet by themselves (D-223).
 - PostgreSQL is not the first process of its container (D-223).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
@@ -74,6 +75,8 @@ def main(where: str) -> int:
             problems.append(f"scripts/restore.sh would run while {name} does")
         if name == "postgres" and not service.get("init"):
             problems.append("postgres has no init: a stray program could make it restart")
+        if name == "hatchet-lite" and service["environment"].get("SERVER_ALLOW_SIGNUP") != "false":
+            problems.append("Hatchet lets anyone who reaches it make an account")
         if name == "karta-background":
             problems += background_problems(service)
     for problem in problems:

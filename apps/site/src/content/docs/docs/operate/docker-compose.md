@@ -57,7 +57,7 @@ KARTA_ACME_EMAIL=
 Do not leave an optional setting empty. Fill it in or remove the line: some empty values stop Karta from starting.
 :::
 
-The database passwords count when the database is first made. To change one later, or any other secret, follow [the steps in the operations guide](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#replace-a-secret).
+The database passwords count when the database is first made. To change one later, or any other secret, follow [the steps in the operations guide](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#replace-a-secret). They also say what to do [after a leak](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#after-a-leak).
 
 ## 3. Start
 
@@ -70,7 +70,7 @@ docker compose up -d
 
 The job queue, Hatchet, starts first, because Karta needs an access token for it. `create-token.sh` writes the token to `.env`, and you run it only once. If it fails, wait a few seconds and run it again.
 
-Caddy, the included web server, gets the HTTPS certificates by itself. Then check:
+Caddy, the included web server, gets the HTTPS certificates by itself. It also tells browsers to use only HTTPS for your two host names, for a year. `KARTA_HSTS_SECONDS=0` in `.env` turns that off. Then check:
 
 ```sh
 docker compose ps

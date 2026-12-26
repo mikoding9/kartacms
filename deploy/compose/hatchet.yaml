@@ -20,6 +20,8 @@ services:
       # it; anything else sets HATCHET_CLIENT_HOST_PORT.
       SERVER_GRPC_BROADCAST_ADDRESS: hatchet-lite:7077
       SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: localhost:7077
+      # Hatchet's own default is true: whoever reaches the dashboard makes an account (D-223).
+      SERVER_ALLOW_SIGNUP: ${HATCHET_ALLOW_SIGNUP:-false}
       ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
     volumes:
