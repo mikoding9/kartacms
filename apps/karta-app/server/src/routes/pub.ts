@@ -31,6 +31,7 @@ import { FieldViewSchema } from "../registry/fields.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
+import type { StorageHealth } from "../storage/health.js";
 import type { Storage } from "../storage/types.js";
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
@@ -63,6 +64,8 @@ import { MapGroupSchema } from "./maps.js";
 import { fontAnswer, imageAnswer, imageResponse } from "./thumbnails.js";
 
 export interface PubDeps {
+  /** What the storage key may do (D-221), for health. app.ts passes it. */
+  storageHealth?: (() => StorageHealth) | undefined;
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
   tokens: TileTokenService;
   /** Counts the tiles answered (D-183); absent: not counted. */
@@ -204,7 +207,11 @@ export function pubRoutes(deps: PubDeps): Hono {
   // Health check for tiles-only replicas, which do not serve /api. "reconnecting"
   // is not a failure: the catalog's TTL still bounds staleness meanwhile.
   pub.get("/health", (c) =>
-    c.json({ status: "ok", catalog: deps.catalog.listening ? "listening" : "reconnecting" }),
+    c.json({
+      status: "ok",
+      catalog: deps.catalog.listening ? "listening" : "reconnecting",
+      storage: deps.storageHealth?.(),
+    }),
   );
   // The public catalogue and thumbnails (D-122, D-123): no credentials, public items only.
   pub.route(

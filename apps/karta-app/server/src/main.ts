@@ -61,6 +61,7 @@ import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
 import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
+import { watchStorage } from "./storage/health.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createMapStyles } from "./styles/map-style.js";
@@ -166,6 +167,7 @@ async function main(): Promise<void> {
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
+  const storageWatch = watchStorage(storage, log);
   // How much each person may store (D-196).
   const { userStorageMaxBytes } = config;
   const uploads = createUploadService(db, storage, jobs, {
@@ -272,6 +274,7 @@ async function main(): Promise<void> {
     serverRole: role,
     webDist: config.webDist,
     metrics,
+    storageHealth: storageWatch.current,
     api: {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
@@ -529,6 +532,7 @@ async function main(): Promise<void> {
           stopping.abort();
           return jobEvents.stop();
         },
+        "storage check": async () => storageWatch.stop(),
         catalog: () => catalog.stop(),
         maintenance: () => maintenance?.stop(),
         "clean-up": () => cleanup?.stop(),
