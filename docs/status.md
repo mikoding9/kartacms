@@ -398,7 +398,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - "Last used" of an API key is up to 10 minutes behind, and counts from the upgrade to 0.6.0 on. The last uses before a replica is killed can be lost. [D-198]
 - Maps draw Chinese, Japanese, Korean, and scripts from Devanagari to Khmer in the reader's own font, whatever font the label has. [D-198]
 - The viewer's new look was checked in Chrome only, in windows as narrow as a phone's, and not yet on a phone, in Safari or in Firefox. [D-198]
-- Files › Exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
+- Files › Exports says in one line why a finished export has no Download (`downloadBlocked`). A deleted layer and one that is closed to the person read the same, on purpose (D-223). An expired export is not listed at all.
 
 ### Operations and deployment
 

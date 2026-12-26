@@ -4,6 +4,7 @@ import type { AuthEnv } from "../auth/guard.js";
 import { ParamError } from "../data/params.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import {
+  DOWNLOAD_BLOCKED,
   EXPORT_FORMATS,
   EXPORT_SORTS,
   type ExportService,
@@ -203,6 +204,10 @@ export const ExportSchema = named(
     downloadable: z.boolean().meta({
       description:
         "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read.",
+    }),
+    downloadBlocked: z.enum(DOWNLOAD_BLOCKED).nullable().meta({
+      description:
+        "Why a built export can't be downloaded; null when it can, and while it is not built. `expired`: past `expiresAt` (an expired export is not listed, so this is seldom seen); `requester_gone`: who asked for it is deleted; `layer_unavailable`: the layer is deleted or closed to the caller, without saying which; `not_allowed`: the caller may no longer export the layer; `access_changed`: the caller's access rule no longer covers what the export was made under.",
     }),
   }),
 );

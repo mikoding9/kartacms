@@ -1440,6 +1440,14 @@ export interface ExportJson {
   /** The layer's revision moved on since the export ran. */
   stale: boolean;
   downloadable: boolean;
+  /** Why a built export can't be downloaded; null when it can, and while there is no file. */
+  downloadBlocked:
+    | "expired"
+    | "requester_gone"
+    | "layer_unavailable"
+    | "not_allowed"
+    | "access_changed"
+    | null;
   /** Who asked for it; in the admin list (`?all=true`). */
   requestedBy?: PersonRef | null;
 }

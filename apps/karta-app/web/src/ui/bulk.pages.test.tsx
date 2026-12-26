@@ -217,6 +217,7 @@ function makeExport(overrides: Partial<ExportJson>): ExportJson {
     expiresAt: "2026-12-28T10:00:00Z",
     stale: false,
     downloadable: true,
+    downloadBlocked: null,
     ...overrides,
   };
 }

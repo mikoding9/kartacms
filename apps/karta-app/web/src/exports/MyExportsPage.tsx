@@ -50,6 +50,19 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
+/**
+ * Why a finished export has no Download. A layer that is deleted and one that is closed to
+ * the person read the same: they may not learn which (D-223).
+ */
+const DOWNLOAD_BLOCKED: Record<NonNullable<ExportJson["downloadBlocked"]>, string> = {
+  expired: "No download: it has expired. Export the layer again.",
+  requester_gone: "No download: the person who asked for it was deleted.",
+  layer_unavailable: "No download: the layer is deleted, or closed to you.",
+  not_allowed: "No download: you may no longer export this layer.",
+  access_changed:
+    "No download: your access to this layer changed after the export was made. Export it again.",
+};
+
 const FILTERS: TableFilter<ExportJson>[] = [
   { id: "status", label: "Status", options: JOB_STATUS_OPTIONS },
   { id: "format", label: "Format", options: FORMATS.map(({ value, label }) => ({ value, label })) },
@@ -186,6 +199,11 @@ export function MyExportsPage() {
           {item.error && (
             <span className="text-xs text-red-700" title={item.error}>
               {excerpt(item.error, 60)}
+            </span>
+          )}
+          {item.downloadBlocked && (
+            <span className="max-w-56 text-xs text-neutral-600">
+              {DOWNLOAD_BLOCKED[item.downloadBlocked]}
             </span>
           )}
         </div>

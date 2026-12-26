@@ -57,6 +57,7 @@ const created: ExportJson = {
   expiresAt: "2026-12-28T10:00:00Z",
   stale: false,
   downloadable: false,
+  downloadBlocked: null,
 };
 
 function renderDialog(

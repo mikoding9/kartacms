@@ -41339,6 +41339,24 @@
           "downloadable": {
             "type": "boolean",
             "description": "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read."
+          },
+          "downloadBlocked": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "requester_gone",
+                  "layer_unavailable",
+                  "not_allowed",
+                  "access_changed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a built export can't be downloaded; null when it can, and while it is not built. `expired`: past `expiresAt` (an expired export is not listed, so this is seldom seen); `requester_gone`: who asked for it is deleted; `layer_unavailable`: the layer is deleted or closed to the caller, without saying which; `not_allowed`: the caller may no longer export the layer; `access_changed`: the caller's access rule no longer covers what the export was made under."
           }
         },
         "required": [
@@ -41360,7 +41378,8 @@
           "createdAt",
           "expiresAt",
           "stale",
-          "downloadable"
+          "downloadable",
+          "downloadBlocked"
         ],
         "description": "A layer written to a file by a job (D-097 to D-100). It expires after a while; the file is then deleted."
       },
