@@ -5,6 +5,19 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.9.0-rc.1
+
+27 December 2026. A release candidate of 0.9.0, for trying out. The commands on this site install it. 0.8.2 is the last finished release.
+
+- **An API you can build on.** The reference says which operations are stable, and they change only by additions from now on. Some names changed to get there, so scripts written for 0.8 need a look.
+- **Safer by default.** A new installation gets random passwords from one command. Karta doesn't start on a public address with an example password. Storage keys can each do only what their work needs. Release images are signed.
+- **Maps made by hand.** Size from a field and size that grows with zoom in the style form, earlier versions of a map to go back to, and many rough edges of the editor gone.
+- **Fewer traps.** The Back button asks before it loses changes. Karta asks before a row rule leaves a public map showing every row. A large layer says why its map is empty and offers to publish it. A CSV from Excel loads.
+- **Faster.** A map opens about a second sooner on a slow phone, and a large map opens in the editor in half the time.
+- A row rule on a time was applied in UTC, not in your time zone. Look at such rules after the upgrade.
+
+Read the upgrade notes in the full changelog first. There are more of them than usual.
+
 ## 0.8.2
 
 26 December 2026. Security fixes. Upgrade soon if strangers can reach your Karta.
