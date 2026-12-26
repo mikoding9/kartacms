@@ -29395,7 +29395,7 @@
           "Maps"
         ],
         "summary": "Save a map as an earlier version has it",
-        "description": "A save like `PUT /maps/{id}`, with the content of the version (D-217): it bumps the revision and becomes the newest version. The slug, visibility, listing, owner, shares and map keys stay as they are, and the thumbnail is taken away until the next one is sent.\n\nIt opens nothing that a save couldn't. On a public map, or one with a map key, a layer comes back only if it is public, open there already, or one that both the caller and the map's owner may make public. On any other map, if it is on the map now or both may read it. Shares grant no more than before.\n\nWhat is gone is replaced: a style by the layer's default one, the basemap by the instance's. A filter that no longer fits stays, and the map shows nothing of its layer (`filterProblem`).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "description": "A save like `PUT /maps/{id}`, with the content of the version (D-217): it bumps the revision and becomes the newest version. The slug, visibility, listing, owner, shares and map keys stay as they are, and the thumbnail is taken away until the next one is sent.\n\nIt opens nothing that a save couldn't. On a public map, or one with a map key, a layer comes back only if it is public, open there already, or one that both the caller and the map's owner may make public. On any other map, if it is on the map now or both may read it. Shares grant no more than before.\n\nIf a private layer would then be read by others who don't read it through the map now, being public or having a map key, nothing changes and the answer is 409 `layers_would_open` with those `layers`. Send their ids in `openLayers` to go ahead. Every layer that would open must be in it, so one that came up since is asked about again.\n\nWhat is gone is replaced: a style by the layer's default one, the basemap by the instance's. A filter that no longer fits stays, and the map shows nothing of its layer (`filterProblem`).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -29429,6 +29429,15 @@
                     "minimum": 1,
                     "maximum": 9007199254740991,
                     "description": "The map's `revision` as the caller last saw it, as for a save."
+                  },
+                  "openLayers": {
+                    "description": "The private layers that the caller agrees to open to others, as `layers_would_open` named them. One that wouldn't open is ignored.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
                   }
                 },
                 "required": [
@@ -29526,7 +29535,7 @@
             }
           },
           "409": {
-            "description": "`map_changed`: Someone saved the map since `revision`; reload it.",
+            "description": "`map_changed`: Someone saved the map since `revision`; reload it.\n\n`layers_would_open`: Others would read the private `layers` (`id`, `title`) through the map, which don't now, and `openLayers` doesn't name them all.",
             "content": {
               "application/json": {
                 "schema": {

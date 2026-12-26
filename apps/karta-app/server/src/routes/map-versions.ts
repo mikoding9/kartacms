@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
-import { type MapService, mapToWorkOn } from "../maps/service.js";
+import { MAX_MAP_LAYERS, type MapService, mapToWorkOn } from "../maps/service.js";
 import type { MapVersionService } from "../maps/versions.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
@@ -18,6 +18,10 @@ const RenameBody = z.strictObject({
 const RestoreBody = z.strictObject({
   revision: z.number().int().min(1).meta({
     description: "The map's `revision` as the caller last saw it, as for a save.",
+  }),
+  openLayers: z.array(z.uuid().toLowerCase()).max(MAX_MAP_LAYERS).optional().meta({
+    description:
+      "The private layers that the caller agrees to open to others, as `layers_would_open` named them. One that wouldn't open is ignored.",
   }),
 });
 
@@ -61,7 +65,7 @@ export function mapVersionRoutes(
     const actor = actorOf(user);
     // Asked again with the map locked: this says it as the other routes do.
     await mapToWorkOn(maps, id, actor);
-    const { map, leftOut } = await maps.restore(id, versionId, body.data.revision, actor);
+    const { map, leftOut } = await maps.restore(id, versionId, body.data, actor);
     return c.json({ map: forCaller(map, user), leftOut });
   });
 
@@ -162,6 +166,8 @@ export const mapVersionDocs: RouteDoc[] = [
       "",
       "It opens nothing that a save couldn't. On a public map, or one with a map key, a layer comes back only if it is public, open there already, or one that both the caller and the map's owner may make public. On any other map, if it is on the map now or both may read it. Shares grant no more than before.",
       "",
+      "If a private layer would then be read by others who don't read it through the map now, being public or having a map key, nothing changes and the answer is 409 `layers_would_open` with those `layers`. Send their ids in `openLayers` to go ahead. Every layer that would open must be in it, so one that came up since is asked about again.",
+      "",
       "What is gone is replaced: a style by the layer's default one, the basemap by the instance's. A filter that no longer fits stays, and the map shows nothing of its layer (`filterProblem`).",
     ].join("\n"),
     auth: "user",
@@ -209,6 +215,11 @@ export const mapVersionDocs: RouteDoc[] = [
         status: 409,
         code: "map_changed",
         when: "Someone saved the map since `revision`; reload it.",
+      },
+      {
+        status: 409,
+        code: "layers_would_open",
+        when: "Others would read the private `layers` (`id`, `title`) through the map, which don't now, and `openLayers` doesn't name them all.",
       },
       {
         status: 422,

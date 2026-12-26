@@ -406,12 +406,13 @@ export interface MapService {
   /**
    * Saves the map as an earlier version has it (D-217), checked against the
    * revision like `replace`. The slug and all that decides who sees the map stay.
-   * It opens no layer that its owner and the actor couldn't both open.
+   * It opens no layer that its owner and the actor couldn't both open, and none
+   * that isn't in `openLayers`: 409 layers_would_open names those, and nothing changes.
    */
   restore(
     id: string,
     versionId: string,
-    revision: number,
+    asked: { revision: number; openLayers?: readonly string[] | undefined },
     actor: MapActor,
   ): Promise<{ map: MapJson; leftOut: LeftOut }>;
   duplicate(
@@ -506,6 +507,14 @@ const adminShared = () =>
   );
 export const versionNotFound = (id: string) =>
   new ApiError(404, "version_not_found", `This map has no version with id ${id}.`);
+/** Whoever restores may open these, so they read them and may know their titles. */
+const layersWouldOpen = (layers: { id: string; title: string }[]) =>
+  new ApiError(
+    409,
+    "layers_would_open",
+    `This version has ${layers.length === 1 ? "a private layer" : `${layers.length} private layers`} that the map doesn't show to others now; restoring it opens ${layers.length === 1 ? "it" : "them"}. Name ${layers.length === 1 ? "it" : "them"} in openLayers to go ahead.`,
+    { layers },
+  );
 export const versionUnreadable = () =>
   new ApiError(
     422,
@@ -1312,11 +1321,13 @@ export function createMapService(
   ): Promise<{
     layers: VersionLayer[];
     openedLayerIds: string[];
+    /** The private ones that others would read through the map, and don't now. */
+    opening: { id: string; title: string }[];
     leftOut: Omit<LeftOut, "basemap">;
   }> {
     const ids = doc.layers.map((l) => l.layerId);
     if (ids.length === 0) {
-      return { layers: [], openedLayerIds: [], leftOut: { layers: 0, styles: 0 } };
+      return { layers: [], openedLayerIds: [], opening: [], leftOut: { layers: 0, styles: 0 } };
     }
     const both = (may: typeof mayOpenLayerSql) =>
       sql<boolean>`(${sql.join(
@@ -1356,15 +1367,13 @@ export function createMapService(
     const unreadable = new Set(
       by.isAdmin ? [] : await by.unreadable(ids.filter((id) => !present.has(id))),
     );
+    /** Whether others read it through the map now, by its being public or by a map key. */
+    const shown = (id: string) => (isPublic ? opened.has(id) : present.has(id));
     const mayHave = (id: string): boolean => {
       const found = known.get(id);
       if (!found) return false;
       if (!exposed) return present.has(id) || (found.mayRead && !unreadable.has(id));
-      return (
-        found.layer.visibility === "public" ||
-        (isPublic ? opened.has(id) : present.has(id)) ||
-        found.mayOpen
-      );
+      return found.layer.visibility === "public" || shown(id) || found.mayOpen;
     };
     const kept = doc.layers.filter((l) => mayHave(l.layerId));
     const styleIds = kept.flatMap((l) => l.styleId ?? []);
@@ -1405,6 +1414,14 @@ export function createMapService(
               const found = known.get(id);
               return opened.has(id) || (found?.layer.visibility !== "public" && found?.mayOpen);
             })
+        : [],
+      opening: exposed
+        ? kept.flatMap(({ layerId }) => {
+            const layer = known.get(layerId)?.layer;
+            return layer && layer.visibility !== "public" && !shown(layerId)
+              ? [{ id: layer.id, title: layer.title }]
+              : [];
+          })
         : [],
       leftOut: { layers: doc.layers.length - kept.length, styles: badStyles },
     };
@@ -1642,7 +1659,7 @@ export function createMapService(
       }
     },
 
-    async restore(id, versionId, revision, actor) {
+    async restore(id, versionId, { revision, openLayers = [] }, actor) {
       refuseKey(actor);
       const { thumbnailId, ...restored } = await transact(db, async (tx) => {
         const version = await versionOf(tx, id, versionId);
@@ -1665,7 +1682,8 @@ export function createMapService(
         }
         const { doc } = version;
         if (!readableDesign(doc.design)) throw versionUnreadable();
-        const { layers, openedLayerIds, leftOut } = await restorable(tx, current, doc, by);
+        const { layers, openedLayerIds, opening, leftOut } = await restorable(tx, current, doc, by);
+        if (opening.some((l) => !openLayers.includes(l.id))) throw layersWouldOpen(opening);
         const [basemap] =
           doc.basemapId === null
             ? []

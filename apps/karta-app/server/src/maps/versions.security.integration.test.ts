@@ -69,9 +69,40 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
     await save(id, now, person);
     return { id, slug: body.map.slug as string, version: versions.body.versions[0].id as string };
   }
-  async function restore(map: { id: string; version: string }, person = ada) {
+  async function restore(
+    map: { id: string; version: string },
+    person = ada,
+    openLayers?: string[],
+  ) {
     const { revision } = await mapNow(map.id);
-    return ask("POST", `/api/maps/${map.id}/versions/${map.version}/restore`, person, { revision });
+    return ask("POST", `/api/maps/${map.id}/versions/${map.version}/restore`, person, {
+      revision,
+      ...(openLayers ? { openLayers } : {}),
+    });
+  }
+  /** Refused with just these layers, and the map as it was. */
+  async function asksFor(
+    map: { id: string; version: string },
+    layerIds: string[],
+    { person = ada, openLayers }: { person?: string; openLayers?: string[] } = {},
+  ) {
+    const state = async () => [
+      await mapNow(map.id),
+      await openedOf(map.id),
+      (await sql("select id from karta.map_versions where map_id = $1 order by id", [map.id])).rows,
+    ];
+    const before = await state();
+    const { status, body } = await restore(map, person, openLayers);
+    expect(status, JSON.stringify(body)).toBe(409);
+    const layers = [];
+    for (const id of layerIds) {
+      // Whoever restores may read each of them.
+      const read = await ask("GET", `/api/layers/${id}`, person);
+      expect(read.status).toBe(200);
+      layers.push({ id, title: read.body.layer.title });
+    }
+    expect(body).toEqual({ error: "layers_would_open", message: expect.any(String), layers });
+    expect(await state()).toEqual(before);
   }
   const layersOf = async (id: string) =>
     (await mapNow(id)).layers.map((l: { layerId: string }) => l.layerId);
@@ -171,12 +202,51 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
       await sql("update karta.layers set visibility = 'public' where id = $1", [open]);
       const map = await mapThen([stays, back, open], [stays]);
       await publish(map.id);
-      expect((await restore(map)).body.leftOut.layers).toBe(0);
+      for (const person of [ada, pat]) await asksFor(map, [back], { person });
+      expect((await restore(map, pat, [back])).body.leftOut.layers).toBe(0);
       expect(await layersOf(map.id)).toEqual([stays, back, open]);
       expect(await openedOf(map.id)).toEqual([stays, back]);
       // Private again, that layer is closed here too.
       await sql("update karta.layers set visibility = 'private' where id = $1", [open]);
       expect(await visitorsGet(map.slug)).not.toContain(open);
+    });
+
+    it("asks for each layer it would open, also one that came up since", async () => {
+      const [one, two] = [await managed(), await managed()];
+      await sql("update karta.layers set visibility = 'public' where id = $1", [two]);
+      const map = await mapThen([one, two], []);
+      await publish(map.id);
+      await asksFor(map, [one]);
+      await sql("update karta.layers set visibility = 'private' where id = $1", [two]);
+      await asksFor(map, [one, two], { openLayers: [one] });
+      // Naming more than would open does no harm, and opens nothing else.
+      const other = await secret();
+      const { status } = await restore(map, pat, [one, two.toUpperCase(), other]);
+      expect(status).toBe(200);
+      expect(await openedOf(map.id)).toEqual([one, two]);
+      // Open already: nothing to ask.
+      expect((await restore(map, pat)).status).toBe(200);
+      expect((await restore(map, pat, ["nope"])).body.error).toBe("invalid_body");
+    });
+
+    it("asks for a layer that is on it, and was closed on purpose", async () => {
+      const mine = await managed();
+      await sql("update karta.layers set visibility = 'public' where id = $1", [mine]);
+      const map = await mapThen([mine], [mine]);
+      await publish(map.id);
+      await sql("update karta.layers set visibility = 'private' where id = $1", [mine]);
+      await asksFor(map, [mine], { person: pat });
+      expect(await visitorsGet(map.slug)).not.toContain(mine);
+      expect((await restore(map, pat, [mine])).status).toBe(200);
+      expect(await openedOf(map.id)).toEqual([mine]);
+    });
+
+    it("says first that someone else saved the map", async () => {
+      const back = await managed();
+      const map = await mapThen([back], []);
+      await publish(map.id);
+      const url = `/api/maps/${map.id}/versions/${map.version}/restore`;
+      expect((await ask("POST", url, ada, { revision: 1 })).body.error).toBe("map_changed");
     });
 
     const lost: [string, (layer: string) => Promise<unknown>][] = [
@@ -206,7 +276,8 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
       const map = await mapThen([back], [], ada);
       await sql("update karta.maps set owner_id = null where id = $1", [map.id]);
       await publish(map.id, ada);
-      expect((await restore(map)).body.leftOut.layers).toBe(0);
+      await asksFor(map, [back]);
+      expect((await restore(map, ada, [back])).body.leftOut.layers).toBe(0);
       expect(await openedOf(map.id)).toEqual([back]);
     });
 
@@ -226,7 +297,7 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
         key: undefined,
       };
       const maps = createMapService(db);
-      const asOwner = () => maps.restore(map.id, map.version, revision, actor);
+      const asOwner = () => maps.restore(map.id, map.version, { revision }, actor);
       await expect(asOwner()).rejects.toMatchObject({ code: "row_rule_admin_only" });
       await sql("delete from karta.permissions where layer_id = $1", [more]);
       await expect(asOwner()).rejects.toMatchObject({ code: "make_public_required" });
@@ -235,19 +306,22 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
   });
 
   it("adds nothing to what a map key reads but what both could open", async () => {
-    const [stays, theirs, ruled, mine] = [
+    const [stays, theirs, ruled, mine, open] = [
       await secret(),
       await secret(),
       await managed(),
       await managed(),
+      await secret(),
     ];
+    await sql("update karta.layers set visibility = 'public' where id = $1", [open]);
     await givePermission(testDb, guests.id, ruled, ["read"], RULE);
-    const map = await mapThen([stays, theirs, ruled, mine], [stays], ada);
+    const map = await mapThen([stays, theirs, ruled, mine, open], [stays], ada);
     await sql("update karta.maps set owner_id = $2 where id = $1", [map.id, pat]);
     await giveKey(map.id);
-    expect((await restore(map)).body.leftOut.layers).toBe(2);
-    // What the key reads already may stay.
-    expect(await layersOf(map.id)).toEqual([stays, mine]);
+    // Not what the key reads already, nor what everyone reads.
+    await asksFor(map, [mine]);
+    expect((await restore(map, ada, [mine])).body.leftOut.layers).toBe(2);
+    expect(await layersOf(map.id)).toEqual([stays, mine, open]);
     expect(await openedOf(map.id)).toEqual([]);
   });
 
@@ -327,7 +401,7 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
     const { revision } = await mapNow(map.id);
     const by = { id: ada, isAdmin: true, teamIds: [], unreadable: async () => [] };
     const asAda = (key: unknown) =>
-      maps.restore(map.id, map.version, revision, { ...by, key } as never).then(
+      maps.restore(map.id, map.version, { revision }, { ...by, key } as never).then(
         () => "restored",
         (e: unknown) => (e instanceof ApiError ? e.code : e),
       );
@@ -336,12 +410,17 @@ describe.skipIf(!adminUrl)("what restoring a map's version can't do (D-217)", ()
     );
     // Nor the owner of a map that an admin took over with a map key in the meantime.
     await giveKey(map.id);
-    const asPat = maps.restore(map.id, map.version, revision, {
-      ...by,
-      id: pat,
-      isAdmin: false,
-      key: undefined,
-    });
+    const asPat = maps.restore(
+      map.id,
+      map.version,
+      { revision },
+      {
+        ...by,
+        id: pat,
+        isAdmin: false,
+        key: undefined,
+      },
+    );
     await expect(asPat).rejects.toMatchObject({ code: "admin_required" });
     await sql("update karta.users set role = 'editor' where id = $1", [ada]);
     expect(await asAda(undefined)).toBe("map_not_found");
