@@ -159,7 +159,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: node --test scripts/cla/cla.test.mjs scripts/fill-secrets.test.mjs
+      - run: node --test scripts/cla/cla.test.mjs scripts/fill-secrets.test.mjs scripts/page-size.test.mjs
       - run: pnpm typecheck
       # The same PostgreSQL image and init script as the Compose setup.
       - name: Start PostgreSQL + PostGIS
@@ -188,6 +188,10 @@ jobs:
       - name: Two instances on one PostgreSQL server (D-209)
         run: scripts/smoke/two-instances.sh
       - run: pnpm build
+      # More than 5% over apps/karta-app/web/page-size.json is a warning on the
+      # run, never a failure: `pnpm size --update` accepts the new size.
+      - name: What a visitor's browser downloads to show a map
+        run: pnpm size
 
   python:
     name: Python (lint, format, test)

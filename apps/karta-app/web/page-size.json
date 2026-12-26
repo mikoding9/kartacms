@@ -1,0 +1,32 @@
+{
+  "viewer": {
+    "firstLoad": 564828,
+    "onDemand": 43220,
+    "files": {
+      "assets/maplibre.js": 273570,
+      "assets/maplibre-gl-worker.mjs": 145182,
+      "assets/react.js": 67175,
+      "assets/ViewerTools.js": 12458,
+      "assets/ViewerApp.js": 11933,
+      "assets/Legend.js": 11097,
+      "assets/maplibre.css": 10121,
+      "assets/viewer.css": 10090,
+      "assets/style.js": 9076,
+      "assets/map-data.js": 5132,
+      "assets/format.js": 2446,
+      "assets/viewer.js": 1280,
+      "assets/popup.js": 1189,
+      "assets/ViewerTools.css": 1015,
+      "viewer.html": 763,
+      "assets/Legend.css": 627,
+      "assets/popup.css": 478,
+      "assets/map-page.js": 467,
+      "assets/rolldown-runtime.js": 448,
+      "assets/redrawTerrain.js": 153,
+      "assets/pmtilesProtocol.js": 128
+    }
+  },
+  "panel": {
+    "firstLoad": 976257
+  }
+}
