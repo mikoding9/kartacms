@@ -80,6 +80,7 @@ Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL`
 | `KARTA_ATTACHMENT_MAX_BYTES` | 20 MB | One photo or PDF. At most 200 MB |
 | `KARTA_ATTACHMENTS_PER_FEATURE` | 20 | Photos and PDFs on one feature |
 | `KARTA_RASTER_MAX_PIXELS` | 2.5 billion | The size of a raster |
+| `KARTA_WORKER_MEMORY` | `3g` | The memory of the worker's container. A job that needs more fails. Raise it on a larger server for large rasters and layers; `0` is no limit |
 | `KARTA_INGEST_TIMEOUT_SECONDS` | 7200 | Loading one file |
 | `KARTA_BUILD_TIMEOUT_SECONDS` | 7200 | Building one published layer or raster |
 | `KARTA_SCHEDULE_TIMEOUT_MS` | 30 minutes | One download of a layer that reloads by itself |

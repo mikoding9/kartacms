@@ -4,6 +4,7 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 
 - Every file a service bind-mounts exists.
 - karta-background (D-185) does background work only: no published port, no migrations.
+- The workers, which open files from strangers, run with the fewest rights (D-223).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
 """
@@ -34,6 +35,21 @@ def background_problems(service: dict) -> list[str]:
     return problems
 
 
+def worker_problems(name: str, service: dict) -> list[str]:
+    problems: list[str] = []
+    if service.get("cap_drop") != ["ALL"] or service.get("cap_add") or service.get("privileged"):
+        problems.append(f"{name} keeps capabilities")
+    if "no-new-privileges:true" not in service.get("security_opt", []):
+        problems.append(f"{name} may gain privileges")
+    if not service.get("read_only"):
+        problems.append(f"{name} can write to its own image")
+    if not any(v["target"] == "/tmp" for v in service.get("volumes", [])):  # noqa: S108
+        problems.append(f"{name} has no volume on /tmp, where it makes its files")
+    if not service.get("pids_limit"):
+        problems.append(f"{name} has no limit on processes")
+    return problems
+
+
 def main(where: str) -> int:
     problems: list[str] = []
     refused = refused_by_restore()
@@ -47,6 +63,8 @@ def main(where: str) -> int:
             problems.append(f"scripts/restore.sh would run while {name} does")
         if name == "karta-background":
             problems += background_problems(service)
+        if name.startswith("karta-worker"):
+            problems += worker_problems(name, service)
     for problem in problems:
         print(f"::error::{problem}")
     return 1 if problems else 0

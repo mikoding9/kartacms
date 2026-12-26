@@ -6,7 +6,7 @@ import sys
 
 from hatchet_sdk import Hatchet
 
-from karta_worker import attachment_files, grants, loads, raster, tools
+from karta_worker import attachment_files, grants, loads, raster, temp_files, tools
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.slots import slots_from_env
 from karta_worker.startup import ServiceUnavailable, wait_for_services
@@ -63,6 +63,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # Tables loaded before D-127 get the editing grants too; never fatal.
     grants.sweep_at_start()
+    temp_files.drop_leftovers()
 
     hatchet = Hatchet()
     workflows = [

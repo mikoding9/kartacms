@@ -78,6 +78,9 @@ Fixes from a review of our own code (D-223). Upgrade `karta-app` and the worker 
 - **A zip can no longer fill the worker's memory** with its list of files. A zip may hold 100,000 files and folders.
 - **A layer in a file whose name starts with a dash** is loaded under that name; GDAL took it for an option.
 - **One person's uploads no longer hold up everyone else's.** The worker loads 4 files of one person at once (`KARTA_USER_LOAD_CONCURRENCY`), and the others wait. A person can have 100 unfinished loads (`KARTA_USER_UNFINISHED_LOADS`); more answer `409 too_many_loads`.
+- **Only plain tables become layers.** A table in `karta_data` with a trigger, a rule, a policy or anything else that runs code isn't loaded, served or changed. Tables that Karta made have none; the log names a layer that has. Your registered tables are not affected.
+- **The worker's container has fewer rights:** no capabilities, a read-only image, a new volume `worker-tmp` for temporary files, and at most 4096 processes.
+- **The worker may use 3 GB of memory** instead of all there is. If you process large rasters or layers on a larger server, set `KARTA_WORKER_MEMORY`; `0` is no limit, as before.
 
 ## [0.8.1] - 2026-12-26
 

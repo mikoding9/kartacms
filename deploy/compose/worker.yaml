@@ -64,6 +64,21 @@ services:
     # Services on this machine, outside Compose, as host.docker.internal.
     extra_hosts:
       - host.docker.internal:host-gateway
-    # The most memory the container may use, e.g. 2g; 0 is no limit (D-210).
-    mem_limit: ${KARTA_WORKER_MEMORY:-0}
+    # The worker opens files from strangers with large libraries, so it runs with
+    # the fewest rights (D-223): it writes to /tmp only, gets no more rights than
+    # it starts with, and can't fill the machine with processes.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 4096
+    volumes:
+      # On disk, not in memory: a raster needs three times its size here. Only
+      # files in the making, nothing to back up; the workers can share it.
+      - worker-tmp:/tmp
+    # The most memory the container may use (D-210, D-223); 0 is no limit. A tool
+    # that needs more is stopped, and only its job fails.
+    mem_limit: ${KARTA_WORKER_MEMORY:-3g}
     restart: on-failure:5
+
+volumes:
+  worker-tmp:

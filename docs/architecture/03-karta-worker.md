@@ -72,6 +72,8 @@ The worker writes the catalog rows for what it produces, in the same transaction
 - **Glyph build**: sets the font's `name`, `status = 'ready'` and `storage_prefix`. NOTIFY `{"entity": "font", "id": ..., "action": "update"}`.
 - The starting styles, one per geometry type, are JSON files in the shared schemas package, the same files `karta-app` reads.
 - After creating a table in `karta_data`, the worker grants SELECT on it to `karta_app` if that role exists (D-050).
+- Before a loaded table becomes a layer, `plain_tables.py` checks that it is a plain one (D-223): no view, trigger, rule, policy, check, inheritance, or default, index or type that runs code. Else the load fails and the reason is in the log. `karta-app` asks the same (`data/plain-tables.ts`) when it reads the catalog and before each edit: such a layer isn't served.
+- Temporary files are in `/tmp`, in directories named `karta-…`. A worker removes at its start those that nobody has written to for two days (`temp_files.py`).
 
 ## Field changes (D-178)
 
