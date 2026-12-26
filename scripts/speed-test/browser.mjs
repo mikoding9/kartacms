@@ -8,10 +8,14 @@ const { PNG } = createRequire(`${ROOT}apps/karta-app/browser-tests/package.json`
 export const { chromium, devices } = playwright();
 const OURS = [APP, setting("KARTA_PUBLIC_STORAGE_URL")];
 
-/** A tile of kartaCMS, or a range of a published layer's file in storage. */
-const TILE = (url) =>
+/**
+ * What MapLibre's worker asks for, and the worker's own script: a tile of kartaCMS, or a
+ * range of a published layer's file in storage.
+ */
+const WORKER = (url) =>
   /\/tiles\/(WebMercatorQuad\/)?\d+\/\d+\/\d+/.test(url.pathname) ||
-  url.pathname.endsWith(".pmtiles");
+  url.pathname.endsWith(".pmtiles") ||
+  /\/assets\/maplibre-gl-worker-[^/]+$/.test(url.pathname);
 
 /** Chrome DevTools' "Slow 4G": 1.6 Mbit/s down, 750 kbit/s up, 150 ms, with DevTools' factors. */
 export const SLOW_4G = {
@@ -40,9 +44,9 @@ export async function openPage(browser, { device, network, cpu, cookies } = {}) 
   const urls = new Map();
   const requests = [];
   // MapLibre reads tiles in a worker, which DevTools' network conditions do not reach and
-  // the page's session does not see. So tiles are slowed and counted here: the same delay
-  // and rate, and the size they have when compressed.
-  await context.route(TILE, async (route) => {
+  // the page's session does not see. So the worker's script and the tiles are slowed and
+  // counted here: the same delay and rate, and the size they have when compressed.
+  await context.route(WORKER, async (route) => {
     const response = await route.fetch();
     const body = await response.body();
     const bytes = response.headers()["content-encoding"] ? gzipSync(body).length : body.length;
