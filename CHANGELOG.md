@@ -8,6 +8,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **Try it with sample data** (D-218): one click gives you a finished map of earthquakes with two layers, to look at and to change, and one click removes it all. It is on the dashboard and on the empty Maps and Layers pages, and always in the command palette, for admins and for publishers in a team. Nothing is downloaded. What another map uses stays when you remove it.
+- `?page` at the end of a map's address in the panel opens the editor with the visitor's page shown.
 - **Go back to an earlier version of a map** (D-217). Karta keeps what a map was after each save, for 30 days and at least the last 50; one with a name stays. A restore never changes who sees the map, and asks before it opens a private layer that visitors don't see now.
 
 ### Changed
@@ -22,6 +24,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - **A chart has the map's colour for every value,** also for one that the style only colours as "all others", and for each value of a class that has several. They were grey in the chart.
+- **Numbers and charts of what is in view** no longer stay empty until the map is moved. It happened in the map editor when the map was drawn before its page.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
 - **A job that waited more than five minutes to start never ran** (D-215). Hatchet dropped it, and Karta showed it as queued until its check for lost jobs marked it as failed. It happened while the worker was stopped or restarting for that long, and with a low `KARTA_WORKER_SLOTS`. Jobs now wait up to a day.
