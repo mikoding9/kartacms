@@ -643,7 +643,7 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
 
   it("tells only a layer's managers which table it reads (D-220)", async () => {
     await givePermission(testDb, readers.id, layer.id, ["read"]);
-    const names = ["sourceSchema", "sourceTable", "geometryColumn", "primaryKey"];
+    const names = ["sourceSchema", "sourceTable", "geometryColumn"];
     for (const who of [mia, admin, vic]) {
       const one = await call("GET", `/layers/${layer.id}`, undefined, who);
       expectDocumented("getLayer", 200, one.body);
@@ -652,6 +652,8 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
       const listed = all.body.layers.find((l: { id: string }) => l.id === layer.id);
       for (const found of [one.body.layer, listed]) {
         expect(found.effectiveFeatureId, who).toBe("karta_fid");
+        // The tiles have it as the feature id: whoever filters a layer in a map needs its name.
+        expect(found.primaryKey, who).toBe("karta_fid");
         for (const name of names) {
           if (who === vic) expect(found[name], name).toBeNull();
           else expect(found[name], name).toEqual(expect.any(String));
