@@ -8,11 +8,12 @@ import {
   JOB_STATUSES,
   JOB_TYPES,
   type JobJson,
+  type JobLayer,
   type JobRow,
   type JobService,
   jobToJson,
 } from "../jobs/service.js";
-import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
+import { LayerRefSchema, named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
@@ -58,10 +59,13 @@ export function jobRoutes(jobs: JobService, people: NamePeople = nameOwn): Hono<
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
 
-  const present = async (job: JobRow, user: CurrentUser): Promise<{ job: JobJson }> => {
+  const present = async (
+    job: JobRow,
+    user: CurrentUser,
+  ): Promise<{ job: JobJson; layers: JobLayer[] }> => {
     const json = jobToJson(job, user);
-    await people(user, [json.createdBy]);
-    return { job: json };
+    const [layers] = await Promise.all([jobs.layersOf(job, user), people(user, [json.createdBy])]);
+    return { job: json, layers };
   };
 
   routes.get("/jobs", async (c) => {
@@ -139,7 +143,13 @@ const ListedJobSchema = JobSchema.extend({
   }),
 });
 
-const JobBody = z.strictObject({ job: JobSchema });
+const JobBody = z.strictObject({
+  job: JobSchema,
+  layers: z.array(LayerRefSchema).meta({
+    description:
+      "The layers of `layerId` and `layerIds`, in that order, with their titles. One that was deleted, or that the caller doesn't read, is left out.",
+  }),
+});
 const jobNotFound = { status: 404, code: "job_not_found", when: "No such job." } as const;
 
 export const jobDocs: RouteDoc[] = [

@@ -317,6 +317,7 @@ describe("JobDetailPage", () => {
             startedAt: "2026-12-21T10:01:00Z",
             finishedAt: "2026-12-21T10:02:00Z",
           }),
+          layers: [{ id: "la", slug: "roads", title: "Roads" }],
         },
       },
       "GET /api/uploads/up1": {
@@ -334,13 +335,58 @@ describe("JobDetailPage", () => {
       "href",
       "/layers/la",
     );
-    expect(within(result).getByRole("link", { name: "Layer lb" })).toHaveAttribute(
-      "href",
-      "/layers/lb",
-    );
+    // The second one was deleted since.
+    expect(within(result).getByText("A layer that is gone, or that you can't see")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel job" })).not.toBeInTheDocument();
     expect(within(result).queryByText(/without coordinates/)).not.toBeInTheDocument();
+  });
+
+  it("names a job's layers by the titles in its answer, whatever the job and its file say", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            status: "succeeded",
+            layerId: "5539a24c-0000-4000-8000-000000000001",
+            layerIds: [
+              "5539a24c-0000-4000-8000-000000000001",
+              "77777777-0000-4000-8000-000000000002",
+            ],
+          }),
+          layers: [
+            { id: "5539a24c-0000-4000-8000-000000000001", slug: "quakes", title: "Earthquakes" },
+          ],
+        },
+      },
+      // The file's data went to another layer since: it names none of these.
+      "GET /api/uploads/up1": { body: { upload: makeUpload(), jobs: [], layers: [] } },
+    });
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
+    const result = await screen.findByRole("region", { name: "Result" });
+    expect(within(result).getByRole("link", { name: "Earthquakes" })).toHaveAttribute(
+      "href",
+      "/layers/5539a24c-0000-4000-8000-000000000001",
+    );
+    // One that is gone, or that the person can't read: no piece of its id.
+    expect(within(result).getByText("A layer that is gone, or that you can't see")).toBeVisible();
+    expect(within(result).queryByText(/5539a24c|77777777/)).not.toBeInTheDocument();
+  });
+
+  it("names the layer of a job that has no file", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({ type: "export", status: "failed", uploadId: null, layerId: "la" }),
+          layers: [{ id: "la", slug: "roads", title: "Roads" }],
+        },
+      },
+    });
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByRole("link", { name: "Roads" })).toHaveAttribute(
+      "href",
+      "/layers/la",
+    );
   });
 
   it("says how many rows of a CSV were skipped", async () => {
@@ -354,6 +400,7 @@ describe("JobDetailPage", () => {
             result: { tables: ["places_ab12"], skipped_features: 3 },
             finishedAt: "2026-12-21T10:02:00Z",
           }),
+          layers: [],
         },
       },
       "GET /api/uploads/up1": {
@@ -377,14 +424,14 @@ describe("JobDetailPage", () => {
     });
     let job = failed;
     const { calls } = stubFetch({
-      "GET /api/jobs/job1": () => ({ body: { job } }),
+      "GET /api/jobs/job1": () => ({ body: { job, layers: [] } }),
       "GET /api/jobs": { body: { jobs: [] } },
       "GET /api/uploads/up1": {
         body: { upload: makeUpload({ status: "failed" }), jobs: [], layers: [] },
       },
       "POST /api/jobs/job1/retry": () => {
         job = makeJob({ status: "queued" });
-        return { body: { job } };
+        return { body: { job, layers: [] } };
       },
     });
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
@@ -398,14 +445,14 @@ describe("JobDetailPage", () => {
   it("cancels a running job after confirmation", async () => {
     let job = makeJob({ status: "running", progress: 0.25, attempts: 1 });
     const { calls } = stubFetch({
-      "GET /api/jobs/job1": () => ({ body: { job } }),
+      "GET /api/jobs/job1": () => ({ body: { job, layers: [] } }),
       "GET /api/jobs": { body: { jobs: [] } },
       "GET /api/uploads/up1": {
         body: { upload: makeUpload({ status: "processing" }), jobs: [], layers: [] },
       },
       "POST /api/jobs/job1/cancel": () => {
         job = makeJob({ status: "cancelled", finishedAt: "2026-12-21T10:03:00Z" });
-        return { body: { job } };
+        return { body: { job, layers: [] } };
       },
     });
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
@@ -427,11 +474,11 @@ describe("JobDetailPage", () => {
     async (type) => {
       let job = makeJob({ type, status: "running", uploadId: null });
       stubFetch({
-        "GET /api/jobs/job1": () => ({ body: { job } }),
+        "GET /api/jobs/job1": () => ({ body: { job, layers: [] } }),
         "GET /api/jobs": { body: { jobs: [] } },
         "POST /api/jobs/job1/cancel": () => {
           job = { ...job, status: "cancelled" };
-          return { body: { job } };
+          return { body: { job, layers: [] } };
         },
       });
       renderAt("/jobs/job1", <JobDetailPage id="job1" />);
@@ -446,7 +493,9 @@ describe("JobDetailPage", () => {
 
   it("shows why an action was refused", async () => {
     stubFetch({
-      "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },
+      "GET /api/jobs/job1": {
+        body: { job: makeJob({ status: "failed", uploadId: null }), layers: [] },
+      },
       "POST /api/jobs/job1/retry": {
         status: 409,
         body: { error: "job_not_retryable", message: "This job can no longer be retried." },
@@ -471,9 +520,9 @@ describe("JobDetailPage", () => {
             layerIds: [],
             result: { deleted: 1, layers: 1 },
           }),
+          layers: [{ id: "la", slug: "roads", title: "Roads" }],
         },
       },
-      "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
     });
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByRole("heading", { name: "Clear cached tiles" })).toBeInTheDocument();
@@ -494,6 +543,7 @@ describe("JobDetailPage", () => {
             uploadId: null,
             result: { deleted: 1200, layers: 3 },
           }),
+          layers: [],
         },
       },
     });
@@ -522,9 +572,9 @@ describe("JobDetailPage", () => {
               features: 1234,
             },
           }),
+          layers: [{ id: "la", slug: "roads", title: "Roads" }],
         },
       },
-      "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
     });
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByRole("heading", { name: "Build map tiles" })).toBeInTheDocument();
@@ -549,9 +599,9 @@ describe("JobDetailPage", () => {
             layerIds: [],
             error: "The worker cannot read public.roads.",
           }),
+          layers: [{ id: "la", slug: "roads", title: "Roads" }],
         },
       },
-      "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
     });
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByText("The worker cannot read public.roads.")).toBeInTheDocument();
@@ -569,6 +619,7 @@ describe("JobDetailPage", () => {
             uploadId: null,
             result: { deleted_builds: 2, deleted_orphans: 1, bytes: 3 * 1024 * 1024 },
           }),
+          layers: [],
         },
       },
     });

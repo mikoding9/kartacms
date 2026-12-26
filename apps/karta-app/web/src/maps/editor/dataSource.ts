@@ -35,21 +35,92 @@ export const dataSource = (info: LayerInfo | undefined): DataSource | null =>
 export const suiting = (source: DataSource | undefined, kinds: readonly AttributeKind[]) =>
   (source?.fields ?? []).filter((f) => kinds.includes(attributeKind(f.type)));
 
-/** Mostly another value on every row, which makes a poor chart. */
-const NAMING = /(^|_)(name|nm|title|id|fid|code|address|photo|image|url|link|notes?|description)$/i;
+type Field = DataSource["fields"][number];
+
+/** `magType` and `Land-Use` as `mag_type` and `land_use`, for the words below. */
+const words = (name: string) =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .toLowerCase();
+const ends = (list: string) => new RegExp(`(^|_)(${list})$`);
+
+/** Few values, each on many rows: what a chart's parts and a filter's list are for. */
+const GROUPING = ends(
+  "type|kind|class|category|cat|status|state|level|grade|rank|tier|group|alert|severity|priority|" +
+    "zone|region|country|province|county|district|city|sector|use|usage|landuse|landcover|" +
+    "material|surface|species|genus|family|owner|ownership|operator|agency|source|network|net|" +
+    "gender|sex|access|condition|phase|stage|season|brand|theme|topic|tag",
+);
+/** Mostly another value on every row, which makes a poor chart: better than nothing. */
+const NAMING = ends("name|nm|title|label|code|ref");
+/** Another value on every row, and long: text to read, addresses, identifiers. */
+const UNIQUE = ends(
+  "id|ids|fid|gid|oid|uid|uuid|guid|key|address|addr|place|location|photo|image|img|picture|" +
+    "url|uri|link|href|website|web|email|mail|phone|tel|fax|notes?|description|desc|details?|" +
+    "comments?|remarks?|text|summary|geom|geometry|wkt|json|" +
+    "time|date|datetime|timestamp|updated|created|modified",
+);
+/** Numbers that say where or when, or which row: nothing to add up or to spread out. */
+const NOT_AMOUNT = ends(
+  "id|ids|fid|gid|oid|uid|key|code|ref|lat|latitude|lon|lng|long|longitude|x|y|z|" +
+    "time|date|datetime|timestamp|updated|created|modified|tz|year|zip|postcode|phone",
+);
+const WHOLE = /int|serial/i;
+
+/** From 0, the best, up: how poorly a field suits a part for each value. */
+function asGroups(field: Field): number {
+  const name = words(field.name);
+  const kind = attributeKind(field.type);
+  if (kind === "uuid" || UNIQUE.test(name)) return 6;
+  if (GROUPING.test(name)) return 0;
+  if (kind === "boolean") return 1;
+  if (NAMING.test(name)) return 4;
+  if (kind === "text") return 2;
+  // A whole number may be a class; a measured one is another on every row.
+  return WHOLE.test(field.type) && !NOT_AMOUNT.test(name) ? 3 : 5;
+}
 
 /**
- * The first that suits, in the order of the kinds; a name or an identifier only when
- * nothing else of its kind does, and the key last of all.
+ * The one that suits best. Where a text may do (a chart's parts, a filter's values), a
+ * field with few values by its name and type, as the editor doesn't know the values
+ * themselves; else the first in the order of the kinds that isn't a place, a time or an
+ * identifier. What differs on every row only when nothing else does, and the key last
+ * of all.
  */
 export function firstField(
   source: DataSource | undefined,
   kinds: readonly AttributeKind[],
 ): string | undefined {
   const fields = suiting(source, kinds);
-  const rank = (f: DataSource["fields"][number]) =>
-    (f.key ? 100 : 0) + (NAMING.test(f.name) ? 0.5 : 0) + kinds.indexOf(attributeKind(f.type));
+  const groups = kinds.includes("text");
+  const rank = (f: Field) => {
+    const kind = attributeKind(f.type);
+    const poor = kind === "number" && NOT_AMOUNT.test(words(f.name));
+    return (f.key ? 100 : 0) + (groups ? asGroups(f) : kinds.indexOf(kind) + (poor ? 0.5 : 0));
+  };
   return fields.toSorted((a, b) => rank(a) - rank(b))[0]?.name;
+}
+
+/** What a ready-made page calls a chart: its field, as visitors read it. */
+export const fieldHeading = (source: DataSource | undefined, field: string) =>
+  (source?.fields.find((f) => f.name === field)?.label ?? field).slice(0, 200);
+
+/**
+ * The chart with its heading after its new field, while the heading is still the name of
+ * the field it had; one that the author wrote stays, and a chart without one gets none.
+ */
+export function renamed<T extends DataBlock>(
+  before: DataBlock,
+  from: DataSource | undefined,
+  next: T,
+  to: DataSource | undefined,
+): T {
+  if (before.type !== "chart" || next.type !== "chart" || !before.heading) return next;
+  if (before.field === next.field && from?.id === to?.id) return next;
+  const own =
+    before.heading !== fieldHeading(from, before.field) && before.heading !== before.field;
+  return own ? next : { ...next, heading: fieldHeading(to, next.field) };
 }
 
 /** The kinds of field that a form of chart is about. */

@@ -21,7 +21,7 @@ import { Toggle as BaseToggle } from "@base-ui/react/toggle";
 import { ToggleGroup as BaseToggleGroup } from "@base-ui/react/toggle-group";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import {
   LuCheck,
   LuChevronDown,
@@ -193,6 +193,8 @@ function SearchSelect<V extends string>({
   ...aria
 }: SelectProps<V>) {
   const selected = options.find((option) => option.value === value) ?? null;
+  /** The pointer puts its caret after the focus: the click selects then. */
+  const entering = useRef(false);
   return (
     <Combobox.Root
       items={options}
@@ -210,6 +212,19 @@ function SearchSelect<V extends string>({
           aria-invalid={invalid || undefined}
           placeholder={placeholder ?? "Search…"}
           className={cx(CONTROL, "pr-8")}
+          // The name of the choice is there to be typed over, not added to.
+          onFocus={(event) => {
+            entering.current = true;
+            event.currentTarget.select();
+          }}
+          onBlur={() => {
+            entering.current = false;
+          }}
+          onClick={(event) => {
+            const input = event.currentTarget;
+            if (entering.current && input.selectionStart === input.selectionEnd) input.select();
+            entering.current = false;
+          }}
         />
         <Combobox.Trigger
           aria-label="Show all"

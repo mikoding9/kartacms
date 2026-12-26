@@ -94,6 +94,15 @@ describe("Select", () => {
     expect(screen.getByRole("status")).toHaveTextContent("col17");
   });
 
+  it("finds what is typed over the name already there", async () => {
+    render(<Controlled options={MANY} initial="col1" />);
+    const input = screen.getByRole("combobox", { name: "Pick" });
+    await userEvent.click(input);
+    await userEvent.keyboard("Column 17");
+    await userEvent.click(await screen.findByRole("option", { name: "Column 17" }));
+    expect(screen.getByRole("status")).toHaveTextContent("col17");
+  });
+
   it("labels a SelectField", () => {
     render(
       <SelectField

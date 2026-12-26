@@ -18,7 +18,7 @@ import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson, notThere, notThereMessage } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { type JobJson, type JobRow, jobToJson } from "../jobs/service.js";
-import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import { LayerRefSchema, named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { LayerUserAccess, PermissionService } from "../permissions/service.js";
 import {
@@ -898,12 +898,7 @@ const layerRowShape = {
   updatedAt: Timestamp,
 };
 
-/** A reference to a layer where the whole layer is not needed (D-111): an upload's layers. */
-export const LayerRefSchema = named(
-  "LayerRef",
-  "A reference to a layer: its id, slug and title. `GET /api/layers/{id}` has the rest.",
-  z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }),
-);
+export { LayerRefSchema };
 
 const layerShape = {
   ...layerRowShape,

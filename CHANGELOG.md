@@ -79,7 +79,15 @@ Error codes and statuses:
 - **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - On a phone, the text below a map can be scrolled with a keyboard.
 - The notification bell's name says what its badge shows ("9+ unread"), so that voice control finds it.
+- A long list with a search box, such as the field that heads a popup, selects the name in it when you go to it: what you type takes its place, where it was added to it and found "No matches".
+- A new chart or filter, and the ready-made page "Dashboard", start with a field that suits them: one with few values by its name and type (`status`, `magType`, a yes or no) for a chart's parts and a filter's list, and a number that isn't a coordinate, a time or an identifier for a histogram or a sum. An address, a link or a long text comes only when the layer has nothing else. Karta judges by the fields' names and types, not by their values.
+- A chart whose heading is its field's name, as on the ready-made page "Dashboard", is named after its new field when you change the field, the kind of chart or the layer. A heading that you wrote stays.
+- The settings of a panel or a block open at their top, where they opened as far down as the list before them was scrolled.
 - The worker's image has Ubuntu's security updates up to the day of the release (D-222), and no longer Ubuntu's `pebble`, which nothing used.
+- "Add filter" lists each field with a plain word for what it holds ("Number", "Date and time"), as the Fields section does, and no longer with the column's type (`double precision`): in a map's filter, the Data tab and exports.
+- A range filter on a map's page hints at the smallest and the largest value with the decimals of the field's format ("2.0"), and no longer with all the stored ones.
+- In the map editor, "Its colours" of the basemap shows the colours of the basemap that is drawn. Under a dark one it showed those of a light one until a colour was chosen.
+- A job's page names its layers by their titles, for every kind of job and also after a layer's data was replaced from another file. It said "Layer 5539a24c", a piece of the id, where it didn't know the title. `GET /api/jobs/{id}`, and a retry and a cancel, answer `layers` beside `job` for that: the id, slug and title of each layer you can read.
 
 ### Security
 

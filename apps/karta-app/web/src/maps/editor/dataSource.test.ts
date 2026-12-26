@@ -1,9 +1,15 @@
-import { type ChartBlock, dataBlockProblem, type FilterBlock } from "@karta/job-types/map-data";
+import {
+  type ChartBlock,
+  dataBlockProblem,
+  FIELD_KINDS,
+  type FilterBlock,
+} from "@karta/job-types/map-data";
 import type { MapDesign } from "@karta/job-types/map-design";
 import { describe, expect, it } from "vitest";
 import type { LayerInfo } from "../MapLayersPanel.tsx";
 import { forLayers } from "./copyDesign.ts";
 import { dataSource, firstField, refit } from "./dataSource.ts";
+import { LAYOUTS } from "./layouts.ts";
 
 const info = (over: Record<string, unknown> = {}) =>
   ({
@@ -52,6 +58,58 @@ describe("the layers a number, a chart or a filter can use (D-211)", () => {
     expect(firstField(parks, ["number"])).toBe("area");
     expect(firstField(plain, ["number"])).toBe("gid");
     expect(firstField(plain, ["date"])).toBeUndefined();
+  });
+
+  it("starts with what has few values, not with what differs on every row", () => {
+    const quakes = dataSource(
+      info({
+        primaryKey: "karta_fid",
+        fields: [],
+        attributes: [
+          { name: "karta_fid", type: "bigint" },
+          { name: "geom", type: "geometry" },
+          { name: "id", type: "text" },
+          { name: "time", type: "bigint" },
+          { name: "longitude", type: "double precision" },
+          { name: "mag", type: "double precision" },
+          { name: "place", type: "text" },
+          { name: "url", type: "text" },
+          { name: "detail", type: "text" },
+          { name: "felt", type: "integer" },
+          { name: "tsunami", type: "integer" },
+          { name: "magType", type: "text" },
+          { name: "title", type: "text" },
+        ],
+      }),
+    );
+    if (!quakes) throw new Error("has rows");
+    // A chart by category and a filter by values.
+    expect(firstField(quakes, FIELD_KINDS.parts)).toBe("magType");
+    expect(firstField(quakes, FIELD_KINDS.values)).toBe("magType");
+    // A histogram, a sum, a range.
+    expect(firstField(quakes, ["number"])).toBe("mag");
+    const layout = LAYOUTS.find((l) => l.name === "Dashboard")?.make([quakes]);
+    const blocks = layout?.panels.flatMap((panel) => panel.blocks) ?? [];
+    expect(blocks.find((b) => b.type === "chart")).toMatchObject({ field: "magType" });
+    expect(blocks.find((b) => b.type === "filter")).toMatchObject({ field: "magType" });
+
+    const field = (name: string, type: string) => ({ name, type, label: name, key: false });
+    const of = (...fields: ReturnType<typeof field>[]) => ({ id: "l", title: "L", fields });
+    // Yes or no before free text; whole numbers before measured ones; a name before an address.
+    expect(
+      firstField(of(field("remarks", "text"), field("open", "boolean")), FIELD_KINDS.parts),
+    ).toBe("open");
+    expect(
+      firstField(of(field("area", "numeric"), field("floors", "integer")), FIELD_KINDS.parts),
+    ).toBe("floors");
+    expect(firstField(of(field("website", "text"), field("name", "text")), FIELD_KINDS.parts)).toBe(
+      "name",
+    );
+    expect(
+      firstField(of(field("LandUse", "text"), field("owner", "text")), FIELD_KINDS.parts),
+    ).toBe("LandUse");
+    // Only what there is.
+    expect(firstField(of(field("id", "text")), FIELD_KINDS.parts)).toBe("id");
   });
 
   it("changes the form with a field that suits it, and drops what no longer fits", () => {

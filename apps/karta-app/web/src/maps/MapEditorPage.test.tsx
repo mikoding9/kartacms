@@ -1,5 +1,5 @@
 import { HIDE_ALL, mapFilterExpression } from "@karta/job-types/map-filter";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basemap, KartaMap, MapLayer, MapSaveBody, Style } from "../api/types.ts";
@@ -20,7 +20,11 @@ vi.mock("../auth/RequireSession.tsx", () => ({
 }));
 
 const canvas = vi.hoisted(() => ({
-  props: null as null | { styleUrl: string; layers: OverlayLayerInput[] },
+  props: null as null | {
+    styleUrl: string;
+    layers: OverlayLayerInput[];
+    onBasemapLayers?: (layers: object[] | null) => void;
+  },
   fitExtent: (() => {}) as (extent: number[]) => void,
   capture: undefined as undefined | (() => Promise<Blob>),
   settled: undefined as undefined | ((signal: AbortSignal) => Promise<Blob>),
@@ -462,6 +466,26 @@ describe("MapEditorPage", () => {
     expect(select).toHaveTextContent("For this map only");
     await chooseOption(select, "Default (Green)");
     expect(drawn()?.style).toBeNull();
+  });
+
+  it("shows the colours of the basemap that is drawn, before one is chosen", async () => {
+    renderEditor();
+    await ready();
+    await openDrawer("Basemap");
+    // Until the style is there: what most basemaps have.
+    expect(screen.getByLabelText("Land (as it comes)")).toHaveValue("#f2efe9");
+    act(() =>
+      canvas.props?.onBasemapLayers?.([
+        { id: "ground", type: "background", paint: { "background-color": "rgb(12, 12, 12)" } },
+        { id: "sea", type: "fill", "source-layer": "water", paint: { "fill-color": "#1b1b1d" } },
+      ]),
+    );
+    expect(screen.getByLabelText("Land (as it comes)")).toHaveValue("#0c0c0c");
+    expect(screen.getByLabelText("Water (as it comes)")).toHaveValue("#1b1b1d");
+    // The dark one has no roads to read a colour from.
+    expect(screen.getByLabelText("Roads (as it comes)")).toHaveValue("#ffffff");
+    act(() => canvas.props?.onBasemapLayers?.(null));
+    expect(screen.getByLabelText("Land (as it comes)")).toHaveValue("#f2efe9");
   });
 
   it("puts a layer under the basemap's names, and changes the basemap and scene (D-205)", async () => {

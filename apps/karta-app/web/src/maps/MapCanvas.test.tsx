@@ -192,6 +192,20 @@ describe("MapCanvas", () => {
     expect(map.addSource).not.toHaveBeenCalled();
   });
 
+  it("tells the basemap's own layers once its style is there", async () => {
+    const onBasemapLayers = vi.fn();
+    render(
+      <MapCanvas
+        styleUrl="/pub/maps/city/style.json?plain=true"
+        title="City"
+        layers={[]}
+        onBasemapLayers={onBasemapLayers}
+      />,
+    );
+    loadSaved(await createdMap());
+    expect(onBasemapLayers).toHaveBeenLastCalledWith([{ id: "background" }]);
+  });
+
   it("takes a new layer's source from its own style document", async () => {
     const layers: OverlayLayerInput[] = [
       {

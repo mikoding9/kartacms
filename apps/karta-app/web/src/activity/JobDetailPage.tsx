@@ -3,7 +3,7 @@ import { LuRotateCcw, LuX } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api, NO_DATA } from "../api/client.ts";
-import type { Job, Layer, UploadDetail } from "../api/types.ts";
+import type { Job, LayerRef, UploadDetail } from "../api/types.ts";
 import { Card } from "../layers/shared.tsx";
 import { isPhotoImport as isPhotoImportType, refusal } from "../photoImport/notices.ts";
 import {
@@ -35,7 +35,7 @@ const toMessage = (error: unknown) =>
 
 /** Jobs › one job: status, times, the full error, results, retry and cancel, for whoever may see it (D-169). */
 export function JobDetailPage({ id }: { id: string }) {
-  const { data, error, isLoading } = usePolledSWR<{ job: Job }>(
+  const { data, error, isLoading } = usePolledSWR<JobAnswer>(
     `/api/jobs/${encodeURIComponent(id)}`,
     jobRefreshInterval,
     { matchEvent: (event) => event.id === id },
@@ -65,7 +65,14 @@ export function JobDetailPage({ id }: { id: string }) {
   if (!data) {
     return <Alert title="The job could not be loaded">{error?.message ?? NO_DATA}</Alert>;
   }
-  return <JobDetail job={data.job} />;
+  return <JobDetail job={data.job} layers={data.layers} />;
+}
+
+/** GET /api/jobs/:id, and what a retry and a cancel answer. */
+interface JobAnswer {
+  job: Job;
+  /** Its layers that are still there and that the person reads, with their titles. */
+  layers: LayerRef[];
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -77,7 +84,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function JobDetail({ job }: { job: Job }) {
+function JobDetail({ job, layers }: JobAnswer) {
   const { mutate } = useSWRConfig();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState<"retry" | "cancel" | null>(null);
@@ -89,7 +96,7 @@ function JobDetail({ job }: { job: Job }) {
     setBusy(action);
     setActionError(null);
     try {
-      const result = await api<{ job: Job }>(`/api/jobs/${job.id}/${action}`, { method: "POST" });
+      const result = await api<JobAnswer>(`/api/jobs/${job.id}/${action}`, { method: "POST" });
       await mutate(`/api/jobs/${job.id}`, result, { revalidate: false });
       // The lists show this job too; let them catch up (and start polling again after a retry).
       // Both keys of the list: with and without maintenance jobs.
@@ -170,7 +177,7 @@ function JobDetail({ job }: { job: Job }) {
             </div>
           )}
         </Card>
-        <JobResult job={job} />
+        <JobResult job={job} layers={layers} />
       </div>
       <ConfirmDialog
         open={confirmCancel}
@@ -202,7 +209,7 @@ function JobDetail({ job }: { job: Job }) {
  * What the job worked on and produced: its upload, its layer, and for a finished job what it
  * made (an ingest's layers, a build's file) or removed (a purge's tiles, a cleanup's files).
  */
-function JobResult({ job }: { job: Job }) {
+function JobResult({ job, layers }: JobAnswer) {
   // The zip of a photo import isn't one of the files, and is deleted when the import ends (D-190).
   const isPhotoImport = isPhotoImportType(job.type);
   const refused = refusal(job.result);
@@ -213,21 +220,21 @@ function JobResult({ job }: { job: Job }) {
   const isPurge = job.type === "tile_cache_purge";
   const isBuild = job.type === "vector_tile_build";
   const isRaster = job.type === "raster_build";
-  const isCreate = job.type === "layer_create";
-  const isFieldChange = job.type === "layer_fields";
   const isCleanup = job.type === "cleanup";
   const succeeded = job.status === "succeeded";
   const layerIds = succeeded ? job.layerIds : [];
-  // A raster's new layer may be named among the layers it made rather than on the job (M12).
-  const ownLayerId = job.layerId ?? (isRaster || isCreate ? (layerIds[0] ?? null) : null);
-  // A purge or build names its layer only by id: fetch the title (the layer may be gone).
-  const namedLayer = useSWR<{ layer: Layer }, ApiError>(
-    (isPurge || isBuild || isRaster || isCreate || isFieldChange) && ownLayerId
-      ? `/api/layers/${encodeURIComponent(ownLayerId)}`
-      : null,
-  );
-  const titles = new Map(upload.data?.layers.map((layer) => [layer.id, layer.title]));
-  if (namedLayer.data) titles.set(namedLayer.data.layer.id, namedLayer.data.layer.title);
+  // The job says only ids: the titles come with it, for the layers that the person can open.
+  const titles = new Map(layers.map((layer) => [layer.id, layer.title]));
+  const named = (layerId: string) => {
+    const title = titles.get(layerId);
+    return title === undefined ? (
+      <span className="text-neutral-600">A layer that is gone, or that you can't see</span>
+    ) : (
+      <Link href={`/layers/${layerId}`} className="text-link hover:underline">
+        {title}
+      </Link>
+    );
+  };
   const deleted = succeeded ? job.result?.deleted : undefined;
   const built = succeeded && isBuild ? buildResultText(job.result) : null;
   const cleaned = succeeded && isCleanup ? cleanupResultText(job.result) : null;
@@ -260,23 +267,13 @@ function JobResult({ job }: { job: Job }) {
           <Row label={layerIds.length === 1 ? "Layer" : "Layers"}>
             <ul className="space-y-1">
               {layerIds.map((layerId) => (
-                <li key={layerId}>
-                  <Link href={`/layers/${layerId}`} className="text-link hover:underline">
-                    {titles.get(layerId) ?? `Layer ${layerId.slice(0, 8)}`}
-                  </Link>
-                </li>
+                <li key={layerId}>{named(layerId)}</li>
               ))}
             </ul>
           </Row>
         ) : (
           job.layerId &&
-          job.type !== "drop_uploaded_table" && (
-            <Row label="Layer">
-              <Link href={`/layers/${job.layerId}`} className="text-link hover:underline">
-                {titles.get(job.layerId) ?? `Layer ${job.layerId.slice(0, 8)}`}
-              </Link>
-            </Row>
-          )
+          job.type !== "drop_uploaded_table" && <Row label="Layer">{named(job.layerId)}</Row>
         )}
         {isPurge && !job.layerId && <Row label="Layers">All layers (scheduled sweep)</Row>}
         {skipped > 0 && <Row label="Rows">{skippedText(skipped)}</Row>}
