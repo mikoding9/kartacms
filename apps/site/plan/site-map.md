@@ -14,6 +14,7 @@ Three kinds of source:
 |---|---|---|
 | Landing page | `/` | New. See `landing-page.md` |
 | Not found | `/404` | New |
+| Feedback | `/feedback/` | New. The form's script: `feedback/` |
 
 ## Documentation, under `/docs/`
 

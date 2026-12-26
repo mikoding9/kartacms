@@ -2,18 +2,27 @@
 /* Starlight's footer, with the licence of the text under it. */
 import Default from "@astrojs/starlight/components/Footer.astro";
 import { links } from "../links";
+
+// The form then says which page it is about.
+const feedback = `${links.feedback}?page=${Astro.url.pathname}`;
 ---
 
 <Default />
+<p>
+  Something missing or unclear? <a href={feedback}>Send feedback</a>.
+</p>
 <p>
   Text under <a href={links.textLicence}>CC BY 4.0</a>, code examples under MIT.
 </p>
 
 <style>
   p {
-    margin-top: 1.5rem;
+    margin-top: 0.5rem;
     color: var(--sl-color-gray-3);
     font-size: var(--sl-text-sm);
+  }
+  p:first-of-type {
+    margin-top: 1.5rem;
   }
   a {
     color: var(--sl-color-text-accent);
