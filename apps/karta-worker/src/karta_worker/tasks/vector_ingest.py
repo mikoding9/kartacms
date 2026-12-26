@@ -37,14 +37,12 @@ folder; a KMZ is read through ``/vsizip/`` on its ``doc.kml``.
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import logging
 import os
 import re
 import time
 import unicodedata
-import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -67,6 +65,7 @@ from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
+from karta_worker.untrusted_zip import Member, ZipRefused, list_members
 from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
@@ -266,38 +265,6 @@ def zip_shapefiles(names: list[str]) -> list[str]:
     return sorted(found)
 
 
-class _RangeFile(io.RawIOBase):
-    """A read-only, seekable file over one storage object, read with range GETs."""
-
-    def __init__(self, storage: Storage, key: str) -> None:
-        self._storage, self._key = storage, key
-        self._size = int(storage.head(key)["size"])
-        self._pos = 0
-
-    def readable(self) -> bool:
-        return True
-
-    def seekable(self) -> bool:
-        return True
-
-    def tell(self) -> int:
-        return self._pos
-
-    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
-        base = {io.SEEK_SET: 0, io.SEEK_CUR: self._pos, io.SEEK_END: self._size}[whence]
-        self._pos = max(0, base + offset)
-        return self._pos
-
-    def readinto(self, buffer: Any) -> int:
-        end = min(self._size, self._pos + len(buffer))
-        if end <= self._pos:
-            return 0
-        data = self._storage.get_range(self._key, self._pos, end)
-        buffer[: len(data)] = data
-        self._pos += len(data)
-        return len(data)
-
-
 def unreadable(driver: str) -> str:
     return (
         f"The file could not be read as {FORMAT_NAMES[driver]}. It may be damaged, or of "
@@ -305,17 +272,12 @@ def unreadable(driver: str) -> str:
     )
 
 
-def list_zip(storage: Storage, key: str) -> list[zipfile.ZipInfo]:
-    """The members of a zip in storage: reads only its central directory."""
-    with io.BufferedReader(_RangeFile(storage, key), buffer_size=64 * 1024) as f:
-        try:
-            with zipfile.ZipFile(f) as z:
-                return z.infolist()
-        except zipfile.BadZipFile as e:
-            raise IngestError(
-                "The file can't be opened as a zip. It may be damaged. Make it again and upload "
-                "that."
-            ) from e
+def list_zip(storage: Storage, key: str) -> list[Member]:
+    """The members of a zip in storage: reads only its directory, and not more than is sane."""
+    try:
+        return list_members(storage, key)
+    except ZipRefused as e:
+        raise IngestError(str(e)) from e
 
 
 # --- Layers ----------------------------------------------------------------------------

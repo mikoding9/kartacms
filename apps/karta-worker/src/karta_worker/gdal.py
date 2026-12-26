@@ -70,6 +70,11 @@ _INHERITED = (
 )
 
 STDERR_LIMIT = 64 * 1024
+# A report of a file (``-json``) is as long as the file makes it, and read into memory whole.
+STDOUT_LIMIT = 16 * 1024**2
+OUTPUT_TOO_LARGE = (
+    "ERROR 1: It takes too much text to describe the file. It has too many layers or fields."
+)
 
 
 def hardened_read_config(storage: Storage, remote_path: str) -> dict[str, str]:
@@ -210,18 +215,24 @@ def run_tool(
     the tool is killed and :class:`ToolCancelled` raised. ``on_progress`` gets
     the latest progress value: GDAL's ``-progress`` on stdout by default, or
     what ``parser`` reads from ``progress_stream``. With ``check``, a non-zero
-    exit raises :class:`ToolFailed`.
+    exit raises :class:`ToolFailed`. A tool that prints more than ``STDOUT_LIMIT``
+    is killed, which raises :class:`ToolFailed` as well.
     """
     tool = os.path.basename(args[0])
     parser = parser if parser is not None else ProgressParser()
     out: list[str] = []
     err: list[str] = []
-    err_size = 0
+    out_size, err_size = 0, 0
     lock = threading.Lock()
 
     def on_out(text: str) -> None:
+        nonlocal out_size
         with lock:
-            out.append(text)
+            out_size += len(text)
+            if out_size <= STDOUT_LIMIT:
+                out.append(text)
+            else:
+                out.clear()
             if progress_stream == "stdout":
                 parser.feed(text)
 
@@ -257,6 +268,9 @@ def run_tool(
                 break
             except subprocess.TimeoutExpired:
                 pass
+            if out_size > STDOUT_LIMIT:
+                _kill(proc)
+                break
             if time.monotonic() > deadline:
                 _kill(proc)
                 raise ToolTimeout(tool, timeout)
@@ -278,6 +292,9 @@ def run_tool(
         for stream in (proc.stdout, proc.stderr):
             if stream is not None:
                 stream.close()
+    if out_size > STDOUT_LIMIT:
+        log.warning("%s printed more than %d characters", tool, STDOUT_LIMIT)
+        raise ToolFailed(tool, ToolResult(proc.returncode, "", OUTPUT_TOO_LARGE))
     result = ToolResult(proc.returncode, "".join(out), "".join(err))
     if on_progress is not None and parser.value is not None and parser.value != last_reported:
         on_progress(parser.value)
