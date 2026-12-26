@@ -14,7 +14,7 @@ import {
   type PanelPlace,
   showsOn,
 } from "@karta/job-types/map-page";
-import { type CSSProperties, useId, useState } from "react";
+import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { LuChevronDown, LuChevronUp } from "react-icons/lu";
 import { BlockView } from "./blocks.tsx";
 import { usePage } from "./context.ts";
@@ -96,41 +96,66 @@ export function PageAnchors() {
   });
 }
 
-/** On a phone: the panels one after the other, from below. The map keeps the rest. */
+/** The height of the folded sheet before it is measured: its button and four lines. */
+const FOLDED_SHEET = 124;
+
+/**
+ * On a phone: the panels one after the other, from below. Folded, the map keeps the
+ * rest. Opened, the sheet lies over the map: the map keeps its size, so what it shows
+ * and what the numbers and charts count stay the same.
+ */
 export function PageSheet({ startOpen = false }: { startOpen?: boolean }) {
   const { sheet } = usePanels();
   const [open, setOpen] = useState(startOpen);
   const id = useId();
-  if (sheet.length === 0) return null;
+  const sheetRef = useRef<HTMLElement>(null);
+  // The room the folded sheet takes from the map. It is not measured while open.
+  const [room, setRoom] = useState(FOLDED_SHEET);
+  const some = sheet.length > 0;
+  useLayoutEffect(() => {
+    const element = sheetRef.current;
+    if (!element || open || !some) return;
+    const measure = () => setRoom(element.offsetHeight || FOLDED_SHEET);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, some]);
+  if (!some) return null;
   const Chevron = open ? LuChevronDown : LuChevronUp;
   return (
-    <section
-      aria-label="About this map"
-      className="karta-sheet z-20 flex max-h-[65%] shrink-0 flex-col rounded-t-xl border-t border-neutral-200 bg-surface text-neutral-900 shadow-[0_-2px_10px_rgb(0_0_0/0.12)]"
-    >
-      <button
-        type="button"
-        aria-label={open ? "Show less" : "Show more"}
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        className="flex h-7 w-full shrink-0 items-center justify-center text-neutral-500 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
-      >
-        <Chevron className="size-5" aria-hidden />
-      </button>
-      {/* It scrolls, so the keyboard must reach it even when it holds only text. */}
+    <>
+      <div aria-hidden className="shrink-0" style={{ height: room }} />
       <section
-        id={id}
-        aria-label="Contents"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus
-        tabIndex={0}
-        className={`min-h-0 overflow-y-auto pb-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${open ? "" : "max-h-24"}`}
+        ref={sheetRef}
+        aria-label="About this map"
+        className="karta-sheet absolute inset-x-0 bottom-0 z-20 flex max-h-[65%] flex-col rounded-t-xl border-t border-neutral-200 bg-surface text-neutral-900 shadow-[0_-2px_10px_rgb(0_0_0/0.12)]"
       >
-        {sheet.map((panel) => (
-          <Panel key={panel.id} panel={panel} inSheet />
-        ))}
+        <button
+          type="button"
+          aria-label={open ? "Show less" : "Show more"}
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className="flex h-7 w-full shrink-0 items-center justify-center text-neutral-500 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600"
+        >
+          <Chevron className="size-5" aria-hidden />
+        </button>
+        {/* It scrolls, so the keyboard must reach it even when it holds only text. */}
+        <section
+          id={id}
+          aria-label="Contents"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus
+          tabIndex={0}
+          className={`min-h-0 overflow-y-auto pb-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${open ? "" : "max-h-24"}`}
+        >
+          {sheet.map((panel) => (
+            <Panel key={panel.id} panel={panel} inSheet />
+          ))}
+        </section>
       </section>
-    </section>
+    </>
   );
 }
 

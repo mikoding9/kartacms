@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **On a phone, the opened sheet of a map's page lies over the map.** The map keeps its size, so what it shows stays the same, and so do the numbers and charts that count what is in view. Opening the sheet made the map smaller before. Folded, the sheet takes its room below the map as before.
+
+### Fixed
+
+- **A tap on a phone no longer opens the hover label under the popup.** A finger doesn't hover, but the browser sends a mouse move after each tap, and the viewer answered it. A mouse on the same device still gets the label and the highlight.
+
 ## [0.9.0-rc.1] - 2026-12-27
 
 A release candidate: what 0.9.0 will be, for trying out. It is a pre-release, so the `latest` and `0.9` image tags don't move to it; name `0.9.0-rc.1`.

@@ -163,7 +163,15 @@ export function followPointer(
     lit = key;
     light(whole(map, hit));
   };
+  // A finger doesn't hover. After a tap the browser still sends a mouse move, for old
+  // pages: without this, the hover label would open under the popup of the tap.
+  let finger = false;
+  const pointer = (event: PointerEvent) => {
+    finger = event.pointerType === "touch";
+    if (finger) leave();
+  };
   const move = (event: { point: Point; lngLat: { lng: number; lat: number } }) => {
+    if (finger) return;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => look(event.point, event.lngLat));
   };
@@ -173,6 +181,9 @@ export function followPointer(
     // While the map is dragged, the hand is MapLibre's own.
     if (!paused()) map.getCanvas().style.cursor = "";
   };
+  const container = map.getCanvasContainer();
+  container.addEventListener("pointerdown", pointer, true);
+  container.addEventListener("pointermove", pointer, true);
   map.on("mousemove", move);
   map.on("mouseout", leave);
   // The features under the pointer change with the map.
@@ -180,6 +191,8 @@ export function followPointer(
   return () => {
     cancelAnimationFrame(frame);
     label?.remove();
+    container.removeEventListener("pointerdown", pointer, true);
+    container.removeEventListener("pointermove", pointer, true);
     map.off("mousemove", move);
     map.off("mouseout", leave);
     map.off("movestart", leave);
