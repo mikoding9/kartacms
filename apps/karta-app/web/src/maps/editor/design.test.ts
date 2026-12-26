@@ -56,7 +56,11 @@ describe("a map's design", () => {
 
   it("has ready-made pages that are valid", () => {
     for (const { make } of LAYOUTS) {
-      expect(checkDesign({ version: 1, ...make() })).toMatchObject({ ok: true });
+      const page = make();
+      expect(checkDesign({ version: 1, ...page })).toMatchObject({ ok: true });
+      // Words without a background can't be read on every map; the tools bring their own.
+      const bare = page.panels.filter((panel) => panel.plain).flatMap((panel) => panel.blocks);
+      expect(bare.every((block) => block.type === "tools")).toBe(true);
     }
     for (const { look } of LOOKS) {
       expect(checkDesign({ version: 1, look })).toMatchObject({ ok: true });

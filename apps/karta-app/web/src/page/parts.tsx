@@ -193,7 +193,7 @@ function Panel({ panel, inSheet: sheet = false }: { panel: PagePanel; inSheet?: 
         {blocks.map((block) => (
           <div
             key={block.id}
-            className={`karta-block karta-${block.type} min-w-0 shrink-0 ${block.look ? "karta-block-box" : ""}`}
+            className={`karta-block karta-${block.type} max-w-full min-w-0 shrink-0 ${block.look ? "karta-block-box" : ""}`}
             style={lookStyle(block.look, insideLook(design.look ?? {}, panel.look ?? {}), "block")}
             data-id={block.id}
             data-block={block.id}
