@@ -26,7 +26,7 @@ function show(
   block: object,
   answer: BlockData | RowsError,
   choices: Choices = {},
-  map: unknown = null,
+  map: object | null = null,
 ) {
   const ask = vi.fn<AskRows>(async () => {
     if (answer instanceof Error) throw answer;
@@ -49,6 +49,22 @@ function show(
 }
 
 describe("charts and filters on a map's page", () => {
+  it("asks for what is in view while the map still loads tiles", async () => {
+    const at = { getWest: () => 13, getSouth: () => 52, getEast: () => 14, getNorth: () => 53 };
+    const map = {
+      on: vi.fn(),
+      off: vi.fn(),
+      getBounds: () => at,
+      getStyle: vi.fn((): object | undefined => ({ version: 8 })),
+      // MapLibre says so until every tile is there, long after `style.load`.
+      isStyleLoaded: () => false,
+    };
+    const block = { type: "chart", form: "line", field: "day", rows: "view" };
+    const { ask } = show(block, LINE, {}, map);
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(ask.mock.calls[0]?.[1].bbox).toBe("13,52,14,53");
+  });
+
   it("reads a line with the arrow keys, and as a table with the months between", async () => {
     show({ type: "chart", form: "line", field: "day", by: "kind" }, LINE);
     const plot = await screen.findByRole("img", { name: /By month/ });
@@ -108,30 +124,6 @@ describe("charts and filters on a map's page", () => {
     await userEvent.type(from, "12");
     await waitFor(() => expect(onChoose).toHaveBeenCalledWith("b", { from: 12 }));
     expect(onChoose).toHaveBeenCalledTimes(1);
-  });
-
-  it("counts what is in view while the map's tiles still load", async () => {
-    // Its "style.load" is over: nothing but a move would tell where the map is.
-    const map = {
-      isStyleLoaded: () => false,
-      getStyle: () => ({ version: 8 }),
-      getBounds: () => ({
-        getWest: () => 13,
-        getSouth: () => 52,
-        getEast: () => 14,
-        getNorth: () => 53,
-      }),
-      on: () => {},
-      off: () => {},
-    };
-    const { ask } = show(
-      { type: "number", rows: undefined },
-      { kind: "number", rows: 5, value: 5 },
-      {},
-      map,
-    );
-    await waitFor(() => expect(ask).toHaveBeenCalled());
-    expect(ask.mock.calls[0]?.[1].bbox).toBe("13,52,14,53");
   });
 
   it("says why there is no number", async () => {

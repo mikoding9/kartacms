@@ -106,8 +106,8 @@ function useBox(map: MapLibreMap | null, wanted: boolean): string | undefined {
       const bounds = map.getBounds();
       setBox(boxText(bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()));
     };
-    // Before its style, the map isn't where it opens. `isStyleLoaded` would be too strict: it is
-    // false while tiles load, and "style.load" may be over by then.
+    // Before its style, the map isn't where it opens. Not `isStyleLoaded`: that is also false while
+    // tiles load, and `style.load` doesn't come again.
     if (map.getStyle()) look();
     map.on("style.load", look);
     map.on("moveend", look);

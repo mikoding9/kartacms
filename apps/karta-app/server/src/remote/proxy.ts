@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import { OutboundError, type SafeFetcher } from "../net/types.js";
 import { type SecretBox, SecretDecryptError } from "../secrets.js";
+import { gzipTile } from "../tiles/gzip.js";
 import {
   type ArchiveReader,
   acceptsGzip,
@@ -198,7 +199,7 @@ export function mapUpstreamTile(
   if (!allowed.has(type)) return undefined;
   const etag = validEtag(upstream.headers.get("etag")) ?? bytesEtag(upstream.body);
   const headers: Record<string, string> = {
-    ...baseHeaders(options.publicRead),
+    ...baseHeaders(options.publicRead, kind === "vector" ? ["Accept-Encoding"] : []),
     ETag: etag,
     "Cache-Control": proxyCacheControl(upstream.headers.get("cache-control"), options.publicRead),
   };
@@ -272,7 +273,10 @@ export function createRemoteProxy(deps: RemoteProxyDeps): RemoteProxy {
       { publicRead: req.publicRead, ifNoneMatch: req.ifNoneMatch },
     );
     if (!mapped) throw new OutboundError("bad_body", "The content type does not fit the layer.");
-    return mapped;
+    const { ETag: etag } = mapped.headers;
+    if (req.layer.kind !== "vector" || !(mapped.body instanceof Uint8Array) || !etag) return mapped;
+    const sent = await gzipTile(mapped.body, etag, req.acceptEncoding);
+    return { ...mapped, headers: { ...mapped.headers, ...sent.headers }, body: sent.bytes };
   }
 
   async function pmtiles(req: ProxyTileRequest, secret: string | null): Promise<ProxyResponse> {
