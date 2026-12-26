@@ -2221,3 +2221,18 @@ Reason: undo ends with the tab, and a map that several people edit needs a way b
 - **It counts for none of the first steps,** which are about the person's own work. An audit entry names the sample's layers, so changing their style doesn't count either, also after they are gone.
 
 Reason: an empty Karta shows nothing of what it can do, and people take a finished map apart sooner than they read. They only try what they can undo.
+
+## Decisions on the API before 1.0 (2026-12-26)
+
+<a id="d-220"></a>
+**D-220. The last breaking changes to the API's names, shapes and codes are made in 0.9.0, before anything is promised.** The changelog has the full table. No old name is kept beside a new one.
+- **One name for one thing:** a list of features is `items`, a size is `size`, the next page is `next`, and query parameters and answers are camelCase. The webhook `job.failed` says `type`, as a job does (migration 0062).
+- **A job tells its layers itself,** in `layerIds`. `result` is what the worker wrote, in the worker's names, and stays internal.
+- **A person is `{ id, name }` or null.** The name is null for a caller who can't see it elsewhere: only admins can list people. Someone who was deleted is null, as their id is gone from the row.
+- **Where a layer's data lies in the database is for those who manage it.** For others the schema, table, geometry column and primary key are null. They get `effectiveFeatureId`, which is what they need to address a feature.
+- **A deletion that is done answers 200 and says what went,** for a layer and for a person, whatever was asked for.
+- **A code means one thing and has one status.** The one exception follows from [D-111](#d-111): `<entity>_not_found` is 404 for what the address names and 422 for what the body or the query names.
+- **A path that doesn't exist is 404 for whoever is signed in.** The guard answers it, so a route that someone forgot to list stays closed to all but admins and looks the same.
+- **`sorting` stays in the list of items:** the panel's Data tab needs it to know which columns can be sorted, and why others can't.
+
+Reason: after 1.0 each of these would need a new version of the API or years with two names.

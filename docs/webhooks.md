@@ -31,7 +31,7 @@ webhook-signature: v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
 ```
 
 - `data` for a layer or a map is its `id`, `slug`, `title` and `visibility`, as they were then.
-- `data` for `job.failed` is the job's `id`, its `job_type`, and its `layer` (as above) or null. The reason is in Karta, on the job's page.
+- `data` for `job.failed` is the job's `id`, its `type`, and its `layer` (as above) or null. The reason is in Karta, on the job's page.
 - A test has type `test`.
 - There are never rows, addresses, secrets or people in a message. Ask the [API](automation.md) for more. The title of a private layer or map is in it, so choose an address you trust, over https.
 

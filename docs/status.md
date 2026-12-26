@@ -289,6 +289,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - One click loads a file that comes with the image and makes a finished map of it: a legend, a number, a chart, a filter, popups and what to try.
 - One click removes the map, the layers and the file. What another map uses stays, and the dialog says so before.
 
+**Milestone 46, under way: the API before 1.0** (D-220)
+- The last breaking changes to names, answers and error codes, in one table in the changelog.
+- A layer's place in the database is shown only to those who manage it, and people's names only to those who see them elsewhere.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -315,6 +319,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
 - Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. An edit from before the data was replaced can't be restored, because its feature belongs to the old file. [D-126, D-128, D-181]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
+- In the map editor, a filter on the primary key of a layer with its own feature id column is drawn wrong until the map is saved, for someone who doesn't manage that layer: they aren't told the key. The saved map is right. [D-220; `web/maps/layerFilter.ts`]
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
 - KML uploads keep only each placemark's name and description: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
@@ -344,8 +349,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A remote PMTiles file changed upstream is re-read only after an edit or within 10 minutes; there is no ETag check on range reads. [`server/remote/pmtiles-source.ts:39`]
 - After the operator re-points an allowlisted host name, pooled proxy sockets may keep the old address for up to 30 s idle. [`server/net/safe-fetch.ts:558`]
 - Unexpected errors (500) are Hono's plain text, not the JSON `{error, message}` body. [`server/errors.ts:22` rethrows]
-- An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
-- `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
+- An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. Whoever is signed in gets 404 (D-220). [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
 - A row rule that an admin adds to a layer doesn't close the public maps that open it: they still read the layer whole, for everyone, until they are made private or the layer is taken off. Storing the rule names those maps. [D-071, D-170]
 - When a publisher loses the right to make a layer on their public map public, the map stays public and still opens the layer. They can no longer change it, only make it private or delete it. [D-170]

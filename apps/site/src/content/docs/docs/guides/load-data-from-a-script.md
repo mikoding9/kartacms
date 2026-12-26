@@ -103,7 +103,7 @@ wait_for() {
   done
 }
 
-layer=$(wait_for "$job" | jq -r '.job.result.layer_ids[0]')
+layer=$(wait_for "$job" | jq -r '.job.layerIds[0]')
 echo "layer: $layer"
 ```
 
