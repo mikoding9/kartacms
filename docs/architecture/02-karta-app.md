@@ -98,7 +98,7 @@ The middleware identifies the caller, their role and their teams. A role is a se
 The tile path reads layer configuration and mode, team permissions and row filters, map membership and visibility from an **in-memory catalog cache**.
 
 - It is invalidated by LISTEN/NOTIFY on catalog changes, with a short TTL (about 60 s) as a safety net.
-- LISTEN runs on its own direct connection; it does not work through a transaction-mode pooler.
+- LISTEN runs on its own direct connection; it does not work through a transaction-mode pooler. The catalog is read again on that connection, so a request that holds the pool's last one can wait for it (D-223).
 - Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
 - `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
 - Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.

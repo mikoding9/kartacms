@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadBundledGlyphs } from "../assets/glyphs.js";
 import type { CachedLayer, CachedMap } from "../catalog/cache.js";
 import type { FeatureQuery } from "../data/query.js";
+import { searchMap } from "../data/search.js";
 import type { ItemsPage } from "../data/service.js";
 import { type Geocoder, GeocoderError } from "../geocode/geocoder.js";
 import { fixedWindowLimiter } from "../net/rate-limit.js";
@@ -341,5 +342,35 @@ describe("GET /pub/geocode (D-135)", () => {
     const res = await app({ geocoder }).routes.request("/geocode?q=Berlin");
     expect(res.status).toBe(502);
     expect(((await res.json()) as { error: string }).error).toBe("geocoder_failed");
+  });
+});
+
+describe("a search of many layers (D-223)", () => {
+  it("reads two of them at a time, and answers in the map's order", async () => {
+    const layers = Array.from({ length: 7 }, (_, i) => layer(`l${i}`, "public", ["name"]));
+    let running = 0;
+    let most = 0;
+    const data = {
+      async items(q: FeatureQuery): Promise<ItemsPage> {
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        running--;
+        const properties = { name: `North ${q.layer.slug}` };
+        return {
+          rows: [{ id: 1, properties, geometryType: null, bbox: null, etag: "e", editable: false }],
+        };
+      },
+    };
+    const found = await searchMap(
+      data,
+      { kind: "anonymous" },
+      map({
+        layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
+      }),
+      snapshotOf({ layersById: new Map(layers.map((l) => [l.id, l])) }),
+      "north",
+    );
+    expect(most).toBe(2);
+    expect(found.map((f) => f.layerSlug)).toEqual(layers.map((l) => l.slug));
   });
 });

@@ -129,6 +129,15 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     );
   });
 
+  it("needs only one connection for it (D-223)", async () => {
+    const one = createDb(testDb.urlFor("karta_app"), "5s", 1);
+    try {
+      expect(await ensureFirstAdmin(auth, one, ADMIN)).toBe("users-exist");
+    } finally {
+      await one.$client.end();
+    }
+  }, 10_000);
+
   it("refuses a wrong password and has no sign-up", async () => {
     const wrong = await signIn(ADMIN.email, "wrong password here");
     expect(wrong.status).toBe(401);
