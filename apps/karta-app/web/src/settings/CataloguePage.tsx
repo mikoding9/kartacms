@@ -17,7 +17,7 @@ import {
 } from "react";
 import { LuExternalLink, LuImage, LuUpload } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type {
   CatalogueListedItem,
   CatalogueSetting,
@@ -106,7 +106,7 @@ export function CataloguePage() {
         </div>
       ) : error || !data ? (
         <Alert title="The catalogue settings could not be loaded">
-          {error?.message ?? "No data received."}
+          {error?.message ?? NO_DATA}
         </Alert>
       ) : (
         <CatalogueForm

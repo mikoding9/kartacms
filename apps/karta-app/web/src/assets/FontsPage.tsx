@@ -269,7 +269,7 @@ function FontRow({
           <>
             <BuildState font={font} />
             {font.status === "failed" && font.error && (
-              <p className="mt-1 text-xs text-red-700">{excerpt(font.error, 160)}</p>
+              <p className="mt-1 text-xs text-red-700">{excerpt(font.error, 400)}</p>
             )}
           </>
         )}

@@ -4,7 +4,7 @@ import { Link, useLocation } from "wouter";
 import { NoTeamNote } from "../access/NoTeamNote.tsx";
 import { type ApiError, api } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
-import { can } from "../auth/can.ts";
+import { can, canAddData, NEEDS_TEAM } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
@@ -247,7 +247,7 @@ function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () =
 export function LayersPage() {
   const user = useCurrentUser();
   const canAdminister = can(user, "administer");
-  const canAdd = can(user, "manage_layers");
+  const canAdd = canAddData(user);
   const [, navigate] = useLocation();
   const table = useTableView({ sort: "title", filters: ["kind", "source", "mode", "visibility"] });
   const { data, error } = useSWR<{ layers: Layer[]; total?: number }, ApiError>(
@@ -295,7 +295,9 @@ export function LayersPage() {
                 ? "Add a layer from a PostGIS table or an uploaded file to publish it as tiles and features."
                 : canAdd
                   ? "Upload a file to make your first layer."
-                  : "There are no layers you can read yet. Ask an admin."}
+                  : can(user, "manage_layers")
+                    ? NEEDS_TEAM
+                    : "There are no layers you can read yet. Ask an admin."}
             </EmptyState>
           }
         />

@@ -13,7 +13,7 @@ import { type EditScope, type FeatureQuery, featureIdOf } from "../data/query.js
 import type { DataService } from "../data/service.js";
 import { parseSort } from "../data/sort.js";
 import { type FeatureEditService, itemNotFound } from "../data/write.js";
-import { ApiError, apiErrorResponse } from "../errors.js";
+import { ApiError, apiErrorResponse, errorJson, notThereMessage } from "../errors.js";
 import { parseFilter } from "../filters/parse.js";
 import type { FilterLang, FilterNode } from "../filters/types.js";
 import { isFeatureCollection } from "../ogc/features.js";
@@ -116,7 +116,7 @@ class QueryError extends Error {
 }
 
 const notFound = (c: Context, id: string) =>
-  c.json({ error: "layer_not_found", message: `No layer with id ${id}.` }, 404);
+  c.json(errorJson("layer_not_found", notThereMessage("layer"), { id }), 404);
 
 /** `west,south,east,north` in longitude and latitude (D-153). */
 export function parseBbox(text: string): [number, number, number, number] {

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import { can } from "../auth/roles.js";
 import { apiErrorResponse } from "../errors.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
@@ -15,7 +16,7 @@ export interface StatsDeps {
   permissions?: Pick<PermissionService, "access"> | undefined;
   maps: Pick<MapService, "list">;
   unreadable: UnreadableLayers;
-  /** Without it, styles count 0 and the admin figures are null. */
+  /** Without it, styles count 0, and the admin figures and first steps are null. */
   stats?: StatsService | undefined;
 }
 
@@ -38,6 +39,23 @@ const StatsSchema = z
       })
       .nullable()
       .meta({ description: "Null for non-admins." }),
+    firstSteps: z
+      .strictObject({
+        data: z.boolean().meta({ description: "Loaded a file, or added a layer another way." }),
+        style: z.boolean().meta({
+          description: "Made or changed a style. The one a layer starts with doesn't count.",
+        }),
+        map: z.boolean().meta({ description: "Made a map." }),
+        share: z.boolean().meta({
+          description:
+            "Made a map public that still is, shared one with a team, or gave one a key.",
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          "Which of a newcomer's steps the caller has done themselves; null for who can't add layers.",
+      }),
   })
   .meta({ id: "Stats" });
 
@@ -49,7 +67,7 @@ export const statsDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Dashboard figures",
     description:
-      "Counts for the admin panel's dashboard (D-145): what the caller can read, and for admins the users, storage and jobs.",
+      "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.",
     auth: "user",
     internal: true,
     responses: { 200: { description: "The figures.", schema: StatsSchema } },
@@ -73,9 +91,10 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
     const user = c.var.user;
     const actor = user.isAdmin ? undefined : mapActor(user, deps.unreadable);
     const [layerIds, maps] = await Promise.all([readableLayerIds(user), deps.maps.list(actor)]);
-    const [styles, admin] = await Promise.all([
+    const [styles, admin, firstSteps] = await Promise.all([
       deps.stats ? deps.stats.styleCount(layerIds) : 0,
       user.isAdmin && deps.stats ? deps.stats.admin() : undefined,
+      deps.stats && can(user, "manage_layers") ? deps.stats.firstSteps(user.id) : null,
     ]);
     return c.json({
       layers: layerIds.length,
@@ -84,6 +103,7 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
       users: admin?.users ?? null,
       storageBytes: admin?.storageBytes ?? null,
       jobs: admin?.jobs ?? null,
+      firstSteps,
     });
   });
 

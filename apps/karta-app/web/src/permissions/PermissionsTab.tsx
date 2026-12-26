@@ -19,7 +19,7 @@ import {
   useLayerPermissions,
   useTeams,
 } from "../api/access.ts";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { Layer, MapRef, PermissionJson, RowRulesReason, TeamJson } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { fieldViews } from "../fields/layerFields.ts";
@@ -104,7 +104,7 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   if (!teams.data || !permissions.data) {
     return (
       <Alert title="The permissions could not be loaded">
-        {(teams.error ?? permissions.error)?.message ?? "No data received."}
+        {(teams.error ?? permissions.error)?.message ?? NO_DATA}
       </Alert>
     );
   }

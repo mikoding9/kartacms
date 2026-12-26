@@ -14,7 +14,7 @@ import {
   POLL_MS,
   usePolledSWR,
 } from "../activity/shared.tsx";
-import { ApiError, api } from "../api/client.ts";
+import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { Icon, Job, SpriteSet } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -135,9 +135,7 @@ export function IconsPage({ slug }: { slug?: string | undefined }) {
       {isLoading ? (
         <TableSkeleton label="Loading sprite sets" columns={3} />
       ) : error || !data ? (
-        <Alert title="The sprite sets could not be loaded">
-          {error?.message ?? "No data received."}
-        </Alert>
+        <Alert title="The sprite sets could not be loaded">{error?.message ?? NO_DATA}</Alert>
       ) : !current ? (
         <EmptyState
           title="No sprite sets"

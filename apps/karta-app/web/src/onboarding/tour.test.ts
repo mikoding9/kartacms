@@ -70,6 +70,9 @@ describe("guided tour (D-145)", () => {
       tourSteps(user).find((step) => step.target === "nav-/layers")?.description;
     expect(tourSteps(ADMIN)).toBe(TOUR_STEPS);
     expect(layers(PUBLISHER)).toMatch(/^Upload files into one of your teams/);
+    expect(layers({ ...PUBLISHER, teams: [] })).toMatch(
+      /^The public layers\. Once an admin adds you/,
+    );
     expect(layers(EDITOR)).toBe(layers(VIEWER));
     expect(layers(VIEWER)).not.toMatch(/PostGIS|[Uu]pload/);
   });

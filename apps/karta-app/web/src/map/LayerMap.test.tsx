@@ -283,7 +283,7 @@ describe("LayerMap", () => {
     expect(tokenCalls()).toBe(2);
 
     act(() => map.fire("error", unauthorized));
-    expect(await screen.findByText("Map access was refused")).toBeInTheDocument();
+    expect(await screen.findByText("The map could not be shown")).toBeInTheDocument();
     expect(map.setStyle).toHaveBeenCalledTimes(1);
   });
 
@@ -442,7 +442,7 @@ describe("LayerMap", () => {
       "GET /api/basemaps": () => ({ body: { basemaps: BASEMAPS } }),
     });
     renderMap();
-    expect(await screen.findByText("Map access could not be obtained")).toBeInTheDocument();
+    expect(await screen.findByText("The map could not be shown")).toBeInTheDocument();
     expect(fake.maps).toHaveLength(0);
   });
 

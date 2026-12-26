@@ -133,6 +133,14 @@ function commonErrors(route: RouteDoc): ErrorDoc[] {
       when: "The request does not match the schema; `message` says what is wrong.",
     });
   }
+  if (route.body) {
+    errors.push({ status: 413, code: "body_too_large", when: "The body is too large." });
+  }
+  errors.push({
+    status: 500,
+    code: "internal_error",
+    when: "Something went wrong on the server; its log says what.",
+  });
   if (route.auth !== "public" && route.auth !== "tile") {
     errors.push({ status: 401, code: "unauthenticated", when: "No valid session." });
     if (route.method !== "get") {

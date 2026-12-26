@@ -217,7 +217,9 @@ describe("Add layer › Upload a file", () => {
     await events.click(screen.getByRole("button", { name: "Upload" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("“roads.gpkg” could not be uploaded");
-    expect(alert).toHaveTextContent("The storage refused the upload (403).");
+    expect(alert).toHaveTextContent(
+      "The server's file storage did not accept the file (403). Try again.",
+    );
     await vi.waitFor(() =>
       expect(calls.some((c) => c.path === "/api/uploads/up1/abort")).toBe(true),
     );

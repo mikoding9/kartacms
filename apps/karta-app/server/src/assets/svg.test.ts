@@ -46,9 +46,9 @@ describe("checkSvg (D-063)", () => {
     ["truncated XML", '<svg xmlns="http://www.w3.org/2000/svg"><path', /not well-formed/],
     ["mismatched tags", svg("<g></rect>"), /not well-formed/],
     ["two roots", `${svg("")}${svg("")}`, /not well-formed/],
-    ["an HTML root", "<html><body/></html>", /root element must be <svg/],
-    ["an svg root without the namespace", "<svg><path d='M0 0'/></svg>", /root element/],
-    ["an svg root in another namespace", '<svg xmlns="urn:x"/>', /root element/],
+    ["an HTML root", "<html><body/></html>", /not an SVG icon/],
+    ["an svg root without the namespace", "<svg><path d='M0 0'/></svg>", /not an SVG icon/],
+    ["an svg root in another namespace", '<svg xmlns="urn:x"/>', /not an SVG icon/],
     ["a script", svg("<script>alert(1)</script>"), /<script>/],
     ["a script in upper case", svg("<SCRIPT>alert(1)</SCRIPT>"), /<SCRIPT>/],
     [

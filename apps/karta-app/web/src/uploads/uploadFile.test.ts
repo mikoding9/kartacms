@@ -195,7 +195,7 @@ describe("uploadFile", () => {
     );
     await expect(
       uploadFile(file(12), { createXhr: xhr.createXhr, partRetries: 2 }),
-    ).rejects.toThrow(/could not be reached/);
+    ).rejects.toThrow(/file could not be sent/);
     expect(xhr.requests.filter((r) => r.url.endsWith("part-2"))).toHaveLength(3);
     // The other parts were stopped.
     expect(xhr.requests.filter((r) => !r.url.endsWith("part-2")).every((r) => r.aborted)).toBe(

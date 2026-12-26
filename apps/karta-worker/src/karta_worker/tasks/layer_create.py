@@ -19,7 +19,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import LayerCreateJob
-from karta_worker import grants, teams
+from karta_worker import grants, messages, teams
 from karta_worker.db import Database
 from karta_worker.fields import MAX_FIELDS, FieldError, check_name, column_sql, name_taken
 from karta_worker.jobs import JobNotRunning, JobRecord
@@ -116,7 +116,7 @@ def run(
         raise
     except Exception as e:
         log.exception("layer_create %s failed", payload.job_id)
-        job.fail("The layer could not be made: an internal error; see the worker log.")
+        job.fail(messages.internal_error("The layer could not be made."))
         raise FieldError("internal error") from e
     log.info("job %s: made the empty layer %s (%s)", payload.job_id, layer_id, table)
     return result

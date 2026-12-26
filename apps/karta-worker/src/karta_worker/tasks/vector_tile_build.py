@@ -54,9 +54,9 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorTileBuildJob
-from karta_worker import gdal, layer_sql, pmtiles
+from karta_worker import gdal, layer_sql, messages, pmtiles
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.storage import Storage
 from karta_worker.waiting import WAIT_LIMIT
 
@@ -94,6 +94,19 @@ class Stopped(Exception):
 def build_key(layer_id: uuid.UUID | str, build_id: uuid.UUID | str) -> str:
     """The storage key of a build, relative to the prefix (rule 5, 7)."""
     return f"builds/{layer_id}/{build_id}.pmtiles"
+
+
+NOTHING_TO_PUBLISH = (
+    "The layer has no points, lines or areas, so there is nothing to publish. Add some first."
+)
+READ_TOO_SLOW = (
+    "Reading the layer took too long and was stopped. If it happens again, "
+    f"{messages.more_time(TIMEOUT_ENV)}."
+)
+TOO_SLOW = (
+    "Building the tiles took too long and was stopped. Publish again with a lower maximum "
+    f"zoom, or {messages.more_time(TIMEOUT_ENV)}."
+)
 
 
 def unreadable_message(schema: str, table: str) -> str:
@@ -316,7 +329,7 @@ class _Build:
     def remaining(self) -> float:
         left = self.deadline - time.monotonic()
         if left <= 0:
-            raise BuildError("The build took too long and was stopped.")
+            raise BuildError(TOO_SLOW)
         return left
 
     def run(self) -> dict[str, Any]:
@@ -335,7 +348,7 @@ class _Build:
         except Exception as e:
             log.exception("vector_tile_build %s failed", self.job_id)
             self._discard()
-            self.job.fail("The build failed because of an internal error; see the worker log.")
+            self.job.fail(messages.internal_error("The map tiles could not be built."))
             raise BuildError("internal error") from e
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -354,7 +367,7 @@ class _Build:
         self._export(layer, source)
         features = count_lines(source)
         if features == 0:
-            raise BuildError("The layer has no features to publish.")
+            raise BuildError(NOTHING_TO_PUBLISH)
         self.job.progress(EXPORT_DONE, force=True)
         self.check_stop()
 
@@ -412,11 +425,11 @@ class _Build:
         except psycopg.errors.InsufficientPrivilege as e:
             raise BuildError(unreadable_message(schema, table)) from e
         except psycopg.errors.UndefinedTable as e:
-            raise BuildError(f"The table {schema}.{table} no longer exists.") from e
+            log.warning("job %s: the table %s.%s is gone", self.job_id, schema, table)
+            raise BuildError(messages.TABLE_GONE) from e
         except psycopg.errors.UndefinedColumn as e:
-            raise BuildError(
-                f"The table {schema}.{table} no longer has every registered column."
-            ) from e
+            log.warning("job %s: %s.%s has lost a column", self.job_id, schema, table)
+            raise BuildError(messages.COLUMN_GONE) from e
 
     def _export(self, layer: dict[str, Any], out: Path) -> None:
         conninfo, pg_env = self.db.libpq_for_tools()
@@ -437,9 +450,10 @@ class _Build:
                 raise BuildError(
                     unreadable_message(layer["source_schema"], layer["source_table"])
                 ) from e
-            raise BuildError("Exporting the layer's features failed; see the worker log.") from e
+            log.warning("job %s: ogr2ogr: %s", self.job_id, safe_error(stderr[-2000:], 2000))
+            raise BuildError(messages.internal_error("The map tiles could not be built.")) from e
         except gdal.ToolTimeout as e:
-            raise BuildError("The build took too long and was stopped.") from e
+            raise BuildError(READ_TOO_SLOW) from e
         except gdal.ToolCancelled as e:
             raise Stopped from e
 
@@ -477,10 +491,10 @@ class _Build:
         except gdal.ToolFailed as e:
             log.warning("job %s: tippecanoe: %s", self.job_id, tippecanoe_message(e.result.stderr))
             if "did not read any valid geometries" in e.result.stderr.lower():
-                raise BuildError("The layer has no features to publish.") from e
-            raise BuildError("Building the tiles failed; see the worker log.") from e
+                raise BuildError(NOTHING_TO_PUBLISH) from e
+            raise BuildError(messages.internal_error("The map tiles could not be built.")) from e
         except gdal.ToolTimeout as e:
-            raise BuildError("The build took too long and was stopped.") from e
+            raise BuildError(TOO_SLOW) from e
         except gdal.ToolCancelled as e:
             raise Stopped from e
 
@@ -556,7 +570,7 @@ class _Build:
             return {"status": "cancelled"}
         # Hatchet stopped the run (its timeout, or a cancel there) while the row
         # is still running: record it, so the job does not stay "running".
-        self.job.fail("The task runner stopped the job (timed out or cancelled).")
+        self.job.fail(messages.stopped())
         return {"status": "stopped"}
 
 

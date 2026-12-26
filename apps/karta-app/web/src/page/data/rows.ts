@@ -28,6 +28,8 @@ export interface PageRows {
   onChoose: (blockId: string, choice: Choices[string] | null) => void;
 }
 
+const LOAD_FAILED = "This could not be loaded. Reload the page to try again.";
+
 /** Why there is no answer; the text is for people. */
 export class RowsError extends Error {
   /** Worth asking again by itself. */
@@ -50,7 +52,7 @@ export async function readRows(answer: Response): Promise<BlockData> {
       ? "Too much is asked just now. It tries again in a moment."
       : body?.message && answer.status !== 401
         ? body.message
-        : "This could not be worked out.",
+        : LOAD_FAILED,
     passing,
   );
 }
@@ -166,7 +168,7 @@ export function useRows(block: DataBlock): Rows {
           // Never the old number under a new view.
           setState({
             data: null,
-            problem: known ? error.message : "This could not be worked out.",
+            problem: known ? error.message : LOAD_FAILED,
             waiting: false,
           });
           if (known && error.passing) timer = setTimeout(load, AGAIN_MS);

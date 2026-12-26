@@ -8,8 +8,8 @@ transaction commits:
 - the task is the job type, and its input is the payload exactly as stored;
 - the run id is stored in ``jobs.hatchet_run_id``, unless a run already did;
 - if enqueueing fails, the job is marked ``failed`` with
-  ``Could not enqueue the job: <reason>`` (only while still ``queued``), so
-  it can be retried from the admin panel.
+  ``NOT_STARTED`` (only while still ``queued``), so it can be retried from
+  the admin panel. The reason goes to the log.
 
 The run is started through Hatchet's REST API (``runs.create``), which is
 the Python SDK's equivalent of the TypeScript ``runNoWait`` that returns a
@@ -28,7 +28,7 @@ from typing import Any
 
 from hatchet_sdk import Hatchet
 
-from karta_worker.jobs import ConnectionFactory, safe_error
+from karta_worker.jobs import ConnectionFactory
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +36,12 @@ __all__ = ["ENQUEUE_TIMEOUT_SECONDS", "JobQueue", "RunTask", "hatchet_runner", "
 
 # How long enqueueing may take before the job is marked failed (as karta-app).
 ENQUEUE_TIMEOUT_SECONDS = 15.0
+
+# As ``notStartedMessage`` in jobs/service.ts; the worker enqueues only what can be retried.
+NOT_STARTED = (
+    "The job could not start, because the job service did not take it. Retry the job in a few "
+    "minutes. If it goes on, ask whoever runs this server to look up this job in the worker's log."
+)
 
 RunTask = Callable[[str, Mapping[str, Any]], str]
 """Starts a run of a task by name with an input; returns the run id."""
@@ -97,8 +103,7 @@ class JobQueue:
             log.warning("could not enqueue job %s (%s): %s", job_id, task, short_reason(e, 1000))
             try:
                 with self._connect() as conn:
-                    message = safe_error(f"Could not enqueue the job: {short_reason(e)}")
-                    conn.execute(FAIL_SQL, (message, job_id))
+                    conn.execute(FAIL_SQL, (NOT_STARTED, job_id))
             except Exception:
                 log.exception("could not mark job %s failed", job_id)
             return None

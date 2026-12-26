@@ -1312,6 +1312,18 @@ describe("ViewerApp", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
+    it("says what to try when the picture can't be made, without guessing at a cause", async () => {
+      await open();
+      downloadPng.mockRejectedValueOnce(new Error("Out of memory"));
+      await userEvent.click(pngButton());
+      await userEvent.click(screen.getByRole("button", { name: "Download" }));
+      expect(
+        await screen.findByText(
+          "The image could not be made. Make the window smaller, or try another browser.",
+        ),
+      ).toBeInTheDocument();
+    });
+
     it("downloads at once when no visible layer has a legend", async () => {
       await open();
       await userEvent.click(screen.getByRole("checkbox", { name: "Parks" }));
