@@ -195,15 +195,22 @@ export interface DraftNote {
   closed: string[];
   /** How many layers the reader doesn't get themselves. */
   hidden: number;
+  /** An earlier version of the map (D-217), not a draft. */
+  kept: { name: string | null; createdAt: string } | null;
 }
 
 export function readDraftNote(style: Pick<StyleSpecification, "metadata">): DraftNote | null {
   const note = isObject(style.metadata) ? style.metadata["karta:draft"] : null;
   if (!isObject(note)) return null;
+  const { kept } = note;
   return {
     unsaved: note.unsaved === true,
     closed: Array.isArray(note.closed) ? note.closed.filter((t) => typeof t === "string") : [],
     hidden: typeof note.hidden === "number" ? note.hidden : 0,
+    kept:
+      isObject(kept) && typeof kept.createdAt === "string"
+        ? { name: typeof kept.name === "string" ? kept.name : null, createdAt: kept.createdAt }
+        : null,
   };
 }
 

@@ -93,6 +93,23 @@ describe("PreviewApp (D-207)", () => {
     expect(note).toHaveTextContent("One layer is left out");
   });
 
+  it("says which version it shows, and what is left out of it (D-217)", async () => {
+    const createdAt = "2026-12-03T10:00:00Z";
+    const kept = { name: "Launch", createdAt };
+    answer = { status: 200, body: style("First", { unsaved: true, hidden: 2, kept }) };
+    render(<PreviewApp id="v1" fetch={fetchImpl} />);
+    await opened();
+    const note = screen.getByRole("complementary", { name: "Preview" });
+    const date = new Date(createdAt).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    expect(note).toHaveTextContent(`Version of ${date}`);
+    expect(note).toHaveTextContent("“Launch”");
+    expect(note).not.toHaveTextContent("Not saved yet");
+    expect(note).toHaveTextContent("2 layers are left out: deleted, or you can't read them.");
+  });
+
   it("goes where the editor looks", async () => {
     render(<PreviewApp id="d1" fetch={fetchImpl} />);
     await opened();

@@ -1,6 +1,6 @@
 /**
  * /preview/<draft> (D-207): the visitor's page, drawn from a draft that someone
- * is editing, and following it. It is the viewer itself with another style, so it
+ * is editing, and following it, or from an earlier version of a map (D-217). It is the viewer itself with another style, so it
  * shows what visitors will get. For those who are signed in and may edit the
  * map; tiles are read with their own rights.
  */
@@ -175,20 +175,36 @@ export function PreviewApp({ id, fetch: fetchProp }: { id: string; fetch?: typeo
   );
 }
 
+const dateTime = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+};
+
 const pill =
   "absolute bottom-2.5 left-2.5 z-20 rounded-lg border border-neutral-200 bg-surface text-xs text-neutral-700 shadow-md";
 
 /** Says that this is no published page, and what visitors wouldn't see of it. */
 function PreviewNote({ note, connected }: { note: DraftNote; connected: boolean }) {
   const [open, setOpen] = useState(true);
-  const state = !connected ? "Reconnecting…" : note.unsaved ? "Not saved yet" : "As saved";
+  const { kept } = note;
+  // A version never changes, so it doesn't matter whether the page still hears of changes.
+  const state = kept
+    ? `Version of ${dateTime(kept.createdAt)}`
+    : !connected
+      ? "Reconnecting…"
+      : note.unsaved
+        ? "Not saved yet"
+        : "As saved";
   const details = [
+    ...(kept?.name ? [`“${kept.name}”`] : []),
     ...(note.closed.length > 0 ? [`Visitors don't see ${note.closed.join(", ")}.`] : []),
     ...(note.hidden > 0
       ? [
           note.hidden === 1
-            ? "One layer is left out: you can't read it."
-            : `${note.hidden} layers are left out: you can't read them.`,
+            ? `One layer is left out: ${kept ? "it was deleted, or " : ""}you can't read it.`
+            : `${note.hidden} layers are left out: ${kept ? "deleted, or " : ""}you can't read them.`,
         ]
       : []),
   ];
