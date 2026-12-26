@@ -43,9 +43,9 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from karta_job_types import DropUploadedTableJob, VectorIngestJob
-from karta_worker import attachment_imports, gdal, grants
+from karta_worker import attachment_imports, gdal, grants, messages
 from karta_worker.db import Database
-from karta_worker.queue import JobQueue, RunTask
+from karta_worker.queue import NOT_STARTED, JobQueue, RunTask
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks import cleanup, drop_uploaded_table, vector_ingest
@@ -546,7 +546,7 @@ def test_upload_not_ready_fails(env: Env) -> None:
         env.ingest(upload_id, job_id)
     job = env.job(job_id)
     assert job["status"] == "failed"
-    assert "pending" in job["error"]
+    assert job["error"] == messages.UPLOAD_NOT_WAITING
     assert env.upload_row(upload_id)["status"] == "pending"  # not ours to change
 
 
@@ -1301,7 +1301,7 @@ def test_replace_of_a_published_layer_records_and_enqueues_a_rebuild(env: Env) -
     assert env.job(job_id)["status"] == "succeeded"
     failed = env.job(result["rebuild_job_id"])
     assert failed["status"] == "failed"
-    assert failed["error"] == "Could not enqueue the job: Hatchet is unreachable"
+    assert failed["error"] == NOT_STARTED
 
 
 def test_retired_table_is_dropped_by_cleanup_after_the_grace_period(env: Env) -> None:
@@ -1506,7 +1506,7 @@ def test_csv_rows_without_coordinates_are_skipped_and_counted(env: Env) -> None:
 def test_csv_where_no_row_has_coordinates_is_refused(env: Env) -> None:
     upload_id, job_id = load_fails(env, b"name,lat,lon\nA,,\nB,,\n", "empty.csv")
     error = assert_failed(env, upload_id, job_id)
-    assert error == "No row of the file has coordinates."
+    assert error == vector_ingest.CSV_NO_ROWS
 
 
 def test_csv_in_latin1_is_refused_with_a_message(env: Env) -> None:

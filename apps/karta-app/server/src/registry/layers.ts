@@ -15,7 +15,7 @@ import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import {
   type DbOrTx,
   type JobJson,
@@ -770,7 +770,7 @@ export function createLayerRegistry(
     const [layer] = UUID.test(id)
       ? await db.select().from(schema.layers).where(eq(schema.layers.id, id))
       : [];
-    if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+    if (!layer) throw notThere("layer", id);
     return layer;
   }
 
@@ -1026,7 +1026,7 @@ export function createLayerRegistry(
           })
           .where(eq(schema.layers.id, id))
           .returning();
-        if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        if (!layer) throw notThere("layer", id);
         if (leavesPublished && current.currentBuildId) {
           // Cleanup deletes the file after the grace period (D-081).
           await tx
@@ -1170,7 +1170,7 @@ export function createLayerRegistry(
           .set({ ...set, revision: sql`${schema.layers.revision} + 1` })
           .where(eq(schema.layers.id, id))
           .returning();
-        if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        if (!layer) throw notThere("layer", id);
         await notifyCatalog(tx, { entity: "layer", id, action: "update" });
         // The tiles of the old revision are never served again (D-076).
         const purge =

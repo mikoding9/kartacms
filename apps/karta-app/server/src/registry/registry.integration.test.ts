@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CatalogCache, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { layerRoutes } from "../routes/layers.js";
 import { asUser, testUser } from "../testing/as-user.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { RegistryError } from "./errors.js";
 import { createLayerRegistry, type LayerRegistry, slugify } from "./layers.js";
 import { styleFamily } from "./starting-styles.js";
 
@@ -104,7 +104,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
         throw new Error("expected a RegistryError");
       },
       (e: unknown) => {
-        if (!(e instanceof RegistryError)) throw e;
+        if (!(e instanceof ApiError)) throw e;
         return { status: e.status, code: e.code };
       },
     );

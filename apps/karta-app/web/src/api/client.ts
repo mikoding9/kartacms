@@ -18,6 +18,22 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What an error answer without a message of its own means: a proxy's page, or a
+ * failure the server didn't expect.
+ */
+export function statusMessage(status: number): string {
+  if (status >= 500) {
+    return "Something went wrong on the server. Try again in a moment. If it goes on, tell whoever runs this server.";
+  }
+  if (status === 413) return "This is too large for the server. Make it smaller and try again.";
+  if (status === 429) return "The server is getting too many requests. Try again in a minute.";
+  return `The server refused this (${status}). Reload the page and try again.`;
+}
+
+/** For an answer that came without its data, below a title that says what is missing. */
+export const NO_DATA = "The server's answer could not be read. Reload the page.";
+
 type UnauthorizedListener = () => void;
 const unauthorizedListeners = new Set<UnauthorizedListener>();
 
@@ -85,7 +101,7 @@ export async function api<T>(path: string, request: ApiRequest = {}): Promise<T>
           ? body.code.toLowerCase()
           : `http_${response.status}`;
     const message =
-      typeof body.message === "string" ? body.message : `Request failed (${response.status}).`;
+      typeof body.message === "string" ? body.message : statusMessage(response.status);
     // Sign-in failures are 401 too, but they are not a lost session.
     if (response.status === 401 && !path.startsWith("/api/auth/")) {
       for (const listener of unauthorizedListeners) listener();

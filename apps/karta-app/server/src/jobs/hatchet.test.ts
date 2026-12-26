@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isMissingRun, runStateOf } from "./hatchet.js";
 import { noJobQueue } from "./queue.js";
-import { lostJobMessage } from "./service.js";
+import { lostJobMessage, notStartedMessage } from "./service.js";
 
 const answer = (status: number, data: unknown) =>
   Object.assign(new Error(`Request failed with status code ${status}`), {
@@ -40,6 +40,18 @@ describe("the state of a Hatchet run (D-155)", () => {
 
   it("cannot be asked where there is no queue", async () => {
     await expect(noJobQueue.runState("x")).rejects.toThrow(/no job queue/);
+  });
+});
+
+describe("the message of a job that could not start", () => {
+  it("says what to do, and nothing of the reason", () => {
+    expect(notStartedMessage({ type: "vector_ingest", payload: {} })).toBe(
+      "The job could not start, because the job service did not take it. Retry the job in a few minutes. If it goes on, ask whoever runs this server to look up this job in the server's log.",
+    );
+    expect(notStartedMessage({ type: "export", payload: {} })).toMatch(
+      /Start a new export instead\./,
+    );
+    expect(notStartedMessage({ type: "export", payload: {} })).not.toMatch(/retry/i);
   });
 });
 

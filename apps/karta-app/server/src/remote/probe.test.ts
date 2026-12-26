@@ -250,6 +250,19 @@ describe("templates and rules", () => {
     ).toThrow(/no secret/);
   });
 
+  it.each([
+    [404, /nothing at this address \(404\).*typing errors/],
+    [401, /refused the request \(401\)/],
+    [429, /too many requests/],
+    [503, /has a problem \(503\)/],
+    [418, /answered 418/],
+  ])("says what a %i means", (status, text) => {
+    expect(outboundMessage(new OutboundError("bad_status", "x", status))).toEqual({
+      message: expect.stringMatching(text),
+      status,
+    });
+  });
+
   it("turns guard errors into plain words, never the address", () => {
     const msgs = [
       outboundMessage(new OutboundError("blocked_address", "x")),
@@ -258,10 +271,16 @@ describe("templates and rules", () => {
       outboundMessage(new Error("connect ECONNREFUSED https://secret.example.test")),
     ];
     expect(msgs).toEqual([
-      { message: "The address is on a private network." },
-      { message: "The server answered 403.", status: 403 },
-      { message: "The server did not answer in time." },
-      { message: "The request failed." },
+      {
+        message:
+          "This address is on a private network, which Karta doesn't open. Whoever runs this server can allow it with KARTA_PROXY_ALLOW_PRIVATE.",
+      },
+      {
+        message: "That server refused the request (403). It may want a key or a password.",
+        status: 403,
+      },
+      { message: "That server did not answer in time. Try again later." },
+      { message: "The test did not work. Check the address and try again." },
     ]);
   });
 });
@@ -307,7 +326,7 @@ describe("XYZ probe", () => {
     expect(await probeXyz(fetcher, "https://t.test/{z}/{x}/{y}", "raster")).toMatchObject({
       ok: false,
       status: 403,
-      message: "The server answered 403.",
+      message: "That server refused the request (403). It may want a key or a password.",
     });
   });
 

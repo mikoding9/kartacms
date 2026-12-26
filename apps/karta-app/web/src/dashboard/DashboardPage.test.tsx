@@ -10,6 +10,7 @@ import {
   renderAt,
   type StubRoutes,
   stubFetch,
+  VIEWER,
 } from "../test/utils.tsx";
 import { checklistSteps } from "./Checklist.tsx";
 import { DashboardPage } from "./DashboardPage.tsx";
@@ -32,7 +33,12 @@ const ADMIN_STATS: Stats = {
   users: 2,
   storageBytes: 5 * 1024 * 1024,
   jobs: { running: 1, failed24h: 1 },
+  firstSteps: { data: true, style: false, map: true, share: false },
 };
+/** What a publisher gets: the admin figures are null. */
+const PUBLISHER_STATS: Stats = { ...ADMIN_STATS, users: null, storageBytes: null, jobs: null };
+/** What anyone else gets, who has no first steps either. */
+const VIEWER_STATS: Stats = { ...PUBLISHER_STATS, firstSteps: null };
 
 const YESTERDAY = new Date(Date.now() - 86_400_000).toISOString();
 
@@ -176,7 +182,7 @@ describe("DashboardPage (D-145)", () => {
     current.user = EDITOR;
     const { calls } = stubFetch({
       "GET /api/stats": {
-        body: { layers: 2, maps: 1, styles: 2, users: null, storageBytes: null, jobs: null },
+        body: VIEWER_STATS,
       },
       "GET /api/maps": { body: { maps: [] } },
       "GET /api/layers": { body: { layers: [], total: 0 } },
@@ -210,9 +216,12 @@ describe("DashboardPage (D-145)", () => {
     stubFetch(
       adminRoutes({
         "GET /api/stats": {
-          body: { layers: 2, maps: 1, styles: 2, users: null, storageBytes: null, jobs: null },
+          body: {
+            ...PUBLISHER_STATS,
+            firstSteps: { data: true, style: false, map: false, share: false },
+          },
         },
-        // Someone else's public map: not the publisher's own step.
+        // Someone else's public map ticks nothing.
         "GET /api/maps": {
           body: { maps: [map({ owner: { id: "u9", name: "Ada" }, visibility: "public" })] },
         },
@@ -220,7 +229,7 @@ describe("DashboardPage (D-145)", () => {
     );
     renderAt("/", <DashboardPage />);
     const checklist = await screen.findByRole("region", { name: "Getting started" });
-    expect(checklist).toHaveTextContent("2 of 4 done. Publish your first map in four steps.");
+    expect(checklist).toHaveTextContent("1 of 4 done. Publish your first map in four steps.");
     expect(checklist).not.toHaveTextContent("PostGIS");
     for (const name of ["Needs attention", "Running jobs", "Recent uploads"]) {
       expect(screen.getByRole("region", { name })).toBeInTheDocument();
@@ -245,7 +254,7 @@ describe("DashboardPage (D-145)", () => {
     current.user = { ...EDITOR, teams: [] };
     stubFetch({
       "GET /api/stats": {
-        body: { layers: 2, maps: 1, styles: 2, users: null, storageBytes: null, jobs: null },
+        body: VIEWER_STATS,
       },
       "GET /api/maps": { body: { maps: [] } },
       "GET /api/layers": { body: { layers: [], total: 0 } },
@@ -311,12 +320,18 @@ describe("DashboardPage (D-145)", () => {
     expect(publisher.calls.some((call) => call.path === "/api/background")).toBe(false);
   });
 
-  it("ticks the checklist from real counts and hides it once dismissed", async () => {
+  it("ticks what the person did themselves, not what there is, and hides once dismissed", async () => {
     current.user = ADMIN;
-    stubFetch(adminRoutes());
+    // Layers, styles and a public map exist, but someone else made them.
+    stubFetch(
+      adminRoutes({ "GET /api/maps": { body: { maps: [map({ visibility: "public" })] } } }),
+    );
     const { unmount } = renderAt("/", <DashboardPage />);
     const checklist = await screen.findByRole("region", { name: "Getting started" });
-    expect(within(checklist).getByText("4 of 5 done.", { exact: false })).toBeInTheDocument();
+    expect(checklist).toHaveTextContent("2 of 4 done. Publish your first map in four steps.");
+    for (const name of [/Add data.*\(done\)/, /Make a map.*\(done\)/, /Style it.*\(to do\)/]) {
+      expect(within(checklist).getByRole("link", { name })).toBeInTheDocument();
+    }
     expect(within(checklist).getByRole("link", { name: /Share it.*\(to do\)/ })).toHaveAttribute(
       "href",
       "/maps",
@@ -325,20 +340,49 @@ describe("DashboardPage (D-145)", () => {
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
     unmount();
     renderAt("/", <DashboardPage />);
-    await screen.findByRole("region", { name: "Recent maps" });
     await screen.findByRole("list", { name: "Figures" });
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
   });
 
-  it("hides the checklist when every step is done", async () => {
+  it("hides the checklist for good when every step is done", async () => {
     current.user = ADMIN;
-    stubFetch(
-      adminRoutes({ "GET /api/maps": { body: { maps: [map({ visibility: "public" })] } } }),
-    );
+    const firstSteps = { data: true, style: true, map: true, share: true };
+    stubFetch(adminRoutes({ "GET /api/stats": { body: { ...ADMIN_STATS, firstSteps } } }));
+    const { unmount } = renderAt("/", <DashboardPage />);
+    await screen.findByRole("list", { name: "Figures" });
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+    unmount();
+    // The map was made private again.
+    stubFetch(adminRoutes());
     renderAt("/", <DashboardPage />);
     await screen.findByRole("list", { name: "Figures" });
-    await within(screen.getByRole("region", { name: "Recent maps" })).findByText("City parks");
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+  });
+
+  it.each([
+    ["someone who can read layers", EDITOR, 2, "Make one", "/maps"],
+    ["an admin without layers", ADMIN, 0, "Add data first", "/layers/new"],
+    ["a publisher without layers", PUBLISHER, 0, "Add data first", "/layers/new"],
+    ["a publisher in no team, without layers", { ...PUBLISHER, teams: [] }, 0, null, null],
+    ["a viewer without layers", VIEWER, 0, null, null],
+  ])("says what to do about having no maps: %s", async (_who, user, layers, name, href) => {
+    current.user = user;
+    stubFetch(
+      adminRoutes({
+        "GET /api/stats": { body: { ...VIEWER_STATS, layers, maps: 0 } },
+        "GET /api/maps": { body: { maps: [] } },
+        "GET /api/exports": { body: { exports: [], total: 0 } },
+      }),
+    );
+    renderAt("/", <DashboardPage />);
+    const card = await screen.findByRole("region", { name: "Recent maps" });
+    await within(card).findByText(name ?? /Ask an admin for access to one/);
+    if (name && href) {
+      expect(within(card).getByRole("link", { name })).toHaveAttribute("href", href);
+    } else {
+      expect(card).toHaveTextContent("No maps yet. A map needs a layer.");
+      expect(within(card).queryByRole("link", { name: /Make one|Add data/ })).toBeNull();
+    }
   });
 
   it("replays the tour from Take the tour", async () => {
@@ -352,24 +396,16 @@ describe("DashboardPage (D-145)", () => {
 
 describe("dashboard helpers", () => {
   it("leaves admin tiles out when the figures are null", () => {
-    expect(
-      tilesFor({ layers: 1, maps: 0, styles: 0, users: null, storageBytes: null, jobs: null }).map(
-        (t) => t.label,
-      ),
-    ).toEqual(["Layers", "Maps", "Styles"]);
+    expect(tilesFor(VIEWER_STATS).map((t) => t.label)).toEqual(["Layers", "Maps", "Styles"]);
     expect(tilesFor(ADMIN_STATS).find((t) => t.label === "Failed in 24 h")?.alert).toBe(true);
   });
 
-  it("ticks each step from its count", () => {
-    const facts = { uploads: 0, layers: 1, styles: 0, maps: 2, sharedMaps: 0 };
-    const steps = checklistSteps(facts, true);
-    expect(steps.map((s) => s.done)).toEqual([false, true, false, true, false]);
-    // A publisher's upload makes the layer, so there is no step for it.
-    expect(checklistSteps(facts, false).map((s) => s.label)).toEqual([
-      "Upload data",
-      "Style it",
-      "Make a map",
-      "Share it",
-    ]);
+  it("has the same four steps for admins and publishers", () => {
+    const done = { data: false, style: true, map: false, share: true };
+    for (const admin of [true, false]) {
+      const steps = checklistSteps(done, admin);
+      expect(steps.map((s) => s.label)).toEqual(["Add data", "Style it", "Make a map", "Share it"]);
+      expect(steps.map((s) => s.done)).toEqual([false, true, false, true]);
+    }
   });
 });

@@ -8,7 +8,7 @@ import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { LuFileUp } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { useLocation } from "wouter";
-import { ApiError } from "../api/client.ts";
+import { ApiError, NO_DATA } from "../api/client.ts";
 import type { UploadSettings } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -58,11 +58,7 @@ export function UploadPanel() {
   }
   const { data } = settings;
   if (!data) {
-    return (
-      <Alert title="Uploads are not available">
-        {settings.error?.message ?? "No settings received."}
-      </Alert>
-    );
+    return <Alert title="Uploads are not available">{settings.error?.message ?? NO_DATA}</Alert>;
   }
   return <WithTeams>{(options) => <Uploader settings={data} options={options} />}</WithTeams>;
 }

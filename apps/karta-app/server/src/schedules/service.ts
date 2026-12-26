@@ -11,7 +11,7 @@ import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { reason } from "../maintenance.js";
 import { isAllowedHeaderName, isAllowedHeaderValue } from "../net/safe-fetch.js";
@@ -238,7 +238,7 @@ export function createScheduleService(
         .select({ sourceType: schema.layers.sourceType })
         .from(schema.layers)
         .where(eq(schema.layers.id, layerId));
-      if (!layer) throw new ApiError(404, "layer_not_found", `No layer with id ${layerId}.`);
+      if (!layer) throw notThere("layer", layerId);
       if (layer.sourceType === "remote") {
         throw new ApiError(
           422,

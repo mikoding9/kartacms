@@ -10,7 +10,7 @@ import { basemapThumbnailUrl } from "../basemaps/service.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notThere } from "../errors.js";
 import type { MapActor, MapService } from "../maps/service.js";
 import { lockForChange, type Manager } from "../permissions/manage.js";
 import type { Storage } from "../storage/types.js";
@@ -142,7 +142,7 @@ async function basemapThumbnail(db: Pick<Db, "select">, id: string, lock = false
     .from(schema.basemaps)
     .where(eq(schema.basemaps.id, id));
   const [row] = UUID.test(id) ? await (lock ? query.for("update") : query) : [];
-  if (!row) throw new ApiError(404, "basemap_not_found", `No basemap with id ${id}.`);
+  if (!row) throw notThere("basemap", id);
   return row;
 }
 

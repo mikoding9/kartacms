@@ -14,10 +14,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { failWaitingImport, refuseImporting, refuseLosing } from "../attachments/data.js";
+import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoice } from "../errors.js";
 import { visibleJobs } from "../jobs/access.js";
 import type { DbOrTx, JobJson, JobRow, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
@@ -42,7 +43,15 @@ import {
   uploadRights,
 } from "./access.js";
 import { cleanAddresses } from "./addresses.js";
-import { assertRoom, giveAddress, type Room, refusal, roomOf, type StorageLimit } from "./limit.js";
+import {
+  assertRoom,
+  giveAddress,
+  type Room,
+  refusal,
+  roomOf,
+  type StorageLimit,
+  sizeText,
+} from "./limit.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
 /** A reference to a layer (D-111): the rest is at `GET /api/layers/:id`. */
@@ -232,15 +241,24 @@ export interface UploadPlan {
   partCount: number | undefined;
 }
 
+/** Text formats, which a GeoPackage holds in less room. */
+const WORDY = new Set([".geojson", ".json", ".kml"]);
+
+function tooLargeMessage({ filename, size }: NewUpload, maxBytes: number): string {
+  const [is, most] = [sizeText(size), sizeText(maxBytes)];
+  const found = is === most ? "a little more" : is;
+  const smaller = WORDY.has(extensionOf(filename))
+    ? "Split it, or save it as GeoPackage, which is often smaller."
+    : "Split it into smaller files.";
+  return `A file can be at most ${most}, and this one is ${found}. ${smaller}`;
+}
+
 /** Checks a new upload against the limits and decides how the browser sends it. */
 export function planUpload(input: NewUpload, settings: UploadSettings): UploadPlan {
-  if (input.size === 0) throw new ApiError(400, "empty_file", "The file is empty.");
+  if (input.size === 0)
+    throw new ApiError(400, "empty_file", "The file is empty. Choose another, or save it again.");
   if (input.size > settings.maxBytes) {
-    throw new ApiError(
-      413,
-      "file_too_large",
-      `The file is ${input.size} bytes; the limit is ${settings.maxBytes} bytes.`,
-    );
+    throw new ApiError(413, "file_too_large", tooLargeMessage(input, settings.maxBytes));
   }
   const ext = extensionOf(input.filename);
   if (!settings.extensions.includes(ext)) {
@@ -296,7 +314,7 @@ export async function checkSourceSrid(tx: DbOrTx, srid: number): Promise<void> {
     throw new ApiError(
       422,
       "srid_not_found",
-      `PostGIS does not know the coordinate system with SRID ${srid}.`,
+      `${APP_NAME} knows no coordinate system with the number ${srid}. Look up its EPSG code, for example on epsg.io.`,
     );
   }
 }
@@ -318,8 +336,9 @@ async function assertReplaces(
   }
 }
 
-const replacedNotFound = (layerId: string) =>
-  new ApiError(422, "layer_not_found", `No layer with id ${layerId}.`);
+const kindText = (kind: string) => (kind === "raster" ? "a raster" : "vector data");
+
+const replacedNotFound = (layerId: string) => notAChoice("layer", layerId);
 
 /**
  * Whether an upload of this kind may replace the layer's data (D-116): 422
@@ -353,7 +372,7 @@ export async function checkReplace(
     throw new ApiError(
       400,
       "kind_mismatch",
-      `This layer is a ${layer.kind} layer; the file is ${kind === "raster" ? "a raster" : "vector data"}.`,
+      `This layer holds ${kindText(layer.kind)}, and the file is ${kindText(kind)}. Choose another file, or upload this one as a new layer.`,
     );
   }
   const [active] = await tx
@@ -609,11 +628,15 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The storage has another file than was announced, or none; the log says what. */
+const NOT_WHOLE = "The file did not arrive whole. Upload it again.";
+
 function notPending(upload: UploadRow): ApiError {
   return new ApiError(
     409,
     "upload_not_pending",
-    `The upload is ${upload.status}; only a pending upload can be changed.`,
+    "This file has arrived already, or its upload was stopped. Reload the page to see which.",
+    { status: upload.status },
   );
 }
 
@@ -971,11 +994,7 @@ export function createUploadService(
         const joined = await storage.head(upload.storageKey).catch(() => null);
         if (joined?.size !== upload.size) {
           log(`Completing multipart upload ${upload.id} failed: ${String(e)}`);
-          throw new ApiError(
-            409,
-            "upload_incomplete",
-            "Storage refused to complete the upload: a part is missing, too small or has a different ETag.",
-          );
+          throw new ApiError(409, "upload_incomplete", NOT_WHOLE);
         }
       }
     }
@@ -983,6 +1002,7 @@ export function createUploadService(
     const head = await storage.head(upload.storageKey);
     if (!head || head.size !== upload.size) {
       const found = head ? `${head.size} bytes` : "no file";
+      log(`Upload ${upload.id}: storage has ${found}; ${upload.size} bytes were announced.`);
       if (upload.multipartUploadId) {
         // The multipart upload is gone now; it cannot be resumed, so the upload fails.
         const gone = await storage.delete(upload.storageKey).then(
@@ -999,16 +1019,12 @@ export function createUploadService(
             multipartUploadId: null,
             // It counts as long as its file is there (D-196).
             ...(gone ? { countsFor: null } : {}),
-            error: `The stored file has ${found}; ${upload.size} bytes were declared.`,
+            error: NOT_WHOLE,
           })
           .where(and(eq(schema.uploads.id, upload.id), eq(schema.uploads.status, "pending")));
         if (upload.forAttachments) await failWaitingImport(db, upload.id);
       } else if (head) await dropWrongFile(upload.id);
-      throw new ApiError(
-        409,
-        "upload_incomplete",
-        `Storage has ${found} for this upload; ${upload.size} bytes were declared.`,
-      );
+      throw new ApiError(409, "upload_incomplete", NOT_WHOLE);
     }
 
     const recorded = await transact(db, work).catch(async (e: unknown) => {
@@ -1223,7 +1239,7 @@ export function createUploadService(
           );
         }
         if (!UUID.test(replace.layerId)) {
-          throw new ApiError(422, "layer_not_found", `No layer with id ${replace.layerId}.`);
+          throw notAChoice("layer", replace.layerId);
         }
         const { layerId, dropAttachments } = replace;
         // First whether they manage it: anything else would tell about a layer they can't see.

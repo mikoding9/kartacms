@@ -147,7 +147,10 @@ export function EditableMap({
       },
       () => {
         if (!cancelled) {
-          setStatus({ kind: "error", message: "The drawing tools could not be loaded." });
+          setStatus({
+            kind: "error",
+            message: "The drawing tools could not be loaded. Reload the page.",
+          });
         }
       },
     );

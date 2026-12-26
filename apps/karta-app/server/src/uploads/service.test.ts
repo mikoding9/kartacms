@@ -103,6 +103,23 @@ describe("uploadKind (D-106)", () => {
 });
 
 describe("planUpload (D-060)", () => {
+  it("says how large a file is and may be, and what to do", () => {
+    const refused = (filename: string, size: number) => {
+      try {
+        planUpload({ filename, size, contentType: "" }, { ...settings, maxBytes: 2048 * MiB });
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return undefined;
+    };
+    expect(refused("a.geojson", 2458 * MiB)).toBe(
+      "A file can be at most 2 GB, and this one is 2.4 GB. Split it, or save it as GeoPackage, which is often smaller.",
+    );
+    expect(refused("a.tif", 2048 * MiB + 1)).toBe(
+      "A file can be at most 2 GB, and this one is a little more. Split it into smaller files.",
+    );
+  });
+
   it("signs one PUT up to 64 MiB, and multipart above", () => {
     const small = planUpload({ filename: "a.gpkg", size: 64 * MiB, contentType: "" }, settings);
     expect(small).toMatchObject({ method: "single", contentType: "application/octet-stream" });

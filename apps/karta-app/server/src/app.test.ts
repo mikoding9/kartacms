@@ -26,14 +26,19 @@ const ADMIN: CurrentUser = {
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
-function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<ApiDeps> = {}) {
+function make(
+  options: Omit<AppOptions, "api" | "pub" | "ogc">,
+  api: Partial<ApiDeps> = {},
+  /** The catalog of /pub and /ogc. */
+  current: () => Promise<ReturnType<typeof snapshotOf>> = async () => snapshotOf(),
+) {
   const unused = () => Promise.reject(new Error("not used in these tests"));
   return createApp({
     ...options,
     pub: {
       catalog: {
         listening: true,
-        current: async () => snapshotOf(),
+        current,
       },
       tokens,
       basemapStyles: { get: async () => undefined },
@@ -45,7 +50,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
     ogc: {
       catalog: {
         layerBySlug: async () => undefined,
-        current: async () => snapshotOf(),
+        current,
       },
       tiles: { tile: unused },
       tokens,
@@ -167,7 +172,7 @@ describe("createApp: role flag (D-053)", () => {
     expect(anonymous.status).toBe(401);
     expect(await anonymous.json()).toEqual({
       error: "unauthenticated",
-      message: "Sign in first: no valid session.",
+      message: "You are not signed in. Sign in again.",
     });
   });
 
@@ -176,6 +181,113 @@ describe("createApp: role flag (D-053)", () => {
     expect(await status(app, "/pub/health")).toBe(200);
     expect(await status(app, "/api/health")).toBe(404);
     expect(await status(app, "/maps")).toBe(404);
+  });
+});
+
+describe("createApp: unexpected errors", () => {
+  const broken = () => {
+    throw new Error("connect postgres://karta:secret@10.0.0.5/karta");
+  };
+  const answer = {
+    error: "internal_error",
+    message:
+      "Something went wrong on the server. Try again in a moment. If it goes on, ask whoever runs this server to look in its log.",
+  };
+
+  it.each([
+    // In a route group with an error handler of its own, and outside one.
+    ["/api/users", { users: { list: broken } as never }],
+    ["/api/maps", { resolveUser: broken as never }],
+  ])("answers JSON on %s, logs the error and says nothing of it", async (path, api) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = make({ serverRole: parseServerRoles("all") }, api);
+    const res = await app.request(path, { headers: { "x-test-user": "admin" } });
+    expect(res.status).toBe(500);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await res.json()).toEqual(answer);
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringContaining("10.0.0.5") }),
+    );
+    logged.mockRestore();
+  });
+
+  it("does the same on /pub, and leaves /ogc its own shape", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = make({ serverRole: parseServerRoles("all") }, {}, broken);
+    const pub = await app.request("/pub/maps/parks/style.json");
+    expect(pub.status).toBe(500);
+    expect(await pub.json()).toEqual(answer);
+    const ogc = await app.request("/ogc/collections");
+    expect(ogc.status).toBe(500);
+    expect(await ogc.json()).toEqual({ code: "ServerError", description: expect.any(String) });
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
+  });
+});
+
+describe("createApp: the body limit", () => {
+  const MB = 1024 * 1024;
+  const send = (path: string, method: string, bytes: number, who = "admin") =>
+    make({ serverRole: parseServerRoles("all") }).request(path, {
+      method,
+      headers: { "x-test-user": who, "content-type": "application/json" },
+      body: "x".repeat(bytes),
+    });
+
+  it.each([
+    ["/api/teams", "POST"],
+    ["/api/tile-tokens", "POST"],
+    ["/api/auth/sign-in/email", "POST"],
+    ["/api/layers/l1", "PATCH"],
+    ["/api/uploads", "POST"],
+  ])("refuses a large body on %s", async (path, method) => {
+    const res = await send(path, method, 4 * MB + 1);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      error: "body_too_large",
+      message: "This is too large: Karta takes at most 4 MB here. Send less at once.",
+    });
+  });
+
+  it("refuses one sent in chunks, without a length", async () => {
+    const chunk = new Uint8Array(MB);
+    let left = 6;
+    const body = new ReadableStream({
+      pull: (to) => (left-- > 0 ? to.enqueue(chunk) : to.close()),
+    });
+    const app = make({ serverRole: parseServerRoles("all") });
+    const res = await app.request("/api/teams", {
+      method: "POST",
+      headers: { "x-test-user": "admin" },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    expect(res.status).toBe(413);
+  });
+
+  it("leaves a body within the limit to the route", async () => {
+    expect((await send("/api/teams", "POST", 4 * MB)).status).toBe(400);
+  });
+
+  it("asks who it is before it takes a large feature", async () => {
+    const path = "/api/layers/l1/items";
+    expect((await send(path, "POST", 5 * MB, "nobody")).status).toBe(401);
+    expect((await send(path, "POST", 5 * MB)).status).not.toBe(413);
+    expect((await send(path, "POST", 64 * MB + 1)).status).toBe(413);
+  });
+
+  it.each([
+    ["/api/maps", "POST", "body_too_large", /1 MB/],
+    ["/api/layers/l1/styles", "POST", "body_too_large", /2 MB/],
+    ["/api/maps/m1/thumbnail", "PUT", "image_too_large", /./],
+    ["/api/maps/m1/images", "POST", "image_too_large", /2 MB/],
+    ["/api/settings/catalogue/images/logo", "POST", "image_too_large", /./],
+    ["/api/fonts", "POST", "file_too_large", /font/],
+    ["/api/sprite-sets/s1/icons", "POST", "file_too_large", /icons/],
+  ])("leaves %s its own limit", async (path, method, error, message) => {
+    const res = await send(path, method, 40 * MB);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error, message: expect.stringMatching(message) });
   });
 });
 

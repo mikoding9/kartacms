@@ -41,6 +41,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import LayerFieldsJob
+from karta_worker import messages
 from karta_worker.db import Database
 from karta_worker.field_names import (
     rename_in_design,
@@ -163,7 +164,7 @@ class _LayerFields:
             raise
         except Exception as e:
             log.exception("layer_fields %s failed", self.job_id)
-            self.job.fail("The field could not be changed: an internal error; see the worker log.")
+            self.job.fail(messages.internal_error("The field could not be changed."))
             raise FieldError("internal error") from e
         if rebuild is not None:  # after commit (D-061); a failure is recorded on the rebuild
             self.deps.queue.enqueue(rebuild)
@@ -174,7 +175,7 @@ class _LayerFields:
         if self.job.cancelled or not self.job.is_running():
             log.info("job %s was cancelled; nothing changed", self.job_id)
             return {"status": "cancelled"}
-        self.job.fail("The task runner stopped the job (timed out or cancelled).")
+        self.job.fail(messages.stopped())
         return {"status": "stopped"}
 
     def _check_payload(self) -> None:

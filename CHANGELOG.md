@@ -6,8 +6,17 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **Error messages say what happened and what to do next**, in the API's answers and on failed jobs. What Hatchet or the storage said is now in the server's or the worker's log only. The codes and statuses are the same. An answer that something doesn't exist has the id that was sent in a field `id`.
+- An unexpected error under `/api` and `/pub` answers `500` as JSON, `internal_error` with a message. It was plain text.
+- A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
+- **The Getting started list on the dashboard has four steps** for everyone who can add data: add data, style it, make a map, share it. Each is ticked by what you did yourself. Before, a new layer's own style ticked "Style it", and other people's uploads and maps ticked steps too. `GET /api/stats` has them as `firstSteps`.
+- **Messages in the panel and on maps say what to do next,** for example when the server fails, an upload doesn't arrive or a map can't be shown. The one for a failed PNG download no longer blames the layers.
+
 ### Fixed
 
+- **Empty pages no longer ask for what a person can't do:** making a map without a layer to put on it, or uploading as a publisher who is in no team yet.
 - **A chart has the map's colour for every value,** also for one that the style only colours as "all others", and for each value of a class that has several. They were grey in the chart.
 - **A job that waited more than five minutes to start never ran** (D-215). Hatchet dropped it, and Karta showed it as queued until its check for lost jobs marked it as failed. It happened while the worker was stopped or restarting for that long, and with a low `KARTA_WORKER_SLOTS`. Jobs now wait up to a day.
 

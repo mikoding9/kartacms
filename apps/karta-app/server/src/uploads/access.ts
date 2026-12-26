@@ -10,7 +10,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import * as schema from "../db/schema.js";
-import { ApiError } from "../errors.js";
+import { ApiError, notAChoice, notThere } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 
 /** Who acts. Changes trust only the id; lists also use what the session said. */
@@ -27,11 +27,15 @@ export interface UploadRights {
 
 type OwnedUpload = Pick<typeof schema.uploads.$inferSelect, "id" | "uploadedBy" | "teamId">;
 
-export const uploadNotFound = (id: string) =>
-  new ApiError(404, "upload_not_found", `No upload with id ${id}.`);
-const notInTeam = () => new ApiError(403, "not_in_team", "You aren't in that team.");
+export const uploadNotFound = (id: string) => notThere("upload", id);
+const notInTeam = () =>
+  new ApiError(
+    403,
+    "not_in_team",
+    "You aren't in that team. Choose another, or ask an admin to add you.",
+  );
 const abilityRequired = () =>
-  new ApiError(403, "ability_required", "Your role can't upload files.");
+  new ApiError(403, "ability_required", "Your role doesn't allow uploading. Ask an admin.");
 
 /** The person's role and teams, read now and held until the transaction ends. */
 export async function uploadRights(
@@ -87,7 +91,7 @@ export async function assertUploadTeam(
       .from(schema.teams)
       .where(eq(schema.teams.id, teamId))
       .for("key share");
-    if (!team) throw new ApiError(422, "team_not_found", `No team with id ${teamId}.`);
+    if (!team) throw notAChoice("team", teamId);
     return;
   }
   if (!rights.publisher) throw abilityRequired();

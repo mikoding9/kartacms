@@ -190,7 +190,11 @@ export function checkProperties(
       throw new ApiError(400, "invalid_body", `${name} cannot be changed.`);
     }
     if (!layer.attributes.some((a) => a.name === name)) {
-      throw new ApiError(400, "invalid_body", `Unknown attribute ${name}.`);
+      throw new ApiError(
+        400,
+        "invalid_body",
+        `The layer has no field “${name}”. Its fields may have changed: reload the page.`,
+      );
     }
   }
 }

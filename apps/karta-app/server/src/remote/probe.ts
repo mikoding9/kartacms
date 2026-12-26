@@ -114,6 +114,21 @@ const MAX_XML_DEPTH = 64;
 const mediaType = (ct: string | null | undefined) =>
   (ct ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 
+const TEST_FAILED = "The test did not work. Check the address and try again.";
+
+/** What another server's status means for the address that was tried. */
+function statusMessage(status: number): string {
+  if (status === 404 || status === 410) {
+    return `That server has nothing at this address (${status}). Check it for typing errors.`;
+  }
+  if (status === 401 || status === 403) {
+    return `That server refused the request (${status}). It may want a key or a password.`;
+  }
+  if (status === 429) return "That server gets too many requests (429). Try again later.";
+  if (status >= 500) return `That server has a problem (${status}). Try again later.`;
+  return `That server answered ${status}. Check the address and try again.`;
+}
+
 /** An OutboundError (or anything else) in plain words, without the URL. */
 export function outboundMessage(e: unknown): { message: string; status?: number | undefined } {
   if (e instanceof ProbeFailure) return { message: e.message, status: e.status };
@@ -122,13 +137,15 @@ export function outboundMessage(e: unknown): { message: string; status?: number 
       case "bad_status": {
         const status = e.status ?? Number(/status (\d{3})/.exec(e.message)?.[1] ?? Number.NaN);
         return Number.isFinite(status)
-          ? { message: `The server answered ${status}.`, status }
-          : { message: "The server answered with an error." };
+          ? { message: statusMessage(status), status }
+          : { message: "That server answered with an error. Check the address and try again." };
       }
       case "blocked_address":
-        return { message: "The address is on a private network." };
+        return {
+          message: `This address is on a private network, which ${APP_NAME} doesn't open. Whoever runs this server can allow it with KARTA_PROXY_ALLOW_PRIVATE.`,
+        };
       case "timeout":
-        return { message: "The server did not answer in time." };
+        return { message: "That server did not answer in time. Try again later." };
       case "too_large":
         return { message: "The response is too large." };
       case "too_many_redirects":
@@ -136,16 +153,19 @@ export function outboundMessage(e: unknown): { message: string; status?: number 
       case "bad_url":
         return { message: "The address cannot be requested." };
       case "bad_body":
-        return { message: "The response could not be read." };
+        return {
+          message:
+            "The answer could not be read. Check that the address is right, and of the kind you chose.",
+        };
       case "network":
-        return { message: "The server could not be reached." };
+        return { message: "That server can't be reached. Check the address for typing errors." };
       default:
         if ((e.code as string) === "busy") return { message: "Too many requests; try again." };
         if ((e.code as string) === "bad_header") return { message: "A header rule was refused." };
-        return { message: "The request failed." };
+        return { message: TEST_FAILED };
     }
   }
-  return { message: "The request failed." };
+  return { message: TEST_FAILED };
 }
 
 // ---------------------------------------------------------------- requests
@@ -555,7 +575,7 @@ export async function probeWms(
     }
     if (r.error instanceof ProbeFailure && /entities/.test(r.error.message)) break;
   }
-  return { probe: last ?? { ok: false, ms: 0, message: "The request failed." } };
+  return { probe: last ?? { ok: false, ms: 0, message: TEST_FAILED } };
 }
 
 // ---------------------------------------------------------------- TileJSON

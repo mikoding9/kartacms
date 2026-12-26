@@ -105,12 +105,12 @@ def test_check_index(tmp_path: Path) -> None:
     sprite_build.check_index(_index(tmp_path, {"a": 2, "b": 2}), {"a", "b"}, 2)
     with pytest.raises(sprite_build.SpriteError, match="could not be drawn: b"):
         sprite_build.check_index(_index(tmp_path, {"a": 1}), {"a", "b"}, 1)
-    with pytest.raises(sprite_build.SpriteError, match="unexpected"):
+    with pytest.raises(sprite_build.SpriteFault, match="unexpected"):
         sprite_build.check_index(_index(tmp_path, {"a": 1, "z": 1}), {"a"}, 1)
-    with pytest.raises(sprite_build.SpriteError, match="unexpected"):
+    with pytest.raises(sprite_build.SpriteFault, match="unexpected"):
         sprite_build.check_index(_index(tmp_path, {"a": 1}), {"a"}, 2)
     (tmp_path / "sprite.json").write_text("not json")
-    with pytest.raises(sprite_build.SpriteError, match="unreadable"):
+    with pytest.raises(sprite_build.SpriteFault, match="unreadable"):
         sprite_build.check_index(tmp_path / "sprite.json", {"a"}, 1)
 
 
@@ -155,7 +155,7 @@ def test_name_clash_rule() -> None:
 def test_tool_message() -> None:
     stderr = "thread panicked at main.rs:122:43:\nUnable to load font: UnknownFileFormat"
     assert "could not be read" in glyph_build.tool_message(stderr)
-    assert "could not build" in glyph_build.tool_message("something else")
+    assert "can't be used on maps" in glyph_build.tool_message("something else")
 
 
 # --- fonts ---------------------------------------------------------------------------------
