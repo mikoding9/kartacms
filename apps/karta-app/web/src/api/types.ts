@@ -795,18 +795,21 @@ export interface NewField {
   type: FieldType;
 }
 
+/** What a style uses a field for: a colour, size or icon; a label; a filter. */
+export type StyleUse = "look" | "label" | "filter";
+
 /** GET /api/layers/:id/fields/:name/usage: what renaming or removing a field touches (D-178). */
 export interface FieldUsage {
-  /** `filters`: a filter of the style names the field, so what it draws is then not drawn (D-229). */
-  styles: { id: string; name: string; filters: boolean }[];
+  /** With what each style uses the field for (D-229). */
+  styles: { id: string; name: string; uses: StyleUse[] }[];
   /** The maps whose filter uses it, of those the caller can open. */
   maps: { id: string; title: string }[];
   /** How many more there are. */
   otherMaps: number;
   /** How many maps have a style of their own for the layer that uses it (D-205). */
   mapStyles: number;
-  /** How many of those name it in a filter. */
-  mapStyleFilters: number;
+  /** What those use it for, all together. */
+  mapStyleUses: StyleUse[];
   mapBlocks: number;
   rowRules: number;
   settings: ("fields" | "search" | "time" | "featureId")[];

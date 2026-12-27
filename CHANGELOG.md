@@ -10,10 +10,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Several drawings in one style** (D-229). The style form can now draw a layer's features more than once: a glow under a line, a white edge around a shape, a ring around a circle. **Add a drawing** starts a second one; a list shows them, the top one drawn on top, and you can reorder, copy, rename and delete them, and hide one while you work on another. Each drawing has its own colours, sizes and labels, and three things more: **which features** it draws (all of them, or those of a filter, built as a map layer's filter is), **from which zoom until which**, and whether it is **in the legend**. A drawing can also draw labels only, so that capitals have names from zoom 3 and towns from zoom 7. A style has 8 drawings at most. A style with one drawing looks as before, and styles saved by earlier versions open unchanged.
 - More styles written as JSON open in the form: several plain layers, each from its own zoom, are read as drawings.
-- A style of several one-colour drawings stays in the form after its JSON was edited: names, filters, zooms and the legend switch are read back from the layers.
-- The style page's preview says its zoom and scale, so that "Drawn from zoom" is not set blind.
+- A style of several one-colour drawings stays in the form after its JSON was edited: names, filters, zooms and the legend switch are read back from the layers, whichever tab you save from. Where the form can't read a style, it says why.
+- The style page's preview says its zoom and scale, so that a drawing's **From zoom** is not set blind.
 - Filters have **is at least** and **is at most**, on map layers, drawings and the data table.
-- Before a field is removed, the dialog says which styles filter by it: a filtered drawing then draws nothing. `GET /api/layers/{id}/fields/{name}/usage` answers `filters` per style and `mapStyleFilters`.
+- Before a field is removed, the dialog says what happens to each style that uses it: its colours, its labels, or what it filters. `GET /api/layers/{id}/fields/{name}/usage` answers `uses` per style and `mapStyleUses`.
 
 ### Changed
 

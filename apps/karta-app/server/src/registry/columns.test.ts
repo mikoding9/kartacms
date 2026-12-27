@@ -1,7 +1,7 @@
 /** Shared with the worker: tests/test_field_names.py runs the same cases. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isEditorAttributeKey, styleColumns, styleFilterColumns } from "./columns.js";
+import { isEditorAttributeKey, styleColumns, styleUses } from "./columns.js";
 
 interface StyleCase {
   name: string;
@@ -53,47 +53,60 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
     expect([...styleColumns(spec)].sort()).toEqual(["a", "b", "c", "d"]);
   });
 
-  it("tells the fields a style's filters name from those its colours and labels name (D-229)", () => {
+  it("tells what a style uses a field for: its look, its labels or its filters (D-229)", () => {
     const spec = {
       layers: [
         {
           id: "a",
           type: "circle",
           filter: ["all", ["==", ["get", "kind"], "road"], [">", ["get", "floors"], 2]],
-          paint: { "circle-color": ["get", "colour"] },
+          paint: { "circle-color": ["get", "colour"], "circle-radius": ["get", "floors"] },
         },
-        { id: "b", type: "line", filter: ["==", "old", 1], layout: { "text-field": "{name}" } },
+        { id: "b", type: "symbol", filter: ["==", "old", 1], layout: { "text-field": "{name}" } },
         "not a layer",
       ],
       metadata: {
         "karta:editor": {
           version: 2,
           drawings: [
-            {
-              id: "main",
-              filter: {
-                all: [
-                  { attr: "kind", op: "eq", value: "road" },
-                  { attr: "only_here", op: "is_null" },
-                ],
-              },
-              label: { attribute: "name" },
-              categorized: { attribute: "colour" },
-            },
-            { id: "d2", filter: null, label: { attribute: "title" } },
+            { id: "main", filter: { all: [{ attr: "only_here", op: "is_null" }] }, label: null },
+            { id: "d2", filter: null, label: { attribute: "title" }, size: { attribute: "big" } },
           ],
         },
       },
     };
-    expect([...styleFilterColumns(spec)].sort()).toEqual(["floors", "kind", "old", "only_here"]);
-    expect(styleColumns(spec).has("name")).toBe(true);
-    for (const none of [
-      null,
-      "text",
-      {},
-      { layers: "x", metadata: { "karta:editor": { drawings: 3 } } },
-    ]) {
-      expect(styleFilterColumns(none).size).toBe(0);
+    const uses = Object.fromEntries(
+      ["kind", "floors", "colour", "old", "name", "only_here", "title", "big", "none"].map((n) => [
+        n,
+        styleUses(spec, n),
+      ]),
+    );
+    expect(uses).toEqual({
+      kind: ["filter"],
+      floors: ["look", "filter"],
+      colour: ["look"],
+      old: ["filter"],
+      name: ["label"],
+      only_here: ["filter"],
+      title: ["label"],
+      big: ["look"],
+      none: [],
+    });
+    // Version 1 of the editor's model: one drawing's settings at the top.
+    const v1 = {
+      layers: [],
+      metadata: {
+        "karta:editor": {
+          version: 1,
+          label: { attribute: "name" },
+          categorized: { attribute: "kind" },
+        },
+      },
+    };
+    expect(styleUses(v1, "name")).toEqual(["label"]);
+    expect(styleUses(v1, "kind")).toEqual(["look"]);
+    for (const none of [null, "text", {}, { layers: "x", metadata: { "karta:editor": 3 } }]) {
+      expect(styleUses(none, "kind")).toEqual([]);
     }
   });
 });

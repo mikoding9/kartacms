@@ -448,12 +448,12 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       expect(usage.status).toBe(200);
       expectDocumented("getLayerFieldUsage", 200, usage.body);
       expect(usage.body).toEqual({
-        styles: [{ id: style.id, name: "By name", filters: false }],
+        styles: [{ id: style.id, name: "By name", uses: ["label"] }],
         maps: [mine, shared].sort((a, b) => (a.title < b.title ? -1 : 1)),
         otherMaps: 1,
         mapStyles: 1,
         // That map's own style names it in a filter: without the field it draws nothing.
-        mapStyleFilters: 1,
+        mapStyleUses: ["filter"],
         mapBlocks: 0,
         rowRules: 1,
         settings: ["fields", "search", "time", "featureId"],

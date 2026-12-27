@@ -176,6 +176,29 @@ export function VisualEditor({
   return (
     <EditorDisabled.Provider value={disabled}>
       <div ref={root} className="space-y-4">
+        {/* The whole style's, so above the list and the chosen drawing. */}
+        {sourceLayers !== undefined && (
+          <Section title="Source layer">
+            <SelectField
+              disabled={disabled}
+              label="Source layer"
+              description="The layer inside the remote tiles that this style draws."
+              {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
+              options={[
+                ...sourceLayers.map((name) => ({ value: name, label: name })),
+                // A stored name no longer listed stays selectable.
+                ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
+                  ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
+                  : []),
+              ]}
+              value={model.sourceLayer ?? ""}
+              onChange={(event) => {
+                const sourceLayer = event.target.value || null;
+                onChange((current) => ({ ...current, sourceLayer }));
+              }}
+            />
+          </Section>
+        )}
         {/* Outside the fieldset: someone who can't change the style can still look at each drawing. */}
         {several && (
           <DrawingList
@@ -194,7 +217,10 @@ export function VisualEditor({
         )}
         {several && (
           // Stays in view while the form scrolls, so that it is always said whose settings these are.
-          <div className="sticky top-0 z-10 flex items-center gap-2 rounded-md border border-neutral-200 bg-surface px-3 py-1.5 shadow-sm">
+          <div
+            data-sticks=""
+            className="sticky top-0 z-10 flex items-center gap-2 rounded-md border border-neutral-200 bg-surface px-3 py-1.5 shadow-sm"
+          >
             <p className="min-w-0 flex-1 truncate text-sm text-neutral-700">
               Drawing: <span className="font-semibold text-neutral-900">{shownName(drawing)}</span>
             </p>
@@ -220,32 +246,10 @@ export function VisualEditor({
           legendClassName="sr-only"
           className="min-w-0 space-y-4"
         >
-          {sourceLayers !== undefined && (
-            <Section title="Source layer">
-              <SelectField
-                disabled={disabled}
-                label="Source layer"
-                description="The layer inside the remote tiles that this style draws."
-                {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
-                options={[
-                  ...sourceLayers.map((name) => ({ value: name, label: name })),
-                  // A stored name no longer listed stays selectable.
-                  ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
-                    ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
-                    : []),
-                ]}
-                value={model.sourceLayer ?? ""}
-                onChange={(event) => {
-                  const sourceLayer = event.target.value || null;
-                  onChange((current) => ({ ...current, sourceLayer }));
-                }}
-              />
-            </Section>
-          )}
           {/* Each drawing has its own form: what was typed for one is not shown for another. */}
           <Fragment key={id}>
             {several ? (
-              <Section title={`This drawing: ${shownName(drawing)}`}>
+              <Section title="This drawing">
                 <DrawingSettings
                   layer={layer}
                   drawing={drawing}
@@ -365,6 +369,14 @@ export function VisualEditor({
       </div>
     </EditorDisabled.Provider>
   );
+}
+
+/** The message for a setting that names a field the layer no longer has. */
+function goneField(layer: Layer, name: string | undefined): string | undefined {
+  // A remote layer's fields aren't known.
+  if (!name || layer.sourceType === "remote") return undefined;
+  if (layer.attributes.some((attribute) => attribute.name === name)) return undefined;
+  return `The layer no longer has “${name}”. Choose another field.`;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -619,6 +631,7 @@ function SizeEditor({
               className="flex-1"
               label="Size attribute"
               value={size.attribute}
+              error={goneField(layer, size.attribute)}
               placeholder="Choose a numeric attribute"
               options={attributes.map((attribute) => ({
                 value: attribute.name,
@@ -849,6 +862,7 @@ function CategorizedEditor({
           label="Attribute"
           value={settings?.attribute ?? ""}
           placeholder="Choose an attribute"
+          error={goneField(layer, settings?.attribute)}
           options={layer.attributes.map((attribute) => ({
             value: attribute.name,
             label: fieldOptionWithType(layer, attribute),
@@ -962,6 +976,7 @@ function GraduatedEditor({
           label="Attribute"
           value={current.attribute}
           placeholder="Choose a numeric attribute"
+          error={goneField(layer, current.attribute)}
           options={numeric.map((attribute) => ({
             value: attribute.name,
             label: fieldOptionWithType(layer, attribute),
@@ -1076,6 +1091,7 @@ function LabelEditor({
             disabled={disabled}
             label="Label attribute"
             value={label.attribute}
+            error={goneField(layer, label.attribute)}
             options={layer.attributes.map((attribute) => ({
               value: attribute.name,
               label: fieldOption(layer, attribute.name),

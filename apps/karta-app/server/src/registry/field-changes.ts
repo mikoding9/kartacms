@@ -16,7 +16,7 @@ import { refuseKey } from "../keys/use.js";
 import { readableBy } from "../maps/readers.js";
 import { assertManages } from "../permissions/manage.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
-import { ruleAttributes, styleColumns, styleFilterColumns } from "./columns.js";
+import { ruleAttributes, STYLE_USES, type StyleUse, styleColumns, styleUses } from "./columns.js";
 import {
   checkedFields,
   checkedName,
@@ -36,16 +36,16 @@ export const USAGE_SETTINGS = ["fields", "search", "time", "featureId"] as const
 
 /** What names a field, as the person asking may know it. */
 export interface FieldUsage {
-  /** `filters`: one of its filters names the field, so it would draw nothing there (D-229). */
-  styles: { id: string; name: string; filters: boolean }[];
+  /** `uses`: what for, as each is drawn differently without the field (D-229). */
+  styles: { id: string; name: string; uses: StyleUse[] }[];
   /** Maps whose filter names it, that the person reads. */
   maps: { id: string; title: string }[];
   /** How many more maps do, that they can't read. */
   otherMaps: number;
   /** Maps with a style of their own that names it (D-205): how many, never which. */
   mapStyles: number;
-  /** How many of those name it in a filter. */
-  mapStyleFilters: number;
+  /** What those styles use it for, all together. */
+  mapStyleUses: StyleUse[];
   /** Maps with a number, chart or filter of it on their page (D-211): how many, never which. */
   mapBlocks: number;
   /** Teams whose row rule names it: how many, never which. */
@@ -215,12 +215,14 @@ export function createFieldChangeService(
         .map((style) => ({
           id: style.id,
           name: style.name,
-          filters: styleFilterColumns(style.spec).has(name),
+          uses: styleUses(style.spec, name),
         })),
       maps,
       otherMaps: using.length - maps.length,
       mapStyles: filtered.filter((m) => styleColumns(m.style).has(name)).length,
-      mapStyleFilters: filtered.filter((m) => styleFilterColumns(m.style).has(name)).length,
+      mapStyleUses: STYLE_USES.filter((use) =>
+        filtered.some((m) => styleUses(m.style, name).includes(use)),
+      ),
       mapBlocks: filtered.filter((m) => blockFields(m.design, layer.id).has(name)).length,
       rowRules: rules.filter((rule) => ruleAttributes(rule).has(name)).length,
       settings: USAGE_SETTINGS.filter((s) => named[s]),

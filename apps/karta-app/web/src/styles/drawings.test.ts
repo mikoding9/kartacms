@@ -321,10 +321,13 @@ describe("the list of drawings", () => {
     // A freed id and name are taken again; no two drawings ever share one.
     const again = addDrawing(removeDrawing(third.model, "d2"), "line");
     expect(again.model.drawings.map(({ id, name }) => [id, name])).toEqual([
-      ["d2", "Drawing 4"],
+      ["d2", "Drawing 2"],
       ["d3", "Drawing 3"],
       ["main", "Drawing 1"],
     ]);
+    // The smallest free number, however many drawings there are.
+    const named = modelOf({ ...defaultDrawing("line"), name: "Roads" });
+    expect(addDrawing(named, "line").model.drawings[0]?.name).toBe("Drawing 1");
   });
 
   it(`stops at ${MAX_DRAWINGS}`, () => {

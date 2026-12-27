@@ -273,7 +273,7 @@ export function PageTabs({
 }) {
   return (
     <nav aria-label={label} className="mb-6 border-b border-neutral-200">
-      <ul className="-mb-px flex gap-4">
+      <ul className="-mb-px flex gap-4 max-md:overflow-x-auto max-md:whitespace-nowrap max-md:[scrollbar-width:thin]">
         {tabs.map((item) => (
           <li key={item.value}>
             <Link

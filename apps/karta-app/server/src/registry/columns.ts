@@ -165,21 +165,49 @@ function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
   return "expression";
 }
 
+/** What a style uses a field for, in the order it is said. */
+export const STYLE_USES = ["look", "label", "filter"] as const;
+export type StyleUse = (typeof STYLE_USES)[number];
+
 /**
- * The attributes that a style's filters name: those of its layers, and those of
- * its drawings in the visual editor's model (D-229). A feature whose filter
- * reads a field that is gone is not drawn at all, where one whose colour reads
- * it is drawn as if the value were empty.
+ * What a style uses one attribute for, in its layers and in the visual editor's
+ * model (D-229), because each fails in its own way once the field is gone:
+ * `look` (a colour, a size, an icon) is drawn as if the value were empty, a
+ * `label` is not shown, and what a `filter` picks is not drawn.
  */
-export function styleFilterColumns(spec: unknown): Set<string> {
-  if (!isObject(spec)) return new Set();
-  const layers = Array.isArray(spec.layers)
-    ? spec.layers.filter(isObject).map((layer) => ({ filter: layer.filter }))
-    : [];
+export function styleUses(spec: unknown, name: string): StyleUse[] {
+  if (!isObject(spec)) return [];
+  const layers = Array.isArray(spec.layers) ? spec.layers.filter(isObject) : [];
   const model = isObject(spec.metadata) ? spec.metadata[EDITOR_KEY] : undefined;
-  const drawings = isObject(model) && Array.isArray(model.drawings) ? model.drawings : [];
-  const filters = drawings.filter(isObject).map((drawing) => drawing.filter);
-  return styleColumns({ layers, metadata: { [EDITOR_KEY]: filters } });
+  // Version 1 of the model has the settings of its one drawing at the top.
+  const drawings = !isObject(model)
+    ? []
+    : Array.isArray(model.drawings)
+      ? model.drawings.filter(isObject)
+      : [model];
+  const names = (part: Record<string, unknown>[], settings: unknown[]): boolean =>
+    styleColumns({ layers: part, metadata: { [EDITOR_KEY]: settings } }).has(name);
+  const without = (node: unknown, ...keys: string[]) =>
+    isObject(node)
+      ? Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)))
+      : {};
+  const textOf = (layer: Record<string, unknown>) =>
+    isObject(layer.layout) ? { "text-field": layer.layout["text-field"] } : {};
+  const used: Record<StyleUse, boolean> = {
+    look: names(
+      layers.map((layer) => ({ paint: layer.paint, layout: without(layer.layout, "text-field") })),
+      drawings.map((drawing) => without(drawing, "label", "filter")),
+    ),
+    label: names(
+      layers.map((layer) => ({ layout: textOf(layer) })),
+      drawings.map((drawing) => drawing.label),
+    ),
+    filter: names(
+      layers.map((layer) => ({ filter: layer.filter })),
+      drawings.map((drawing) => drawing.filter),
+    ),
+  };
+  return STYLE_USES.filter((use) => used[use]);
 }
 
 /**

@@ -429,7 +429,7 @@ export function DrawingSettings({
       <div className="space-y-1">
         <div className="grid gap-4 @sm:grid-cols-2">
           <ZoomField
-            label="Drawn from zoom"
+            label="From zoom"
             help="Drawn from this zoom on."
             value={min}
             disabled={disabled}

@@ -10002,15 +10002,23 @@
                           "name": {
                             "type": "string"
                           },
-                          "filters": {
-                            "type": "boolean",
-                            "description": "One of the style's filters names the field (D-229): without the field, what that filter draws is not drawn at all."
+                          "uses": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "look",
+                                "label",
+                                "filter"
+                              ]
+                            },
+                            "description": "What the style uses the field for (D-229). Without the field, `look` (a colour, a size, an icon) is drawn as if the value were empty, a `label` is not shown, and what a `filter` picks is not drawn."
                           }
                         },
                         "required": [
                           "id",
                           "name",
-                          "filters"
+                          "uses"
                         ]
                       },
                       "description": "The layer's styles that name the field."
@@ -10053,11 +10061,17 @@
                       "maximum": 9007199254740991,
                       "description": "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't."
                     },
-                    "mapStyleFilters": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991,
-                      "description": "How many of those name it in a filter, and would draw nothing where it applies."
+                    "mapStyleUses": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "look",
+                          "label",
+                          "filter"
+                        ]
+                      },
+                      "description": "What those styles use it for, all together; as `uses` of a style."
                     },
                     "rowRules": {
                       "type": "integer",
@@ -10085,7 +10099,7 @@
                     "otherMaps",
                     "mapBlocks",
                     "mapStyles",
-                    "mapStyleFilters",
+                    "mapStyleUses",
                     "rowRules",
                     "settings"
                   ]

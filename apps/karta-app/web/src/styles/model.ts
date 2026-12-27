@@ -907,7 +907,7 @@ const TEXT_LAYOUT = ["text-field", "text-font", "text-size"];
 const TEXT_PAINT = ["text-color", "text-halo-color", "text-halo-width"];
 
 /** The field of a text that is one field and nothing else, in the three ways to write it. */
-function labelField(text: unknown): string | null {
+export function labelField(text: unknown): string | null {
   if (typeof text === "string") return /^\{([^{}]+)\}$/.exec(text)?.[1] ?? null;
   if (!Array.isArray(text)) return null;
   const get = text[0] === "to-string" && text.length === 2 ? text[1] : text;
@@ -1038,7 +1038,7 @@ const isGeometryFilter = (filter: unknown) =>
  * its drawing's place: zooms, name, legend and filter. Null when one of them is
  * more than the form writes.
  */
-function splitPlace(
+export function splitPlace(
   layer: StyleLayer,
   family: GeometryFamily,
   filterLayer: MapFilterLayer | null | undefined,
@@ -1352,7 +1352,7 @@ export function addDrawing(
 ): { model: EditorModel; id: string | null } {
   if (!canAddDrawing(model)) return { model, id: null };
   const id = freshId(model);
-  const name = freshName(model, "Drawing", model.drawings.length + 1);
+  const name = freshName(model, "Drawing", 1);
   // Seen at once: a colour of the bundled palette that no drawing below has.
   const taken = new Set(model.drawings.map((drawing) => drawing.color.toLowerCase()));
   const colors = Array.from({ length: 10 }, (_, index) => categoryColor(index));

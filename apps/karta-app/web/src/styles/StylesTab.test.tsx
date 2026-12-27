@@ -393,7 +393,7 @@ describe("Styles tab", () => {
         .map((item) => item.getAttribute("aria-label")),
     ).toEqual(["Lakes", "Land"]);
     expect(screen.getByLabelText("Fill colour")).toHaveValue("#ff00ff");
-    expect(screen.getByLabelText("Drawn from zoom")).toHaveValue("4");
+    expect(screen.getByLabelText("From zoom")).toHaveValue("4");
     expect(screen.getByText(/^Only where pop /)).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "This drawing in the legend" })).not.toBeChecked();
   });
@@ -429,7 +429,7 @@ describe("Styles tab", () => {
     });
   });
 
-  it("switches Visual → JSON with the model's layers, and saving JSON edits makes it JSON-only", async () => {
+  it("asks before JSON that the form can't read makes a visual style JSON-only, and says why", async () => {
     const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
       [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
         body: { style: { ...VISUAL, ...(body as object) } },
@@ -440,13 +440,15 @@ describe("Styles tab", () => {
     const textarea = screen.getByLabelText("Style JSON") as HTMLTextAreaElement;
     const shown = JSON.parse(textarea.value) as StyleSpec;
     expect(shown.metadata?.[EDITOR_KEY]).toMatchObject({ drawings: [{ color: "#ff0000" }] });
-    expect(screen.getByText(/Editing the JSON makes this style JSON-only/)).toHaveTextContent(
-      "Changing only the legend does not.",
-    );
+    expect(
+      screen.getByText(
+        "The visual editor keeps what it can read. If it can't read your change, the style becomes JSON-only when you save.",
+      ),
+    ).toBeInTheDocument();
     // Not edited yet: nothing to save.
     expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
 
-    const edited = { layers: [{ ...shown.layers[0], paint: { "fill-color": "#123456" } }] };
+    const edited = { layers: [{ ...shown.layers[0], paint: { "fill-translate": [1, 1] } }] };
     await userEvent.clear(textarea);
     await userEvent.click(textarea);
     await userEvent.paste(JSON.stringify(edited));
@@ -454,11 +456,41 @@ describe("Styles tab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save style" }));
     // The stored style is visual: a dialog says what saving JSON does.
     const dialog = await screen.findByRole("alertdialog", { name: "Save as a JSON-only style?" });
+    expect(dialog).toHaveTextContent("The visual editor has no setting for “fill-translate”.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save from JSON" }));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
     const body = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
     expect(body.spec).toEqual(edited);
     expect(body.spec.metadata).toBeUndefined();
+  });
+
+  it("saves edited JSON that the form can read as a visual style, without a question", async () => {
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
+        body: { style: { ...VISUAL, ...(body as object) } },
+      }),
+    });
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("Style JSON");
+    const edited = textarea.value.replaceAll("#ff0000", "#123456");
+    await userEvent.clear(textarea);
+    await userEvent.click(textarea);
+    await userEvent.paste(edited);
+    expect(screen.getByText("Unsaved changes.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const body = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
+    expect(body.spec.layers[0]?.paint).toMatchObject({ "fill-color": "#123456" });
+    expect(body.spec.metadata?.[EDITOR_KEY]).toMatchObject({
+      version: 2,
+      drawings: [{ id: "main", color: "#123456" }],
+    });
+    // Still on the JSON tab, and the form opens with it.
+    expect(screen.getByRole("radio", { name: "JSON" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Visual" }));
+    expect(screen.getByLabelText("Fill colour")).toHaveValue("#123456");
   });
 
   it("shows JSON parse errors inline and keeps Save off", async () => {

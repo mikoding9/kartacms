@@ -147,8 +147,9 @@ export function EditorDrawer({
           <LuX className="size-4" aria-hidden />
         </IconButton>
       </header>
-      <div ref={scrolled} className="min-h-0 flex-1 overflow-y-auto p-4">
-        {children}
+      {/* The padding is inside: on the scroll area it would keep sticky content off its top edge. */}
+      <div ref={scrolled} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="p-4">{children}</div>
       </div>
     </section>
   );

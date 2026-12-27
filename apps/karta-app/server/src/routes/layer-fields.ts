@@ -5,6 +5,7 @@ import { apiErrorResponse, errorJson } from "../errors.js";
 import { type JobRow, jobToJson } from "../jobs/service.js";
 import { Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
+import { STYLE_USES } from "../registry/columns.js";
 import {
   type FieldChangeService,
   GEOMETRY_TYPES,
@@ -116,9 +117,9 @@ const UsageJson = z.strictObject({
       z.strictObject({
         id: Uuid,
         name: z.string(),
-        filters: z.boolean().meta({
+        uses: z.array(z.enum(STYLE_USES)).meta({
           description:
-            "One of the style's filters names the field (D-229): without the field, what that filter draws is not drawn at all.",
+            "What the style uses the field for (D-229). Without the field, `look` (a colour, a size, an icon) is drawn as if the value were empty, a `label` is not shown, and what a `filter` picks is not drawn.",
         }),
       }),
     )
@@ -134,8 +135,8 @@ const UsageJson = z.strictObject({
     description:
       "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't.",
   }),
-  mapStyleFilters: z.number().int().meta({
-    description: "How many of those name it in a filter, and would draw nothing where it applies.",
+  mapStyleUses: z.array(z.enum(STYLE_USES)).meta({
+    description: "What those styles use it for, all together; as `uses` of a style.",
   }),
   rowRules: z.number().int().meta({ description: "How many row rules name it." }),
   settings: z.array(z.enum(USAGE_SETTINGS)).meta({
