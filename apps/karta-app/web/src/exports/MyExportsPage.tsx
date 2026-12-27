@@ -125,8 +125,10 @@ export function MyExportsPage() {
       id: "layer",
       header: "Layer",
       enableHiding: false,
-      // Wide enough for a title and for the line that says why there is no Download.
-      meta: { className: "min-w-40 align-top" },
+      // Wide enough for a title and for the line that says why there is no Download. With
+      // everyone's exports there is one column more, and an admin can download each: the
+      // title may wrap sooner, so that the table and its last buttons fit a laptop.
+      meta: { className: all ? "min-w-24 align-top" : "min-w-40 align-top" },
       cell: ({ row: { original: item } }) => (
         <>
           {item.layer ? (

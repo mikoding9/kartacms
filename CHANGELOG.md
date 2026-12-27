@@ -12,6 +12,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
+- On **My exports**, with everyone's exports shown, the table was wider than its box on a laptop, and the delete button at the end of each row was half cut off.
 - **A tap on a phone no longer opens the hover label under the popup.** A finger doesn't hover, but the browser sends a mouse move after each tap, and the viewer answered it. A mouse on the same device still gets the label and the highlight.
 
 ## [0.9.0-rc.1] - 2026-12-27
