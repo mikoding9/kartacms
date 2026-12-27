@@ -1,34 +1,53 @@
 /**
  * The id of a panel, a block or a saved view (D-230): shown, copied, and named by
- * the author. Own CSS names it as `[data-id="…"]`, and a link filters the map by a
- * block's id with `#filter=`.
+ * the author. Own CSS names it as `[data-id="…"]`, and a link filters the map by
+ * the id of a filter or a chart with `#filter=`.
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuCheck, LuCopy } from "react-icons/lu";
-import { Button, TextField } from "../../ui/index.tsx";
+import { Button, Fieldset, TextField } from "../../ui/index.tsx";
+
+/** As typed, towards what an id may be: capitals, spaces and underscores are meant kindly. */
+export const tidyId = (text: string): string => text.toLowerCase().replace(/[\s_]+/g, "-");
+
+/** What follows a rename and what doesn't, for the form. */
+export const RENAME_NOTE =
+  "This map's own CSS, buttons and texts that name the old id follow. Popup texts, the map's description and links on other pages do not.";
 
 export function IdField({
   id,
+  hint,
   problem,
   onRename,
+  autoFocus = false,
   disabled,
 }: {
   id: string;
+  /** What the id is for; left out where it is said once for several. */
+  hint?: ReactNode;
   /** Why it can't be named so, in words for the author; null when it can. */
   problem: (next: string) => string | null;
   onRename: (next: string) => void;
+  /** After a rename the field is drawn anew: the keyboard stays in it. */
+  autoFocus?: boolean | undefined;
   disabled?: boolean | undefined;
 }) {
   const [text, setText] = useState(id);
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
+  const box = useRef<HTMLElement>(null);
   useEffect(() => {
     setText(id);
     setCopied("no");
   }, [id]);
-  const refused = text === id ? null : problem(text);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it is first drawn.
+  useEffect(() => {
+    if (autoFocus) box.current?.querySelector("input")?.focus();
+  }, []);
+  const pending = text !== id;
+  const refused = pending ? problem(text) : null;
 
   const apply = () => {
-    if (text !== id && !refused) onRename(text);
+    if (pending && !refused) onRename(text);
   };
 
   async function copy() {
@@ -42,36 +61,52 @@ export function IdField({
   }
 
   return (
-    <div className="space-y-1">
+    // Left without a rename, the field shows the id that is in use again.
+    <Fieldset
+      ref={box}
+      className="min-w-0 space-y-1"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setText(id);
+      }}
+    >
       <div className="flex items-start gap-2">
         <TextField
           className="min-w-0 flex-1 [&_input]:font-mono [&_input]:text-xs"
           label="Id"
           value={text}
-          maxLength={40}
           spellCheck={false}
           autoCapitalize="none"
           autoComplete="off"
           disabled={disabled}
           error={refused ?? undefined}
           description={
-            text !== id && !refused
-              ? "Press Enter to rename. This map's own CSS, buttons and texts that name the old id follow; popup texts, the map's description and links on other pages do not."
-              : 'For own CSS, as [data-id="…"], and for links that filter the map. Give it a name of your own if you like.'
+            pending && !refused ? `Press Enter or Rename to use it. ${RENAME_NOTE}` : hint
           }
-          onChange={(event) => setText(event.target.value.trim())}
-          onBlur={apply}
+          onChange={(event) => setText(tidyId(event.target.value))}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
               apply();
-            } else if (event.key === "Escape" && text !== id) {
+            } else if (event.key === "Escape" && pending) {
               event.stopPropagation();
               setText(id);
             }
           }}
         />
         {/* Beside the input, below its label. */}
+        {pending && (
+          <Button
+            variant="primary"
+            className="mt-6 shrink-0"
+            disabled={refused !== null}
+            // The field keeps the keyboard, so that leaving it doesn't put the old id back first.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={apply}
+          >
+            Rename
+          </Button>
+        )}
+        {/* Always the id that is in use, whatever is typed. */}
         <Button className="mt-6 shrink-0" aria-label="Copy the id" onClick={copy}>
           {copied === "yes" ? (
             <LuCheck className="size-4" aria-hidden />
@@ -88,6 +123,6 @@ export function IdField({
             ? "It could not be copied. Select the id and copy it by hand."
             : ""}
       </p>
-    </div>
+    </Fieldset>
   );
 }

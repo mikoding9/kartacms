@@ -511,11 +511,12 @@ export interface MapService {
    * Points the map at a stored thumbnail (D-123), checked as `update`. Not part
    * of the editor's draft: no revision bump, no catalog change. Resolves to the id of
    * the one before. One that nobody chose (`chosen: false`, the editor's own at a
-   * save) leaves a chosen one where it is (D-230), and resolves to `kept`, its id.
+   * save) leaves a chosen one where it is (D-230), and resolves to `kept`, its id,
+   * unless it is to `replace` that one.
    */
   setThumbnail(
     id: string,
-    thumbnail: { id: string; type: string; chosen: boolean },
+    thumbnail: { id: string; type: string; chosen: boolean; replace?: boolean | undefined },
     actor?: MapActor,
   ): Promise<{ before: string | null } | { kept: string }>;
   /**
@@ -2028,7 +2029,7 @@ export function createMapService(
       return transact(db, async (tx) => {
         const { row, by } = await lockFor(tx, id, actor);
         await checkEditable(tx, row, by);
-        if (!thumbnail.chosen && row.thumbnailChosen && row.thumbnailId) {
+        if (!thumbnail.chosen && !thumbnail.replace && row.thumbnailChosen && row.thumbnailId) {
           return { kept: row.thumbnailId };
         }
         await tx

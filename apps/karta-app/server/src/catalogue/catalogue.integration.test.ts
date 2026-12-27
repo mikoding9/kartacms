@@ -407,10 +407,19 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect(await now()).toEqual({ id: idOf(other.url), chosen: true });
     expect(objects.has(`thumbnails/${idOf(own.url)}`)).toBe(false);
 
+    // "Back to the automatic picture": the editor's own takes its place in one step.
+    const back = await thumbnails.forMap(id, "image/png", PNG, who, { ...auto, replace: true });
+    expect(back).toMatchObject({ chosen: false, kept: false });
+    expect(await now()).toEqual({ id: idOf(back.url), chosen: false });
+    expect(objects.has(`thumbnails/${idOf(other.url)}`)).toBe(false);
+    expect(objects.has(`thumbnails/${idOf(back.url)}`)).toBe(true);
+    const chosenAgain = await thumbnails.forMap(id, "image/png", PNG, who);
+    expect(await now()).toEqual({ id: idOf(chosenAgain.url), chosen: true });
+
     // Taken off: the object goes, and the editor's own is stored again.
     await thumbnails.removeFromMap(id, who);
     expect(await now()).toEqual({ id: "", chosen: false });
-    expect(objects.has(`thumbnails/${idOf(other.url)}`)).toBe(false);
+    expect(objects.has(`thumbnails/${idOf(chosenAgain.url)}`)).toBe(false);
     await thumbnails.removeFromMap(id, who);
     const again = await thumbnails.forMap(id, "image/png", PNG, who, auto);
     expect(again).toMatchObject({ chosen: false, kept: false });

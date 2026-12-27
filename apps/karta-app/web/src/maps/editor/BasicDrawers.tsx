@@ -60,6 +60,7 @@ export function DetailsDrawer({
   slugTaken,
   thumbnail,
   thumbnailChosen = false,
+  automatic = null,
   readOnly,
   onChange,
   onUsePicture,
@@ -72,12 +73,14 @@ export function DetailsDrawer({
   thumbnail: string | null;
   /** The picture is one that someone chose, which a save keeps (D-230). */
   thumbnailChosen?: boolean;
+  /** The automatic picture is on its way back: being taken now, or at the next save. */
+  automatic?: "now" | "save" | null;
   readOnly: boolean;
   onChange: (change: Partial<MapDraft>) => void;
   /** Sends a picture of the author's own; rejects with why it can't be used. */
   onUsePicture?: ((file: File) => Promise<void>) | undefined;
-  /** Takes the chosen picture off, for the one taken from the map. */
-  onAutomaticPicture?: (() => Promise<void>) | undefined;
+  /** Asks for the picture taken from the map again; the chosen one stays until it is there. */
+  onAutomaticPicture?: (() => void) | undefined;
 }) {
   return (
     <div className="space-y-3">
@@ -129,6 +132,7 @@ export function DetailsDrawer({
           {!readOnly && (
             <ThumbnailChoice
               chosen={thumbnailChosen}
+              automatic={automatic}
               onUsePicture={onUsePicture}
               onAutomaticPicture={onAutomaticPicture}
             />
@@ -139,26 +143,29 @@ export function DetailsDrawer({
   );
 }
 
-/** The picture taken from the map, or one of the author's own (D-230). */
+/** The picture taken from the map, or one that someone chose (D-230). */
 function ThumbnailChoice({
   chosen,
+  automatic,
   onUsePicture,
   onAutomaticPicture,
 }: {
   chosen: boolean;
+  automatic: "now" | "save" | null;
   onUsePicture: ((file: File) => Promise<void>) | undefined;
-  onAutomaticPicture: (() => Promise<void>) | undefined;
+  onAutomaticPicture: (() => void) | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const use = useRef<HTMLButtonElement>(null);
   const noteId = useId();
-  const [busy, setBusy] = useState<"own" | "automatic" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
-  async function run(what: "own" | "automatic", work: () => Promise<void>) {
-    setBusy(what);
+  async function send(file: File) {
+    setBusy(true);
     setFailed(null);
     try {
-      await work();
+      await onUsePicture?.(file);
     } catch (problem) {
       setFailed(
         problem instanceof ApiError || problem instanceof Error
@@ -166,7 +173,7 @@ function ThumbnailChoice({
           : "The picture could not be changed. Try again.",
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
@@ -174,7 +181,7 @@ function ThumbnailChoice({
     <div className="space-y-2">
       <p id={noteId} className="text-xs text-neutral-500">
         {chosen
-          ? "Your own picture. Saving the map doesn't change it. The catalogue shows it while the map is public."
+          ? "A chosen picture. Saving the map doesn't change it. The catalogue shows it while the map is public."
           : "Taken from the map each time you save. The catalogue shows it while the map is public."}
       </p>
       {onUsePicture && (
@@ -188,33 +195,44 @@ function ThumbnailChoice({
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
-              if (file) void run("own", () => onUsePicture(file));
+              if (file) void send(file);
             }}
           />
           <Button
-            busy={busy === "own"}
-            disabled={busy !== null}
+            ref={use}
+            busy={busy}
             aria-describedby={noteId}
             onClick={() => input.current?.click()}
           >
-            {busy !== "own" && <LuUpload className="size-4" aria-hidden />}
+            {!busy && <LuUpload className="size-4" aria-hidden />}
             {chosen ? "Use another picture" : "Use a picture"}
           </Button>
-          {chosen && onAutomaticPicture && (
+          {chosen && onAutomaticPicture && automatic !== "save" && (
             <Button
-              busy={busy === "automatic"}
-              disabled={busy !== null}
-              onClick={() => void run("automatic", onAutomaticPicture)}
+              busy={automatic === "now"}
+              disabled={busy}
+              onClick={() => {
+                setFailed(null);
+                onAutomaticPicture();
+                // This button goes: the keyboard stays with the one beside it.
+                use.current?.focus();
+              }}
             >
-              {busy !== "automatic" && <LuRotateCcw className="size-4" aria-hidden />}
+              {automatic !== "now" && <LuRotateCcw className="size-4" aria-hidden />}
               Back to the automatic picture
             </Button>
           )}
         </div>
       )}
+      {chosen && automatic === "save" && (
+        <p role="status" className="text-xs text-neutral-600">
+          A new picture is taken at your next save.
+        </p>
+      )}
       {onUsePicture && !chosen && (
         <p className="text-xs text-neutral-500">
-          PNG, JPEG or WebP. It is cut to the thumbnail's shape, 16 to 10, around its middle.
+          PNG, JPEG or WebP, at least 320 by 200 pixels. It is cut to the thumbnail's shape, 16 to
+          10, around its middle.
         </p>
       )}
       {failed && (

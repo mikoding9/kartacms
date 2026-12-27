@@ -8,7 +8,7 @@ import {
   drawThumbnail,
   encodeThumbnail,
   MAX_THUMBNAIL_BYTES,
-  removeMapThumbnail,
+  thumbnailFromFile,
   uploadMapThumbnail,
   uploadThumbnail,
 } from "./thumbnail.ts";
@@ -187,30 +187,60 @@ describe("uploadThumbnail", () => {
 });
 
 describe("a map's picture, chosen or the editor's own (D-230)", () => {
-  it("says which of the two it sends, and what the server made of it", async () => {
+  it("says which it sends, and what the server made of it", async () => {
     const { calls } = stubFetch({
       "PUT /api/maps/m1/thumbnail": (request) => ({
-        body: request.url.includes("automatic=true")
+        body: request.url.endsWith("automatic=true")
           ? { thumbnailUrl: "/pub/thumbnails/theirs", chosen: true }
-          : { thumbnailUrl: "/pub/thumbnails/mine", chosen: true },
+          : request.url.includes("replace=true")
+            ? { thumbnailUrl: "/pub/thumbnails/taken", chosen: false }
+            : { thumbnailUrl: "/pub/thumbnails/mine", chosen: true },
       }),
-      "DELETE /api/maps/m1/thumbnail": { status: 204 },
     });
     const image = new Blob(["x"], { type: "image/png" });
-    expect(await uploadMapThumbnail("m1", image, false)).toEqual({
+    expect(await uploadMapThumbnail("m1", image, "chosen")).toEqual({
       thumbnailUrl: "/pub/thumbnails/mine",
       chosen: true,
     });
     // The editor's own was not stored: someone chose one.
-    expect(await uploadMapThumbnail("m1", image, true)).toEqual({
+    expect(await uploadMapThumbnail("m1", image, "automatic")).toEqual({
       thumbnailUrl: "/pub/thumbnails/theirs",
       chosen: true,
     });
-    await removeMapThumbnail("m1");
+    // In place of the chosen one, for "Back to the automatic picture".
+    expect(await uploadMapThumbnail("m1", image, "replace")).toEqual({
+      thumbnailUrl: "/pub/thumbnails/taken",
+      chosen: false,
+    });
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       "PUT /api/maps/m1/thumbnail",
       "PUT /api/maps/m1/thumbnail?automatic=true",
-      "DELETE /api/maps/m1/thumbnail",
+      "PUT /api/maps/m1/thumbnail?automatic=true&replace=true",
     ]);
+  });
+
+  it("refuses a file the server would not take, and a picture too small to show well", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const size = { width: 120, height: 60 };
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        naturalWidth = size.width;
+        naturalHeight = size.height;
+        decode = async () => {};
+      },
+    );
+    const svg = new Blob(["<svg/>"], { type: "image/svg+xml" });
+    await expect(thumbnailFromFile(svg)).rejects.toThrow("Use PNG, JPEG or WebP.");
+    const small = new Blob(["x"], { type: "image/png" });
+    await expect(thumbnailFromFile(small)).rejects.toThrow(
+      "This picture is too small. Use one of at least 320 by 200 pixels.",
+    );
+    // Wide enough, and not high enough.
+    Object.assign(size, { width: 1000, height: 199 });
+    await expect(thumbnailFromFile(small)).rejects.toThrow("too small");
+    vi.restoreAllMocks();
   });
 });

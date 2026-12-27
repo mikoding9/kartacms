@@ -38,6 +38,7 @@ export function HistoryDrawer({
   hasVisitors,
   dirty,
   saving,
+  chosenPicture = false,
   onRestore,
 }: {
   mapId: string;
@@ -49,6 +50,8 @@ export function HistoryDrawer({
   dirty: boolean;
   /** A save is under way: a restore now would only conflict with it. */
   saving: boolean;
+  /** The map's thumbnail is one that someone chose: a restore takes it off (D-230). */
+  chosenPicture?: boolean | undefined;
   /**
    * Restores a version, showing visitors the private layers in `openLayers`, by id.
    * Rejects with what the dialog should say.
@@ -276,6 +279,12 @@ export function HistoryDrawer({
               </ul>
               <p className="mt-2">They stay private everywhere else.</p>
             </div>
+          )}
+          {chosenPicture && (
+            <p>
+              The picture you chose for this map is removed, because it may show what the earlier
+              version did not have. Choose it again afterwards.
+            </p>
           )}
           {hasVisitors && <p>Visitors see it at once.</p>}
           {dirty && <p>Undo brings your unsaved changes back.</p>}

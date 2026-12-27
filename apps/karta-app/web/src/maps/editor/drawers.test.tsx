@@ -136,7 +136,7 @@ describe("saved views and limits (D-206)", () => {
 
 describe("the colour behind the map (D-230)", () => {
   it("sets it where the basemap is chosen, and takes it off again", async () => {
-    render(
+    const { container } = render(
       <Holder
         draw={(design, set) => (
           <BasemapDrawer
@@ -150,21 +150,45 @@ describe("the colour behind the map (D-230)", () => {
         )}
       />,
     );
-    const field = screen.getByRole("textbox", { name: "Colour behind the map (as it comes)" });
+    const field = screen.getByRole("textbox", { name: "Colour behind the map" });
+    // Nothing is chosen: no colour is shown as if it were.
+    expect(field).toHaveValue("");
+    expect(screen.getByText(/Not set: the page's colour shows/)).toBeInTheDocument();
+    expect(container.querySelector("[data-unset]")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove the colour" })).not.toBeInTheDocument();
+
+    await userEvent.type(field, "purple");
+    expect(screen.getByText("Use the form #rrggbb.")).toBeInTheDocument();
+    expect(now.design).toBeNull();
     await userEvent.clear(field);
     await userEvent.type(field, "#101820");
     expect(now.design).toEqual({ version: 1, scene: { background: "#101820" } });
+    expect(container.querySelector("[data-unset]")).toBeNull();
+    expect(screen.queryByText(/Not set/)).not.toBeInTheDocument();
     // Beside the scene's other parts.
     await userEvent.click(screen.getByRole("checkbox", { name: "Globe" }));
     expect(now.design?.scene).toEqual({ background: "#101820", globe: true });
     await userEvent.click(screen.getByRole("checkbox", { name: "Globe" }));
-    await userEvent.click(
-      screen.getByRole("button", { name: "Colour behind the map: as it comes" }),
-    );
+
+    // The short form counts once the field is left.
+    await userEvent.clear(field);
     expect(now.design).toBeNull();
-    expect(
-      screen.getByRole("textbox", { name: "Colour behind the map (as it comes)" }),
-    ).toBeInTheDocument();
+    await userEvent.type(field, "#AbC");
+    expect(now.design).toBeNull();
+    await userEvent.tab();
+    expect(now.design?.scene).toEqual({ background: "#aabbcc" });
+
+    // The button takes it off, and the keyboard stays at the field.
+    await userEvent.click(screen.getByRole("button", { name: "Remove the colour" }));
+    expect(now.design).toBeNull();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("");
+    // And so does an emptied field.
+    await userEvent.type(field, "#000000");
+    expect(now.design?.scene).toEqual({ background: "#000000" });
+    await userEvent.clear(field);
+    expect(now.design).toBeNull();
+    expect(screen.queryByText("Use the form #rrggbb.")).not.toBeInTheDocument();
   });
 });
 
@@ -186,30 +210,65 @@ describe("the ids of saved views (D-230)", () => {
         )}
       />,
     );
+    expect(screen.queryByText(/Each view has an id/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save the current view" }));
     await user.click(screen.getByRole("button", { name: "Save the current view" }));
     const [first, second] = now.design?.views ?? [];
-    const [field] = screen.getAllByRole("textbox", { name: "Id" });
-    if (!field || !first || !second) throw new Error("two views");
+    if (!first || !second) throw new Error("two views");
+    // Said once, and each id is folded away until it is asked for.
+    expect(screen.getAllByText(/Each view has an id/)).toHaveLength(1);
+    expect(screen.queryByRole("textbox", { name: "Id" })).not.toBeInTheDocument();
+    const [open] = screen.getAllByRole("button", { name: "Id for links and your own CSS" });
+    await user.click(open as HTMLElement);
+    const field = screen.getByRole("textbox", { name: "Id" });
     expect(field).toHaveValue(first.id);
-    await user.click(screen.getAllByRole("button", { name: "Copy the id" })[0] as HTMLElement);
+    const copy = screen.getByRole("button", { name: "Copy the id" });
+    await user.click(copy);
     expect(await navigator.clipboard.readText()).toBe(first.id);
     expect(screen.getByText("Copied to the clipboard.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+
+    // Capitals, spaces and underscores are turned into what an id may have.
+    await user.clear(field);
+    await user.type(field, "Old Town_Hall");
+    expect(field).toHaveValue("old-town-hall");
+    expect(screen.getByText(/Press Enter or Rename to use it/)).toBeInTheDocument();
+    // Copy still copies the id in use, and the typed name is not applied by the way.
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe(first.id);
+    expect(now.design?.views?.[0]?.id).toBe(first.id);
+    expect(field).toHaveValue("old-town-hall");
+    // Left without a rename: the id in use is back.
+    await user.click(screen.getByRole("button", { name: "Save the current view" }));
+    expect(field).toHaveValue(first.id);
+    expect(now.design?.views?.[0]?.id).toBe(first.id);
 
     await user.clear(field);
-    await user.type(field, "Old Town");
+    expect(screen.getByText("It needs an id.")).toBeInTheDocument();
+    await user.type(field, "old!");
     expect(screen.getByText(/lower-case letters, digits and hyphens/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
     await user.keyboard("{Enter}");
     expect(now.design?.views?.[0]?.id).toBe(first.id);
     await user.clear(field);
+    await user.type(field, "a".repeat(41));
+    expect(screen.getByText("At most 40 characters.")).toBeInTheDocument();
+    await user.clear(field);
     await user.type(field, second.id);
     expect(screen.getByText(/Another panel, block or saved view/)).toBeInTheDocument();
+
     await user.clear(field);
     await user.type(field, "old-town");
-    expect(screen.getByText(/Press Enter to rename/)).toBeInTheDocument();
-    await user.keyboard("{Enter}");
-    expect(now.design?.views?.map((v) => v.id)).toEqual(["old-town", second.id]);
-    expect(screen.getAllByRole("textbox", { name: "Id" })[0]).toHaveValue("old-town");
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    expect(now.design?.views?.map((v) => v.id).slice(0, 2)).toEqual(["old-town", second.id]);
+    // Its id stays open, with the keyboard in it.
+    const again = screen.getByRole("textbox", { name: "Id" });
+    expect(again).toHaveValue("old-town");
+    expect(again).toHaveFocus();
+    // Escape puts the id in use back.
+    await user.type(again, "-x");
+    await user.keyboard("{Escape}");
+    expect(again).toHaveValue("old-town");
   });
 });
 
@@ -230,10 +289,11 @@ describe("a thumbnail of one's own (D-230)", () => {
 
   it("takes a picture, and says why one can't be used", async () => {
     const use = vi.fn(async (file: File) => {
-      if (file.name === "bad.png") throw new Error("This file can't be read as a picture.");
+      if (file.name === "bad.png") throw new Error("This picture is too small.");
     });
-    render(drawer({ onUsePicture: use, onAutomaticPicture: async () => {} }));
+    render(drawer({ onUsePicture: use, onAutomaticPicture: () => {} }));
     expect(screen.getByText(/Taken from the map each time you save/)).toBeInTheDocument();
+    expect(screen.getByText(/at least 320 by 200 pixels/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /automatic picture/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use a picture" })).toBeInTheDocument();
     const input = screen.getByLabelText("A picture for the thumbnail");
@@ -242,23 +302,33 @@ describe("a thumbnail of one's own (D-230)", () => {
     expect(use).toHaveBeenCalledWith(file);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await userEvent.upload(input, new File(["x"], "bad.png", { type: "image/png" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("can't be read as a picture");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This picture is too small.");
   });
 
   it("offers the automatic picture again for one that was chosen", async () => {
-    const automatic = vi.fn(async () => {});
-    render(
-      drawer({
-        thumbnail: "/api/maps/m1/thumbnail?v=t1",
-        thumbnailChosen: true,
-        onUsePicture: async () => {},
-        onAutomaticPicture: automatic,
-      }),
-    );
-    expect(screen.getByText(/Your own picture. Saving the map doesn't change it/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Use another picture" })).toBeInTheDocument();
+    const automatic = vi.fn();
+    const chosen = {
+      thumbnail: "/api/maps/m1/thumbnail?v=t1",
+      thumbnailChosen: true,
+      onUsePicture: async () => {},
+      onAutomaticPicture: automatic,
+    };
+    const { rerender } = render(drawer(chosen));
+    // Whoever chose it: another admin reads this too.
+    expect(screen.getByText(/A chosen picture. Saving the map doesn't change it/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
     expect(automatic).toHaveBeenCalledTimes(1);
+    // The keyboard stays with the button that remains.
+    expect(screen.getByRole("button", { name: "Use another picture" })).toHaveFocus();
+
+    // With unsaved changes the chosen picture stays until the save.
+    rerender(drawer({ ...chosen, automatic: "save" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "A new picture is taken at your next save.",
+    );
+    expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /automatic picture/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use another picture" })).toHaveFocus();
   });
 
   it("only shows the picture to someone who can't change the map", () => {

@@ -431,11 +431,11 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
       stored.push({ what: "layer", id, type, size: bytes.byteLength });
       return `/pub/thumbnails/new-${stored.length}`;
     },
-    async forMap(id, type, bytes, actor, { automatic = false } = {}) {
+    async forMap(id, type, bytes, actor, { automatic = false, replace = false } = {}) {
       checkThumbnail(type, bytes);
       if (!actor?.isAdmin && id !== "mine") throw new ApiError(403, "admin_required", "Not yours.");
       // "chosen" has a picture that someone chose (D-230).
-      if (automatic && id === "chosen") {
+      if (automatic && !replace && id === "chosen") {
         return { url: "/pub/thumbnails/theirs", chosen: true, kept: true };
       }
       stored.push({ what: automatic ? "map, automatic" : "map", id, type, size: bytes.byteLength });
@@ -500,7 +500,17 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
     // Any other value is the caller's choice, as none.
     const own = await put(app(), "/api/maps/chosen/thumbnail?automatic=1", PNG);
     expect(await json(own)).toEqual({ thumbnailUrl: "/pub/thumbnails/new-2", chosen: true });
-    expect(stored.map((s) => `${s.what} ${s.id}`)).toEqual(["map, automatic m1", "map chosen"]);
+    // In its place, for "Back to the automatic picture"; alone, `replace` says nothing.
+    const back = await put(app(), "/api/maps/chosen/thumbnail?automatic=true&replace=true", PNG);
+    expect(await json(back)).toEqual({ thumbnailUrl: "/pub/thumbnails/new-3", chosen: false });
+    const alone = await put(app(), "/api/maps/chosen/thumbnail?replace=true", PNG);
+    expect(await json(alone)).toEqual({ thumbnailUrl: "/pub/thumbnails/new-4", chosen: true });
+    expect(stored.map((s) => `${s.what} ${s.id}`)).toEqual([
+      "map, automatic m1",
+      "map chosen",
+      "map, automatic chosen",
+      "map chosen",
+    ]);
   });
 
   it("takes a map's picture off for whoever may edit it (D-230)", async () => {

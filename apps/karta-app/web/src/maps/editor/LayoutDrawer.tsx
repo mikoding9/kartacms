@@ -11,7 +11,7 @@ import {
   type PageDesign,
   type PanelPlace,
 } from "@karta/job-types/map-page";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LuArrowDown,
   LuArrowLeft,
@@ -81,6 +81,30 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
   const [json, setJson] = useState(false);
   const [copying, setCopying] = useState(false);
   const [removing, setRemoving] = useState(false);
+  /** The id a part was just given: its field takes the keyboard when it is drawn anew. */
+  const renamed = useRef<string | null>(null);
+  /** Old and new ids, so that the part stays chosen when a rename is undone or redone. */
+  const renames = useRef<[string, string][]>([]);
+  const rename = (kind: "panel" | "block", from: string, to: string) => {
+    if (!hasPage(whole)) return;
+    renames.current.push([from, to]);
+    renamed.current = to;
+    onChange(renameId(whole, kind, from, to));
+    onSelect(to);
+  };
+  const lost =
+    hasPage(whole) && selected && !findBlock(whole, selected) && !findPanel(whole, selected)
+      ? selected
+      : null;
+  useEffect(() => {
+    renamed.current = null;
+    if (!lost || !hasPage(whole)) return;
+    const has = (id: string) => Boolean(findBlock(whole, id) ?? findPanel(whole, id));
+    const other = renames.current
+      .flatMap(([from, to]) => (from === lost ? [to] : to === lost ? [from] : []))
+      .findLast(has);
+    if (other) onSelect(other);
+  });
   const jsonDialog = json && (
     <DesignJsonDialog
       design={whole ?? usualDesign()}
@@ -170,10 +194,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
             if (target) onChange(placeBlock(design, block, id, target.blocks.length));
           }}
           idProblem={(id) => idProblem(design, id, block.id)}
-          onRename={(id) => {
-            onChange(renameId(design, "block", block.id, id));
-            onSelect(id);
-          }}
+          onRename={(id) => rename("block", block.id, id)}
+          focusId={renamed.current === block.id}
         />
       </Deeper>
     );
@@ -219,10 +241,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
             onChange(updatePanel(design, panel.id, change), `${panel.id}:${Object.keys(change)}`)
           }
           idProblem={(id) => idProblem(design, id, panel.id)}
-          onRename={(id) => {
-            onChange(renameId(design, "panel", panel.id, id));
-            onSelect(id);
-          }}
+          onRename={(id) => rename("panel", panel.id, id)}
+          focusId={renamed.current === panel.id}
         />
       </Deeper>
     );

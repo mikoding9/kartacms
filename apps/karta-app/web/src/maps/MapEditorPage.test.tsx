@@ -614,8 +614,7 @@ describe("MapEditorPage", () => {
     await openDrawer("Basemap");
     const page = () => container.querySelector<HTMLElement>(".karta-page");
     expect(page()?.style.getPropertyValue("--karta-behind")).toBe("");
-    const field = screen.getByRole("textbox", { name: "Colour behind the map (as it comes)" });
-    await userEvent.clear(field);
+    const field = screen.getByRole("textbox", { name: "Colour behind the map" });
     await userEvent.type(field, "#101820");
     expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
     await openDrawer("Layout");
@@ -661,6 +660,15 @@ describe("MapEditorPage", () => {
     await userEvent.clear(id);
     await userEvent.type(id, "intro{Enter}");
     // The block stays chosen under its new name, and the page and the CSS have it.
+    const renamed = await screen.findByRole("textbox", { name: "Id" });
+    expect(renamed).toHaveValue("intro");
+    // The keyboard stays in the field, though the settings were drawn anew.
+    expect(renamed).toHaveFocus();
+    // Undo and redo stay on the block, under the id it then has.
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("textbox", { name: "Id" })).toHaveValue("b-1");
+    expect(screen.getByRole("textbox", { name: "Text" })).toHaveValue("Hello");
+    await userEvent.click(screen.getByRole("button", { name: "Redo" }));
     expect(await screen.findByRole("textbox", { name: "Id" })).toHaveValue("intro");
     await waitFor(() => expect(container.querySelector('[data-id="intro"]')).not.toBeNull());
     expect(container.querySelector('[data-id="b-1"]')).toBeNull();
@@ -834,34 +842,43 @@ describe("MapEditorPage", () => {
     canvas.settled = vi.fn(async () => shot);
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:own");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    let revision = 3;
     const { calls } = renderEditor({
-      "PUT /api/maps/m1": (request) => ({
-        body: {
-          map: makeMap({
-            revision: 4,
-            title: (request.body as MapSaveBody).title,
-            thumbnailChosen: true,
-            thumbnailUrl: "/pub/thumbnails/t-own",
-            panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t-own",
-          }),
-        },
-      }),
+      "PUT /api/maps/m1": (request) => {
+        revision += 1;
+        return {
+          body: {
+            map: makeMap({
+              revision,
+              title: (request.body as MapSaveBody).title,
+              thumbnailChosen: true,
+              thumbnailUrl: "/pub/thumbnails/t-own",
+              panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t-own",
+            }),
+          },
+        };
+      },
       "PUT /api/maps/m1/thumbnail": (request) => ({
         body: request.url.includes("automatic=true")
           ? { thumbnailUrl: "/pub/thumbnails/t-auto", chosen: false }
           : { thumbnailUrl: "/pub/thumbnails/t-own", chosen: true },
       }),
-      "DELETE /api/maps/m1/thumbnail": { status: 204 },
       "GET /api/maps": { body: { maps: [] } },
     });
     const pictures = () =>
       calls.filter((c) => c.path.endsWith("/thumbnail")).map((c) => `${c.method} ${c.url}`);
+    const OWN = "PUT /api/maps/m1/thumbnail";
+    const BACK = "PUT /api/maps/m1/thumbnail?automatic=true&replace=true";
+    const choose = async () => {
+      const file = new File(["mine"], "mine.png", { type: "image/png" });
+      await userEvent.upload(screen.getByLabelText("A picture for the thumbnail"), file);
+      expect(await screen.findByText(/A chosen picture/)).toBeInTheDocument();
+      return file;
+    };
     await ready();
     await openDrawer("Details");
-    const file = new File(["mine"], "mine.png", { type: "image/png" });
-    await userEvent.upload(screen.getByLabelText("A picture for the thumbnail"), file);
-    expect(await screen.findByText(/Your own picture/)).toBeInTheDocument();
-    expect(pictures()).toEqual(["PUT /api/maps/m1/thumbnail"]);
+    const file = await choose();
+    expect(pictures()).toEqual([OWN]);
     expect(calls.find((c) => c.path.endsWith("/thumbnail"))?.body).toBe(file);
     expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toHaveAttribute(
       "src",
@@ -874,19 +891,51 @@ describe("MapEditorPage", () => {
     await findToast("Saved.");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(canvas.capture).not.toHaveBeenCalled();
-    expect(pictures()).toEqual(["PUT /api/maps/m1/thumbnail"]);
+    expect(pictures()).toEqual([OWN]);
 
-    // Back to the automatic one: the chosen picture goes, and the canvas is taken.
+    // Back to the automatic one, with unsaved changes: the chosen picture stays until
+    // the save, so a public map is never without one. Nothing is deleted.
+    await userEvent.type(screen.getByLabelText("Title"), "?");
     await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
-    await waitFor(() =>
-      expect(pictures()).toEqual([
-        "PUT /api/maps/m1/thumbnail",
-        "DELETE /api/maps/m1/thumbnail",
-        "PUT /api/maps/m1/thumbnail?automatic=true",
-      ]),
-    );
+    expect(screen.getByText("A new picture is taken at your next save.")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(canvas.settled).not.toHaveBeenCalled();
+    expect(pictures()).toEqual([OWN]);
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(pictures()).toEqual([OWN, BACK]));
+    expect(canvas.capture).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/Taken from the map each time you save/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use a picture" })).toBeInTheDocument();
+
+    // Without unsaved changes it is taken at once, of the map as saved.
+    await choose();
+    expect(pictures()).toEqual([OWN, BACK, OWN]);
+    await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
+    await waitFor(() => expect(pictures()).toEqual([OWN, BACK, OWN, BACK]));
+    expect(canvas.settled).toHaveBeenCalledTimes(1);
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    expect(await screen.findByText(/Taken from the map each time you save/)).toBeInTheDocument();
+  });
+
+  it("keeps the chosen picture and says why when the automatic one can't be taken (D-230)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    canvas.settled = vi.fn(async () => {
+      throw new DOMException("Tainted canvases may not be exported.", "SecurityError");
+    });
+    const chosen = {
+      thumbnailChosen: true,
+      thumbnailUrl: "/pub/thumbnails/t-own",
+      panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t-own",
+    };
+    const { calls } = renderEditor({}, makeMap(chosen));
+    await ready();
+    await openDrawer("Details");
+    await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
+    await findToast(/The basemap does not allow taking a picture of the map/);
+    expect(calls.some((call) => call.path.endsWith("/thumbnail"))).toBe(false);
+    expect(screen.getByText(/A chosen picture/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to the automatic picture" })).toBeEnabled();
   });
 
   it("takes no picture of a map that came with a chosen one, and shows that one (D-230)", async () => {

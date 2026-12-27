@@ -168,38 +168,49 @@ export async function uploadThumbnail(
 /**
  * A map's picture (D-230). `automatic`: the editor's own, which the server doesn't
  * store while the map has one that someone chose; the answer then says `chosen`
- * and names that one.
+ * and names that one. `replace`: the editor's own in place of the chosen one, for
+ * "Back to the automatic picture", so that the map is never without a picture.
  */
 export async function uploadMapThumbnail(
   mapId: string,
   image: Blob,
-  automatic: boolean,
+  how: "chosen" | "automatic" | "replace",
 ): Promise<{ thumbnailUrl: string | null; chosen: boolean }> {
-  const path = `/api/maps/${encodeURIComponent(mapId)}/thumbnail${automatic ? "?automatic=true" : ""}`;
+  const automatic = how !== "chosen";
+  const query =
+    how === "chosen" ? "" : `?automatic=true${how === "replace" ? "&replace=true" : ""}`;
+  const path = `/api/maps/${encodeURIComponent(mapId)}/thumbnail${query}`;
   const result = await api<ThumbnailResponse>(path, { method: "PUT", body: image });
   return { thumbnailUrl: result?.thumbnailUrl ?? null, chosen: result?.chosen ?? !automatic };
 }
 
-/** Takes a map's picture off, so that the editor takes its own again (D-230). */
-export const removeMapThumbnail = (mapId: string): Promise<void> =>
-  api<void>(`/api/maps/${encodeURIComponent(mapId)}/thumbnail`, { method: "DELETE" });
-
-/** What the author can choose as a map's picture. */
+/** What the author can choose as a map's picture: what the server takes. */
 export const THUMBNAIL_ACCEPT = "image/png,image/jpeg,image/webp";
+const NOT_A_PICTURE = "This file can't be read as a picture. Use PNG, JPEG or WebP.";
+/** Smaller than half the thumbnail's size, a picture shows blurred in the lists. */
+export const MIN_THUMBNAIL_WIDTH = 320;
+export const MIN_THUMBNAIL_HEIGHT = 200;
 
 /**
  * A picture of the author's own as a thumbnail (D-230): cropped and made smaller
  * as the editor's own are, which also leaves out what a camera wrote into the file.
  */
 export async function thumbnailFromFile(file: Blob): Promise<Blob> {
+  // Not an SVG or a GIF, though the browser could draw them: the server takes these three.
+  if (!THUMBNAIL_ACCEPT.split(",").includes(file.type)) throw new Error(NOT_A_PICTURE);
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = url;
     await image.decode().catch(() => {
-      throw new Error("This file can't be read as a picture. Use PNG, JPEG or WebP.");
+      throw new Error(NOT_A_PICTURE);
     });
     const size = { width: image.naturalWidth, height: image.naturalHeight };
+    if (size.width < MIN_THUMBNAIL_WIDTH || size.height < MIN_THUMBNAIL_HEIGHT) {
+      throw new Error(
+        `This picture is too small. Use one of at least ${MIN_THUMBNAIL_WIDTH} by ${MIN_THUMBNAIL_HEIGHT} pixels.`,
+      );
+    }
     return await encodeThumbnail(drawThumbnail(Object.assign(image, size)));
   } finally {
     URL.revokeObjectURL(url);

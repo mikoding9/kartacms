@@ -108,14 +108,15 @@ export interface ThumbnailService {
   /**
    * The same for a map, for whoever may edit it (D-085, D-113). With `automatic`,
    * the editor's own picture at a save: a picture that someone chose stays, and
-   * the answer is that one's URL, with `kept` (D-230).
+   * the answer is that one's URL, with `kept` (D-230); with `replace` too, it takes
+   * the chosen one's place.
    */
   forMap(
     mapId: string,
     contentType: string | undefined,
     bytes: Uint8Array,
     actor: MapActor | undefined,
-    options?: { automatic?: boolean | undefined },
+    options?: { automatic?: boolean | undefined; replace?: boolean | undefined },
   ): Promise<{ url: string; chosen: boolean; kept: boolean }>;
   /** Takes a map's picture off and deletes it, for whoever may edit the map (D-230). */
   removeFromMap(mapId: string, actor: MapActor | undefined): Promise<void>;
@@ -210,12 +211,22 @@ export function createThumbnailService(
       return `/pub/thumbnails/${stored}`;
     },
 
-    async forMap(mapId, contentType, bytes, actor, { automatic = false } = {}) {
+    async forMap(
+      mapId,
+      contentType,
+      bytes,
+      actor,
+      { automatic = false, replace: instead = false } = {},
+    ) {
       const { type } = checkThumbnail(contentType, bytes);
       await maps.checkEditable(mapId, actor);
       let kept: string | undefined;
       const stored = await replace(bytes, type, async (id) => {
-        const result = await maps.setThumbnail(mapId, { id, type, chosen: !automatic }, actor);
+        const result = await maps.setThumbnail(
+          mapId,
+          { id, type, chosen: !automatic, replace: instead },
+          actor,
+        );
         if ("before" in result) return result.before;
         // The chosen one stays, and the new object is the one to delete.
         kept = result.kept;

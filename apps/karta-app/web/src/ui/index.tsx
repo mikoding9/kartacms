@@ -637,6 +637,8 @@ export function FormDialog({
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+/** The short form, `#abc`, which is read as `#aabbcc` when the field is left. */
+const SHORT_HEX = /^#[0-9a-fA-F]{3}$/;
 
 /**
  * A colour: the browser's colour picker and the same colour as `#rrggbb` text,
@@ -646,53 +648,84 @@ export function ColorField({
   label,
   value,
   onChange,
+  unset = false,
+  onClear,
+  placeholder,
   disabled,
   className,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** No colour is chosen: the swatch is hatched and the text is empty, whatever `value` is. */
+  unset?: boolean | undefined;
+  /** An emptied text takes the colour off. Without it, an empty text is refused as any other. */
+  onClear?: (() => void) | undefined;
+  placeholder?: string | undefined;
   disabled?: boolean;
   className?: string;
 }) {
   const id = useId();
-  const [text, setText] = useState(value);
+  const current = unset ? "" : value;
+  const [text, setText] = useState(current);
   const [editing, setEditing] = useState(false);
-  const shown = editing ? text : value;
-  const invalid = editing && !HEX.test(text);
+  const shown = editing ? text : current;
+  const cleared = text === "" && (onClear !== undefined || unset);
+  const invalid = editing && !HEX.test(text) && !cleared;
   return (
     <div className={cx("flex flex-col gap-1", className)}>
       <label htmlFor={`${id}-text`} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
       <div className="flex items-center gap-2">
-        <input
-          type="color"
-          aria-label={`${label} (picker)`}
-          value={HEX.test(value) ? value.toLowerCase() : "#000000"}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-neutral-300 bg-surface p-0.5 disabled:cursor-not-allowed"
-        />
+        <span className="relative h-8 w-10 shrink-0">
+          <input
+            type="color"
+            aria-label={`${label} (picker)`}
+            value={!unset && HEX.test(value) ? value.toLowerCase() : "#000000"}
+            disabled={disabled}
+            onChange={(event) => onChange(event.target.value)}
+            className={cx(
+              "h-8 w-10 cursor-pointer rounded border border-neutral-300 bg-surface p-0.5 disabled:cursor-not-allowed",
+              // Still there to click and to tab to, under the hatching.
+              unset && "opacity-0",
+            )}
+          />
+          {unset && (
+            <span
+              aria-hidden
+              data-unset
+              className="pointer-events-none absolute inset-0 rounded border border-dashed border-neutral-400 bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--color-neutral-300)_4px_5px)]"
+            />
+          )}
+        </span>
         <BaseInput
           id={`${id}-text`}
           type="text"
           inputMode="text"
           spellCheck={false}
           value={shown}
+          placeholder={placeholder}
           disabled={disabled}
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? `${id}-error` : undefined}
           onFocus={() => {
-            setText(value);
+            setText(current);
             setEditing(true);
           }}
           onChange={(event) => {
             const next = event.target.value.trim();
             setText(next);
             if (HEX.test(next)) onChange(next.toLowerCase());
+            else if (next === "" && !unset) onClear?.();
           }}
-          onBlur={() => setEditing(false)}
+          onBlur={() => {
+            setEditing(false);
+            // Only once it is left: `#abc` is also how `#abcdef` begins.
+            if (SHORT_HEX.test(text)) {
+              onChange(text.toLowerCase().replace(/[0-9a-f]/g, (digit) => digit + digit));
+            }
+          }}
           className={cx(CONTROL, "font-mono", invalid && "border-red-500")}
         />
       </div>
