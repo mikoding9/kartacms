@@ -34,7 +34,7 @@ describe("why a style is JSON-only (D-229)", () => {
 
   it("names what the form only keeps in its own settings", () => {
     const only = (what: string) => [
-      `This style has ${what}, which the visual editor can only keep, not read back from JSON.`,
+      `This style has ${what}, which the visual editor can't read back from JSON.`,
     ];
     const categorized = {
       attribute: "kind",
@@ -86,6 +86,23 @@ describe("why a style is JSON-only (D-229)", () => {
     ]);
     expect(reasons([circle({ paint: { "circle-color": ["get", "colour"] } })])).toEqual([
       "The visual editor could not have written the expression in “circle-color”.",
+    ]);
+  });
+
+  it("names a heat map, raised polygons, and a colour written another way", () => {
+    expect(reasons([{ id: "a", type: "heatmap", paint: { "heatmap-radius": 20 } }])).toEqual([
+      "This style has a heat map, which the visual editor can't read back from JSON.",
+    ]);
+    expect(
+      reasons(
+        [{ id: "a", type: "fill-extrusion", paint: { "fill-extrusion-height": 20 } }],
+        "polygon",
+      ),
+    ).toEqual([
+      "This style has raised polygons, which the visual editor can't read back from JSON.",
+    ]);
+    expect(reasons([circle({ paint: { "circle-color": "red" } })])).toEqual([
+      "The visual editor reads colours written as #rrggbb only, not “red”.",
     ]);
   });
 

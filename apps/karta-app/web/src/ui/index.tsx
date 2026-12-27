@@ -282,17 +282,37 @@ export function PageTabs({
   tabs: { value: string; label: string; href: string }[];
   current: string;
 }) {
+  const strip = useRef<HTMLUListElement>(null);
+  /** On a narrow screen the row scrolls by itself: brings a tab into view, and never moves the page. */
+  const show = (tab: Element | null | undefined) => {
+    const row = strip.current;
+    if (!row || !tab) return;
+    const [seen, own] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
+    if (own.left < seen.left) row.scrollLeft -= seen.left - own.left;
+    else if (own.right > seen.right) row.scrollLeft += own.right - seen.right;
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another tab is the current one.
+  useEffect(() => {
+    const showCurrent = () => show(strip.current?.querySelector("[aria-current=page]"));
+    showCurrent();
+    // The tabs get their real widths with the font.
+    void document.fonts?.ready.then(showCurrent);
+  }, [current]);
   return (
     <nav aria-label={label} className="mb-6 border-b border-neutral-200">
-      <ul className="-mb-px flex gap-4 max-md:overflow-x-auto max-md:whitespace-nowrap max-md:[scrollbar-width:thin]">
+      <ul
+        ref={strip}
+        className="-mb-px flex gap-4 max-md:overflow-x-auto max-md:whitespace-nowrap max-md:[scrollbar-width:thin]"
+      >
         {tabs.map((item) => (
           <li key={item.value}>
             <Link
               href={item.href}
               aria-current={item.value === current ? "page" : undefined}
+              onFocus={(event) => show(event.currentTarget)}
               className={cx(
                 "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
-                "focus-visible:outline-2 focus-visible:outline-primary-600",
+                "focus-visible:outline-2 focus-visible:outline-primary-600 max-md:-outline-offset-2",
                 item.value === current
                   ? "border-primary-600 text-link-strong"
                   : "border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900",

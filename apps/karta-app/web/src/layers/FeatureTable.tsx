@@ -241,7 +241,7 @@ export function FeatureTable({
   const rowDomId = (key: string) => `feature-row-${key.replace(/[^\w-]/g, "_")}`;
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
+    <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto">
       <table
         // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the WAI-ARIA grid pattern on a table: one keyboard stop whose rows are selected with the arrow keys.
         role="grid"

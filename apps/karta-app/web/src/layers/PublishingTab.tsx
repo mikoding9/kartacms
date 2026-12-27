@@ -825,7 +825,7 @@ export function HistorySection({ data }: { data: LayerBuilds }) {
   const TH = "px-3 py-2";
   return (
     <Card title="Build history" className="lg:col-span-2">
-      <div className="overflow-x-auto rounded-md border border-neutral-200">
+      <div className="relative overflow-x-auto rounded-md border border-neutral-200">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Build history</caption>
           <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">

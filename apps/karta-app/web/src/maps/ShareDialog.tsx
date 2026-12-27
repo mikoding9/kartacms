@@ -593,7 +593,7 @@ function KeysSection({
       ) : keys.length === 0 ? (
         <p className="text-sm text-neutral-500">No keys yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Keys for this map</caption>
             <thead className="text-xs text-neutral-500 uppercase">

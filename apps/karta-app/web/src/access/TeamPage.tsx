@@ -221,7 +221,7 @@ function MembersCard({ team }: { team: TeamDetail }) {
       {team.members.length === 0 ? (
         <p className="text-sm text-neutral-600">No members yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Members</caption>
             <thead className={HEAD}>
@@ -308,7 +308,7 @@ function LayersCard({
       ) : permissions.length === 0 ? (
         <p className="text-sm text-neutral-600">No layers yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Layer permissions</caption>
             <thead className={HEAD}>

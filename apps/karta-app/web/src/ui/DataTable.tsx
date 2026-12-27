@@ -494,7 +494,7 @@ export function DataTable<T extends RowData>({
         </EmptyState>
       ) : (
         <>
-          <div className="max-h-[calc(100vh-14rem)] min-h-40 overflow-auto rounded-lg border border-neutral-200 bg-surface">
+          <div className="relative max-h-[calc(100vh-14rem)] min-h-40 overflow-auto rounded-lg border border-neutral-200 bg-surface">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">{label}</caption>
               <thead className="sticky top-0 z-[1] border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase shadow-[0_1px_0_var(--color-neutral-200)]">

@@ -38,7 +38,7 @@ export default function CataloguePreview(own: CataloguePreviewProps) {
     <section aria-label="Preview" className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-neutral-900">Preview</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <RadioGroup
             aria-label="Screen"
             value={device}

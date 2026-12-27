@@ -1,6 +1,6 @@
 /**
  * Why the visual editor can't read a style from its layers (D-229), in plain
- * sentences: what the editor only keeps in its own settings, a property it does
+ * sentences: what the editor writes but does not read back, a property it does
  * not have, or a filter it could not have written. Nothing is said where none
  * of these is the reason.
  */
@@ -41,6 +41,9 @@ function writtenProperties(): Map<string, Set<string>> {
   return written;
 }
 
+/** A colour as the form writes it. */
+const HEX = /^#[0-9a-f]{6}$/i;
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -71,7 +74,12 @@ export function jsonOnlyReasons(
   const expressions = new Set<string>();
   let filter = false;
   let label = false;
+  let color: string | null = null;
   for (const layer of spec.layers) {
+    if (layer.type === "heatmap" || layer.type === "fill-extrusion") {
+      kept.add(layer.type === "heatmap" ? "a heat map" : "raised polygons");
+      continue;
+    }
     const known = writtenProperties().get(layer.type);
     for (const [key, value] of propertiesOf(layer)) {
       if (!known?.has(key)) unknown.add(key);
@@ -82,13 +90,15 @@ export function jsonOnlyReasons(
       else if (key === "text-font" || key === "text-offset") continue;
       else if (Array.isArray(value) || isObject(value)) {
         const byField = uses(value, "get");
-        const color = key.endsWith("-color");
+        const isColor = key.endsWith("-color");
         const size = key.endsWith("-radius") || key.endsWith("-width") || key.endsWith("-size");
-        if (color && byField && uses(value, "match")) kept.add("colours by category");
-        else if (color && byField && uses(value, "step")) kept.add("colours by class");
+        if (isColor && byField && uses(value, "match")) kept.add("colours by category");
+        else if (isColor && byField && uses(value, "step")) kept.add("colours by class");
         else if (size && byField) kept.add("sizes from a field");
         else if (size && uses(value, "zoom")) kept.add("sizes that grow with the zoom");
         else expressions.add(key);
+      } else if (key.endsWith("-color") && typeof value === "string" && !HEX.test(value)) {
+        color ??= value;
       }
     }
     if (layer.filter !== undefined) {
@@ -99,15 +109,16 @@ export function jsonOnlyReasons(
   const quoted = (keys: Set<string>) => list([...keys].map((key) => `“${key}”`));
   return [
     ...(kept.size > 0
-      ? [
-          `This style has ${list(kept)}, which the visual editor can only keep, not read back from JSON.`,
-        ]
+      ? [`This style has ${list(kept)}, which the visual editor can't read back from JSON.`]
       : []),
     ...(unknown.size > 0 ? [`The visual editor has no setting for ${quoted(unknown)}.`] : []),
     ...(expressions.size > 0
       ? [
           `The visual editor could not have written the ${expressions.size === 1 ? "expression" : "expressions"} in ${quoted(expressions)}.`,
         ]
+      : []),
+    ...(color !== null
+      ? [`The visual editor reads colours written as #rrggbb only, not “${color}”.`]
       : []),
     ...(label ? ["A label here is more than the value of one field."] : []),
     ...(filter ? ["A filter here is one that the visual editor could not have written."] : []),

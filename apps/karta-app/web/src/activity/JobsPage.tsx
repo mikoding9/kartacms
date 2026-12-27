@@ -34,7 +34,7 @@ const TH = "px-4 py-2.5";
 /** A table of jobs, each linking to its detail. Used by the jobs list and an upload's detail. */
 export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
+    <div className="relative overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
       <table className="w-full text-left text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">

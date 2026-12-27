@@ -493,6 +493,30 @@ describe("Styles tab", () => {
     expect(screen.getByLabelText("Fill colour")).toHaveValue("#123456");
   });
 
+  it("says that an edit of the form's own settings in the JSON is not read", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-visual`);
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("Style JSON");
+    const spec = JSON.parse(textarea.value) as StyleSpec;
+    const write = async (next: StyleSpec) => {
+      await userEvent.clear(textarea);
+      await userEvent.click(textarea);
+      await userEvent.paste(JSON.stringify(next));
+    };
+    const said = () =>
+      screen.queryByText(/are written from the layers\. Change the layers instead/);
+    // The layers alone: what is usual.
+    await write({ ...spec, layers: spec.layers.map((item) => ({ ...item, minzoom: 3 })) });
+    expect(said()).toBeNull();
+    const text = JSON.stringify(spec.metadata).replaceAll("#ff0000", "#00ff00");
+    await write({ ...spec, metadata: JSON.parse(text) });
+    expect(said()).toBeInTheDocument();
+    // The same change in the layers: both say one thing.
+    await write(JSON.parse(JSON.stringify(spec).replaceAll("#ff0000", "#00ff00")));
+    expect(said()).toBeNull();
+  });
+
   it("shows JSON parse errors inline and keeps Save off", async () => {
     renderStyles(`/layers/${layer.id}/styles/s-visual`);
     await screen.findByLabelText("Fill colour");
@@ -508,6 +532,11 @@ describe("Styles tab", () => {
     expect(
       screen.getByText("Fix the JSON before switching to the visual editor."),
     ).toBeInTheDocument();
+    // Fixed: the message has nothing to say any more.
+    await userEvent.clear(textarea);
+    await userEvent.click(textarea);
+    await userEvent.paste('{"layers": [{"id": "a", "type": "fill"}]}');
+    expect(screen.queryByText(/^Fix the JSON before/)).toBeNull();
   });
 
   it("shows a JSON-only style's notice and can start a visual style", async () => {

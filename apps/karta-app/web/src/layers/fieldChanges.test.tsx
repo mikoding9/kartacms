@@ -382,10 +382,10 @@ describe("changing fields", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "By area: every feature is drawn as if the value were empty.",
+      "By area: its colours or sizes no longer follow the field.",
       "Big ones: what is filtered by it is no longer drawn.",
       "Named: its labels are no longer shown.",
-      "All of it: every feature is drawn as if the value were empty, its labels are no longer shown and what is filtered by it is no longer drawn.",
+      "All of it: its colours or sizes no longer follow the field, its labels are no longer shown and what is filtered by it is no longer drawn.",
     ]);
     expect(dialog).toHaveTextContent(
       "2 maps have styles of their own that use it. Without the field, its labels are no longer shown and what is filtered by it is no longer drawn.",
