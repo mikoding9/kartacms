@@ -60,6 +60,18 @@ export function IdField({
     }
   }
 
+  /** Tidies what was typed or pasted, with the caret still behind it. */
+  function type(input: HTMLInputElement) {
+    const next = tidyId(input.value);
+    if (next !== input.value) {
+      const caret = tidyId(input.value.slice(0, input.selectionStart ?? undefined)).length;
+      // Here and not only in the state: a value that React sets puts the caret at the end.
+      input.value = next;
+      input.setSelectionRange(caret, caret);
+    }
+    setText(next);
+  }
+
   return (
     // Left without a rename, the field shows the id that is in use again.
     <Fieldset
@@ -68,57 +80,57 @@ export function IdField({
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setText(id);
       }}
+      onKeyDown={() => setCopied("no")}
     >
-      <div className="flex items-start gap-2">
-        <TextField
-          className="min-w-0 flex-1 [&_input]:font-mono [&_input]:text-xs"
-          label="Id"
-          value={text}
-          spellCheck={false}
-          autoCapitalize="none"
-          autoComplete="off"
-          disabled={disabled}
-          error={refused ?? undefined}
-          description={
-            pending && !refused ? `Press Enter or Rename to use it. ${RENAME_NOTE}` : hint
+      <TextField
+        className="[&_input]:font-mono [&_input]:text-xs"
+        label="Id"
+        value={text}
+        spellCheck={false}
+        autoCapitalize="none"
+        autoComplete="off"
+        disabled={disabled}
+        error={refused ?? undefined}
+        description={pending && !refused ? `Press Enter or Rename to use it. ${RENAME_NOTE}` : hint}
+        onChange={(event) => type(event.currentTarget)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            apply();
+          } else if (event.key === "Escape" && pending) {
+            event.stopPropagation();
+            setText(id);
           }
-          onChange={(event) => setText(tidyId(event.target.value))}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              apply();
-            } else if (event.key === "Escape" && pending) {
-              event.stopPropagation();
-              setText(id);
-            }
-          }}
-        />
-        {/* Beside the input, below its label. */}
-        {pending && (
-          <Button
-            variant="primary"
-            className="mt-6 shrink-0"
-            disabled={refused !== null}
-            // The field keeps the keyboard, so that leaving it doesn't put the old id back first.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={apply}
-          >
-            Rename
-          </Button>
-        )}
-        {/* Always the id that is in use, whatever is typed. */}
-        <Button className="mt-6 shrink-0" aria-label="Copy the id" onClick={copy}>
-          {copied === "yes" ? (
-            <LuCheck className="size-4" aria-hidden />
-          ) : (
-            <LuCopy className="size-4" aria-hidden />
-          )}
-          {copied === "yes" ? "Copied" : "Copy"}
-        </Button>
-      </div>
+        }}
+        beside={
+          <>
+            {pending && (
+              <Button
+                variant="primary"
+                className="shrink-0"
+                disabled={refused !== null}
+                // The field keeps the keyboard, so that leaving it doesn't put the old id back first.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={apply}
+              >
+                Rename
+              </Button>
+            )}
+            {/* Always the id that is in use, whatever is typed. */}
+            <Button className="shrink-0" aria-label="Copy the id" onClick={copy}>
+              {copied === "yes" ? (
+                <LuCheck className="size-4" aria-hidden />
+              ) : (
+                <LuCopy className="size-4" aria-hidden />
+              )}
+              {copied === "yes" ? "Copied" : "Copy"}
+            </Button>
+          </>
+        }
+      />
       <p role="status" className="text-xs text-neutral-600 empty:hidden">
         {copied === "yes"
-          ? "Copied to the clipboard."
+          ? `Copied “${id}”.`
           : copied === "failed"
             ? "It could not be copied. Select the id and copy it by hand."
             : ""}

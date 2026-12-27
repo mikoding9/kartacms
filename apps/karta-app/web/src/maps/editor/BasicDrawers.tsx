@@ -65,6 +65,7 @@ export function DetailsDrawer({
   onChange,
   onUsePicture,
   onAutomaticPicture,
+  onKeepPicture,
 }: {
   draft: MapDraft;
   savedSlug: string;
@@ -81,6 +82,8 @@ export function DetailsDrawer({
   onUsePicture?: ((file: File) => Promise<void>) | undefined;
   /** Asks for the picture taken from the map again; the chosen one stays until it is there. */
   onAutomaticPicture?: (() => void) | undefined;
+  /** Takes that back while it waits for the next save. */
+  onKeepPicture?: (() => void) | undefined;
 }) {
   return (
     <div className="space-y-3">
@@ -135,6 +138,7 @@ export function DetailsDrawer({
               automatic={automatic}
               onUsePicture={onUsePicture}
               onAutomaticPicture={onAutomaticPicture}
+              onKeepPicture={onKeepPicture}
             />
           )}
         </div>
@@ -149,11 +153,13 @@ function ThumbnailChoice({
   automatic,
   onUsePicture,
   onAutomaticPicture,
+  onKeepPicture,
 }: {
   chosen: boolean;
   automatic: "now" | "save" | null;
   onUsePicture: ((file: File) => Promise<void>) | undefined;
   onAutomaticPicture: (() => void) | undefined;
+  onKeepPicture: (() => void) | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const use = useRef<HTMLButtonElement>(null);
@@ -179,10 +185,12 @@ function ThumbnailChoice({
 
   return (
     <div className="space-y-2">
-      <p id={noteId} className="text-xs text-neutral-500">
-        {chosen
-          ? "A chosen picture. Saving the map doesn't change it. The catalogue shows it while the map is public."
-          : "Taken from the map each time you save. The catalogue shows it while the map is public."}
+      <p id={noteId} role="status" className="text-xs text-neutral-500">
+        {chosen && automatic === "save"
+          ? "A new picture is taken at your next save."
+          : chosen
+            ? "A chosen picture. Saving the map doesn't change it. The catalogue shows it while the map is public."
+            : "Taken from the map each time you save. The catalogue shows it while the map is public."}
       </p>
       {onUsePicture && (
         <div className="flex flex-wrap gap-2">
@@ -207,27 +215,27 @@ function ThumbnailChoice({
             {!busy && <LuUpload className="size-4" aria-hidden />}
             {chosen ? "Use another picture" : "Use a picture"}
           </Button>
-          {chosen && onAutomaticPicture && automatic !== "save" && (
+          {chosen && onAutomaticPicture && (
+            // One button for both, so that the keyboard stays when it changes back.
             <Button
               busy={automatic === "now"}
               disabled={busy}
               onClick={() => {
                 setFailed(null);
+                if (automatic === "save") {
+                  onKeepPicture?.();
+                  return;
+                }
                 onAutomaticPicture();
-                // This button goes: the keyboard stays with the one beside it.
+                // This button is busy or gone next: the keyboard stays with the one beside it.
                 use.current?.focus();
               }}
             >
-              {automatic !== "now" && <LuRotateCcw className="size-4" aria-hidden />}
-              Back to the automatic picture
+              {automatic === null && <LuRotateCcw className="size-4" aria-hidden />}
+              {automatic === "save" ? "Keep this picture" : "Back to the automatic picture"}
             </Button>
           )}
         </div>
-      )}
-      {chosen && automatic === "save" && (
-        <p role="status" className="text-xs text-neutral-600">
-          A new picture is taken at your next save.
-        </p>
       )}
       {onUsePicture && !chosen && (
         <p className="text-xs text-neutral-500">

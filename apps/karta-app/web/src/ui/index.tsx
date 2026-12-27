@@ -126,13 +126,24 @@ export function TextField({
   label,
   description,
   error,
+  beside,
   className,
   ...input
-}: FieldProps & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
+}: FieldProps & {
+  /** Buttons in one row with the input; the description and the error stay below, at full width. */
+  beside?: ReactNode;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
   return (
     <Field.Root invalid={Boolean(error)} className={cx("flex flex-col gap-1", className)}>
       <Field.Label className="text-sm font-medium text-neutral-800">{label}</Field.Label>
-      <Field.Control className={CONTROL} {...input} />
+      {beside === undefined ? (
+        <Field.Control className={CONTROL} {...input} />
+      ) : (
+        <div className="flex items-center gap-2">
+          <Field.Control className={cx(CONTROL, "min-w-0 flex-1")} {...input} />
+          {beside}
+        </div>
+      )}
       {description && (
         <Field.Description className="text-xs text-neutral-500">{description}</Field.Description>
       )}
@@ -671,7 +682,8 @@ export function ColorField({
   const [editing, setEditing] = useState(false);
   const shown = editing ? text : current;
   const cleared = text === "" && (onClear !== undefined || unset);
-  const invalid = editing && !HEX.test(text) && !cleared;
+  // The short form is on its way to a colour: it counts once the field is left.
+  const invalid = editing && !HEX.test(text) && !SHORT_HEX.test(text) && !cleared;
   return (
     <div className={cx("flex flex-col gap-1", className)}>
       <label htmlFor={`${id}-text`} className="text-sm font-medium text-neutral-800">
@@ -688,14 +700,14 @@ export function ColorField({
             className={cx(
               "h-8 w-10 cursor-pointer rounded border border-neutral-300 bg-surface p-0.5 disabled:cursor-not-allowed",
               // Still there to click and to tab to, under the hatching.
-              unset && "opacity-0",
+              unset && "peer opacity-0",
             )}
           />
           {unset && (
             <span
               aria-hidden
               data-unset
-              className="pointer-events-none absolute inset-0 rounded border border-dashed border-neutral-400 bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--color-neutral-300)_4px_5px)]"
+              className="pointer-events-none absolute inset-0 rounded border border-dashed border-neutral-400 outline-offset-2 outline-primary-600 peer-focus-visible:outline-2 bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--color-neutral-300)_4px_5px)]"
             />
           )}
         </span>

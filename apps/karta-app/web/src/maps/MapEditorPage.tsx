@@ -557,6 +557,11 @@ function MapEditor({
     setUnchoosing(true);
     setNeedsPicture(true);
   }
+  /** Takes that back while it waits for the save. */
+  function keepPicture() {
+    setUnchoosing(false);
+    setNeedsPicture(false);
+  }
 
   // Only of what is saved: while the canvas shows other changes it waits for a save or an undo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each draft is drawn anew, and `canvasMap` says when the canvas can be asked.
@@ -1214,6 +1219,7 @@ function MapEditor({
                 onChange={update}
                 onUsePicture={choosePicture}
                 onAutomaticPicture={automaticPicture}
+                onKeepPicture={keepPicture}
               />
             )}
             {drawer === "history" && (

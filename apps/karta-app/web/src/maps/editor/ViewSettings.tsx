@@ -126,7 +126,7 @@ export function ViewSettings({
                 }}
               />
               <Collapsible
-                summary="Id for links and your own CSS"
+                summary="Id for buttons and your own CSS"
                 defaultOpen={renamed.current === view.id}
                 triggerClassName="text-xs"
               >

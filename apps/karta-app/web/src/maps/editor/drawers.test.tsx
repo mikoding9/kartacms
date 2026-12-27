@@ -173,7 +173,10 @@ describe("the colour behind the map (D-230)", () => {
     // The short form counts once the field is left.
     await userEvent.clear(field);
     expect(now.design).toBeNull();
-    await userEvent.type(field, "#AbC");
+    await userEvent.type(field, "#Ab");
+    expect(screen.getByText("Use the form #rrggbb.")).toBeInTheDocument();
+    await userEvent.type(field, "C");
+    expect(screen.queryByText("Use the form #rrggbb.")).not.toBeInTheDocument();
     expect(now.design).toBeNull();
     await userEvent.tab();
     expect(now.design?.scene).toEqual({ background: "#aabbcc" });
@@ -218,20 +221,22 @@ describe("the ids of saved views (D-230)", () => {
     // Said once, and each id is folded away until it is asked for.
     expect(screen.getAllByText(/Each view has an id/)).toHaveLength(1);
     expect(screen.queryByRole("textbox", { name: "Id" })).not.toBeInTheDocument();
-    const [open] = screen.getAllByRole("button", { name: "Id for links and your own CSS" });
+    const [open] = screen.getAllByRole("button", { name: "Id for buttons and your own CSS" });
     await user.click(open as HTMLElement);
     const field = screen.getByRole("textbox", { name: "Id" });
     expect(field).toHaveValue(first.id);
     const copy = screen.getByRole("button", { name: "Copy the id" });
     await user.click(copy);
     expect(await navigator.clipboard.readText()).toBe(first.id);
-    expect(screen.getByText("Copied to the clipboard.")).toBeInTheDocument();
+    expect(screen.getByText(`Copied “${first.id}”.`)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
 
     // Capitals, spaces and underscores are turned into what an id may have.
     await user.clear(field);
     await user.type(field, "Old Town_Hall");
     expect(field).toHaveValue("old-town-hall");
+    // The next key takes the note away: it isn't about the name being typed.
+    expect(screen.queryByText(/^Copied/)).not.toBeInTheDocument();
     expect(screen.getByText(/Press Enter or Rename to use it/)).toBeInTheDocument();
     // Copy still copies the id in use, and the typed name is not applied by the way.
     await user.click(copy);
@@ -250,6 +255,17 @@ describe("the ids of saved views (D-230)", () => {
     expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
     await user.keyboard("{Enter}");
     expect(now.design?.views?.[0]?.id).toBe(first.id);
+    // The caret stays behind what is typed or pasted in the middle.
+    const input = field as HTMLInputElement;
+    await user.clear(field);
+    await user.type(field, "abcdef");
+    await user.type(field, "X_ Y", { initialSelectionStart: 3 });
+    expect(field).toHaveValue("abcx--ydef");
+    expect(input.selectionStart).toBe(7);
+    input.setSelectionRange(1, 1);
+    await user.paste("Q  R");
+    expect(field).toHaveValue("aq-rbcx--ydef");
+    expect(input.selectionStart).toBe(4);
     await user.clear(field);
     await user.type(field, "a".repeat(41));
     expect(screen.getByText("At most 40 characters.")).toBeInTheDocument();
@@ -307,11 +323,13 @@ describe("a thumbnail of one's own (D-230)", () => {
 
   it("offers the automatic picture again for one that was chosen", async () => {
     const automatic = vi.fn();
+    const keep = vi.fn();
     const chosen = {
       thumbnail: "/api/maps/m1/thumbnail?v=t1",
       thumbnailChosen: true,
       onUsePicture: async () => {},
       onAutomaticPicture: automatic,
+      onKeepPicture: keep,
     };
     const { rerender } = render(drawer(chosen));
     // Whoever chose it: another admin reads this too.
@@ -327,8 +345,14 @@ describe("a thumbnail of one's own (D-230)", () => {
       "A new picture is taken at your next save.",
     );
     expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toBeInTheDocument();
+    expect(screen.queryByText(/Saving the map doesn't change it/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /automatic picture/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use another picture" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Keep this picture" }));
+    expect(keep).toHaveBeenCalledTimes(1);
+    expect(automatic).toHaveBeenCalledTimes(1);
+    rerender(drawer(chosen));
+    expect(screen.getByRole("button", { name: "Back to the automatic picture" })).toHaveFocus();
   });
 
   it("only shows the picture to someone who can't change the map", () => {

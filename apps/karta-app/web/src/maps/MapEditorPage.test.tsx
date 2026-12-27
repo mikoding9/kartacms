@@ -902,6 +902,17 @@ describe("MapEditorPage", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(canvas.settled).not.toHaveBeenCalled();
     expect(pictures()).toEqual([OWN]);
+    // Taken back: a save then keeps the picture as before.
+    await userEvent.click(screen.getByRole("button", { name: "Keep this picture" }));
+    expect(screen.getByText(/A chosen picture/)).toBeInTheDocument();
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(canvas.capture).not.toHaveBeenCalled();
+    expect(pictures()).toEqual([OWN]);
+
+    await userEvent.type(screen.getByLabelText("Title"), "?");
+    await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
     await userEvent.click(saveButton());
     await waitFor(() => expect(pictures()).toEqual([OWN, BACK]));
     expect(canvas.capture).toHaveBeenCalledTimes(1);
