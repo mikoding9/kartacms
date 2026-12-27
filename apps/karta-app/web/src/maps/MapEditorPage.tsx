@@ -21,22 +21,23 @@ import {
   useRef,
   useState,
 } from "react";
+import type { IconType } from "react-icons";
+import { GrOverview } from "react-icons/gr";
+import { LiaInfoSolid } from "react-icons/lia";
 import {
   LuGlobe,
   LuHistory,
-  LuIdCard,
   LuLayers,
   LuMonitor,
   LuMousePointerClick,
   LuPalette,
   LuPanelsTopLeft,
   LuRedo2,
-  LuScanEye,
   LuSmartphone,
-  LuTelescope,
   LuUndo2,
 } from "react-icons/lu";
-import { SiMyshows } from "react-icons/si";
+import { PiTelevision } from "react-icons/pi";
+import { TbLiveView } from "react-icons/tb";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -790,13 +791,13 @@ function MapEditor({
     },
     { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
     { id: "basemap", label: "Basemap", icon: LuGlobe },
-    { id: "view", label: "View", icon: LuTelescope },
+    { id: "view", label: "View", icon: GrOverview },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
     { id: "look", label: "Look", icon: LuPalette },
     {
       id: "details",
       label: "About",
-      icon: LuIdCard,
+      icon: AboutIcon,
       problem: Boolean(errors.title || errors.slug || errors.description || slugTaken),
     },
     ...(readOnly ? [] : [{ id: "history" as const, label: "History", icon: LuHistory }]),
@@ -1045,7 +1046,7 @@ function MapEditor({
                     setPageOpen(!framed);
                   }}
                 >
-                  <SiMyshows className="size-4" aria-hidden />
+                  <PiTelevision className="size-4" aria-hidden />
                 </IconButton>
                 <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
               </>
@@ -1074,7 +1075,7 @@ function MapEditor({
                 className={following ? "bg-primary-50 text-primary-700" : undefined}
                 onClick={() => setFollowing((value) => !value)}
               >
-                <LuScanEye className="size-4" aria-hidden />
+                <TbLiveView className="size-4" aria-hidden />
               </IconButton>
             )}
             <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
@@ -1376,6 +1377,9 @@ function MapEditor({
 
 /** A button on frosted glass lets some of it through. */
 const ON_GLASS = "border-neutral-300/70! bg-surface/45! hover:bg-surface/80!";
+
+/** Drawn smaller in its box than the other drawers' icons, so it gets a larger one. */
+const AboutIcon: IconType = (props) => <LiaInfoSolid {...props} className="size-[1.375rem]" />;
 
 /** One screen that the visitor's page can be shown as on, beside the editor's buttons. */
 function ScreenToggle({
