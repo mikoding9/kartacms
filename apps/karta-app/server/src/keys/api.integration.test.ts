@@ -584,6 +584,30 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       (await sql("select opened_layer_ids::text[] as ids from karta.maps where id = $1", [id]))[0]
         .ids;
 
+    it("takes a picture from a key that writes, where its user may edit the map (D-235)", async () => {
+      const picture = async (id: string, key: string, method = "PUT") => {
+        const res = await api.app.request(`/api/maps/${id}/thumbnail`, {
+          method,
+          headers: { authorization: `Bearer ${key}`, "content-type": "image/png" },
+          ...(method === "PUT"
+            ? { body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]) }
+            : {}),
+        });
+        if (res.status < 400) return res.status;
+        return ((await res.json()) as { error: string }).error;
+      };
+      const own = await newMap(publisher, []);
+      expect(await picture(own, publisherKey)).toBe(200);
+      expect((await get(own)).thumbnailChosen).toBe(true);
+      expect(await picture(own, await newKey(publisher, "read"))).toBe("key_read_only");
+      expect(await picture(own, publisherKey, "DELETE")).toBe("key_not_allowed");
+      expect(await picture(await newMap(admin, []), publisherKey)).toBe("map_not_found");
+      // A public map is an admin's to change, with a key as without.
+      const open = await newMap(admin, [], true);
+      expect(await picture(open, publisherKey)).toBe("admin_required");
+      expect(await picture(open, adminKey)).toBe(200);
+    });
+
     it("is saved with a key as it was read, and never made public by a save", async () => {
       const layer = await newLayer();
       const id = await newMap(publisher, [layer]);

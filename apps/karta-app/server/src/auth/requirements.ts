@@ -35,7 +35,8 @@ const admin: Requirement = { need: "admin" };
  * Without it the route is closed to keys: people, teams, permissions, shares,
  * visibility, keys, the account, settings, the audit log, and what a leaked key
  * could use to reach further (remote sources and their secrets, basemaps, icons,
- * fonts, thumbnails, which the public may see).
+ * fonts, a layer's or basemap's thumbnail). A map's thumbnail is open to a key
+ * that writes (D-235), though the public may see it: scripts that make maps set it.
  */
 export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyAccess?])[] = [
   // One's own account and dashboard.
@@ -191,7 +192,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["PUT", "/maps/:id/teams/:teamId", user],
   ["DELETE", "/maps/:id/teams/:teamId", user],
   ["GET", "/maps/:id/thumbnail", user, "read"],
-  ["PUT", "/maps/:id/thumbnail", user],
+  // A key sets a picture, and never takes one off (D-235).
+  ["PUT", "/maps/:id/thumbnail", user, "write"],
   ["DELETE", "/maps/:id/thumbnail", user],
   // Making it public takes more; an owner may always make theirs private (D-170).
   ["POST", "/maps/:id/visibility", user],
