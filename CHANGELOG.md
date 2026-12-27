@@ -10,6 +10,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - The map editor's buttons stand in the order one works in: Layers, Interaction, Basemap, View, Layout, Look, About (it was **Details**) and History. The keys 1 to 8 follow.
 - In the map editor, the zoom, the scale and the pointer's place are beside the map's name, so that the visitor's page reaches the bottom.
+- A long title stays on one line in the map editor's bar. Pointing at it shows the whole title.
 - The button that shows the visitor's page comes first in the map editor's bar. While the page shows, a switch beside the bar turns between **Desktop** and **Phone**.
 
 ## [0.10.0-rc.1] - 2026-12-27

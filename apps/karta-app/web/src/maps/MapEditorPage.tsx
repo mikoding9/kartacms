@@ -929,10 +929,11 @@ function MapEditor({
           <div
             className={cx(
               GLASS,
-              "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1 md:max-w-md",
+              "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1 md:max-w-xl",
             )}
           >
-            <div className="flex min-h-8.5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {/* One line always: a long title is cut, and whole in its tooltip. */}
+            <div className="flex min-h-8.5 min-w-0 items-center gap-x-2 whitespace-nowrap">
               <Breadcrumbs className="mb-0! shrink-0" items={[{ label: "Maps", href: "/maps" }]} />
               <span className="text-neutral-400" aria-hidden>
                 /
@@ -943,18 +944,24 @@ function MapEditor({
               >
                 {draft.title || "Untitled map"}
               </h1>
-              {saved.visibility === "public" && <Badge tone="green">Public</Badge>}
+              {saved.visibility === "public" && (
+                <span className={cx("shrink-0", dirty && "@max-xs:hidden")}>
+                  <Badge tone="green">Public</Badge>
+                </span>
+              )}
               {dirty && (
-                <Badge
-                  tone={kept.state === "failed" ? "red" : "amber"}
-                  title={
-                    kept.state === "failed"
-                      ? "They could not be kept on the server. It is tried again; don't close this tab."
-                      : "Kept for you. Visitors see them once you save."
-                  }
-                >
-                  {kept.state === "failed" ? "Changes not kept" : "Unsaved changes"}
-                </Badge>
+                <span className="shrink-0">
+                  <Badge
+                    tone={kept.state === "failed" ? "red" : "amber"}
+                    title={
+                      kept.state === "failed"
+                        ? "They could not be kept on the server. It is tried again; don't close this tab."
+                        : "Kept for you. Visitors see them once you save."
+                    }
+                  >
+                    {kept.state === "failed" ? "Changes not kept" : "Unsaved changes"}
+                  </Badge>
+                </span>
               )}
             </div>
             {readOnly && (

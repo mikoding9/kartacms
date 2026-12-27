@@ -65,7 +65,7 @@ export function MapReadout({
         small
           ? "rounded-md px-2 py-0.5"
           : // As high as the name's box, and one width whether the pointer is on the map or not.
-            "flex min-h-[2.75rem] min-w-52 shrink-0 items-center rounded-lg px-3 whitespace-pre max-md:hidden @max-md:hidden",
+            "flex min-h-[2.75rem] min-w-52 shrink-0 items-center rounded-lg px-3 whitespace-pre max-md:hidden @max-xl:hidden",
       )}
     >
       Zoom {camera.zoom.toFixed(1)}
