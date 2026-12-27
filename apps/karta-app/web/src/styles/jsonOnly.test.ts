@@ -118,7 +118,7 @@ describe("why a style is JSON-only (D-229)", () => {
           layout: { ...(label?.layout as object), "text-field": "No. {kind}" },
         } as StyleLayer,
       ]),
-    ).toEqual(["A label here is more than the value of one field."]);
+    ).toEqual(["A label here is more than the values of one or two fields."]);
   });
 
   it("blames no filter that the form can read, and says nothing when it does not know", () => {

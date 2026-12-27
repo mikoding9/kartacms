@@ -229,7 +229,7 @@ export function RemoveFieldDialog({
 
 const USE_TEXT: Record<StyleUse, string> = {
   look: "its colours or sizes no longer follow the field",
-  label: "its labels are no longer shown",
+  label: "its labels no longer show or follow it",
   filter: "what is filtered by it is no longer drawn",
 };
 
@@ -237,7 +237,7 @@ const USE_TEXT: Record<StyleUse, string> = {
 export function withoutField(uses: readonly StyleUse[]): string {
   const texts = uses.map((use) => USE_TEXT[use]);
   const last = texts.pop() ?? "";
-  return texts.length > 0 ? `${texts.join(", ")} and ${last}` : last;
+  return texts.length > 0 ? `${texts.join(", ")}${texts.length > 1 ? "," : ""} and ${last}` : last;
 }
 
 function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {

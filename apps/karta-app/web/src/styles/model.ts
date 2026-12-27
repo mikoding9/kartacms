@@ -29,6 +29,16 @@ import type { RowRule } from "@karta/job-types/row-rule";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import { DRAWING_NAME_KEY, IN_LEGEND_KEY } from "../legend/derive.ts";
 import { categoryColor, classColors, type RampName } from "./colors.ts";
+import {
+  LABEL_KEYS,
+  type LabelOptions,
+  labelIsKnown,
+  labelLayout,
+  labelOn,
+  labelText,
+  readLabelLayout,
+  readLabelOptions,
+} from "./labels.ts";
 import { ruleFromExpression } from "./readFilter.ts";
 
 export const EDITOR_KEY = "karta:editor";
@@ -65,7 +75,7 @@ export interface GraduatedSettings {
   noDataColor: string;
 }
 
-export interface LabelSettings {
+export interface LabelSettings extends LabelOptions {
   attribute: string;
   /** A font-stack name from the assembled style's `metadata["karta:fonts"]`. */
   font: string;
@@ -251,7 +261,7 @@ function readLabel(value: unknown): LabelSettings | null {
   if (typeof attribute !== "string" || typeof font !== "string") return null;
   if (!isNumber(size) || !isColor(color) || !isColor(haloColor) || !isNumber(haloWidth))
     return null;
-  return { attribute, font, size, color, haloColor, haloWidth };
+  return { attribute, font, size, color, haloColor, haloWidth, ...readLabelOptions(value) };
 }
 
 function readIcon(value: unknown): IconSettings | null {
@@ -330,6 +340,7 @@ function readSettings(value: Record<string, unknown>): DrawingSettings | null {
     label: readLabel(value.label),
     icon: readIcon(value.icon),
   };
+  if (!labelIsKnown(value.label)) return null;
   const size = readSize(value.size);
   if (size) settings.size = size;
   else if (value.size !== undefined && value.size !== null) return null;
@@ -500,10 +511,16 @@ const times = (size: number, factor: number) =>
  * The field's value as a number. Without a value, or with one that is no
  * number, it is `min`: the smallest size. Tiles may carry a number as text.
  */
-const sizeValue = (size: SizeSettings) => [
+export const sizeValue = (size: SizeSettings) => [
   "to-number",
   ["coalesce", ["get", size.attribute], size.min],
   size.min,
+];
+
+/** The value's place in the range, 0 to 1, as a circle's radius follows it. */
+export const areaPlace = (size: SizeSettings) => [
+  "sqrt",
+  ["max", 0, ["/", ["-", sizeValue(size), size.min], ["-", size.max, size.min]]],
 ];
 
 /**
@@ -527,12 +544,11 @@ function byZoom(model: DrawingSettings, sizeAt: (factor: number) => unknown): un
 export function circleRadius(model: DrawingSettings): unknown {
   const size = sizeOf(model);
   if (!size) return byZoom(model, (factor) => times(model.radius, factor));
-  const place = ["/", ["-", sizeValue(size), size.min], ["-", size.max, size.min]];
   const [smallest, largest] = size.radius;
   return byZoom(model, (factor) => [
     "interpolate",
     ["linear"],
-    ["sqrt", ["max", 0, place]],
+    areaPlace(size),
     0,
     times(smallest, factor),
     1,
@@ -632,16 +648,15 @@ function polygonLayers(
   ];
 }
 
-function labelLayer(label: LabelSettings, family: GeometryFamily): StyleLayer {
+function labelLayer(label: LabelSettings, family: GeometryFamily, drawing: Drawing): StyleLayer {
   return {
     id: "label",
     type: "symbol",
     layout: {
-      "text-field": ["to-string", ["get", label.attribute]],
+      "text-field": labelText(label, family),
       "text-font": [label.font],
       "text-size": label.size,
-      ...(family === "line" ? { "symbol-placement": "line" } : {}),
-      ...(family === "point" ? { "text-offset": [0, 1.2], "text-anchor": "top" } : {}),
+      ...labelLayout(label, family, drawing),
     },
     paint: {
       "text-color": label.color,
@@ -732,7 +747,7 @@ export function modelToLayers(
       ...(sourceLayer && { "source-layer": sourceLayer }),
     });
     marks.push(...markLayers(drawing, family).map(finish));
-    if (drawing.label?.attribute) labels.push(finish(labelLayer(drawing.label, family)));
+    if (drawing.label?.attribute) labels.push(finish(labelLayer(drawing.label, family, drawing)));
   }
   return [...marks, ...labels];
 }
@@ -903,42 +918,29 @@ function inferOne(layers: StyleLayer[], family: GeometryFamily): Drawing | null 
   };
 }
 
-const TEXT_LAYOUT = ["text-field", "text-font", "text-size"];
+const FONT_LAYOUT = ["text-font", "text-size"];
 const TEXT_PAINT = ["text-color", "text-halo-color", "text-halo-width"];
-
-/** The field of a text that is one field and nothing else, in the three ways to write it. */
-export function labelField(text: unknown): string | null {
-  if (typeof text === "string") return /^\{([^{}]+)\}$/.exec(text)?.[1] ?? null;
-  if (!Array.isArray(text)) return null;
-  const get = text[0] === "to-string" && text.length === 2 ? text[1] : text;
-  return Array.isArray(get) && get.length === 2 && get[0] === "get" && typeof get[1] === "string"
-    ? get[1]
-    : null;
-}
 
 /** A label read from a symbol layer that the form could have written; else null. */
 function inferLabel(layer: StyleLayer, family: GeometryFamily): LabelSettings | null {
   if (layer.type !== "symbol" || layer.filter !== undefined) return null;
   const layout = layer.layout;
   if (!isObject(layout)) return null;
-  // Where the form puts a label of this geometry, which it would write again.
-  const placed = labelLayer(defaultLabel("", []), family).layout as Record<string, unknown>;
-  for (const [key, value] of Object.entries(layout)) {
-    if (TEXT_LAYOUT.includes(key)) continue;
-    if (!(key in placed) || JSON.stringify(placed[key]) !== JSON.stringify(value)) return null;
-  }
-  if (Object.keys(placed).some((key) => !TEXT_LAYOUT.includes(key) && !(key in layout)))
+  if (Object.keys(layout).some((key) => !LABEL_KEYS.includes(key) && !FONT_LAYOUT.includes(key)))
     return null;
-  const attribute = labelField(layout["text-field"]);
+  if (layout["text-size"] !== undefined && !isNumber(layout["text-size"])) return null;
+  // MapLibre's own size, for a layer without one.
+  const size = num(layout["text-size"], 16);
+  const read = readLabelLayout(layout, family, size);
   const fonts = layout["text-font"];
   const paint = plainPaint(layer, TEXT_PAINT);
-  if (!attribute || !paint) return null;
+  if (!read || !paint) return null;
   if (!Array.isArray(fonts) || fonts.length !== 1 || typeof fonts[0] !== "string") return null;
-  const base = defaultLabel(attribute, [fonts[0]]);
-  if (layout["text-size"] !== undefined && !isNumber(layout["text-size"])) return null;
+  const base = defaultLabel(read.attribute, [fonts[0]]);
   return {
     ...base,
-    size: num(layout["text-size"], 16),
+    ...read,
+    size,
     color: col(paint["text-color"], "#000000"),
     // MapLibre's own: no halo.
     haloColor: col(paint["text-halo-color"], base.haloColor),
@@ -1208,14 +1210,19 @@ export function inferModel(
   const list = [...marks];
   let before: Read | null = null;
   for (const label of labels) {
-    const fits = marks.filter((mark) => !mark.drawing.label && mark.place.key === label.place.key);
+    const fits = marks.filter(
+      (mark) =>
+        !mark.drawing.label &&
+        mark.place.key === label.place.key &&
+        labelOn(label.label, mark.drawing, family) !== null,
+    );
     const own =
       label.written !== null
         ? (fits.find((mark) => mark.written === label.written) ??
           (fits.every((mark) => mark.written !== null) ? undefined : fits.at(-1)))
         : fits.at(-1);
     if (own) {
-      own.drawing.label = label.label;
+      own.drawing.label = labelOn(label.label, own.drawing, family);
       before = own;
       continue;
     }

@@ -6,12 +6,12 @@
  */
 import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
+import { labelFields, placeProblem, placesFor, readSortKey } from "./labels.ts";
 import {
   type Drawing,
   defaultDrawing,
   defaultLabel,
   type GeometryFamily,
-  labelField,
   modelOf,
   modelToLayers,
   splitPlace,
@@ -30,7 +30,16 @@ function writtenProperties(): Map<string, Set<string>> {
       ...plain,
       size: { attribute: "a", min: 0, max: 1, radius: [1, 2], width: [1, 2] },
     };
-    for (const drawing of [plain, icon, sized]) {
+    const labels = placesFor(family).map(
+      (place): Drawing => ({
+        ...plain,
+        label: {
+          ...label,
+          ...{ place, capitals: true, letterSpacing: 1, overlap: true, sortAttribute: "a" },
+        },
+      }),
+    );
+    for (const drawing of [plain, icon, sized, ...labels]) {
       for (const layer of modelToLayers(modelOf(drawing), family)) {
         const known = written.get(layer.type) ?? new Set<string>();
         for (const key of propertiesOf(layer).keys()) known.add(key);
@@ -75,6 +84,8 @@ export function jsonOnlyReasons(
   let filter = false;
   let label = false;
   let color: string | null = null;
+  let place: string[] | null = null;
+  let transform: string | null = null;
   for (const layer of spec.layers) {
     if (layer.type === "heatmap" || layer.type === "fill-extrusion") {
       kept.add(layer.type === "heatmap" ? "a heat map" : "raised polygons");
@@ -84,10 +95,15 @@ export function jsonOnlyReasons(
     for (const [key, value] of propertiesOf(layer)) {
       if (!known?.has(key)) unknown.add(key);
       else if (key === "icon-image" && typeof value === "string") kept.add("an icon");
-      else if (key === "text-field") label ||= labelField(value) === null;
+      else if (key === "text-field") label ||= labelFields(value) === null;
+      else if (key === "text-transform" && typeof value === "string") {
+        if (value !== "uppercase" && value !== "none") transform ??= value;
+      }
       // Written beside a size from a field, which is said already.
       else if (key.endsWith("-sort-key")) continue;
       else if (key === "text-font" || key === "text-offset") continue;
+      // It follows a circle or a line that is said already.
+      else if (key === "text-radial-offset" || key === "text-line-height") continue;
       else if (Array.isArray(value) || isObject(value)) {
         const byField = uses(value, "get");
         const isColor = key.endsWith("-color");
@@ -101,12 +117,20 @@ export function jsonOnlyReasons(
         color ??= value;
       }
     }
+    if (layer.type === "symbol" && isObject(layer.layout) && "text-field" in layer.layout) {
+      const { layout } = layer;
+      if (!Array.isArray(layout["text-radial-offset"] ?? layout["text-line-height"]))
+        place ??= placeProblem(layout, family, 1);
+      const order = layout["symbol-sort-key"];
+      if (Array.isArray(order) && !readSortKey(order, layout["text-allow-overlap"] === true))
+        expressions.add("symbol-sort-key");
+    }
     if (layer.filter !== undefined) {
       const { id, type } = layer;
       filter ||= splitPlace({ id, type, filter: layer.filter }, family, filterLayer) === null;
     }
   }
-  const quoted = (keys: Set<string>) => list([...keys].map((key) => `“${key}”`));
+  const quoted = (keys: Iterable<string>) => list([...keys].map((key) => `“${key}”`));
   return [
     ...(kept.size > 0
       ? [`This style has ${list(kept)}, which the visual editor can't read back from JSON.`]
@@ -120,7 +144,17 @@ export function jsonOnlyReasons(
     ...(color !== null
       ? [`The visual editor reads colours written as #rrggbb only, not “${color}”.`]
       : []),
-    ...(label ? ["A label here is more than the value of one field."] : []),
+    ...(label ? ["A label here is more than the values of one or two fields."] : []),
+    ...(transform !== null
+      ? [
+          `The visual editor writes labels as they are or in capitals, not with “text-transform” “${transform}”.`,
+        ]
+      : []),
+    ...(place
+      ? [
+          `A label here stands where the visual editor could not have put it${place.length > 0 ? `, by its ${quoted(place)}` : ""}.`,
+        ]
+      : []),
     ...(filter ? ["A filter here is one that the visual editor could not have written."] : []),
   ];
 }

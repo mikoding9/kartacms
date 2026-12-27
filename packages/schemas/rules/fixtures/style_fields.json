@@ -1319,9 +1319,27 @@
             "id": "d2-label",
             "type": "symbol",
             "layout": {
-              "text-field": ["to-string", ["get", "kind"]],
+              "text-field": [
+                "format",
+                ["to-string", ["get", "kind"]],
+                {},
+                [
+                  "case",
+                  [
+                    "any",
+                    ["==", ["to-string", ["get", "kind"]], ""],
+                    ["==", ["to-string", ["get", "kind"]], ""]
+                  ],
+                  "",
+                  ["concat", "\n", ["to-string", ["get", "kind"]]]
+                ],
+                { "font-scale": 0.8 }
+              ],
               "text-font": ["Noto Sans Regular"],
-              "text-size": 12
+              "text-size": 12,
+              "text-anchor": "bottom",
+              "text-radial-offset": 0.5,
+              "symbol-sort-key": ["-", ["to-number", ["coalesce", ["get", "kind"], -1e30], -1e30]]
             },
             "paint": {
               "text-color": "#1f2937",
@@ -1382,7 +1400,11 @@
                   "size": 12,
                   "color": "#1f2937",
                   "haloColor": "#ffffff",
-                  "haloWidth": 1.5
+                  "haloWidth": 1.5,
+                  "place": "above",
+                  "distance": 6,
+                  "secondAttribute": "kind",
+                  "sortAttribute": "kind"
                 },
                 "icon": null,
                 "minZoom": 7
@@ -1945,9 +1967,30 @@
             "id": "d2-label",
             "type": "symbol",
             "layout": {
-              "text-field": ["to-string", ["get", "type of use"]],
+              "text-field": [
+                "format",
+                ["to-string", ["get", "type of use"]],
+                {},
+                [
+                  "case",
+                  [
+                    "any",
+                    ["==", ["to-string", ["get", "type of use"]], ""],
+                    ["==", ["to-string", ["get", "type of use"]], ""]
+                  ],
+                  "",
+                  ["concat", "\n", ["to-string", ["get", "type of use"]]]
+                ],
+                { "font-scale": 0.8 }
+              ],
               "text-font": ["Noto Sans Regular"],
-              "text-size": 12
+              "text-size": 12,
+              "text-anchor": "bottom",
+              "text-radial-offset": 0.5,
+              "symbol-sort-key": [
+                "-",
+                ["to-number", ["coalesce", ["get", "type of use"], -1e30], -1e30]
+              ]
             },
             "paint": {
               "text-color": "#1f2937",
@@ -2008,7 +2051,11 @@
                   "size": 12,
                   "color": "#1f2937",
                   "haloColor": "#ffffff",
-                  "haloWidth": 1.5
+                  "haloWidth": 1.5,
+                  "place": "above",
+                  "distance": 6,
+                  "secondAttribute": "type of use",
+                  "sortAttribute": "type of use"
                 },
                 "icon": null,
                 "minZoom": 7
