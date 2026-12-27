@@ -8,6 +8,7 @@ import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import { labelFields, placeProblem, placesFor, readSortKey } from "./labels.ts";
 import { isFormsOwn } from "./lines.ts";
+import { DEFAULT_HEAT, DEFAULT_RAISED, readsBack } from "./marks.ts";
 import {
   type Drawing,
   defaultDrawing,
@@ -48,7 +49,10 @@ function writtenProperties(): Map<string, Set<string>> {
       outline: { ...look, dash: [...look.dash] },
       order: { attribute: "a", top: "large" },
     };
-    for (const drawing of [plain, icon, sized, lined, ...labels]) {
+    const raised: Drawing = { ...plain, mark: "raised", raised: { ...DEFAULT_RAISED, base: 1 } };
+    const weight = { weightAttribute: "a", min: 0, max: 1 };
+    const heat: Drawing = { ...plain, mark: "heat", heat: { ...DEFAULT_HEAT, ...weight } };
+    for (const drawing of [plain, icon, sized, lined, ...labels, raised, heat]) {
       for (const layer of modelToLayers(modelOf(drawing), family)) {
         const known = written.get(layer.type) ?? new Set<string>();
         for (const key of propertiesOf(layer).keys()) known.add(key);
@@ -100,13 +104,14 @@ export function jsonOnlyReasons(
   let transform: string | null = null;
   let pairs = false;
   for (const layer of spec.layers) {
-    if (layer.type === "heatmap" || layer.type === "fill-extrusion") {
-      kept.add(layer.type === "heatmap" ? "a heat map" : "raised polygons");
-      continue;
-    }
     const known = writtenProperties().get(layer.type);
+    const ownMark = layer.type === "heatmap" || layer.type === "fill-extrusion";
+    if (layer.type === "heatmap" && !propertiesOf(layer).has("heatmap-color"))
+      kept.add("a heat map in MapLibre's own colours");
     for (const [key, value] of propertiesOf(layer)) {
       if (!known?.has(key)) unknown.add(key);
+      else if (ownMark && readsBack(layer, key)) continue;
+      else if (ownMark && key !== "fill-extrusion-color") expressions.add(key);
       else if (key === "icon-image" && typeof value === "string") kept.add("an icon");
       else if (key === "text-field") label ||= labelFields(value) === null;
       else if (key === "text-transform" && typeof value === "string") {

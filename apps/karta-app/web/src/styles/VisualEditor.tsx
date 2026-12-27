@@ -52,6 +52,7 @@ import { LabelEditor } from "./LabelEditor.tsx";
 import { LineSections, OrderSection } from "./LineEditor.tsx";
 import { labelForMark } from "./labelStart.ts";
 import { orderAlong } from "./lines.ts";
+import { HeatEditor, RaisedEditor } from "./MarkEditors.tsx";
 import {
   addDrawing,
   changeDrawing,
@@ -69,6 +70,7 @@ import {
   shownName,
   usesIcon,
 } from "./model.ts";
+import { showCircles } from "./showCircles.ts";
 import { useStatsLoader } from "./stats.ts";
 
 export { StatsSource } from "./stats.ts";
@@ -257,7 +259,7 @@ export function VisualEditor({
               // One drawing: the same settings, folded away until one of them is used.
               <div className="rounded-lg border border-neutral-200 bg-surface p-4">
                 <Collapsible
-                  summary="Which features, and from which zoom"
+                  summary="What it draws, which features, and from which zoom"
                   // Someone who can't change the style can't open it either, inside the disabled fieldset.
                   defaultOpen={hasOwnPlace(drawing) || disabled}
                   triggerClassName="text-sm font-semibold text-neutral-900"
@@ -275,62 +277,82 @@ export function VisualEditor({
                 </Collapsible>
               </div>
             )}
-            {/* Other marks (raised polygons, a heat map) get their sections here, by `drawing.mark`. */}
+            {(drawing.mark === "shape" || drawing.mark === "raised") && (
+              <Section title="Colour by">
+                <RadioGroup
+                  aria-label="Colour by"
+                  value={drawing.kind}
+                  disabled={disabled}
+                  onValueChange={(kind) => set({ kind })}
+                  className="grid gap-2 @md:grid-cols-3"
+                >
+                  <Radio
+                    variant="card"
+                    value="simple"
+                    label="One colour"
+                    description="Every feature alike."
+                  />
+                  <Radio
+                    variant="card"
+                    value="categorized"
+                    label="Categories"
+                    description="A colour per value of an attribute."
+                    disabled={attributes.length === 0}
+                  />
+                  <Radio
+                    variant="card"
+                    value="graduated"
+                    label="Classes"
+                    description={
+                      numeric.length === 0
+                        ? "Needs a numeric attribute."
+                        : "Colour ramp over a number."
+                    }
+                    disabled={numeric.length === 0}
+                  />
+                </RadioGroup>
+                {drawing.kind === "categorized" && (
+                  <CategorizedEditor
+                    layer={layer}
+                    settings={drawing.categorized}
+                    disabled={disabled}
+                    gone={goneField(layer, drawing.categorized?.attribute)}
+                    onChange={(categorized) => set({ categorized })}
+                  />
+                )}
+                {drawing.kind === "graduated" && (
+                  <GraduatedEditor
+                    layer={layer}
+                    settings={drawing.graduated}
+                    disabled={disabled}
+                    gone={goneField(layer, drawing.graduated?.attribute)}
+                    onChange={(graduated) => set({ graduated })}
+                  />
+                )}
+              </Section>
+            )}
+            {drawing.mark === "raised" && (
+              <RaisedEditor layer={layer} drawing={drawing} set={set} />
+            )}
+            {drawing.mark === "heat" && (
+              <HeatEditor
+                layer={layer}
+                family={family}
+                model={model}
+                drawing={drawing}
+                set={set}
+                onChangeOther={(other, change) =>
+                  onChange((current) => changeDrawing(current, other, change))
+                }
+                onShowCircles={() => {
+                  run((current) => showCircles(current, id, family, layer.extent));
+                  // Its button is gone with this form: to the new drawing in the list.
+                  setFocusOn({ id: showCircles(model, id, family, layer.extent).id });
+                }}
+              />
+            )}
             {drawing.mark === "shape" && (
               <>
-                <Section title="Colour by">
-                  <RadioGroup
-                    aria-label="Colour by"
-                    value={drawing.kind}
-                    disabled={disabled}
-                    onValueChange={(kind) => set({ kind })}
-                    className="grid gap-2 @md:grid-cols-3"
-                  >
-                    <Radio
-                      variant="card"
-                      value="simple"
-                      label="One colour"
-                      description="Every feature alike."
-                    />
-                    <Radio
-                      variant="card"
-                      value="categorized"
-                      label="Categories"
-                      description="A colour per value of an attribute."
-                      disabled={attributes.length === 0}
-                    />
-                    <Radio
-                      variant="card"
-                      value="graduated"
-                      label="Classes"
-                      description={
-                        numeric.length === 0
-                          ? "Needs a numeric attribute."
-                          : "Colour ramp over a number."
-                      }
-                      disabled={numeric.length === 0}
-                    />
-                  </RadioGroup>
-                  {drawing.kind === "categorized" && (
-                    <CategorizedEditor
-                      layer={layer}
-                      settings={drawing.categorized}
-                      disabled={disabled}
-                      gone={goneField(layer, drawing.categorized?.attribute)}
-                      onChange={(categorized) => set({ categorized })}
-                    />
-                  )}
-                  {drawing.kind === "graduated" && (
-                    <GraduatedEditor
-                      layer={layer}
-                      settings={drawing.graduated}
-                      disabled={disabled}
-                      gone={goneField(layer, drawing.graduated?.attribute)}
-                      onChange={(graduated) => set({ graduated })}
-                    />
-                  )}
-                </Section>
-
                 <Section title="Appearance">
                   <Appearance family={family} model={drawing} set={set} />
                 </Section>
@@ -387,7 +409,7 @@ export function goneField(layer: Layer, name: string | undefined): string | unde
   return `The layer no longer has “${name}”. Choose another field.`;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section
@@ -575,7 +597,7 @@ export function grows(family: GeometryFamily, icon: boolean): string {
   }
 }
 
-function formatNumber(value: number): string {
+export function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toPrecision(4).replace(/\.?0+$/, "");
 }
 

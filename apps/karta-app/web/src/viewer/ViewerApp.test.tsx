@@ -21,6 +21,7 @@ vi.mock("maplibre-gl", () => {
     });
     queryRenderedFeatures = vi.fn((): unknown[] => []);
     getProjection = vi.fn(() => ({ type: "mercator" }));
+    getLayersOrder = vi.fn((): string[] => []);
     easeTo = vi.fn();
     fitBounds = vi.fn();
     addControl = vi.fn();

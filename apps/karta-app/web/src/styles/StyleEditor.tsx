@@ -46,6 +46,7 @@ import {
   visualState,
   withoutModel,
 } from "./model.ts";
+import { PreviewMap } from "./previewTilt.tsx";
 import { useSavedStyle } from "./savedStyle.tsx";
 import { canonicalJson, parseSpec, prettyJson } from "./spec.ts";
 import { showUnfinished, Unfinished } from "./unfinished.ts";
@@ -636,17 +637,19 @@ export function StyleEditor({
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
         )}
-        <StyleControls
-          editing={editing}
-          layer={layer}
-          family={family}
-          sourceLayers={sourceLayers}
-          fonts={fontList}
-          fields={fields}
-          getImage={getImage}
-          disabled={!canManage}
-          visual={storedIsVisual}
-        />
+        <PreviewMap value={map}>
+          <StyleControls
+            editing={editing}
+            layer={layer}
+            family={family}
+            sourceLayers={sourceLayers}
+            fonts={fontList}
+            fields={fields}
+            getImage={getImage}
+            disabled={!canManage}
+            visual={storedIsVisual}
+          />
+        </PreviewMap>
       </EditorFrame>
 
       <ConfirmDialog

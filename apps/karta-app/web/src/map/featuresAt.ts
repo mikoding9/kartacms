@@ -15,13 +15,18 @@ type Spot = { x: number; y: number };
  * there answers in its middle only; beside the edge it grows, so empty space answers
  * for a circle far away. So the circles come from a box as wide as the largest of them,
  * and each one's own size and side of the globe say if it is hit.
+ *
+ * Without heat maps: MapLibre answers with every point whose heat reaches here, and
+ * none of them is what the person points at (D-234).
  */
 export function featuresAt(map: MapLibreMap, point: Point): MapGeoJSONFeature[] {
   // At a function by zoom, too: above that zoom the check only costs a little.
   const projection = map.getProjection()?.type;
+  const drawn = map.getLayersOrder();
+  const order = drawn.filter((id) => map.getLayer(id)?.type !== "heatmap");
+  const but = order.length < drawn.length ? { layers: order } : undefined;
   if (projection === undefined || projection === "mercator")
-    return map.queryRenderedFeatures(point);
-  const order = map.getLayersOrder();
+    return map.queryRenderedFeatures(point, but);
   const zoom = map.getZoom();
   // The layers by the half of their box: a small circle is not looked for as far as a large one.
   const boxes = new Map<number, string[]>();
@@ -47,7 +52,7 @@ export function featuresAt(map: MapLibreMap, point: Point): MapGeoJSONFeature[] 
     if (same) same.push(id);
     else boxes.set(half, [id]);
   }
-  if (boxes.size === 0) return map.queryRenderedFeatures(point);
+  if (boxes.size === 0) return map.queryRenderedFeatures(point, but);
   const found = others.length > 0 ? map.queryRenderedFeatures(point, { layers: others }) : [];
   const circles: MapGeoJSONFeature[] = [];
   for (const [half, layers] of boxes) {

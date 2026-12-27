@@ -908,6 +908,61 @@
       "spec": {
         "layers": [
           {
+            "id": "d6-heat",
+            "type": "heatmap",
+            "paint": {
+              "heatmap-radius": 30,
+              "heatmap-intensity": 1,
+              "heatmap-weight": [
+                "case",
+                ["==", ["get", "kind"], null],
+                0,
+                ["interpolate", ["linear"], ["to-number", ["get", "kind"], 1], 1, 0.1, 9, 1]
+              ],
+              "heatmap-color": [
+                "interpolate",
+                ["linear"],
+                ["heatmap-density"],
+                0,
+                "rgba(68, 1, 84, 0)",
+                0.2,
+                "#440154",
+                0.4,
+                "#3b528b",
+                0.6,
+                "#21918c",
+                0.8,
+                "#5ec962",
+                1,
+                "#fde725"
+              ],
+              "heatmap-opacity": 0.8
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+            "maxzoom": 9,
+            "metadata": {
+              "karta:drawing": "Heat"
+            }
+          },
+          {
+            "id": "d5-raised",
+            "type": "fill-extrusion",
+            "paint": {
+              "fill-extrusion-color": "#2563eb",
+              "fill-extrusion-height": ["*", ["to-number", ["get", "kind"], 0], 3],
+              "fill-extrusion-base": [
+                "min",
+                ["to-number", ["get", "kind"], 0],
+                ["*", ["to-number", ["get", "kind"], 0], 3]
+              ],
+              "fill-extrusion-opacity": 0.9
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+            "metadata": {
+              "karta:drawing": "Raised"
+            }
+          },
+          {
             "id": "fill",
             "type": "fill",
             "paint": {
@@ -1551,6 +1606,63 @@
                   "haloWidth": 1.5
                 },
                 "icon": null
+              },
+              {
+                "id": "d5",
+                "name": "Raised",
+                "mark": "raised",
+                "filter": null,
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": null,
+                "icon": null,
+                "raised": {
+                  "heightAttribute": "kind",
+                  "factor": 3,
+                  "height": 10,
+                  "baseAttribute": "kind",
+                  "baseFactor": 1,
+                  "base": 0,
+                  "opacity": 0.9
+                }
+              },
+              {
+                "id": "d6",
+                "name": "Heat",
+                "mark": "heat",
+                "filter": null,
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": null,
+                "icon": null,
+                "maxZoom": 9,
+                "heat": {
+                  "radius": 30,
+                  "strength": 1,
+                  "grow": null,
+                  "weightAttribute": "kind",
+                  "min": 1,
+                  "max": 9,
+                  "ramp": "viridis",
+                  "reverse": false,
+                  "opacity": 0.8
+                }
               }
             ]
           }
@@ -1558,6 +1670,61 @@
       },
       "renamed": {
         "layers": [
+          {
+            "id": "d6-heat",
+            "type": "heatmap",
+            "paint": {
+              "heatmap-radius": 30,
+              "heatmap-intensity": 1,
+              "heatmap-weight": [
+                "case",
+                ["==", ["get", "type of use"], null],
+                0,
+                ["interpolate", ["linear"], ["to-number", ["get", "type of use"], 1], 1, 0.1, 9, 1]
+              ],
+              "heatmap-color": [
+                "interpolate",
+                ["linear"],
+                ["heatmap-density"],
+                0,
+                "rgba(68, 1, 84, 0)",
+                0.2,
+                "#440154",
+                0.4,
+                "#3b528b",
+                0.6,
+                "#21918c",
+                0.8,
+                "#5ec962",
+                1,
+                "#fde725"
+              ],
+              "heatmap-opacity": 0.8
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+            "maxzoom": 9,
+            "metadata": {
+              "karta:drawing": "Heat"
+            }
+          },
+          {
+            "id": "d5-raised",
+            "type": "fill-extrusion",
+            "paint": {
+              "fill-extrusion-color": "#2563eb",
+              "fill-extrusion-height": ["*", ["to-number", ["get", "type of use"], 0], 3],
+              "fill-extrusion-base": [
+                "min",
+                ["to-number", ["get", "type of use"], 0],
+                ["*", ["to-number", ["get", "type of use"], 0], 3]
+              ],
+              "fill-extrusion-opacity": 0.9
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+            "metadata": {
+              "karta:drawing": "Raised"
+            }
+          },
           {
             "id": "fill",
             "type": "fill",
@@ -2229,6 +2396,63 @@
                   "haloWidth": 1.5
                 },
                 "icon": null
+              },
+              {
+                "id": "d5",
+                "name": "Raised",
+                "mark": "raised",
+                "filter": null,
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": null,
+                "icon": null,
+                "raised": {
+                  "heightAttribute": "type of use",
+                  "factor": 3,
+                  "height": 10,
+                  "baseAttribute": "type of use",
+                  "baseFactor": 1,
+                  "base": 0,
+                  "opacity": 0.9
+                }
+              },
+              {
+                "id": "d6",
+                "name": "Heat",
+                "mark": "heat",
+                "filter": null,
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": null,
+                "icon": null,
+                "maxZoom": 9,
+                "heat": {
+                  "radius": 30,
+                  "strength": 1,
+                  "grow": null,
+                  "weightAttribute": "type of use",
+                  "min": 1,
+                  "max": 9,
+                  "ramp": "viridis",
+                  "reverse": false,
+                  "opacity": 0.8
+                }
               }
             ]
           }

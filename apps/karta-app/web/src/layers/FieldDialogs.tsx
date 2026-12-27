@@ -229,6 +229,9 @@ export function RemoveFieldDialog({
 
 const USE_TEXT: Record<StyleUse, string> = {
   look: "its colours or sizes no longer follow the field",
+  height: "its raised shapes lie flat on the ground",
+  base: "its raised shapes start on the ground",
+  weight: "its heat map is empty",
   order: "its draw order no longer follows the field",
   label: "its labels no longer show or follow it",
   filter: "what is filtered by it is no longer drawn",

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { StyleLayer } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
+import { legendColours } from "../page/data/values.ts";
 import {
   type Drawing,
   defaultDrawing,
@@ -452,6 +453,29 @@ describe("JSON styles", () => {
       [{ kind: "unknown" }],
     ]);
     expect(summary(derive([{ id: "h", type: "heatmap" }]))).toEqual([[null, "Low-High"]]);
+  });
+
+  it("names a heat map among a style's drawings, and lists raised shapes as areas (D-234)", () => {
+    const named = (name: string) => ({ metadata: { "karta:drawing": name } });
+    const heat = { id: "heat", type: "heatmap", ...named("Heat") };
+    expect(summary(derive([heat]))).toEqual([[null, "Low-High"]]);
+    const legend = derive([heat, { ...circle("red"), ...named("Circles") }]);
+    expect(summary(legend)?.map(([heading]) => heading)).toEqual([null, "Heat"]);
+    const raised = {
+      id: "raised",
+      type: "fill-extrusion",
+      paint: {
+        "fill-extrusion-color": ["match", ["to-string", get("k")], "a", "#ff0000", "#999999"],
+        "fill-extrusion-height": ["*", ["to-number", get("floors"), 0], 3],
+        "fill-extrusion-opacity": 0.9,
+      },
+    };
+    expect(symbols(derive([raised]))).toEqual([
+      [{ kind: "fill", color: "#ff0000", opacity: 0.9 }],
+      [{ kind: "fill", color: "#999999", opacity: 0.9 }],
+    ]);
+    // A chart takes its colours from the same rows.
+    expect(legendColours(derive([raised])).named.get("a")).toBe("#ff0000");
   });
 
   it("leaves out hidden layers, unless the map layer is switched off", () => {

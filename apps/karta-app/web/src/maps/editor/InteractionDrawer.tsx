@@ -21,11 +21,14 @@ function changed(before: LayerInteraction | null, change: Change): LayerInteract
 export function InteractionDrawer({
   layers,
   infoById,
+  onlyHeat,
   onChange,
 }: {
   /** Top first. */
   layers: readonly MapLayerInput[];
   infoById: ReadonlyMap<string, LayerInfo>;
+  /** Whether a layer is drawn as a heat map and nothing else, which answers no click (D-234). */
+  onlyHeat?: ((layerId: string) => boolean) | undefined;
   onChange: (layerId: string, interaction: LayerInteraction | null) => void;
 }) {
   const vector = layers.filter(({ layerId }) => infoById.get(layerId)?.kind !== "raster");
@@ -57,6 +60,12 @@ export function InteractionDrawer({
         }))}
         onValueChange={setChosen}
       />
+      {onlyHeat?.(layerId) && (
+        <p className="text-sm text-amber-800">
+          A heat map answers no click and no pointer. Add a drawing of the points to its style for
+          that.
+        </p>
+      )}
       <SelectField
         label="A click on a feature"
         value={click}

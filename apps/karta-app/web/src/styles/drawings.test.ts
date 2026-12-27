@@ -281,7 +281,9 @@ describe("reading version 2", () => {
       [{ ...one, id: undefined }],
       [{ ...one, name: 5 }],
       [{ ...one, name: "x".repeat(61) }],
-      // A mark of a later version.
+      // A mark of a later version, and settings that are none.
+      [{ ...one, mark: "raised", raised: { height: "10" } }],
+      [{ ...one, mark: "heat", heat: { ramp: "rainbow" } }],
       [{ ...one, mark: "heatmap" }],
       [{ ...one, legend: "yes" }],
       [{ ...one, filter: "name = 'a'" }],
@@ -796,6 +798,8 @@ describe("the fields a model names", () => {
       order: null,
       minZoom: null,
       maxZoom: null,
+      raised: null,
+      heat: null,
     } satisfies Required<Drawing>) as (keyof Drawing)[];
     for (const key of settings) {
       const filled = drawings.some((item) => item[key] !== null && item[key] !== undefined);
@@ -826,11 +830,14 @@ describe("the fields a model names", () => {
       "filter.any[1].not.attr",
       "filter.attr",
       "graduated.attribute",
+      "heat.weightAttribute",
       "label.attribute",
       "label.attribute",
       "label.secondAttribute",
       "label.sortAttribute",
       "order.attribute",
+      "raised.baseAttribute",
+      "raised.heightAttribute",
       "size.attribute",
     ]);
   });

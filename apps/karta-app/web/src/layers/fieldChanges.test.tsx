@@ -360,6 +360,9 @@ describe("changing fields", () => {
               { id: "s3", name: "Named", uses: ["label"] },
               { id: "s4", name: "All of it", uses: ["look", "label", "filter"] },
               { id: "s5", name: "Ordered", uses: ["order"] },
+              { id: "s6", name: "Raised", uses: ["height"] },
+              { id: "s7", name: "Bridges", uses: ["base"] },
+              { id: "s8", name: "Heat", uses: ["weight"] },
             ],
             mapStyles: 2,
             mapStyleUses: ["label", "filter"],
@@ -388,6 +391,9 @@ describe("changing fields", () => {
       "Named: its labels no longer show or follow it.",
       "All of it: its colours or sizes no longer follow the field, its labels no longer show or follow it, and what is filtered by it is no longer drawn.",
       "Ordered: its draw order no longer follows the field.",
+      "Raised: its raised shapes lie flat on the ground.",
+      "Bridges: its raised shapes start on the ground.",
+      "Heat: its heat map is empty.",
     ]);
     expect(dialog).toHaveTextContent(
       "2 maps have styles of their own that use it. Without the field, its labels no longer show or follow it and what is filtered by it is no longer drawn.",

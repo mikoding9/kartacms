@@ -79,6 +79,7 @@ import { Alert, Button, Select, Spinner } from "../ui/index.tsx";
 import { featureAttachments } from "../viewer/search.ts";
 import { readViewerMeta, type ViewerLayer } from "../viewer/style.ts";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
+import { COMPASS_WORDS } from "./compass.ts";
 import {
   applyHighlight,
   applyHover,
@@ -88,6 +89,8 @@ import {
   toTarget,
   viewBox,
 } from "./highlight.ts";
+import { applyRaisedHighlight } from "./highlightRaised.ts";
+import { nearestFirst } from "./nearestFirst.ts";
 import { registerPmtilesProtocol } from "./pmtilesProtocol.ts";
 import { captureMap } from "./thumbnail.ts";
 import { sharedTileTokenSource, type TileTokenSource, useTileToken } from "./tileToken.ts";
@@ -301,6 +304,7 @@ export function LayerMap({
         style: state.url,
         transformRequest: createTransformRequest(() => sourceRef.current.current()),
         attributionControl: false,
+        locale: COMPASS_WORDS,
       });
     } catch {
       setStatus({ kind: "error", title: "This browser cannot show maps (WebGL unavailable)" });
@@ -311,7 +315,8 @@ export function LayerMap({
     let popup: Popup | null = null;
     const sourceId = () => `karta:${state.slug}`;
 
-    map.addControl(new NavigationControl(), "top-right");
+    // The compass shows the tilt, and tilts when it is dragged: raised shapes need it (D-234).
+    map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
     map.addControl(new ScaleControl(), "bottom-left");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
@@ -409,6 +414,7 @@ export function LayerMap({
       state.camera = null;
       if (state.highlight) {
         applyHighlight(map, state.highlight);
+        applyRaisedHighlight(map, sourceId(), state.highlight.feature);
         if (state.fitHighlight && state.highlight.bbox) fitToBox(map, state.highlight.bbox);
       }
       state.fitHighlight = false;
@@ -479,7 +485,7 @@ export function LayerMap({
         readValue(event);
         return;
       }
-      const [feature] = kartaFeatures(event.point);
+      const [feature] = nearestFirst(map, event.point, kartaFeatures(event.point));
       popup?.remove();
       popup = null;
       if (!feature) return;
@@ -572,6 +578,7 @@ export function LayerMap({
         target &&
         sameBox(previous.bbox, target.bbox) &&
         previous.geometry === target.geometry &&
+        previous.feature?.id === target.feature?.id &&
         !refocus
       ) {
         return;
@@ -586,6 +593,7 @@ export function LayerMap({
         return;
       }
       applyHighlight(map, target);
+      applyRaisedHighlight(map, sourceId(), target?.feature);
       if (moved && target?.bbox) fitToBox(map, target.bbox);
     };
 

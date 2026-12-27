@@ -94,7 +94,7 @@ describe("a style with one drawing", () => {
 
   it("has its filter, zooms and labels alone folded away, and no name", async () => {
     const held = open(defaultModel("point"));
-    const fold = button("Which features, and from which zoom");
+    const fold = button("What it draws, which features, and from which zoom");
     expect(fold).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("From zoom")).toBeNull();
     await userEvent.click(fold);
@@ -133,7 +133,10 @@ describe("a style with one drawing", () => {
   it("opens the folded settings when one of them is used", () => {
     open(modelOf({ ...defaultDrawing("point"), minZoom: 5 }));
     expect(screen.queryByRole("list", { name: /Drawings/ })).toBeNull();
-    expect(button("Which features, and from which zoom")).toHaveAttribute("aria-expanded", "true");
+    expect(button("What it draws, which features, and from which zoom")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.getByLabelText("From zoom")).toHaveValue("5");
   });

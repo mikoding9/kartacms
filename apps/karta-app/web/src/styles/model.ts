@@ -49,6 +49,17 @@ import {
   withLook,
   withOrder,
 } from "./lines.ts";
+import {
+  DEFAULT_HEAT,
+  DEFAULT_RAISED,
+  type HeatSettings,
+  heatLayer,
+  inferRaisedOrHeat,
+  type RaisedSettings,
+  raisedLayer,
+  readHeat,
+  readRaised,
+} from "./marks.ts";
 import { ruleFromExpression } from "./readFilter.ts";
 
 export const EDITOR_KEY = "karta:editor";
@@ -167,10 +178,10 @@ export interface EditorModelV1 extends DrawingSettings {
 
 /**
  * How a drawing marks the features. `shape` is the circle, line or fill of the
- * layer's geometry, `none` draws their labels only. Other marks (raised
- * polygons, a heat map) get a name here and a case in `markLayers`.
+ * layer's geometry, `none` draws their labels only, `raised` raises polygons to
+ * a height and `heat` draws points as a heat map (marks.ts, D-234).
  */
-export type DrawingMark = "shape" | "none";
+export type DrawingMark = "shape" | "none" | "raised" | "heat";
 
 /** One drawing of the layer's features (D-229). */
 export interface Drawing extends DrawingSettings {
@@ -183,6 +194,9 @@ export interface Drawing extends DrawingSettings {
   /** For people: in the list of drawings and in the legend. */
   name: string;
   mark: DrawingMark;
+  /** What `raised` and `heat` draw by; kept while another mark is chosen. */
+  raised?: RaisedSettings | null;
+  heat?: HeatSettings | null;
   /** Which features it draws: all of them, or those of a filter as a map layer has (D-175). */
   filter: RowRule | null;
   /** Drawn from this zoom on. */
@@ -388,7 +402,8 @@ function readSettings(value: Record<string, unknown>): DrawingSettings | null {
 
 const DRAWING_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const MAX_DRAWING_NAME = 60;
-const isMark = (value: unknown): value is DrawingMark => value === "shape" || value === "none";
+const isMark = (value: unknown): value is DrawingMark =>
+  value === "shape" || value === "none" || value === "raised" || value === "heat";
 const isZoomLevel = (value: unknown): value is number =>
   isNumber(value) && value >= 0 && value <= 24;
 
@@ -416,6 +431,14 @@ function readDrawing(value: unknown): Drawing | null {
     if (zoom === undefined || zoom === null) continue;
     if (!isZoomLevel(zoom)) return null;
     drawing[key] = zoom;
+  }
+  if (value.raised !== undefined && value.raised !== null) {
+    drawing.raised = readRaised(value.raised);
+    if (!drawing.raised) return null;
+  }
+  if (value.heat !== undefined && value.heat !== null) {
+    drawing.heat = readHeat(value.heat);
+    if (!drawing.heat) return null;
   }
   return drawing;
 }
@@ -715,6 +738,19 @@ function markLayers(drawing: Drawing, family: GeometryFamily): StyleLayer[] {
   switch (drawing.mark) {
     case "none":
       return [];
+    case "raised":
+      if (family !== "polygon" && family !== "geometry") return [];
+      return [
+        withFilter(
+          raisedLayer(drawing.raised ?? DEFAULT_RAISED, mainColor(drawing)),
+          family === "geometry" ? POLYGONS : null,
+        ),
+      ];
+    case "heat":
+      if (family !== "point" && family !== "geometry") return [];
+      return [
+        withFilter(heatLayer(drawing.heat ?? DEFAULT_HEAT), family === "geometry" ? POINTS : null),
+      ];
     case "shape": {
       const color = mainColor(drawing);
       switch (family) {
@@ -1167,6 +1203,18 @@ interface Read {
   written: string | null;
 }
 
+/** A raised or a heat map layer as a drawing, where the family has such features. */
+function inferOwnMark(layer: StyleLayer, family: GeometryFamily): Drawing | null {
+  const { filter, ...rest } = layer;
+  const read = inferRaisedOrHeat(rest as StyleLayer);
+  if (!read) return null;
+  const mixed = family === "geometry";
+  if (!mixed && family !== (read.mark === "raised" ? "polygon" : "point")) return null;
+  const types = mixed ? geometryFilter(read.mark === "raised" ? POLYGONS : POINTS) : undefined;
+  if (JSON.stringify(filter) !== JSON.stringify(types)) return null;
+  return { ...defaultDrawing(family), ...read };
+}
+
 /** The layers of one shape as a drawing: its lines' look and its order (lines.ts), and the rest. */
 function inferMark(layers: StyleLayer[], family: GeometryFamily): Drawing | null {
   const mixed = layers.length === 4 ? "outline" : "both";
@@ -1241,6 +1289,13 @@ export function inferModel(
         written: writtenId([first.layer.id], ["label"]),
         label,
       });
+      at += 1;
+      continue;
+    }
+    const mark = inferOwnMark(first.layer, family);
+    if (mark) {
+      const written = writtenId([first.layer.id], [mark.mark]);
+      marks.push({ drawing: mark, place: first.place, written });
       at += 1;
       continue;
     }

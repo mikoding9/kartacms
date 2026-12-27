@@ -1011,7 +1011,10 @@ function build(input: LegendInput): Legend | null {
       const text = (value: number) => formatField(value, withoutLabels(field), format).text;
       const block: LegendBlock = {
         kind: "gradient",
-        heading: headingOf(lead.attribute),
+        // A heat map's ramp is over no field: among other drawings, its own says what it is.
+        heading:
+          headingOf(lead.attribute) ??
+          (groups.length > 1 && heatmap ? (shapes.at(-1)?.name ?? null) : null),
         gradient: gradientOf(lead, shapes[0], opacity, heatmap ? null : text),
       };
       blocks.push(block);
