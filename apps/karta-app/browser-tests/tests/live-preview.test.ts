@@ -25,10 +25,10 @@ test("the preview follows changes that are not saved", async ({ page, api, layer
   const title = unique("Renamed map");
   await page
     .getByRole("navigation", { name: "Map settings" })
-    .getByRole("button", { name: "Metadata" })
+    .getByRole("button", { name: "About" })
     .click();
   await page
-    .getByRole("region", { name: "Metadata", exact: true })
+    .getByRole("region", { name: "About", exact: true })
     .getByLabel("Title", { exact: true })
     .fill(title);
   await expect(preview.getByRole("heading", { name: title })).toBeVisible();

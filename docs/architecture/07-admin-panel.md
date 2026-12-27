@@ -166,7 +166,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - **Legend** (D-160): under each visible layer, for the style chosen on this map and at its opacity. It can be closed. A lone swatch is beside the title instead.
   - **Basemap**: "Instance default (name)", a basemap, or None.
   - **View**: "Use current view" saves the map's centre, zoom, bearing and pitch, rounded. "Fit to layers" clears the view, so viewers see the layers' extent, and fits the map to it now.
-  - **Metadata** (called Details before 0.10.0): title, slug and description. A changed slug shows that old links stop working (D-069).
+  - **About** (called Details before 0.10.0): title, slug, description, keywords and thumbnail. A changed slug shows that old links stop working (D-069).
   - **Save** sends the whole draft with the revision it started from. If someone else saved first (`409 map_changed`), a dialog offers to reload (the changes are lost) or to keep editing. The same dialog appears when a layer, style or basemap on the map was deleted meanwhile.
   - Leaving with unsaved changes asks first, as in the style editor.
 - **Assets › Basemaps** (`/assets/basemaps`): a card per basemap with its picture, the default marked, and how many maps chose it (D-198). A search appears with more than eight.

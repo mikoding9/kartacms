@@ -13,7 +13,7 @@ import { chooseOption } from "../../ui/testing.ts";
 import type { MapDraft } from "../draft.ts";
 import type { LayerInfo } from "../MapLayersPanel.tsx";
 import { BasemapDrawer } from "./BasemapDrawer.tsx";
-import { MetadataDrawer } from "./BasicDrawers.tsx";
+import { AboutDrawer } from "./BasicDrawers.tsx";
 import { copyDesign, forLayers } from "./copyDesign.ts";
 import { changeDesign } from "./design.ts";
 import { InteractionDrawer } from "./InteractionDrawer.tsx";
@@ -411,8 +411,8 @@ describe("the ids of saved views (D-230)", () => {
 
 describe("a thumbnail of one's own (D-230)", () => {
   const draft = { title: "City", slug: "city", description: "", keywords: [] } as never;
-  const drawer = (props: Partial<Parameters<typeof MetadataDrawer>[0]>) => (
-    <MetadataDrawer
+  const drawer = (props: Partial<Parameters<typeof AboutDrawer>[0]>) => (
+    <AboutDrawer
       draft={draft}
       savedSlug="city"
       errors={{}}

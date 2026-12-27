@@ -61,7 +61,7 @@ Under **Scene**:
 
 ## Title, address and description
 
-Under **Metadata** you can change the map's title and description, and its **slug**: the last part of its address. The description can use [Markdown](/docs/guides/public-catalogue/#descriptions). When you change the slug, old links stop working.
+Under **About** you can change the map's title and description, and its **slug**: the last part of its address. The description can use [Markdown](/docs/guides/public-catalogue/#descriptions). When you change the slug, old links stop working.
 
 ## Unsaved changes
 

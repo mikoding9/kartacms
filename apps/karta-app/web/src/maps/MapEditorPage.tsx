@@ -24,7 +24,7 @@ import {
 import {
   LuGlobe,
   LuHistory,
-  LuInfo,
+  LuIdCard,
   LuLayers,
   LuMonitor,
   LuMousePointerClick,
@@ -36,6 +36,7 @@ import {
   LuTelescope,
   LuUndo2,
 } from "react-icons/lu";
+import { SiMyshows } from "react-icons/si";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -93,7 +94,7 @@ import {
   withBasemapValue,
 } from "./draft.ts";
 import { BasemapDrawer } from "./editor/BasemapDrawer.tsx";
-import { MetadataDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
+import { AboutDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
 import { dataSource } from "./editor/dataSource.ts";
 import {
   addPanel,
@@ -794,8 +795,8 @@ function MapEditor({
     { id: "look", label: "Look", icon: LuPalette },
     {
       id: "details",
-      label: "Metadata",
-      icon: LuInfo,
+      label: "About",
+      icon: LuIdCard,
       problem: Boolean(errors.title || errors.slug || errors.description || slugTaken),
     },
     ...(readOnly ? [] : [{ id: "history" as const, label: "History", icon: LuHistory }]),
@@ -1044,7 +1045,7 @@ function MapEditor({
                     setPageOpen(!framed);
                   }}
                 >
-                  <LuPanelsTopLeft className="size-4" aria-hidden />
+                  <SiMyshows className="size-4" aria-hidden />
                 </IconButton>
                 <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
               </>
@@ -1236,7 +1237,7 @@ function MapEditor({
               </ViewDrawer>
             )}
             {drawer === "details" && (
-              <MetadataDrawer
+              <AboutDrawer
                 draft={draft}
                 savedSlug={saved.slug}
                 errors={errors}
@@ -1395,7 +1396,7 @@ function ScreenToggle({
   );
 }
 
-/** "Layers", or "Layers and Metadata": the drawers with something to fix. */
+/** "Layers", or "Layers and About": the drawers with something to fix. */
 const problemsIn = (drawers: readonly DrawerDef<string>[]) =>
   drawers
     .filter((item) => item.problem)
