@@ -5,6 +5,50 @@ import { preview } from "./src/preview.ts";
 
 const SITE = "https://kartacms.com";
 
+/** Pages that are of no use as a search result: out of the sitemap, and `noindex` on the page. */
+const NOT_FOR_SEARCH = ["/feedback/"];
+
+/**
+ * What search engines are told (robots.txt and the sitemap), checked at every build:
+ * the sitemap has the public pages only, and robots.txt names it.
+ * @returns {import("astro").AstroIntegration}
+ */
+function crawlContract() {
+  return {
+    name: "karta-crawl-contract",
+    hooks: {
+      "astro:build:done": async ({ dir }) => {
+        const { readFile, writeFile } = await import("node:fs/promises");
+        const file = new URL("sitemap-0.xml", dir);
+        const all = await readFile(file, "utf8");
+        const entry = (path) => `<url><loc>${SITE}${path}</loc></url>`;
+        let kept = all;
+        for (const path of NOT_FOR_SEARCH) {
+          if (!kept.includes(entry(path)))
+            throw new Error(`The sitemap has no ${path} to leave out.`);
+          kept = kept.replace(entry(path), "");
+          const page = await readFile(new URL(`${path.slice(1)}index.html`, dir), "utf8");
+          if (!page.includes('<meta name="robots" content="noindex,follow"')) {
+            throw new Error(`${path} is out of the sitemap but has no noindex.`);
+          }
+        }
+        const addresses = [...kept.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+        const wrong = addresses.filter(
+          (address) => !address.startsWith(`${SITE}/`) || address.includes("/404"),
+        );
+        if (addresses.length === 0 || wrong.length > 0) {
+          throw new Error(`The sitemap is empty or names pages it should not: ${wrong.join(", ")}`);
+        }
+        await writeFile(file, kept);
+        const robots = await readFile(new URL("robots.txt", dir), "utf8");
+        if (!robots.includes(`Sitemap: ${SITE}/sitemap-index.xml`)) {
+          throw new Error("robots.txt does not name the sitemap.");
+        }
+      },
+    },
+  };
+}
+
 export default defineConfig({
   site: SITE,
   integrations: [
@@ -142,5 +186,6 @@ export default defineConfig({
         },
       ],
     }),
+    crawlContract(),
   ],
 });
