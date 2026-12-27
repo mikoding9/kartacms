@@ -176,6 +176,8 @@ const EXPECTED: Record<string, string> = {
   updateMap: "admin_required admin_required admin_required map_not_found admin_required 2xx",
   deleteMap: "admin_required admin_required admin_required map_not_found admin_required 2xx",
   setMapThumbnail: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  deleteMapThumbnail:
+    "admin_required admin_required admin_required map_not_found admin_required 2xx",
   listMapTeamChoices:
     "admin_required admin_required admin_required map_not_found admin_required 2xx",
   shareMapWithTeam: "admin_required admin_required admin_required map_not_found admin_required 2xx",

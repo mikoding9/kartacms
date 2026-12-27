@@ -45,7 +45,12 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { fieldViews } from "../fields/layerFields.ts";
 import { cx } from "../layers/shared.tsx";
 import { isTyping } from "../layout/sidebarState.ts";
-import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
+import {
+  captureErrorMessage,
+  previewUrl,
+  thumbnailFromFile,
+  uploadMapThumbnail,
+} from "../map/thumbnail.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import { isDataRaster } from "../raster/raster.ts";
 import {
@@ -456,7 +461,21 @@ function MapEditor({
     [localThumbnail],
   );
   const thumbnail =
-    localThumbnail ?? (saved.visibility === "public" ? (saved.thumbnailUrl ?? null) : null);
+    localThumbnail ??
+    saved.panelThumbnailUrl ??
+    (saved.visibility === "public" ? (saved.thumbnailUrl ?? null) : null);
+  /** Someone chose the map's picture: the editor takes none of its own (D-230). */
+  const chosenRef = useRef(false);
+  chosenRef.current = saved.thumbnailChosen === true;
+  /** The map with another picture, as the server now has it. */
+  const withPicture = (current: KartaMap, thumbnailUrl: string | null, chosen: boolean) => ({
+    ...current,
+    thumbnailUrl,
+    panelThumbnailUrl: thumbnailUrl
+      ? `/api/maps/${current.id}/thumbnail?v=${thumbnailUrl.slice(thumbnailUrl.lastIndexOf("/") + 1)}`
+      : null,
+    thumbnailChosen: chosen,
+  });
 
   /** What changes the map's picture on the server, one at a time and in order. */
   const pictureQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -469,6 +488,22 @@ function MapEditor({
   const savedRevision = useRef(initial.revision);
   /** A restore took the map's picture away: a new one is taken once the canvas shows it. */
   const [needsPicture, setNeedsPicture] = useState(false);
+  /** The picture taken at a save is on its way: no second one is taken of the same map. */
+  const [shotOnWay, setShotOnWay] = useState(false);
+
+  /**
+   * The author asked for the automatic picture again (D-230). The chosen one stays
+   * until the editor's own, of the saved map, is there to take its place.
+   */
+  const [unchoosing, setUnchoosing] = useState(false);
+  const unchoosingRef = useRef(false);
+  unchoosingRef.current = unchoosing;
+  /** The automatic picture could not take the chosen one's place: that one stays, and the author hears why. */
+  const notUnchosen = (error: unknown) => {
+    if (!unchoosingRef.current) return;
+    setUnchoosing(false);
+    toast.error(captureErrorMessage(error), "The chosen picture stays");
+  };
 
   /** Uploads a picture of the map as saved. Any failure only warns: the map is saved already. */
   async function saveThumbnail(mapId: string, shot: Promise<Blob>, revision: number) {
@@ -477,22 +512,61 @@ function MapEditor({
       await inOrder(async () => {
         if (revision !== savedRevision.current) return;
         setNeedsPicture(false);
-        const thumbnailUrl = await uploadThumbnail({ kind: "map", id: mapId }, image);
-        setSaved((current) => (current.id === mapId ? { ...current, thumbnailUrl } : current));
+        const replace = unchoosingRef.current;
+        if (chosenRef.current && !replace) return;
+        const { thumbnailUrl, chosen } = await uploadMapThumbnail(
+          mapId,
+          image,
+          replace ? "replace" : "automatic",
+        );
+        setUnchoosing(false);
+        setSaved((current) =>
+          current.id === mapId ? withPicture(current, thumbnailUrl, chosen) : current,
+        );
         void globalMutate(isMapsList);
-        setLocalThumbnail(previewUrl(image));
+        // Someone chose a picture meanwhile, elsewhere: the server kept that one.
+        setLocalThumbnail(chosen ? null : previewUrl(image));
       });
     } catch (error) {
       console.warn("The map's thumbnail was not saved.", error);
+      notUnchosen(error);
     }
   }
   const saveThumbnailRef = useRef(saveThumbnail);
   saveThumbnailRef.current = saveThumbnail;
 
+  /** The author's own picture (D-230): sent now, and kept at every save. Rejects with why not. */
+  async function choosePicture(file: File) {
+    const image = await thumbnailFromFile(file);
+    await inOrder(async () => {
+      const { thumbnailUrl } = await uploadMapThumbnail(saved.id, image, "chosen");
+      setNeedsPicture(false);
+      setUnchoosing(false);
+      setSaved((current) => withPicture(current, thumbnailUrl, true));
+      void globalMutate(isMapsList);
+      setLocalThumbnail(previewUrl(image));
+    });
+  }
+
+  /**
+   * Back to the editor's own picture. It is taken of the saved map: at once when the
+   * canvas shows it, else at the next save or once the changes are undone. Until it
+   * is stored the chosen picture stays, so a public map is never without one.
+   */
+  function automaticPicture() {
+    setUnchoosing(true);
+    setNeedsPicture(true);
+  }
+  /** Takes that back while it waits for the save. */
+  function keepPicture() {
+    setUnchoosing(false);
+    setNeedsPicture(false);
+  }
+
   // Only of what is saved: while the canvas shows other changes it waits for a save or an undo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each draft is drawn anew, and `canvasMap` says when the canvas can be asked.
   useEffect(() => {
-    if (!needsPicture || dirty) return;
+    if (!needsPicture || dirty || shotOnWay) return;
     const capture = controllerRef.current?.captureSettled;
     if (typeof capture !== "function") return;
     const waiting = new AbortController();
@@ -505,10 +579,11 @@ function MapEditor({
         if (waiting.signal.aborted) return;
         setNeedsPicture(false);
         console.warn("The map's thumbnail could not be taken.", error);
+        notUnchosen(error);
       },
     );
     return () => waiting.abort();
-  }, [needsPicture, dirty, draft, canvasMap, initial.id, saved.revision]);
+  }, [needsPicture, dirty, shotOnWay, draft, canvasMap, initial.id, saved.revision]);
 
   const update = (change: Partial<MapDraft>) => {
     if (change.slug !== undefined) setSlugTaken(null);
@@ -587,7 +662,8 @@ function MapEditor({
     // Taken now, while the canvas shows the draft; sent only once the save succeeds.
     const capture = controllerRef.current?.captureThumbnail;
     let shot: Promise<Blob> | null = null;
-    if (typeof capture === "function") {
+    // Not of a map whose picture someone chose (D-230), unless they want the automatic one back.
+    if (typeof capture === "function" && (!chosenRef.current || unchoosingRef.current)) {
       try {
         shot = capture();
         // Never an unhandled rejection when the save fails and the picture is dropped.
@@ -608,7 +684,12 @@ function MapEditor({
       onSaved(result.map);
       void globalMutate(isMapsList);
       toast.success("Saved.");
-      if (shot) void saveThumbnail(result.map.id, shot, result.map.revision);
+      if (shot) {
+        setShotOnWay(true);
+        void saveThumbnail(result.map.id, shot, result.map.revision).finally(() =>
+          setShotOnWay(false),
+        );
+      }
     } catch (error) {
       const asked = teamGrants(error);
       setGrants(asked);
@@ -658,6 +739,7 @@ function MapEditor({
     setSlugTaken(null);
     setRefused(null);
     setLocalThumbnail(null);
+    setUnchoosing(false);
     setNeedsPicture(true);
     onSaved(map);
     void globalMutate(isMapsList);
@@ -771,6 +853,7 @@ function MapEditor({
         framed={framed}
         phone={phone && framed}
         drawerOpen={drawer !== null}
+        behind={draft.design?.scene?.background}
         editing={
           design &&
           arranging && (
@@ -1128,8 +1211,15 @@ function MapEditor({
                 errors={errors}
                 slugTaken={slugTaken}
                 thumbnail={thumbnail}
+                thumbnailChosen={saved.thumbnailChosen === true}
+                automatic={
+                  unchoosing && saved.thumbnailChosen === true ? (dirty ? "save" : "now") : null
+                }
                 readOnly={readOnly}
                 onChange={update}
+                onUsePicture={choosePicture}
+                onAutomaticPicture={automaticPicture}
+                onKeepPicture={keepPicture}
               />
             )}
             {drawer === "history" && (
@@ -1139,6 +1229,7 @@ function MapEditor({
                 hasVisitors={saved.visibility === "public" || saved.activeKeyCount > 0}
                 dirty={dirty}
                 saving={saving}
+                chosenPicture={saved.thumbnailChosen === true}
                 onRestore={restore}
               />
             )}

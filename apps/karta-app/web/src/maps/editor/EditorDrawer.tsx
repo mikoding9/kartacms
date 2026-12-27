@@ -22,8 +22,11 @@ const FROST =
   "dark:border-white/15 dark:inset-shadow-[0_1px_0_rgb(255_255_255/0.08)] dark:backdrop-brightness-50 " +
   "[@media(prefers-reduced-transparency:reduce)]:bg-surface!";
 export const GLASS = `${FROST} bg-surface/70`;
-/** With more of its own colour, for long text and forms. */
-export const GLASS_PANEL = `${FROST} bg-surface/80`;
+/**
+ * With more of its own colour, for long text and forms. Small notes and errors have to
+ * read (4.5:1) on it over any colour behind the map: red takes its stronger shade here.
+ */
+export const GLASS_PANEL = `${FROST} bg-surface/85 [--color-red-600:var(--color-red-700)]`;
 
 export interface DrawerDef<Id extends string> {
   id: Id;

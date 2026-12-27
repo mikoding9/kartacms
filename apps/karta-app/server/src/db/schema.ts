@@ -484,6 +484,8 @@ export const maps = karta.table(
     keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
     thumbnailId: uuid("thumbnail_id"),
     thumbnailType: text("thumbnail_type"),
+    // Someone chose the picture, so the editor's own at a save doesn't replace it (D-230).
+    thumbnailChosen: boolean("thumbnail_chosen").notNull().default(false),
     // Bumped by every save; a save names the revision it started from (D-069).
     revision: integer("revision").notNull().default(1),
     ...timestamps,

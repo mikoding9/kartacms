@@ -192,6 +192,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["DELETE", "/maps/:id/teams/:teamId", user],
   ["GET", "/maps/:id/thumbnail", user, "read"],
   ["PUT", "/maps/:id/thumbnail", user],
+  ["DELETE", "/maps/:id/thumbnail", user],
   // Making it public takes more; an owner may always make theirs private (D-170).
   ["POST", "/maps/:id/visibility", user],
   ["PUT", "/maps/:id/listing", admin],

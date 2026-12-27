@@ -1,10 +1,19 @@
 /** Saved views, the opening flight and how far visitors can go (D-206), in the View drawer. */
 import type { MapDesign, SavedView } from "@karta/job-types/map-page";
+import { useEffect, useRef } from "react";
 import { LuArrowUp, LuCrosshair, LuNavigation, LuTrash2 } from "react-icons/lu";
 import type { MapView } from "../../api/types.ts";
-import { Button, Checkbox, IconButton, NumberField, TextField } from "../../ui/index.tsx";
+import {
+  Button,
+  Checkbox,
+  Collapsible,
+  IconButton,
+  NumberField,
+  TextField,
+} from "../../ui/index.tsx";
 import type { Extent } from "../draft.ts";
-import { type DesignChange, newId } from "./design.ts";
+import { type DesignChange, idProblem, newId, renameId } from "./design.ts";
+import { IdField } from "./IdField.tsx";
 import { Labelled } from "./PanelSettings.tsx";
 
 const MAX_VIEWS = 50;
@@ -36,6 +45,11 @@ export function ViewSettings({
       views.map((view) => (view.id === id ? { ...view, ...change } : view)),
       what && `view:${id}:${what}`,
     );
+  /** The view that was just renamed: its id stays open, with the keyboard in it. */
+  const renamed = useRef<string | null>(null);
+  useEffect(() => {
+    renamed.current = null;
+  });
   const limits = design?.limits ?? {};
   const setLimits = (change: { [K in keyof typeof limits]?: (typeof limits)[K] | undefined }) => {
     const left = Object.entries({ ...limits, ...change }).filter(([, v]) => v !== undefined);
@@ -51,6 +65,12 @@ export function ViewSettings({
           Places visitors can go to with a button, or a block of saved views: add either in the
           Layout drawer.
         </p>
+        {views.length > 0 && (
+          <p className="text-xs text-neutral-500">
+            Each view has an id. Your own CSS names the view's button with it, as [data-id="…"], and
+            a button that goes to the view points to it. You can give it a name of your own.
+          </p>
+        )}
         <ul aria-label="Saved views" className="space-y-2">
           {views.map((view, at) => (
             <li key={view.id} className="space-y-2 rounded-md border border-neutral-200 p-2">
@@ -105,6 +125,23 @@ export function ViewSettings({
                   );
                 }}
               />
+              <Collapsible
+                summary="Id for buttons and your own CSS"
+                defaultOpen={renamed.current === view.id}
+                triggerClassName="text-xs"
+              >
+                <IdField
+                  id={view.id}
+                  autoFocus={renamed.current === view.id}
+                  problem={(id) => (design ? idProblem(design, id, view.id) : null)}
+                  onRename={(id) => {
+                    if (!design) return;
+                    renamed.current = id;
+                    const next = renameId(design, "view", view.id, id);
+                    onChange({ views: next.views, panels: next.panels, css: next.css });
+                  }}
+                />
+              </Collapsible>
             </li>
           ))}
         </ul>

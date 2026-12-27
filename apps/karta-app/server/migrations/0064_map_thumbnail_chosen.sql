@@ -1,0 +1,1 @@
+ALTER TABLE "karta"."maps" ADD COLUMN "thumbnail_chosen" boolean DEFAULT false NOT NULL;

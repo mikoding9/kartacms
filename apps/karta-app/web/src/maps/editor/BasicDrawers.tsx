@@ -1,7 +1,9 @@
 /** What the map editor's View and Details drawers hold. */
-import type { ReactNode } from "react";
-import { LuCrosshair, LuMaximize } from "react-icons/lu";
+import { type ReactNode, useId, useRef, useState } from "react";
+import { LuCrosshair, LuMaximize, LuRotateCcw, LuUpload } from "react-icons/lu";
+import { ApiError } from "../../api/client.ts";
 import { MarkdownField } from "../../fields/MarkdownInput.tsx";
+import { THUMBNAIL_ACCEPT } from "../../map/thumbnail.ts";
 import { Button, TextField } from "../../ui/index.tsx";
 import { KeywordsField } from "../../ui/KeywordsField.tsx";
 import { type DraftErrors, describeView, type MapDraft } from "../draft.ts";
@@ -57,16 +59,31 @@ export function DetailsDrawer({
   errors,
   slugTaken,
   thumbnail,
+  thumbnailChosen = false,
+  automatic = null,
   readOnly,
   onChange,
+  onUsePicture,
+  onAutomaticPicture,
+  onKeepPicture,
 }: {
   draft: MapDraft;
   savedSlug: string;
   errors: DraftErrors;
   slugTaken: string | null;
   thumbnail: string | null;
+  /** The picture is one that someone chose, which a save keeps (D-230). */
+  thumbnailChosen?: boolean;
+  /** The automatic picture is on its way back: being taken now, or at the next save. */
+  automatic?: "now" | "save" | null;
   readOnly: boolean;
   onChange: (change: Partial<MapDraft>) => void;
+  /** Sends a picture of the author's own; rejects with why it can't be used. */
+  onUsePicture?: ((file: File) => Promise<void>) | undefined;
+  /** Asks for the picture taken from the map again; the chosen one stays until it is there. */
+  onAutomaticPicture?: (() => void) | undefined;
+  /** Takes that back while it waits for the next save. */
+  onKeepPicture?: (() => void) | undefined;
 }) {
   return (
     <div className="space-y-3">
@@ -116,11 +133,120 @@ export function DetailsDrawer({
             />
           )}
           {!readOnly && (
-            <p className="text-xs text-neutral-500">
-              Taken from the map each time you save. The catalogue shows it while the map is public.
-            </p>
+            <ThumbnailChoice
+              chosen={thumbnailChosen}
+              automatic={automatic}
+              onUsePicture={onUsePicture}
+              onAutomaticPicture={onAutomaticPicture}
+              onKeepPicture={onKeepPicture}
+            />
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** The picture taken from the map, or one that someone chose (D-230). */
+function ThumbnailChoice({
+  chosen,
+  automatic,
+  onUsePicture,
+  onAutomaticPicture,
+  onKeepPicture,
+}: {
+  chosen: boolean;
+  automatic: "now" | "save" | null;
+  onUsePicture: ((file: File) => Promise<void>) | undefined;
+  onAutomaticPicture: (() => void) | undefined;
+  onKeepPicture: (() => void) | undefined;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const use = useRef<HTMLButtonElement>(null);
+  const noteId = useId();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  async function send(file: File) {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await onUsePicture?.(file);
+    } catch (problem) {
+      setFailed(
+        problem instanceof ApiError || problem instanceof Error
+          ? problem.message
+          : "The picture could not be changed. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <p id={noteId} role="status" className="text-xs text-neutral-500">
+        {chosen && automatic === "save"
+          ? "A new picture is taken at your next save."
+          : chosen
+            ? "A chosen picture. Saving the map doesn't change it. The catalogue shows it while the map is public."
+            : "Taken from the map each time you save. The catalogue shows it while the map is public."}
+      </p>
+      {onUsePicture && (
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={input}
+            type="file"
+            accept={THUMBNAIL_ACCEPT}
+            hidden
+            aria-label="A picture for the thumbnail"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void send(file);
+            }}
+          />
+          <Button
+            ref={use}
+            busy={busy}
+            aria-describedby={noteId}
+            onClick={() => input.current?.click()}
+          >
+            {!busy && <LuUpload className="size-4" aria-hidden />}
+            {chosen ? "Use another picture" : "Use a picture"}
+          </Button>
+          {chosen && onAutomaticPicture && (
+            // One button for both, so that the keyboard stays when it changes back.
+            <Button
+              busy={automatic === "now"}
+              disabled={busy}
+              onClick={() => {
+                setFailed(null);
+                if (automatic === "save") {
+                  onKeepPicture?.();
+                  return;
+                }
+                onAutomaticPicture();
+                // This button is busy or gone next: the keyboard stays with the one beside it.
+                use.current?.focus();
+              }}
+            >
+              {automatic === null && <LuRotateCcw className="size-4" aria-hidden />}
+              {automatic === "save" ? "Keep this picture" : "Back to the automatic picture"}
+            </Button>
+          )}
+        </div>
+      )}
+      {onUsePicture && !chosen && (
+        <p className="text-xs text-neutral-500">
+          PNG, JPEG or WebP, at least 320 by 200 pixels. It is cut to the thumbnail's shape, 16 to
+          10, around its middle.
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-xs text-red-600">
+          {failed}
+        </p>
       )}
     </div>
   );

@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.9.0
+
+- The first start runs migration 0064. It adds one column to the maps, which says whether a map's thumbnail was chosen by someone. Every thumbnail that is there counts as taken by the editor, as it was. If a script of yours set a map's thumbnail, set it once more after the upgrade: from then on the editor keeps it.
+
 ### Added
 
 - **Several drawings in one style** (D-229). The style form can now draw a layer's features more than once: a glow under a line, a white edge around a shape, a ring around a circle. **Add a drawing** starts a second one; a list shows them, the top one drawn on top, and you can reorder, copy, rename and delete them, and hide one while you work on another. Each drawing has its own colours, sizes and labels, and three things more: **which features** it draws (all of them, or those of a filter, built as a map layer's filter is), **from which zoom until which**, and whether it is **in the legend**. A drawing can also draw labels only, so that capitals have names from zoom 3 and towns from zoom 7. A style has 8 drawings at most. A style with one drawing looks as before, and styles saved by earlier versions open unchanged.
@@ -14,10 +18,17 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - The style page's preview says its zoom and scale, so that a drawing's **From zoom** is not set blind.
 - Filters have **is at least** and **is at most**, on map layers, drawings and the data table.
 - Before a field is removed, the dialog says what happens to each style that uses it: its colours, its labels, or what it filters. `GET /api/layers/{id}/fields/{name}/usage` answers `uses` per style and `mapStyleUses`.
+- **A thumbnail of your own** (D-230). In the map editor's Details, **Use a picture** puts a picture of yours in place of the one the editor takes: PNG, JPEG or WebP of at least 320 by 200 pixels, cut to the thumbnail's shape. Saving the map no longer replaces it. **Back to the automatic picture** brings the editor's own back: at once, or at your next save when you have unsaved changes; the chosen picture stays until then, and **Keep this picture** takes the request back. In the API, for a signed-in session: a picture sent with `PUT /api/maps/{id}/thumbnail` without `automatic=true` counts as chosen and is kept; a map says so in `thumbnailChosen`; `DELETE /api/maps/{id}/thumbnail` takes it off. An API key can't set or delete a thumbnail, as before (D-172).
+- **See and name the ids of a page's parts** (D-230). A panel, a block and a saved view show their id in their settings, with a button to copy it. Own CSS names it as `[data-id="…"]`; a link filters the map by a filter's or a chart's id with `#filter=`; a button that goes to a saved view points to the view's id. You can give one a name of your own, in lower-case letters, digits and hyphens, with Enter or **Rename**. A rename changes what points to it in the same map: buttons and lists of saved views, links with a filter in buttons, pictures and texts, and the own CSS. Popup texts, the map's description and links on other pages are not changed; the form says so.
+- **The colour behind the map** (D-230). One colour in the Basemap drawer, for where nothing is drawn: with no basemap, around a globe, and while the map loads. It shows in the editor, on the map's page and in an embed, and the editor's thumbnail has it too. In the design it is `scene.background`. A map's own CSS that sets the page's background still wins.
 
 ### Changed
 
 - The legend lists a style's drawings in the order of the form's list, the top one first.
+- **Saving a map in the editor keeps a thumbnail that someone chose** (D-230). Until now every save replaced the map's thumbnail with a picture of the editor's canvas, also one that a script had set through the API. Restoring an earlier version still takes the thumbnail off, a chosen one too, and the dialog now says so.
+- The map editor's Details show a private map's thumbnail too, not only a public one's.
+- The sample map takes its dark colour behind the map from the new setting, not from own CSS, so the control changes it. A sample map made before keeps its CSS line.
+- A colour field in the panel reads the short form, `#abc`, as `#aabbcc` once you leave it.
 
 ## [0.9.0] - 2026-12-27
 

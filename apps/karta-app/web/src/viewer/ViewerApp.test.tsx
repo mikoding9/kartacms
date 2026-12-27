@@ -680,6 +680,7 @@ describe("ViewerApp", () => {
     const design = {
       version: 1,
       look: { background: "#0f172a", radius: 4 },
+      scene: { background: "#101820" },
       flight: true,
       limits: { minZoom: 3, area: [0, 0, 10, 10] },
       views: [view],
@@ -697,6 +698,8 @@ describe("ViewerApp", () => {
     expect(map.flyTo).toHaveBeenCalledTimes(1);
     const page = container.querySelector<HTMLElement>(".karta-page");
     expect(page?.style.getPropertyValue("--karta-panel-radius")).toBe("4px");
+    // The colour behind the map (D-230), which the page's own CSS can still change.
+    expect(page?.style.getPropertyValue("--karta-behind")).toBe("#101820");
     map.setLayoutProperty.mockClear();
     const button = await screen.findByRole("button", { name: "Old town" });
     await userEvent.click(button);

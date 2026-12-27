@@ -5444,9 +5444,14 @@
                               }
                             },
                             "scene": {
-                              "description": "Globe, sky, light and 3D terrain (D-205).",
+                              "description": "Globe, sky, light and 3D terrain (D-205), and the colour behind the map.",
                               "type": "object",
                               "properties": {
+                                "background": {
+                                  "description": "The colour behind the map (D-230): where no basemap covers it, around a globe, and while tiles load. Absent: the page's own.",
+                                  "type": "string",
+                                  "pattern": "^#[0-9a-f]{6}$"
+                                },
                                 "globe": {
                                   "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
                                   "type": "boolean"

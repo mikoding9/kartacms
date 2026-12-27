@@ -1,4 +1,6 @@
 /** What the author can set of each block of the map's page (D-203). */
+
+import { filterTargets } from "@karta/job-types/map-data";
 import type {
   BlockOf,
   MapTool,
@@ -24,8 +26,9 @@ import {
 import { DataSettings } from "./DataSettings.tsx";
 import type { DataSource } from "./dataSource.ts";
 import { panelName } from "./design.ts";
+import { IdField } from "./IdField.tsx";
 import { LookFields } from "./LookFields.tsx";
-import { Labelled, OwnLook, ShowOn } from "./PanelSettings.tsx";
+import { CSS_HINT, Labelled, OwnLook, ShowOn } from "./PanelSettings.tsx";
 
 type Change = (change: Record<string, unknown>) => void;
 
@@ -43,6 +46,11 @@ export interface BlockSettingsProps {
   error: string | undefined;
   onChange: Change;
   onMoveTo: (panelId: string) => void;
+  /** Why the block can't have an id; null when it can (D-230). */
+  idProblem: (id: string) => string | null;
+  onRename: (id: string) => void;
+  /** Just renamed: the keyboard goes back to the id. */
+  focusId?: boolean | undefined;
 }
 
 export function BlockSettings(props: BlockSettingsProps) {
@@ -63,6 +71,17 @@ export function BlockSettings(props: BlockSettingsProps) {
       {block.type !== "closed" && (
         <>
           <ShowOn show={block.show} onChange={(show) => onChange({ show })} />
+          <IdField
+            id={block.id}
+            hint={`${
+              filterTargets(block).length > 0
+                ? 'For your own CSS, as [data-id="…"], and for links that filter the map, in #filter=.'
+                : CSS_HINT
+            } You can give it a name of your own.`}
+            problem={props.idProblem}
+            onRename={props.onRename}
+            autoFocus={props.focusId}
+          />
           <OwnLook>
             <LookFields
               kind="block"

@@ -6,6 +6,11 @@ import { LuChevronRight } from "react-icons/lu";
 import { DEFAULT_OFFSET, DEFAULT_WIDTH } from "../../page/parts.tsx";
 import { Checkbox, NumberField, SelectField, TextField } from "../../ui/index.tsx";
 import { type PanelChange, PLACE_NAMES } from "./design.ts";
+import { IdField } from "./IdField.tsx";
+
+/** What a panel's or a block's id is for. */
+export const CSS_HINT = 'For your own CSS, as [data-id="…"].';
+
 import { LookFields } from "./LookFields.tsx";
 
 const PLACES = (Object.keys(PLACE_NAMES) as PanelPlace[]).map((value) => ({
@@ -17,10 +22,18 @@ export function PanelSettings({
   panel,
   pageLook,
   onChange,
+  idProblem,
+  onRename,
+  focusId,
 }: {
   panel: PagePanel;
   pageLook: PageLook | undefined;
   onChange: (change: PanelChange) => void;
+  /** Why the panel can't have an id; null when it can (D-230). */
+  idProblem: (id: string) => string | null;
+  onRename: (id: string) => void;
+  /** Just renamed: the keyboard goes back to the id. */
+  focusId?: boolean | undefined;
 }) {
   const docked = isDocked(panel.place);
   const [x, y] = panel.offset ?? DEFAULT_OFFSET;
@@ -160,6 +173,13 @@ export function PanelSettings({
         maxLength={200}
         value={panel.name ?? ""}
         onChange={(event) => onChange({ name: event.target.value || undefined })}
+      />
+      <IdField
+        id={panel.id}
+        hint={`${CSS_HINT} You can give it a name of your own.`}
+        problem={idProblem}
+        onRename={onRename}
+        autoFocus={focusId}
       />
       <OwnLook>
         <LookFields

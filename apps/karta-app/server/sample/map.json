@@ -147,9 +147,9 @@
     },
     "scene": {
       "globe": true,
+      "background": "#0b1120",
       "sky": { "color": "#0b1120", "horizon": "#1e3a5f", "haze": 40 }
     },
-    "css": "/* Dark behind the map too, for when the basemap can't be reached. */\n.maplibregl-map { background: #0b1120; }",
     "panels": [
       {
         "id": "top",

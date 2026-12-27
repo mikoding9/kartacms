@@ -1029,6 +1029,8 @@ export interface KartaMap {
   thumbnailUrl?: string | null;
   /** The same picture for the panel, whatever the visibility (D-152); null for none. */
   panelThumbnailUrl?: string | null;
+  /** Someone chose the picture, so a save in the editor keeps it (D-230). Absent: false. */
+  thumbnailChosen?: boolean;
   layers: MapLayer[];
   /** In no particular order: a group stands where its layers do. */
   groups: MapGroup[];
@@ -1476,6 +1478,8 @@ export interface ExportJson {
 /** PUT /api/{maps|layers|basemaps}/:id/thumbnail (D-123, D-198). */
 export interface ThumbnailResponse {
   thumbnailUrl: string | null;
+  /** Of a map: whether its picture is one that someone chose (D-230). */
+  chosen?: boolean;
 }
 
 /** The public catalogue's setting (D-122). A missing row reads as off, with no title or intro. */

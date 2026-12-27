@@ -28,11 +28,19 @@ test("design a map's page, and see it as a visitor", { tag: "@phone" }, async ({
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(text).toHaveValue(words);
 
+  // The block's id is shown, and can be named for own CSS and links (D-230).
+  const id = layout.getByRole("textbox", { name: "Id", exact: true });
+  await expect(id).toHaveValue(/^b-/);
+  await id.fill("second-part");
+  await id.press("Enter");
+  await expect(id).toHaveValue("second-part");
+
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
   await visitor.goto(`/m/${map.slug}`);
   await expect(visitor.getByText(words)).toBeVisible();
+  await expect(visitor.locator('[data-id="second-part"]')).toContainText(words);
   await expect(visitor.getByRole("heading", { name: map.title })).toBeVisible();
   await expect(visitor.getByText("Tell more here")).toHaveCount(0);
   await expectColour(visitor.getByRole("region", { name: `Map: ${map.title}` }));

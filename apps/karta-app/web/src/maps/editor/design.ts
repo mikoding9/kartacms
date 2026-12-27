@@ -1,4 +1,6 @@
 /** Changes to a map's design (D-203), as functions from one design to the next. */
+
+import { readChoices } from "@karta/job-types/map-data";
 import type {
   BlockType,
   MapDesign,
@@ -302,4 +304,113 @@ export function stepBlock(design: PageDesign, id: string, by: -1 | 1): PageDesig
   const other = design.panels[design.panels.indexOf(panel) + by];
   if (!other || other.blocks.length >= MAX_BLOCKS) return null;
   return placeBlock(design, block, other.id, by === 1 ? 0 : other.blocks.length);
+}
+
+// ---------------------------------------------------------------- ids (D-230)
+
+/** What an author may name a panel, a block or a saved view. */
+const OWN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+const idsOf = (design: MapDesign): string[] => [
+  ...(design.panels ?? []).flatMap((panel) => [panel.id, ...panel.blocks.map((b) => b.id)]),
+  ...(design.views ?? []).map((view) => view.id),
+];
+
+/** Why a panel, a block or a saved view can't have this id, in words for the form; null when it can. */
+export function idProblem(design: MapDesign, id: string, own: string): string | null {
+  if (id === own) return null;
+  if (id === "") return "It needs an id.";
+  if (id.length > 40) return "At most 40 characters.";
+  if (!OWN_ID.test(id)) {
+    return "Use lower-case letters, digits and hyphens only, and start with a letter or a digit.";
+  }
+  if (idsOf(design).includes(id)) {
+    return "Another panel, block or saved view of this map has this id.";
+  }
+  return null;
+}
+
+/** An address whose `#filter=` names the block, with its new id; any other as it is. */
+function renameInAddress(address: string, from: string, to: string): string {
+  const at = address.indexOf("#");
+  if (at === -1) return address;
+  const params = new URLSearchParams(address.slice(at + 1));
+  const choices = readChoices(params.get("filter"));
+  if (!choices || !Object.hasOwn(choices, from)) return address;
+  params.set(
+    "filter",
+    JSON.stringify(
+      Object.fromEntries(Object.entries(choices).map(([id, c]) => [id === from ? to : id, c])),
+    ),
+  );
+  return `${address.slice(0, at)}#${params}`;
+}
+
+/** The addresses in a text that filter the map. */
+const FILTER_LINK = /[^\s()<>"']*#[^\s()<>"']*filter=[^\s()<>"']*/g;
+
+/** Own CSS with `[data-id="from"]` naming the new id. */
+function renameInCss(css: string, from: string, to: string): string {
+  const named = new RegExp(
+    `(\\[\\s*data-id\\s*=\\s*)(?:"${from}"|'${from}'|${from})(?=\\s*\\])`,
+    "g",
+  );
+  return css.replace(named, `$1"${to}"`);
+}
+
+/**
+ * The design with another id for one of its panels, blocks or saved views, and with
+ * all in it that names the old one: buttons to a view, lists of views, links with
+ * `#filter=` in buttons, pictures and texts, and `[data-id=…]` in the own CSS.
+ * What is outside the design, such as a layer's popup text, a text that is the map's
+ * description or a link on another page, can't be followed.
+ */
+export function renameId<D extends MapDesign>(
+  design: D,
+  kind: "panel" | "block" | "view",
+  from: string,
+  to: string,
+): D {
+  if (from === to) return design;
+  const block = (item: PageBlock): PageBlock => {
+    const next = kind === "block" && item.id === from ? { ...item, id: to } : item;
+    if (kind === "view") {
+      if (next.type === "button" && next.action.type === "view" && next.action.view === from) {
+        return { ...next, action: { ...next.action, view: to } };
+      }
+      if (next.type === "views" && next.only?.includes(from)) {
+        return { ...next, only: next.only.map((id) => (id === from ? to : id)) };
+      }
+      return next;
+    }
+    if (kind !== "block") return next;
+    if (next.type === "button" && next.action.type === "link") {
+      const href = renameInAddress(next.action.href, from, to);
+      return href === next.action.href ? next : { ...next, action: { ...next.action, href } };
+    }
+    if (next.type === "picture" && next.href) {
+      const href = renameInAddress(next.href, from, to);
+      return href === next.href ? next : { ...next, href };
+    }
+    if (next.type === "text" && next.text) {
+      const text = next.text.replace(FILTER_LINK, (address) => renameInAddress(address, from, to));
+      return text === next.text ? next : { ...next, text };
+    }
+    return next;
+  };
+  return {
+    ...design,
+    ...(design.panels && {
+      panels: design.panels.map((panel) => ({
+        ...panel,
+        id: kind === "panel" && panel.id === from ? to : panel.id,
+        blocks: panel.blocks.map(block),
+      })),
+    }),
+    ...(design.views &&
+      kind === "view" && {
+        views: design.views.map((view) => (view.id === from ? { ...view, id: to } : view)),
+      }),
+    ...(design.css && { css: renameInCss(design.css, from, to) }),
+  };
 }

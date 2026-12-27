@@ -25,6 +25,8 @@
   .karta-page {
     /* What is fixed to the window stays on the page. */
     contain: layout paint;
+    /* Behind the map: seen with no basemap, around a globe and while tiles load (D-230). */
+    background-color: var(--karta-behind, var(--color-neutral-100));
   }
 
   .karta-viewer-control {

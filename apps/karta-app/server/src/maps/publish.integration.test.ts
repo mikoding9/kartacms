@@ -730,7 +730,11 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       [boss, () => maps.update(map.id, { title: "x" }, actor(boss))],
       [boss, () => maps.setVisibility(map.id, "private", actor(boss))],
       [boss, () => maps.unshareTeam(map.id, quiet.id, actor(boss))],
-      [boss, () => maps.setThumbnail(map.id, { id: map.id, type: "image/png" }, actor(boss))],
+      [
+        boss,
+        () =>
+          maps.setThumbnail(map.id, { id: map.id, type: "image/png", chosen: true }, actor(boss)),
+      ],
       [pat, () => share(pat)],
       [boss, () => share(boss)],
       [boss, () => keys.createMapKey(map.id, { name: "Key" }, boss.id)],

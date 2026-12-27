@@ -206,7 +206,7 @@ By design. The reason is at the end of each item.
 - A Markdown text stays plain when it is over 20,000 characters, or holds more marks, lines or nested quotes than the parser takes without a pause. Bold text directly before a line to sign on (`**Signed:**_______`) shows its asterisks. In a word of 2,000 characters or more, a bare address is not a link. *The parser must never hang a page (D-189).*
 - "Last used" of an API key is up to 10 minutes behind, and the last uses before a replica is killed can be lost. *No write per request (D-198).*
 - Maps draw Chinese, Japanese, Korean, and scripts from Devanagari to Khmer in the reader's own font, whatever font the label has. *Glyphs for them would be very large (D-198).*
-- A thumbnail is missing when the basemap taints the canvas, and the catalogue shows a placeholder. *The browser refuses to read such a picture (D-123).*
+- A thumbnail is missing when the basemap taints the canvas, and the catalogue shows a placeholder. A map can be given a picture of one's own instead (D-230). *The browser refuses to read such a picture (D-123).*
 
 **Operations, deployment and sign-in**
 - The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only. [D-144]

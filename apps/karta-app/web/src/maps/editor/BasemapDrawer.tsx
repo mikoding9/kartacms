@@ -2,7 +2,8 @@
 import { CLOSED } from "@karta/job-types/map-data";
 import type { BasemapLook, MapScene } from "@karta/job-types/map-page";
 import { BASEMAP_GROUPS, type BasemapGroup } from "@karta/job-types/map-scene";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useRef } from "react";
+import { flushSync } from "react-dom";
 import { LuEye, LuEyeOff, LuRotateCcw } from "react-icons/lu";
 import type { Basemap } from "../../api/types.ts";
 import { optionPicture } from "../../basemaps/BasemapPicture.tsx";
@@ -87,6 +88,13 @@ export function BasemapDrawer({
         ]}
         onChange={(event) => onBasemap(event.target.value)}
       />
+      <BehindRow
+        value={draft.design?.scene?.background}
+        disabled={readOnly}
+        onChange={(background) =>
+          onChange({ scene: changed(draft.design?.scene, { background }) }, "scene:background")
+        }
+      />
       {own?.type === "vector_style" && (
         <Part
           title="Its colours"
@@ -151,6 +159,51 @@ function Part({ title, note, children }: { title: string; note?: string; childre
       {note && <p className="text-xs text-neutral-500">{note}</p>}
       {children}
     </section>
+  );
+}
+
+/** The colour behind the map (D-230): empty leaves the page's own. */
+function BehindRow({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string | undefined;
+  disabled: boolean;
+  onChange: (value: string | undefined) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  /** Takes the colour off, and keeps the keyboard at the field that stays. */
+  const remove = () => {
+    // Drawn first: the field then takes its text from what is there now.
+    flushSync(() => onChange(undefined));
+    row.current?.querySelector<HTMLInputElement>('input[type="text"]')?.focus();
+  };
+  return (
+    <div className="space-y-1">
+      <div ref={row} className="flex items-end gap-1">
+        <ColorField
+          className="flex-1"
+          label="Colour behind the map"
+          value={value ?? ""}
+          unset={!value}
+          placeholder="Not set"
+          disabled={disabled}
+          onChange={onChange}
+          onClear={() => onChange(undefined)}
+        />
+        {value && (
+          <IconButton label="Remove the colour" disabled={disabled} onClick={remove}>
+            <LuRotateCcw className="size-4" aria-hidden />
+          </IconButton>
+        )}
+      </div>
+      <p className="text-xs text-neutral-500">
+        {!value && "Not set: the page's colour shows. "}
+        Seen where the basemap doesn't cover: with no basemap, around a globe, and while the map
+        loads.
+      </p>
+    </div>
   );
 }
 

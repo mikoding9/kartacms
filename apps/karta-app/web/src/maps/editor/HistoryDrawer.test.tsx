@@ -256,10 +256,23 @@ describe("HistoryDrawer (D-217)", () => {
     expect(dialog).toHaveTextContent("Sharing and the address stay as they are.");
     expect(dialog).toHaveTextContent("Visitors see it at once.");
     expect(dialog).toHaveTextContent("Undo brings your unsaved changes back.");
+    expect(dialog).not.toHaveTextContent("The picture you chose");
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(onRestore).toHaveBeenCalledWith(version(8));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(button).toHaveFocus();
+  });
+
+  it("says before a restore that the chosen picture goes (D-230)", async () => {
+    setup(
+      { [`GET ${PATH}`]: { body: { versions: [version(8)], next: null } } },
+      { chosenPicture: true },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /^Restore/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Restore this version?" });
+    expect(dialog).toHaveTextContent(
+      "The picture you chose for this map is removed, because it may show what the earlier version did not have. Choose it again afterwards.",
+    );
   });
 
   it("keeps the dialog open with the reason when a restore is refused", async () => {
