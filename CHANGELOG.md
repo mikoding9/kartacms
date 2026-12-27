@@ -26,7 +26,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - The legend lists a style's drawings in the order of the form's list, the top one first.
-- **Show labels** starts on a field that is a name where there is one, and always in Noto Sans Regular (D-231). It started on an upload's internal id, which draws nothing, and in Regular or Bold depending on what had loaded. A new label on points stands a little nearer to its circle.
+- **Show labels** starts on a field that is a name where there is one, and always in Noto Sans Regular (D-231). It started on an upload's internal id, which draws nothing, and in Regular or Bold depending on what had loaded. A new label on points stands a little nearer to its circle, one on lines above the line, and one in a layer of mixed geometry below its point.
 - **Saving a map in the editor keeps a thumbnail that someone chose** (D-230). Until now every save replaced the map's thumbnail with a picture of the editor's canvas, also one that a script had set through the API. Restoring an earlier version still takes the thumbnail off, a chosen one too, and the dialog now says so.
 - The map editor's Details show a private map's thumbnail too, not only a public one's.
 - The sample map takes its dark colour behind the map from the new setting, not from own CSS, so the control changes it. A sample map made before keeps its CSS line.

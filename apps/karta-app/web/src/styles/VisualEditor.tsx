@@ -56,6 +56,7 @@ import {
   NEW_DRAWING_HELP,
 } from "./DrawingList.tsx";
 import { LabelEditor } from "./LabelEditor.tsx";
+import { labelForMark } from "./labelStart.ts";
 import {
   addDrawing,
   type BreakMethod,
@@ -128,7 +129,16 @@ export function VisualEditor({
   const { id } = drawing;
   // By id, so that an answer that arrives after another drawing was chosen changes the right one.
   const set = (change: Partial<Omit<Drawing, "id">>) =>
-    onChange((current) => changeDrawing(current, id, change));
+    onChange((current) => {
+      const { drawings } = current;
+      const before = drawings.find((item) => item.id === id);
+      // A label counts its distance from another place once its drawing draws labels only.
+      const label =
+        before && change.mark !== undefined
+          ? { label: labelForMark(drawings, before, change.mark, family) }
+          : {};
+      return changeDrawing(current, id, { ...label, ...change });
+    });
   const several = model.drawings.length > 1;
   const attributes = layer.attributes;
   const numeric = attributes.filter((attribute) => isNumericType(attribute.type));
@@ -350,7 +360,14 @@ export function VisualEditor({
             )}
 
             <Section title="Labels">
-              <LabelEditor layer={layer} family={family} model={drawing} fonts={fonts} set={set} />
+              <LabelEditor
+                layer={layer}
+                family={family}
+                model={drawing}
+                drawings={model.drawings}
+                fonts={fonts}
+                set={set}
+              />
             </Section>
           </Fragment>
           {!several && (
@@ -405,6 +422,7 @@ export function NumberField({
   min,
   max,
   step,
+  description,
   onChange,
 }: {
   label: string;
@@ -412,6 +430,7 @@ export function NumberField({
   min: number;
   max: number;
   step: number;
+  description?: string | undefined;
   onChange: (value: number) => void;
 }) {
   const id = useId();
@@ -433,7 +452,11 @@ export function NumberField({
         step={step}
         disabled={disabled}
         invalid={invalid}
-        aria-describedby={invalid ? `${id}-error` : undefined}
+        aria-describedby={
+          [invalid && `${id}-error`, description && `${id}-description`]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         onValueChange={(next) => {
           setTyped({ number: next, base: value });
           if (next !== null && next >= min && next <= max) onChange(next);
@@ -442,6 +465,11 @@ export function NumberField({
       {invalid && (
         <p id={`${id}-error`} className="text-xs text-red-600">
           Between {min} and {max}.
+        </p>
+      )}
+      {description && (
+        <p id={`${id}-description`} className="text-xs text-neutral-500">
+          {description}
         </p>
       )}
     </div>

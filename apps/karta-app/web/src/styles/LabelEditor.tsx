@@ -3,21 +3,23 @@
  * are in view: the field, where it stands, its font, size and colour. The rest
  * is folded, and opens by itself where one of it is used.
  */
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 import type { Layer } from "../api/types.ts";
 import { fieldOption } from "../layers/fieldText.ts";
 import { SelectField } from "../layers/shared.tsx";
 import { Button, Checkbox, Collapsible, ColorField, Radio, RadioGroup } from "../ui/index.tsx";
-import { labelAttributes, newLabel } from "./labelStart.ts";
+import { labelAttributes, newLabel, startDistance } from "./labelStart.ts";
 import {
   distanceOf,
   hasDistance,
   isFromMiddle,
   type LabelPlace,
   MAX_DISTANCE,
+  MAX_DISTANCE_ALONG,
   MAX_LETTER_SPACING,
   placeOf,
   placesFor,
+  runsAlong,
 } from "./labels.ts";
 import {
   type Drawing,
@@ -65,11 +67,15 @@ function placeHelp(family: GeometryFamily, place: LabelPlace): string | undefine
 
 /** What the distance is counted from. */
 function distanceHelp(family: GeometryFamily, drawing: Drawing, place: LabelPlace): string {
-  if (family === "polygon") return "From that point.";
+  if (family === "polygon") return "Counted from that point.";
   if (drawing.mark === "none")
     return family === "line"
-      ? "From the line itself: this drawing draws labels only."
-      : "From the point itself: this drawing draws labels only, and knows nothing of another's circles.";
+      ? "Counted from the line's middle. Make it larger than half the width another drawing gives the line."
+      : "Counted from the point. Make it larger than the circle another drawing puts there.";
+  if (drawing.label && isFromMiddle(drawing.label, family))
+    return "Set from the point by an earlier version. Once you change it, it counts from the circle's edge.";
+  if (family === "geometry")
+    return `From ${usesIcon(drawing) ? "about the edge of a point's icon" : "the edge of a point's circle"}. Lines and shapes keep the same space from the point named here.`;
   if (family === "line")
     return sizeOf(drawing) && place.startsWith("line")
       ? "From the edge of the widest line."
@@ -93,12 +99,15 @@ export function LabelEditor({
   layer,
   family,
   model,
+  drawings,
   fonts,
   set,
 }: {
   layer: Layer;
   family: GeometryFamily;
   model: Drawing;
+  /** All of the style: a drawing of labels only starts them off the others' circles. */
+  drawings: readonly Drawing[];
   /** The fonts of the map behind the preview, or the bundled ones until it has loaded. */
   fonts: string[];
   set: (change: Partial<Omit<Drawing, "id">>) => void;
@@ -113,7 +122,7 @@ export function LabelEditor({
         checked={label !== null}
         disabled={disabled || (usable.length === 0 && label === null)}
         onCheckedChange={(checked) =>
-          set({ label: checked ? newLabel(layer, family, model) : null })
+          set({ label: checked ? newLabel(layer, family, model, drawings) : null })
         }
       />
       {usable.length === 0 && (
@@ -124,6 +133,7 @@ export function LabelEditor({
           layer={layer}
           family={family}
           drawing={model}
+          drawings={drawings}
           label={label}
           fonts={fonts}
           onChange={(next) => set({ label: next })}
@@ -137,6 +147,7 @@ function LabelFields({
   layer,
   family,
   drawing,
+  drawings,
   label,
   fonts,
   onChange,
@@ -144,6 +155,7 @@ function LabelFields({
   layer: Layer;
   family: GeometryFamily;
   drawing: Drawing;
+  drawings: readonly Drawing[];
   label: LabelSettings;
   fonts: string[];
   onChange: (label: LabelSettings) => void;
@@ -170,14 +182,25 @@ function LabelFields({
 
   const place = placeOf(label, family);
   const distance = distanceOf(label, drawing, family);
+  // What it was before a place without one: it comes back with the next.
+  const last = useRef<number | null>(null);
+  const distanceField = useRef<HTMLDivElement>(null);
   const setPlace = (next: LabelPlace) => {
+    if (hasDistance(place)) last.current = distance;
     // The usual place of a line's or a polygon's label is stored as none.
     if (next === (family === "line" ? "line" : family === "point" ? null : "center"))
       drop("place", "distance");
     else if (!hasDistance(next)) {
       const { distance: _gone, ...rest } = label;
       onChange({ ...rest, place: next });
-    } else change({ place: next, distance: hasDistance(place) ? distance : 4 });
+    } else {
+      const wanted = hasDistance(place)
+        ? distance
+        : (last.current ?? startDistance(drawings, drawing, drawing.mark, family));
+      // A stored larger one stays while it runs along the line.
+      const kept = runsAlong(next) && !runsAlong(place);
+      change({ place: next, distance: kept ? Math.min(wanted, MAX_DISTANCE_ALONG) : wanted });
+    }
   };
   const grows = drawing.mark === "shape" && (sizeOf(drawing) ?? zoomOf(drawing)) !== null;
 
@@ -219,16 +242,16 @@ function LabelFields({
           onChange={(event) => setPlace(event.target.value as LabelPlace)}
         />
         {hasDistance(place) && (
-          <div className="space-y-1">
+          <div ref={distanceField}>
             <NumberField
               label="Distance (px)"
+              description={distanceHelp(family, drawing, place)}
               value={distance}
               min={0}
-              max={MAX_DISTANCE}
+              max={runsAlong(place) ? Math.max(MAX_DISTANCE_ALONG, distance) : MAX_DISTANCE}
               step={1}
               onChange={(next) => change({ place, distance: next })}
             />
-            <p className="text-xs text-neutral-500">{distanceHelp(family, drawing, place)}</p>
           </div>
         )}
         <NumberField
@@ -250,7 +273,17 @@ function LabelFields({
           <p className="text-xs text-amber-800">
             This label stands at one distance from the point, so a larger circle runs under it.
           </p>
-          <Button disabled={disabled} onClick={() => change({ place: "below", distance: 4 })}>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              change({
+                place: "below",
+                distance: startDistance(drawings, drawing, drawing.mark, family),
+              });
+              // The button goes away.
+              distanceField.current?.querySelector("input")?.focus();
+            }}
+          >
             Keep it off the circle
           </Button>
         </div>
@@ -281,7 +314,8 @@ function LabelFields({
               }
             />
             <NumberField
-              label="Letter spacing (× text size)"
+              label="Letter spacing"
+              description="In text sizes: 0.1 is a tenth of one."
               value={label.letterSpacing ?? 0}
               min={0}
               max={MAX_LETTER_SPACING}
@@ -326,8 +360,8 @@ function LabelFields({
                 numbers.length === 0
                   ? "Needs a numeric attribute."
                   : label.overlap
-                    ? "Where labels overlap. One without a value is under the others."
-                    : "Where there is no room for all. One without a value gives way first."
+                    ? `Where labels overlap.${label.sortAttribute ? " One without a value is under the others." : ""}`
+                    : `Where there is no room for all.${label.sortAttribute ? " One without a value gives way first." : ""}`
               }
               options={[{ value: "", label: "No order" }, ...kept(label.sortAttribute, numbers)]}
               onChange={(event) =>

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { StyleLayer } from "../api/types.ts";
 import { makeLayer } from "../test/utils.tsx";
 import { jsonOnlyReasons } from "./jsonOnly.ts";
-import { firstLabelAttribute, labelAttributes, newLabel } from "./labelStart.ts";
+import { firstLabelAttribute, labelAttributes, labelForMark, newLabel } from "./labelStart.ts";
 import { type LabelOptions, placesFor } from "./labels.ts";
 import {
   type Drawing,
@@ -350,10 +350,13 @@ describe("reading a label from layers", () => {
       return jsonOnlyReasons({ layers }, "point");
     };
     expect(reasons({ "text-anchor": "top-left" })).toEqual([
-      "A label here stands where the visual editor could not have put it.",
+      "A label here stands where the visual editor could not have put it, by its “text-anchor”.",
     ]);
     expect(reasons({ "text-field": ["concat", ["get", "name"], "!"] })).toEqual([
       "A label here is more than the values of one or two fields.",
+    ]);
+    expect(reasons({ "text-transform": "lowercase" })).toEqual([
+      "The visual editor writes labels as they are or in capitals, not with “text-transform” “lowercase”.",
     ]);
     expect(reasons({ "text-padding": 9 })).toEqual([
       "The visual editor has no setting for “text-padding”.",
@@ -438,14 +441,42 @@ describe("a new label", () => {
 
   it("has the same font every time, and stands off the circle", () => {
     const layer = layerWith([["name", "text"]]);
-    expect(newLabel(layer, "point", defaultDrawing("point"))).toMatchObject({
+    const start = (family: GeometryFamily, more: Partial<Drawing> = {}, ...others: Drawing[]) => {
+      const drawing = { ...defaultDrawing(family), ...more };
+      return newLabel(layer, family, drawing, [drawing, ...others]);
+    };
+    expect(start("point")).toMatchObject({
       attribute: "name",
       font: "Noto Sans Regular",
       place: "below",
       distance: 4,
     });
-    const only = { ...defaultDrawing("point"), mark: "none" as const };
-    expect(newLabel(layer, "point", only).distance).toBe(10);
-    expect(newLabel(layer, "line", defaultDrawing("line"))).not.toHaveProperty("place");
+    expect(start("geometry")).toMatchObject({ place: "below", distance: 4 });
+    expect(start("line")).toMatchObject({ place: "line-above", distance: 2 });
+    expect(start("polygon")).not.toHaveProperty("place");
+    // Labels only: just outside the largest circle of another drawing.
+    const only = { mark: "none" } as const;
+    const other = (id: string, more: Partial<Drawing> = {}): Drawing => ({
+      ...defaultDrawing("point", id),
+      ...more,
+    });
+    const zoom = { from: 6, to: 14, factor: 3 };
+    expect(start("point", only).distance).toBe(10);
+    expect(start("point", only, other("d2", { radius: 20 }), other("d3")).distance).toBe(25);
+    expect(start("point", only, other("d2", { radius: 20, zoom })).distance).toBe(10);
+    expect(start("point", only, other("d2", { radius: 20, mark: "none" })).distance).toBe(10);
+  });
+
+  it("starts again where its drawing draws labels only, unless someone changed it", () => {
+    const circles = { ...defaultDrawing("point", "d2"), radius: 20 };
+    const switched = (options: LabelOptions, mark: Drawing["mark"] = "none") => {
+      const drawing = withLabel("point", options, { mark: mark === "none" ? "shape" : "none" });
+      return labelForMark([drawing, circles], drawing, mark, "point");
+    };
+    expect(switched({ place: "right", distance: 4 })).toMatchObject({ distance: 25 });
+    expect(switched({ place: "right", distance: 7 })).toMatchObject({ distance: 7 });
+    expect(switched({ place: "right", distance: 25 }, "shape")).toMatchObject({ distance: 4 });
+    // An earlier version's label, 14 px from the point, would be on the circle.
+    expect(switched({})).toMatchObject({ place: "below", distance: 25 });
   });
 });

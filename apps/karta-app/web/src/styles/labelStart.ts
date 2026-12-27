@@ -4,12 +4,16 @@
  */
 import type { Layer } from "../api/types.ts";
 import { fieldViews } from "../fields/layerFields.ts";
+import { isFromMiddle, MAX_DISTANCE, MAX_DISTANCE_ALONG, plainEdge } from "./labels.ts";
 import {
   BUNDLED_FONTS,
   type Drawing,
   defaultLabel,
   type GeometryFamily,
   type LabelSettings,
+  sizeOf,
+  usesIcon,
+  zoomOf,
 } from "./model.ts";
 
 const INTEGER = /^(smallint|integer|bigint|int2|int4|int8|int)$/i;
@@ -49,10 +53,68 @@ export function firstLabelAttribute(layer: Layer): string {
   return found?.name ?? "";
 }
 
+/** Between a new label and the circle, or the line. */
+const GAP: Record<GeometryFamily, number> = { point: 4, geometry: 4, polygon: 4, line: 2 };
+
+/**
+ * The distance a label starts with. A drawing of labels only counts from the
+ * point, where another drawing's circle probably is: its label starts just
+ * outside the largest one, where that has one size.
+ */
+export function startDistance(
+  drawings: readonly Drawing[],
+  drawing: Drawing,
+  mark: Drawing["mark"],
+  family: GeometryFamily,
+): number {
+  if (mark !== "none" || family === "polygon") return GAP[family];
+  const others = drawings.filter((other) => other.id !== drawing.id && other.mark === "shape");
+  const plain = others.filter(
+    (other) => !sizeOf(other) && !zoomOf(other) && !(family !== "line" && usesIcon(other)),
+  );
+  // One whose size varies, or none at all: a guess that suits a small one.
+  const guess =
+    plain.length < others.length || plain.length === 0 ? (family === "line" ? 6 : 10) : 0;
+  const edges = plain.map((other) => plainEdge(other, family) + GAP[family]);
+  return Math.min(
+    family === "line" ? MAX_DISTANCE_ALONG : MAX_DISTANCE,
+    Math.ceil(Math.max(guess, ...edges)),
+  );
+}
+
 /** The label that "Show labels" starts with. Its font is always the same, whatever has loaded. */
-export function newLabel(layer: Layer, family: GeometryFamily, drawing: Drawing): LabelSettings {
+export function newLabel(
+  layer: Layer,
+  family: GeometryFamily,
+  drawing: Drawing,
+  drawings: readonly Drawing[],
+): LabelSettings {
   const label = defaultLabel(firstLabelAttribute(layer), BUNDLED_FONTS);
-  if (family !== "point") return label;
-  // Another drawing's circle is probably there, which this drawing knows nothing of.
-  return { ...label, place: "below", distance: drawing.mark === "none" ? 10 : 4 };
+  if (family === "polygon") return label;
+  return {
+    ...label,
+    place: family === "line" ? "line-above" : "below",
+    distance: startDistance(drawings, drawing, drawing.mark, family),
+  };
+}
+
+/**
+ * The label once its drawing draws its shape, or labels only: a distance that
+ * nobody has changed becomes the one such a drawing starts with.
+ */
+export function labelForMark(
+  drawings: readonly Drawing[],
+  drawing: Drawing,
+  mark: Drawing["mark"],
+  family: GeometryFamily,
+): LabelSettings | null {
+  const { label } = drawing;
+  if (!label || mark === drawing.mark) return label;
+  const next = startDistance(drawings, drawing, mark, family);
+  // An earlier version's, which would now be on another drawing's circle.
+  if (isFromMiddle(label, family) && mark === "none" && next > 1.2 * label.size)
+    return { ...label, place: "below", distance: next };
+  return label.distance === startDistance(drawings, drawing, drawing.mark, family)
+    ? { ...label, distance: next }
+    : label;
 }

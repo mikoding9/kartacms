@@ -100,7 +100,7 @@ describe("the Labels section", () => {
     expect(screen.queryByLabelText("Distance (px)")).toBeNull();
     expect(await optionTexts(select("Label place"))).toHaveLength(8);
     await chooseOption(select("Label place"), "Along the line, above it");
-    expect(held.label).toMatchObject({ place: "line-above", distance: 4 });
+    expect(held.label).toMatchObject({ place: "line-above", distance: 2 });
     expect(screen.getByLabelText("Distance (px)")).toBeInTheDocument();
     await chooseOption(select("Label place"), "Along the line, on it");
     // As it was: a plain label has no settings of its own.
@@ -137,7 +137,35 @@ describe("the Labels section", () => {
     const held = open("point", { label: plain, zoom: { from: 6, to: 14, factor: 3 } });
     await userEvent.click(screen.getByRole("button", { name: "Keep it off the circle" }));
     expect(held.label).toMatchObject({ place: "below", distance: 4 });
+    const field = screen.getByLabelText("Distance (px)");
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription(/^From the circle's edge/);
     expect(screen.queryByRole("button", { name: "Keep it off the circle" })).toBeNull();
+  });
+
+  it("brings the distance back after a place without one", async () => {
+    const held = open("point", { label: { ...plain, place: "above", distance: 17 } });
+    await chooseOption(select("Label place"), "In the middle");
+    expect(held.label).toEqual({ ...plain, place: "center" });
+    await chooseOption(select("Label place"), "Below");
+    expect(held.label).toMatchObject({ place: "below", distance: 17 });
+  });
+
+  it("goes 20 px from a line along it, and keeps a larger stored distance", async () => {
+    const held = open("line", { label: { ...plain, place: "line-above", distance: 40 } });
+    expect(screen.getByLabelText("Distance (px)")).toHaveValue("40");
+    expect(screen.queryByText(/^Between/)).toBeNull();
+    await chooseOption(select("Label place"), "Along the line, below it");
+    expect(held.label).toMatchObject({ place: "line-below", distance: 40 });
+    await chooseOption(select("Label place"), "Level, below its middle");
+    await chooseOption(select("Label place"), "Along the line, above it");
+    expect(held.label).toMatchObject({ place: "line-above", distance: 20 });
+    const field = screen.getByLabelText("Distance (px)");
+    await userEvent.clear(field);
+    await userEvent.type(field, "35");
+    await userEvent.tab();
+    expect(field).toHaveValue("20");
+    expect(held.label).toMatchObject({ distance: 20 });
   });
 
   it("sets and takes back a second line, capitals, overlap and the order", async () => {

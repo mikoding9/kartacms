@@ -237,7 +237,7 @@ const USE_TEXT: Record<StyleUse, string> = {
 export function withoutField(uses: readonly StyleUse[]): string {
   const texts = uses.map((use) => USE_TEXT[use]);
   const last = texts.pop() ?? "";
-  return texts.length > 0 ? `${texts.join(", ")} and ${last}` : last;
+  return texts.length > 0 ? `${texts.join(", ")}${texts.length > 1 ? "," : ""} and ${last}` : last;
 }
 
 function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {

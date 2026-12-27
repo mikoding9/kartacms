@@ -385,7 +385,7 @@ describe("changing fields", () => {
       "By area: its colours or sizes no longer follow the field.",
       "Big ones: what is filtered by it is no longer drawn.",
       "Named: its labels no longer show or follow it.",
-      "All of it: its colours or sizes no longer follow the field, its labels no longer show or follow it and what is filtered by it is no longer drawn.",
+      "All of it: its colours or sizes no longer follow the field, its labels no longer show or follow it, and what is filtered by it is no longer drawn.",
     ]);
     expect(dialog).toHaveTextContent(
       "2 maps have styles of their own that use it. Without the field, its labels no longer show or follow it and what is filtered by it is no longer drawn.",

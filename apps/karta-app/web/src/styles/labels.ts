@@ -54,6 +54,8 @@ export interface LabelOptions {
 }
 
 export const MAX_DISTANCE = 100;
+/** Farther from a line that bends, the letters of a word come apart or run together. */
+export const MAX_DISTANCE_ALONG = 20;
 export const MAX_LETTER_SPACING = 2;
 /** The second line's size, as a part of the first's. */
 const SECOND_SCALE = 0.8;
@@ -70,7 +72,7 @@ const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
 
-const runsAlong = (place: LabelPlace | undefined) =>
+export const runsAlong = (place: LabelPlace | undefined) =>
   place === "line" || place === "line-above" || place === "line-below";
 
 // ------------------------------------------------------------ the model
@@ -177,7 +179,7 @@ function sortKey(attribute: string, order: "largest" | "smallest", overlap: bool
 }
 
 /** How far a drawing with plain sizes reaches from the feature's middle, in pixels. */
-function plainEdge(drawing: Drawing, family: GeometryFamily, factor = 1): number {
+export function plainEdge(drawing: Drawing, family: GeometryFamily, factor = 1): number {
   if (drawing.mark !== "shape" || family === "polygon") return 0;
   if (family === "line") return (drawing.lineWidth * factor) / 2;
   if (usesIcon(drawing)) return drawing.icon.size * ICON_HALF * factor;
@@ -341,7 +343,7 @@ export function labelFields(
 }
 
 /** The field and the order of a sort key the form wrote. */
-function readSortKey(key: unknown, overlap: boolean): LabelOptions | null {
+export function readSortKey(key: unknown, overlap: boolean): LabelOptions | null {
   const value: unknown = Array.isArray(key) && key[0] === "-" ? key[1] : key;
   const get: unknown = Array.isArray(value) && Array.isArray(value[1]) ? value[1][1] : null;
   const sortAttribute = labelField(get);
@@ -399,6 +401,25 @@ export function readPlace(
     return distance >= 0 ? { place, distance } : null;
   }
   return null;
+}
+
+/**
+ * The properties that put a label where the form can't; null when it can. The
+ * ones with a value the form never writes, or else all that place it.
+ */
+export function placeProblem(
+  layout: Record<string, unknown>,
+  family: GeometryFamily,
+  size: number,
+): string[] | null {
+  if (readPlace(layout, family, size) !== null) return null;
+  const written = [
+    usualLayout(family),
+    ...placesFor(family).map((item) => placeLayout(item, family)),
+  ];
+  const keys = PLACE_KEYS.filter((key) => key in layout);
+  const strange = keys.filter((key) => !written.some((item) => same(item[key], layout[key])));
+  return strange.length > 0 ? strange : keys;
 }
 
 /** A label's field and options from a layout; null when it says more than the form writes. */

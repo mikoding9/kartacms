@@ -6,7 +6,7 @@
  */
 import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
-import { labelFields, placesFor, readPlace } from "./labels.ts";
+import { labelFields, placeProblem, placesFor, readSortKey } from "./labels.ts";
 import {
   type Drawing,
   defaultDrawing,
@@ -84,7 +84,8 @@ export function jsonOnlyReasons(
   let filter = false;
   let label = false;
   let color: string | null = null;
-  let place = false;
+  let place: string[] | null = null;
+  let transform: string | null = null;
   for (const layer of spec.layers) {
     if (layer.type === "heatmap" || layer.type === "fill-extrusion") {
       kept.add(layer.type === "heatmap" ? "a heat map" : "raised polygons");
@@ -95,6 +96,9 @@ export function jsonOnlyReasons(
       if (!known?.has(key)) unknown.add(key);
       else if (key === "icon-image" && typeof value === "string") kept.add("an icon");
       else if (key === "text-field") label ||= labelFields(value) === null;
+      else if (key === "text-transform" && typeof value === "string") {
+        if (value !== "uppercase" && value !== "none") transform ??= value;
+      }
       // Written beside a size from a field, which is said already.
       else if (key.endsWith("-sort-key")) continue;
       else if (key === "text-font" || key === "text-offset") continue;
@@ -113,16 +117,20 @@ export function jsonOnlyReasons(
         color ??= value;
       }
     }
-    if (layer.type === "symbol" && isObject(layer.layout) && "text-field" in layer.layout)
-      place ||=
-        !Array.isArray(layer.layout["text-radial-offset"] ?? layer.layout["text-line-height"]) &&
-        readPlace(layer.layout, family, 1) === null;
+    if (layer.type === "symbol" && isObject(layer.layout) && "text-field" in layer.layout) {
+      const { layout } = layer;
+      if (!Array.isArray(layout["text-radial-offset"] ?? layout["text-line-height"]))
+        place ??= placeProblem(layout, family, 1);
+      const order = layout["symbol-sort-key"];
+      if (Array.isArray(order) && !readSortKey(order, layout["text-allow-overlap"] === true))
+        expressions.add("symbol-sort-key");
+    }
     if (layer.filter !== undefined) {
       const { id, type } = layer;
       filter ||= splitPlace({ id, type, filter: layer.filter }, family, filterLayer) === null;
     }
   }
-  const quoted = (keys: Set<string>) => list([...keys].map((key) => `“${key}”`));
+  const quoted = (keys: Iterable<string>) => list([...keys].map((key) => `“${key}”`));
   return [
     ...(kept.size > 0
       ? [`This style has ${list(kept)}, which the visual editor can't read back from JSON.`]
@@ -137,7 +145,16 @@ export function jsonOnlyReasons(
       ? [`The visual editor reads colours written as #rrggbb only, not “${color}”.`]
       : []),
     ...(label ? ["A label here is more than the values of one or two fields."] : []),
-    ...(place ? ["A label here stands where the visual editor could not have put it."] : []),
+    ...(transform !== null
+      ? [
+          `The visual editor writes labels as they are or in capitals, not with “text-transform” “${transform}”.`,
+        ]
+      : []),
+    ...(place
+      ? [
+          `A label here stands where the visual editor could not have put it${place.length > 0 ? `, by its ${quoted(place)}` : ""}.`,
+        ]
+      : []),
     ...(filter ? ["A filter here is one that the visual editor could not have written."] : []),
   ];
 }
