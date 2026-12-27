@@ -117,7 +117,7 @@ import { isMapsList } from "./list.ts";
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import { mapMessage } from "./messages.ts";
-import type { OverlayLayerInput } from "./overlay.ts";
+import { chooseStyleLayers, type OverlayLayerInput } from "./overlay.ts";
 import { canEditMap, canWithdrawMap, lockedReason, mapOwnerId, mapOwnerName } from "./ownership.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
@@ -1174,6 +1174,12 @@ function MapEditor({
               <InteractionDrawer
                 layers={[...draftLayers].reverse()}
                 infoById={infoById}
+                onlyHeat={(layerId) => {
+                  const slug = infoById.get(layerId)?.slug;
+                  const drawn = overlayLayers.find((layer) => layer.slug === slug);
+                  const layers = drawn ? chooseStyleLayers(drawn) : null;
+                  return !!layers?.length && layers.every(({ type }) => type === "heatmap");
+                }}
                 onChange={(layerId, interaction) =>
                   history.change(
                     (current) => ({

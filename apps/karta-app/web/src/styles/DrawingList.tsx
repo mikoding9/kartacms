@@ -37,16 +37,20 @@ import {
   Tooltip,
 } from "../ui/index.tsx";
 import { useReorder } from "../ui/useReorder.ts";
+import { startHeat } from "./heatStart.ts";
+import { MarkCards } from "./MarkEditors.tsx";
 import {
   canAddDrawing,
   type Drawing,
   type EditorModel,
+  geometryFamily,
   MAX_DRAWING_NAME,
   MAX_DRAWINGS,
   missingFields,
   shownName,
   spokenNames,
 } from "./model.ts";
+import { TiltPreview } from "./previewTilt.tsx";
 
 const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -381,7 +385,10 @@ export function DrawingSettings({
         aria-label="What it draws"
         value={drawing.mark}
         disabled={disabled}
-        onValueChange={(mark) => set({ mark })}
+        onValueChange={(mark) =>
+          // A new heat map starts with a strength for as many points as the layer has.
+          set(mark === "heat" && !drawing.heat ? { mark, heat: startHeat(layer) } : { mark })
+        }
         className="grid gap-2 @md:grid-cols-2"
       >
         <Radio
@@ -396,7 +403,9 @@ export function DrawingSettings({
           label="Only labels"
           description="Names for features that another drawing draws."
         />
+        <MarkCards family={geometryFamily(layer.geometryType)} />
       </RadioGroup>
+      {drawing.mark === "raised" && <TiltPreview />}
       <div className="space-y-1">
         <p className="text-sm font-medium text-neutral-800">Which features</p>
         <div className="flex flex-wrap items-center gap-2">

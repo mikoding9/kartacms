@@ -417,8 +417,9 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
       geometry,
       fit: selected.fit,
       focus: selected.focus,
+      feature: selected.id == null ? null : { id: selected.id, field: featureId },
     };
-  }, [selected, selectedFeature]);
+  }, [selected, selectedFeature, featureId]);
 
   // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
   const canEdit = layer.canEdit === true;

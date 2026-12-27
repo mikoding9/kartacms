@@ -64,6 +64,19 @@ describe("featuresAt", () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves heat maps out, flat and on the globe: none of their points is pointed at", () => {
+    for (const projection of ["mercator", "globe"]) {
+      const { map, query } = fakeMap(projection, {
+        exact: [feature("heat", "heatmap"), feature("land", "fill")],
+        circles: false,
+      });
+      map.getLayersOrder = () => ["land", "heat"];
+      map.getLayer = ((id: string) => ({ id, type: id === "land" ? "fill" : "heatmap" })) as never;
+      expect(ids(featuresAt(map, at))).toEqual(["land"]);
+      expect(query).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("asks once on a globe without circles", () => {
     const land = feature("land", "fill");
     const { map, query } = fakeMap("globe", { exact: [land], circles: false });

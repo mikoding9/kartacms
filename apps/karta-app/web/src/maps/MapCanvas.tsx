@@ -42,6 +42,7 @@ import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } 
 import type { MapView, StyleLayer } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
 import { popupContent, popupHeading, startPopup } from "../fields/popup.ts";
+import { COMPASS_WORDS } from "../map/compass.ts";
 import { featuresAt } from "../map/featuresAt.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { redrawTerrain } from "../map/redrawTerrain.ts";
@@ -204,6 +205,7 @@ export function MapCanvas({
         style: state.url,
         transformRequest: createTransformRequest(currentTileToken),
         attributionControl: false,
+        locale: COMPASS_WORDS,
       });
     } catch {
       setStatus({ kind: "error", title: "This browser cannot show maps (WebGL unavailable)" });

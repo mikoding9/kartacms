@@ -8,7 +8,8 @@ import { KARTA_PREFIX, layerOfStyleLayer, type ViewerLayer } from "./style.ts";
 
 interface Piece {
   type: "Feature";
-  properties: Record<string, never>;
+  /** Metres above the ground, of a raised shape (D-234). */
+  properties: { base?: number; height?: number };
   geometry: MapGeoJSONFeature["geometry"];
 }
 
@@ -20,7 +21,7 @@ export const HOVER_LAYERS = [
     id: "viewer-hover-fill",
     type: "fill",
     source: HOVER_SOURCE,
-    filter: ["==", ["geometry-type"], "Polygon"],
+    filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "height"]]],
     // Without an outline: the features come cut at the tiles' edges.
     paint: { "fill-color": COLOR, "fill-opacity": 0.35, "fill-antialias": false },
   },
@@ -51,6 +52,22 @@ export const HOVER_LAYERS = [
     },
   },
 ] as const;
+/**
+ * A raised shape is lit as high as it is drawn: a flat one would lie at its foot.
+ * Added with the first such shape, as MapLibre draws a map with a 3D layer another way.
+ */
+const HOVER_RAISED = {
+  id: "viewer-hover-raised",
+  type: "fill-extrusion",
+  source: HOVER_SOURCE,
+  filter: ["has", "height"],
+  paint: {
+    "fill-extrusion-color": COLOR,
+    "fill-extrusion-height": ["get", "height"],
+    "fill-extrusion-base": ["get", "base"],
+    "fill-extrusion-opacity": 0.6,
+  },
+} as const;
 
 export interface Hit {
   feature: MapGeoJSONFeature;
@@ -95,7 +112,7 @@ export function hoverText({ feature, layer }: Hit): string {
 
 /** The feature's pieces, one from each tile, where the tiles say which belong together. */
 function whole(map: MapLibreMap, { feature, layer }: Hit): Piece[] {
-  const pieces =
+  const all =
     feature.id === undefined || !layer
       ? [feature]
       : map
@@ -103,7 +120,23 @@ function whole(map: MapLibreMap, { feature, layer }: Hit): Piece[] {
             layers: layer.styleLayerIds.filter((id) => map.getLayer(id)),
           })
           .filter((other) => other.id === feature.id);
-  return pieces.map(({ geometry }) => ({ type: "Feature", properties: {}, geometry }));
+  // A label or an outline of a raised shape lies on the ground: the shape itself is lit.
+  const raised = all.filter((piece) => piece.layer.type === "fill-extrusion");
+  return (raised.length > 0 ? raised : all).map((piece) => ({
+    type: "Feature",
+    properties: raised.length > 0 ? heights(piece) : {},
+    geometry: piece.geometry,
+  }));
+}
+
+/** From where to where a raised shape goes: the answer's paint holds its own values. */
+function heights({ layer }: MapGeoJSONFeature): Piece["properties"] {
+  const paint = (layer.paint ?? {}) as Record<string, unknown>;
+  const metres = (value: unknown) => (typeof value === "number" ? value : 0);
+  return {
+    base: metres(paint["fill-extrusion-base"]),
+    height: metres(paint["fill-extrusion-height"]),
+  };
 }
 
 /**
@@ -121,6 +154,8 @@ export function followPointer(
 
   const light = (features: Piece[]) => {
     const source = map.getSource(HOVER_SOURCE) as GeoJSONSource | undefined;
+    if (source && !map.getLayer(HOVER_RAISED.id) && features.some((f) => "height" in f.properties))
+      map.addLayer(HOVER_RAISED as unknown as Parameters<MapLibreMap["addLayer"]>[0]);
     source?.setData({ type: "FeatureCollection", features });
   };
   const clear = () => {

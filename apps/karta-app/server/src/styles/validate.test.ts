@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startingStyle } from "../registry/starting-styles.js";
 import { invalidStyleMessage, MAX_PROBLEMS, validateLayerStyle } from "./validate.js";
@@ -44,6 +46,23 @@ describe("validateLayerStyle (D-062)", () => {
       metadata: { "karta:editor": { mode: "categorized", attribute: "kind" } },
     };
     expect(validateLayerStyle(spec, ctx)).toEqual({ ok: true, spec });
+  });
+
+  it("accepts raised polygons and a heat map as the form writes them (D-234)", () => {
+    const { cases } = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          "../../../../../packages/schemas/rules/fixtures/style_fields.json",
+        ),
+        "utf8",
+      ),
+    ) as { cases: { name: string; spec: { layers: { type: string }[] } }[] };
+    const spec = cases.find((item) => item.name.startsWith("several drawings"))?.spec;
+    const types = new Set(spec?.layers.map((layer) => layer.type));
+    expect(types.has("fill-extrusion") && types.has("heatmap")).toBe(true);
+    // Its icon is of a set that this map doesn't have.
+    expect(problems(spec).filter((problem) => !problem.includes("icon-image"))).toEqual([]);
   });
 
   it("refuses source and source-layer, extra keys and a missing layers array", () => {

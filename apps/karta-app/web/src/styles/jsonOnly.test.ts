@@ -2,6 +2,7 @@ import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import { describe, expect, it } from "vitest";
 import type { StyleLayer } from "../api/types.ts";
 import { jsonOnlyReasons } from "./jsonOnly.ts";
+import { DEFAULT_RAISED } from "./marks.ts";
 import {
   type Drawing,
   defaultDrawing,
@@ -89,20 +90,46 @@ describe("why a style is JSON-only (D-229)", () => {
     ]);
   });
 
-  it("names a heat map, raised polygons, and a colour written another way", () => {
-    expect(reasons([{ id: "a", type: "heatmap", paint: { "heatmap-radius": 20 } }])).toEqual([
-      "This style has a heat map, which the visual editor can't read back from JSON.",
-    ]);
-    expect(
-      reasons(
-        [{ id: "a", type: "fill-extrusion", paint: { "fill-extrusion-height": 20 } }],
-        "polygon",
-      ),
-    ).toEqual([
-      "This style has raised polygons, which the visual editor can't read back from JSON.",
-    ]);
+  it("names a colour written another way", () => {
     expect(reasons([circle({ paint: { "circle-color": "red" } })])).toEqual([
       "The visual editor reads colours written as #rrggbb only, not “red”.",
+    ]);
+  });
+
+  it("says what of a raised shape or a heat map it can't read, and nothing of what it can", () => {
+    const raised = (paint: object) =>
+      [{ id: "a", type: "fill-extrusion", paint }] as unknown as StyleLayer[];
+    const ours = modelToLayers(
+      modelOf({
+        ...defaultDrawing("polygon"),
+        mark: "raised",
+        raised: { ...DEFAULT_RAISED, heightAttribute: "floors", factor: 3, base: 2 },
+        kind: "categorized",
+        categorized: {
+          attribute: "kind",
+          categories: [{ value: "a", color: "#ff0000" }],
+          otherColor: "#999999",
+        },
+      }),
+      "polygon",
+    );
+    // The heights are read back; the colours are not.
+    expect(reasons(ours, "polygon")).toHaveLength(1);
+    expect(reasons(ours, "polygon")[0]).toMatch(/^This style has colours by category, which/);
+    expect(reasons(raised({ "fill-extrusion-height": ["get", "floors"] }), "polygon")).toEqual([
+      "The visual editor could not have written the expression in “fill-extrusion-height”.",
+    ]);
+    expect(reasons(raised({ "fill-extrusion-vertical-gradient": false }), "polygon")).toEqual([
+      "The visual editor has no setting for “fill-extrusion-vertical-gradient”.",
+    ]);
+    const heat = (paint: object) =>
+      reasons([{ id: "a", type: "heatmap", paint }] as unknown as StyleLayer[]);
+    expect(heat({ "heatmap-radius": 20 })[0]).toMatch(
+      /^This style has a heat map in MapLibre's own colours, which/,
+    );
+    const color = ["interpolate", ["linear"], ["heatmap-density"], 0, "#ffffff", 1, "#000000"];
+    expect(heat({ "heatmap-color": color, "heatmap-radius": 20 })).toEqual([
+      "The visual editor could not have written the expression in “heatmap-color”.",
     ]);
   });
 

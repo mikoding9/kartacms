@@ -149,6 +149,49 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
     };
     expect(styleUses(v1, "name")).toEqual(["label"]);
     expect(styleUses(v1, "kind")).toEqual(["look"]);
+    // Raised shapes and heat maps (D-234), and settings that nothing is drawn by now.
+    const get = (field: string) => ["to-number", ["get", field], 0];
+    const marks = {
+      layers: [
+        {
+          type: "fill-extrusion",
+          paint: {
+            "fill-extrusion-color": ["get", "colour"],
+            "fill-extrusion-height": get("floors"),
+            "fill-extrusion-base": ["min", get("from"), get("floors")],
+          },
+        },
+        {
+          type: "heatmap",
+          paint: { "heatmap-weight": ["case", ["==", ["get", "size"], null], 0, 1] },
+        },
+        { type: "heatmap", paint: { "heatmap-weight": ["get", "own"] } },
+      ],
+      metadata: {
+        "karta:editor": {
+          version: 2,
+          drawings: [
+            {
+              mark: "raised",
+              raised: { heightAttribute: "floors", baseAttribute: "from" },
+              heat: { weightAttribute: "hidden" },
+            },
+          ],
+        },
+      },
+    };
+    expect(
+      Object.fromEntries(
+        ["colour", "floors", "from", "size", "own", "hidden"].map((n) => [n, styleUses(marks, n)]),
+      ),
+    ).toEqual({
+      colour: ["look"],
+      floors: ["height"],
+      from: ["base"],
+      size: ["weight"],
+      own: ["look"],
+      hidden: ["look"],
+    });
     for (const none of [null, "text", {}, { layers: "x", metadata: { "karta:editor": 3 } }]) {
       expect(styleUses(none, "kind")).toEqual([]);
     }

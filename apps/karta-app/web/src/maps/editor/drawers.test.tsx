@@ -35,7 +35,7 @@ function Holder({ draw }: { draw: (design: MapDesign | null, set: Change) => Rea
   );
 }
 
-function OneLayer({ info }: { info: LayerInfo }) {
+function OneLayer({ info, heat = false }: { info: LayerInfo; heat?: boolean }) {
   const [interaction, setInteraction] = useState<LayerInteraction | null>(null);
   now.interaction = interaction;
   const layer = {
@@ -53,6 +53,7 @@ function OneLayer({ info }: { info: LayerInfo }) {
     <InteractionDrawer
       layers={[layer]}
       infoById={new Map([["l1", info]])}
+      onlyHeat={() => heat}
       onChange={(_, next) => setInteraction(next)}
     />
   );
@@ -95,6 +96,16 @@ describe("the Interaction drawer (D-206)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("The layer has no field “gone”");
     await userEvent.click(own);
     expect(now.interaction).toBeNull();
+  });
+});
+
+describe("the Interaction drawer of a heat map (D-234)", () => {
+  it("says that it answers no click", () => {
+    const info = { id: "l1", title: "Finds", kind: "vector" } as unknown as LayerInfo;
+    const { rerender } = render(<OneLayer info={info} heat />);
+    expect(screen.getByText(/A heat map answers no click/)).toBeInTheDocument();
+    rerender(<OneLayer info={info} />);
+    expect(screen.queryByText(/A heat map answers no click/)).toBeNull();
   });
 });
 

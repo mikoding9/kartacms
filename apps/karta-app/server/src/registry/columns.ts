@@ -168,18 +168,20 @@ function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
 const SORT_KEYS = ["circle-sort-key", "line-sort-key", "fill-sort-key"];
 
 /** What a style uses a field for, in the order it is said. */
-export const STYLE_USES = ["look", "order", "label", "filter"] as const;
+export const STYLE_USES = ["look", "height", "base", "weight", "order", "label", "filter"] as const;
+export type StyleUse = (typeof STYLE_USES)[number];
 /** A label's text, and which label wins (D-231). */
 const LABEL_LAYOUT = ["text-field", "symbol-sort-key"];
-export type StyleUse = (typeof STYLE_USES)[number];
 
 /**
  * What a style uses one attribute for, in its layers and in the visual editor's
  * model (D-229), because each fails in its own way once the field is gone:
- * `look` (a colour, a size, an icon) is drawn as if the value were empty, the
- * draw `order` (D-232) no longer follows it, a `label` does not show it, or no
- * longer goes by it where there is no room for all, and what a `filter` picks
- * is not drawn.
+ * `look` (a colour, a size, an icon) is drawn as if the value were empty; of
+ * raised shapes and heat maps (D-234), shapes whose `height` it is lie flat, those
+ * whose `base` it is start on the ground, and a heat map that takes its `weight`
+ * from it is empty; the draw `order` (D-232) no longer follows it, a `label` does
+ * not show it, or no longer goes by it where there is no room for all, and what a
+ * `filter` picks is not drawn.
  */
 export function styleUses(spec: unknown, name: string): StyleUse[] {
   if (!isObject(spec)) return [];
@@ -208,14 +210,35 @@ export function styleUses(spec: unknown, name: string): StyleUse[] {
       names([{ layout: only(layer.layout, SORT_KEYS) }], []) &&
       !names([{ paint: layer.paint }], []),
   );
+  const paints = (key: string, part = layers) =>
+    names(
+      part.map((layer) => ({ paint: only(layer.paint, [key]) })),
+      [],
+    );
+  // As the form writes a weight: a feature without a value counts nothing. One written
+  // another way falls back to MapLibre's own, and its heat map goes on.
+  const nothingWithout = (layer: Record<string, unknown>) => {
+    const weight = isObject(layer.paint) ? layer.paint["heatmap-weight"] : null;
+    return Array.isArray(weight) && weight[0] === "case" && weight[2] === 0;
+  };
+  const weighed = layers.filter(nothingWithout);
   const used: Record<StyleUse, boolean> = {
     look: names(
       layers.map((layer) => ({
-        paint: layer.paint,
+        paint: without(
+          layer.paint,
+          "fill-extrusion-height",
+          "fill-extrusion-base",
+          ...(weighed.includes(layer) ? ["heatmap-weight"] : []),
+        ),
         layout: without(layer.layout, ...LABEL_LAYOUT, ...SORT_KEYS),
       })),
-      drawings.map((drawing) => without(drawing, "label", "filter", "order")),
+      drawings.map((drawing) => without(drawing, "label", "filter", "order", "raised", "heat")),
     ),
+    height: paints("fill-extrusion-height"),
+    // A base is held under the height, so its expression names that field too.
+    base: paints("fill-extrusion-base") && !paints("fill-extrusion-height"),
+    weight: paints("heatmap-weight", weighed),
     order:
       orders.length > 0 ||
       names(
@@ -231,7 +254,9 @@ export function styleUses(spec: unknown, name: string): StyleUse[] {
       drawings.map((drawing) => drawing.filter),
     ),
   };
-  return STYLE_USES.filter((use) => used[use]);
+  const uses = STYLE_USES.filter((use) => used[use]);
+  // Only in settings that nothing is drawn by now: the raised height of a drawing that is flat again.
+  return uses.length === 0 && styleColumns(spec).has(name) ? ["look"] : uses;
 }
 
 /**

@@ -6,6 +6,7 @@
 import type { GeoJSONSourceSpecification, LngLatBoundsLike, Map as MapLibreMap } from "maplibre-gl";
 import type { Geometry } from "../api/types.ts";
 import { MAP_HIGHLIGHT } from "../brand/colors.ts";
+import type { TileFeature } from "./highlightRaised.ts";
 
 export type BBox = [number, number, number, number];
 
@@ -17,6 +18,8 @@ export interface HighlightTarget {
   fit?: boolean | undefined;
   /** A new value above 0 zooms to the box again, even when it has not changed ("Zoom to feature"). */
   focus?: number | undefined;
+  /** The feature in the tiles, to light it where the layer draws it raised. */
+  feature?: TileFeature | null | undefined;
 }
 
 interface Feature {
