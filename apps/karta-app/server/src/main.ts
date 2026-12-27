@@ -47,6 +47,7 @@ import { createMapImageService } from "./maps/images.js";
 import { createMapService } from "./maps/service.js";
 import { createMapVersionService } from "./maps/versions.js";
 import { createMetrics } from "./metrics/metrics.js";
+import { createPublicQueueMetrics } from "./metrics/public-queue.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
@@ -109,6 +110,8 @@ async function main(): Promise<void> {
 
   // What anyone may ask for has a part of the connections to itself (D-223).
   const forPublic = role.tiles ? publicShare(config.databasePoolMax) : 0;
+  const publicQueueMetrics =
+    config.metricsToken && forPublic > 0 ? createPublicQueueMetrics() : undefined;
   const db = createDb(
     config.databaseUrl,
     config.statementTimeout,
@@ -120,6 +123,7 @@ async function main(): Promise<void> {
           max: forPublic,
           timeoutMs: config.publicQueryTimeoutMs,
           statementTimeout: config.statementTimeout,
+          queueObserver: publicQueueMetrics,
         })
       : db;
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.
@@ -297,6 +301,7 @@ async function main(): Promise<void> {
         role,
         db,
         publicDb: publicDb === db ? undefined : publicDb,
+        publicQueueMetrics,
         catalog,
         log,
       })

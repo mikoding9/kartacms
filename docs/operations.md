@@ -315,6 +315,9 @@ What it reports:
 | `karta_http_request_duration_seconds{route,method}` | Histogram of the time to the start of the answer; a download or a stream goes on after it |
 | `karta_tiles_total{source,cache}` | Tiles answered. `source`: `live`, `cached`, `published`, `raster` (an uploaded raster) or `remote` (the proxy). `cache`: `hit`, `miss` or `stale` for cached layers, else `none` |
 | `karta_db_pool_connections{state}`, `karta_db_pool_max_connections`, `karta_db_pool_waiting` | The replica's database pool, and queries waiting for a connection |
+| `karta_public_db_queue_waiting` | Queries waiting in this replica's public database queue |
+| `karta_public_db_queue_wait_seconds` | Histogram of queue time for queries that waited and were then admitted |
+| `karta_public_db_queue_rejected_total{reason}` | Public queries turned away because of the total queue cap (`full`), the per-address cap (`client_limit`), or the wait deadline (`timeout`), and queued queries dropped when the client disconnected (`cancelled`) |
 | `karta_catalog_age_seconds`, `karta_catalog_listening` | How old the catalogue in memory is, and whether changes to it arrive at once. Without requests the age grows, which is harmless. Only on replicas with the role `tiles` or `all` |
 | `karta_jobs{type,state}` | Jobs on record. The worker is seen through these |
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
@@ -359,6 +362,14 @@ groups:
         expr: karta_catalog_listening == 0
         for: 10m
 ```
+
+### When public requests queue
+
+Scrape each replica separately. The queue-specific metrics appear on replicas with a separate public database pool. Use `karta_public_db_queue_waiting` to see where work is backing up. To see p95 across replicas for admitted queries that had to wait, use `histogram_quantile(0.95, sum by (le) (rate(karta_public_db_queue_wait_seconds_bucket[5m])))`. Check the rejection counter alongside that histogram to see how often work was turned away or timed out. Use `sum by (reason) (rate(karta_public_db_queue_rejected_total[5m]))` to see what stopped those queries. A rise in `cancelled` can reflect visitors moving away or their connections closing.
+
+Use the HTTP request counter to see how many clients received an error and which route patterns were affected. A `429` means a caller hit a rate limit. A `503` on a public query can mean the queue could not admit it (`server_busy`) or that PostgreSQL timed out executing it (`query_timed_out`). Both carry `Retry-After`. Compare the queue reasons, HTTP durations and PostgreSQL CPU before changing capacity.
+
+`KARTA_DB_POOL_MAX` is per app replica and includes its public and admin pools. At the default of 10, each replica with a separate public pool reserves seven for public queries and three for other work. Two such replicas can use 20 pool connections together. Leave additional room for listeners, background work, workers, migrations, and any other applications using the database. Changing `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` changes both the maximum wait in the public queue and the execution limit for a public query, which can also be shortened by `KARTA_DB_STATEMENT_TIMEOUT`. Run the [mixed-load test](speed.md#mixed-load-behind-caddy) again after tuning.
 
 ### When background work stands still
 
