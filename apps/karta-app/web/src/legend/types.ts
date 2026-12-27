@@ -59,6 +59,11 @@ export interface LegendGradient {
   from: string;
   to: string;
   opacity: number;
+  /**
+   * The value at each stop, first and last too, where the colours are spaced evenly
+   * because their values are too uneven to be told apart on a bar (D-233).
+   */
+  marks?: { at: number; text: string }[];
 }
 
 export type LegendBlock =

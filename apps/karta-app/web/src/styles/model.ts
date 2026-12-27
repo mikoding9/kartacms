@@ -28,6 +28,7 @@ import { HIDE_ALL, type MapFilterLayer, mapFilterExpression } from "@karta/job-t
 import type { RowRule } from "@karta/job-types/row-rule";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import { DRAWING_NAME_KEY, IN_LEGEND_KEY } from "../legend/derive.ts";
+import { smoothColor } from "./classes.ts";
 import { categoryColor, classColors, type RampName } from "./colors.ts";
 import {
   LABEL_KEYS,
@@ -66,9 +67,12 @@ export interface CategorizedSettings {
   categories: Category[];
   /** For every value not listed (and for no value). */
   otherColor: string;
+  /** Values that a person put back to the others: loading the values again leaves them there (D-233). */
+  others?: CategoryValue[];
 }
 
-export type BreakMethod = "equalInterval" | "quantile";
+/** `own`: the edges are typed (D-233). */
+export type BreakMethod = "equalInterval" | "quantile" | "own";
 
 export interface GraduatedSettings {
   attribute: string;
@@ -76,10 +80,12 @@ export interface GraduatedSettings {
   /** 2 to 10. */
   classes: number;
   ramp: RampName;
-  /** The edges between classes from the stats endpoint: `classes - 1` numbers. */
+  /** The edges between classes, from the stats endpoint or typed: `classes - 1` numbers. */
   breaks: number[];
-  /** One colour per class. */
+  /** One colour per class: the ramp's, or changed by hand (classes.ts). */
   colors: string[];
+  /** The colour runs evenly between these values, one per colour, instead of in steps (D-233). */
+  smooth?: number[] | null;
   /** For features without a value. */
   noDataColor: string;
 }
@@ -288,7 +294,7 @@ function readIcon(value: unknown): IconSettings | null {
 
 function readCategorized(value: unknown): CategorizedSettings | null {
   if (!isObject(value)) return null;
-  const { attribute, categories, otherColor } = value;
+  const { attribute, categories, otherColor, others } = value;
   if (typeof attribute !== "string" || !Array.isArray(categories) || !isColor(otherColor))
     return null;
   const read: Category[] = [];
@@ -297,17 +303,22 @@ function readCategorized(value: unknown): CategorizedSettings | null {
     if (typeof category.value !== "string" && !isNumber(category.value)) return null;
     read.push({ value: category.value, color: category.color });
   }
-  return { attribute, categories: read, otherColor };
+  const kept = Array.isArray(others)
+    ? others.filter((item) => typeof item === "string" || isNumber(item))
+    : [];
+  return { attribute, categories: read, otherColor, ...(kept.length > 0 && { others: kept }) };
 }
 
 function readGraduated(value: unknown): GraduatedSettings | null {
   if (!isObject(value)) return null;
-  const { attribute, method, classes, ramp, breaks, colors, noDataColor } = value;
-  if (typeof attribute !== "string" || (method !== "equalInterval" && method !== "quantile"))
-    return null;
+  const { attribute, method, classes, ramp, breaks, colors, smooth, noDataColor } = value;
+  if (typeof attribute !== "string") return null;
+  if (method !== "equalInterval" && method !== "quantile" && method !== "own") return null;
   if (!isNumber(classes) || classes < 2 || classes > 10 || typeof ramp !== "string") return null;
   if (!Array.isArray(breaks) || !breaks.every(isNumber)) return null;
   if (!Array.isArray(colors) || !colors.every(isColor) || !isColor(noDataColor)) return null;
+  const isSmooth = smooth !== undefined && smooth !== null;
+  if (isSmooth && (!Array.isArray(smooth) || !smooth.every(isNumber))) return null;
   return {
     attribute,
     method,
@@ -315,6 +326,7 @@ function readGraduated(value: unknown): GraduatedSettings | null {
     ramp: ramp as RampName,
     breaks: breaks as number[],
     colors: colors as string[],
+    ...(isSmooth && { smooth: smooth as number[] }),
     noDataColor,
   };
 }
@@ -486,6 +498,9 @@ function graduatedColor(settings: GraduatedSettings): unknown {
     last = edge;
   });
   const value = ["get", settings.attribute];
+  if (settings.smooth) {
+    return ["case", ["==", value, null], settings.noDataColor, smoothColor(value, settings)];
+  }
   const step = stops.length > 0 ? ["step", ["to-number", value], first, ...stops] : first;
   return ["case", ["==", value, null], settings.noDataColor, step];
 }
@@ -1487,6 +1502,27 @@ export const hasOwnPlace = (drawing: Drawing) =>
 
 export { classColors };
 
+/** Beyond twelve categories, only while their values have fewer characters than this together: a saved model has a limit. */
+const MAX_VALUE_TEXT = 6000;
+
+/** Whether a value more fits: long texts take room, but twelve always do. */
+export const hasRoom = (categories: readonly Category[], value: CategoryValue) =>
+  categories.length < 12 ||
+  categories.reduce((sum, item) => sum + String(item.value).length, String(value).length) <=
+    MAX_VALUE_TEXT;
+
+/** The values that a category can have, each once, in order. */
+export function distinctValues(
+  values: readonly { value: string | number | boolean | null }[],
+): CategoryValue[] {
+  const found = new Map<string, CategoryValue>();
+  for (const { value } of values) {
+    if (value === null || found.has(String(value))) continue;
+    found.set(String(value), typeof value === "boolean" ? String(value) : value);
+  }
+  return [...found.values()];
+}
+
 /** Categories from the stats values: the most common first, at most `limit`, no nulls. */
 export function categoriesFromValues(
   values: { value: string | number | boolean | null }[],
@@ -1495,11 +1531,14 @@ export function categoriesFromValues(
 ): Category[] {
   const categories: Category[] = [];
   const seen = new Set<string>();
+  let length = 0;
   for (const { value } of values) {
     if (value === null) continue;
     const normalized: CategoryValue = typeof value === "boolean" ? String(value) : value;
     const key = String(normalized);
     if (seen.has(key)) continue;
+    length += key.length;
+    if (categories.length >= 12 && length > MAX_VALUE_TEXT) break;
     seen.add(key);
     categories.push({ value: normalized, color: palette(categories.length) });
     if (categories.length >= limit) break;

@@ -126,6 +126,7 @@ export function jsonOnlyReasons(
         const size = /-(radius|width|size|blur|offset)$/.test(key);
         if (isColor && byField && uses(value, "match")) kept.add("colours by category");
         else if (isColor && byField && uses(value, "step")) kept.add("colours by class");
+        else if (isColor && byField && uses(value, "interpolate")) kept.add("smooth colours");
         else if (size && byField) kept.add("sizes from a field");
         else if (size && uses(value, "zoom")) kept.add("sizes that grow with the zoom");
         else expressions.add(key);

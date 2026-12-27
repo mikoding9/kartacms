@@ -1,6 +1,7 @@
 /** The legend on the downloaded picture (D-136, D-160): a light panel, bottom left. */
 import { inlineSymbols } from "./derive.ts";
 import { type GetImage, iconCanvas } from "./icon.ts";
+import { middleMarks } from "./marks.ts";
 import {
   circleRadius,
   dashes,
@@ -126,7 +127,7 @@ export function drawLegend(
   const texts = shown.map((line) => {
     font(fonts[line.kind]);
     if (line.kind === "gradient") {
-      width = Math.max(width, Math.min(160, inner));
+      width = Math.max(width, Math.min(line.gradient.marks ? 200 : 160, inner));
       return "";
     }
     const indent = line.kind === "row" ? symbolsWidth(line.symbols) : 0;
@@ -199,6 +200,14 @@ function drawGradient(
   ctx.globalAlpha = 1;
   ctx.font = "400 11px system-ui, sans-serif";
   ctx.fillStyle = TEXT;
+  for (const { at, text } of middleMarks(
+    gradient.marks,
+    width,
+    (part) => ctx.measureText(part).width,
+  )) {
+    ctx.fillRect(x + at * width - 0.5, y + 11, 1, 3);
+    ctx.fillText(text, x + at * width - ctx.measureText(text).width / 2, y + 20);
+  }
   const half = width / 2 - 4;
   ctx.fillText(cut(ctx, gradient.from, half), x, y + 20);
   const to = cut(ctx, gradient.to, half);

@@ -554,6 +554,33 @@ describe("what the map really draws", () => {
   const near = (legend: Legend | null, at: number) =>
     bar(legend).stops.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a));
 
+  it("spaces the colours evenly where the values are very uneven, and says them", () => {
+    const skewed = [-10, "red", 1, "lime", 3, "blue", 6, "aqua", 1000, "black"];
+    const { stops, marks } = bar(derive([ramp(["interpolate", ["linear"]], ...skewed)]));
+    expect(stops.map((stop) => stop.at)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(marks?.map((mark) => mark.text)).toEqual(["-10", "1", "3", "6", "1000"]);
+    expect(marks?.map((mark) => mark.at)).toEqual(stops.map((stop) => stop.at));
+    // True to the values where those can be seen.
+    const even = bar(
+      derive([ramp(["interpolate", ["linear"]], 0, "red", 20, "lime", 100, "blue")]),
+    );
+    expect(even).not.toHaveProperty("marks");
+    expect(even.stops[1]?.at).toBe(0.2);
+    // A bent ramp has more stops than values: each stands between its own two.
+    const bent = bar(
+      derive([
+        ramp(["interpolate", ["exponential", 2]], 0, "red", 1, "lime", 2, "blue", 90, "cyan"),
+      ]),
+    );
+    expect(bent.marks).toHaveLength(4);
+    const at = bent.stops.map((stop) => stop.at);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at.at(-1)).toBe(1);
+    // A picture's bar stays as it was.
+    const picture = ["interpolate", ["linear"], ["elevation"], 0, "red", 1, "lime", 900, "blue"];
+    expect(bar(derive([relief(picture)]))).not.toHaveProperty("marks");
+  });
+
   it("takes a relief edge for a class only when no value lies inside it", () => {
     const flat = relief([
       "interpolate",

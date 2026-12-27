@@ -2,6 +2,8 @@ import type { BlockData, Choices, DataBlock } from "@karta/job-types/map-data";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { StyleLayer } from "../../api/types.ts";
+import { deriveLegend } from "../../legend/derive.ts";
 import { PageContext, type PageData } from "../context.ts";
 import DataBlockView from "./DataBlocks.tsx";
 import { endHint } from "./FilterView.tsx";
@@ -28,6 +30,7 @@ function show(
   answer: BlockData | RowsError,
   choices: Choices = {},
   map: object | null = null,
+  legends: PageData["legends"] = new Map(),
 ) {
   const ask = vi.fn<AskRows>(async () => {
     if (answer instanceof Error) throw answer;
@@ -45,7 +48,7 @@ function show(
         ],
       },
     ],
-    legends: new Map(),
+    legends,
     rows: { ask, choices, onChoose },
   } as unknown as PageData;
   const whole = { id: "b", layer: "l", rows: "all", ...block } as DataBlock;
@@ -156,5 +159,100 @@ describe("charts and filters on a map's page", () => {
   it("says why there is no number", async () => {
     show({ type: "number" }, new RowsError("Too much to add up in time."));
     expect(await screen.findByText("Too much to add up in time.")).toBeInTheDocument();
+  });
+
+  describe("the author's colours (D-233)", () => {
+    const parts: BlockData = {
+      kind: "parts",
+      rows: 9,
+      parts: [
+        { value: "Park", y: 6 },
+        { value: "Lake", y: 2 },
+        { value: null, y: 1 },
+      ],
+      rest: null,
+    };
+    const bars = { type: "chart", form: "bars", field: "kind" };
+    const legends = new Map([
+      [
+        "l",
+        deriveLegend({
+          layers: [
+            {
+              id: "c",
+              type: "circle",
+              paint: {
+                "circle-color": [
+                  "match",
+                  ["get", "kind"],
+                  "Park",
+                  "#00ff00",
+                  "Lake",
+                  "#0000ff",
+                  "#999999",
+                ],
+              },
+            } as StyleLayer,
+          ],
+        }),
+      ],
+    ]);
+    const painted = async () => {
+      await screen.findByText("Park");
+      return [...document.querySelectorAll<HTMLElement>(".karta-bar")].map(
+        (bar) => bar.getAttribute("style")?.match(/background(?:-color)?: ([^;]+)/)?.[1],
+      );
+    };
+    const PLAIN = "var(--color-primary-600)";
+    const [red, green, blue, grey] = [
+      "rgb(255, 0, 0)",
+      "rgb(0, 255, 0)",
+      "rgb(0, 0, 255)",
+      "rgb(153, 153, 153)",
+    ];
+    const RED = "#ff0000";
+
+    it("are drawn for the values they are for; the others keep theirs", async () => {
+      show({ ...bars, colors: [{ value: "Lake", color: RED }] }, parts, {}, null, legends);
+      expect(await painted()).toEqual([green, red, grey]);
+    });
+
+    it("leave the usual ones where the map says nothing", async () => {
+      show({ ...bars, colors: [{ value: null, color: RED }] }, parts);
+      expect(await painted()).toEqual([PLAIN, PLAIN, red]);
+    });
+
+    it("change nothing where none are chosen", async () => {
+      show(bars, parts, {}, null, legends);
+      expect(await painted()).toEqual([green, blue, grey]);
+    });
+
+    it("are one for all bars, but for a value with its own", async () => {
+      const own = { color: "#0000ff", colors: [{ value: "Park", color: RED }] };
+      show({ ...bars, ...own }, parts, {}, null, legends);
+      expect(await painted()).toEqual([red, blue, blue]);
+    });
+
+    it("are drawn for a histogram and for lines", async () => {
+      const counts: BlockData = { kind: "histogram", rows: 3, from: 0, step: 1, counts: [1, 2] };
+      show({ type: "chart", form: "histogram", field: "depth", color: RED }, counts);
+      const plot = await screen.findByRole("img", { name: /How often/ });
+      expect(plot.querySelector("path")).toHaveStyle({ fill: RED });
+      const line = { type: "chart", form: "line", field: "day" };
+      show({ ...line, by: "kind", colors: [{ value: "Park", color: RED }] }, LINE);
+      const lines = await screen.findByRole("img", { name: /By month/ });
+      const strokes = [...lines.querySelectorAll<SVGPathElement>("path")].map(
+        (p) => p.style.stroke,
+      );
+      expect(strokes).toEqual([red, "var(--color-neutral-400)"]);
+    });
+
+    it("are drawn for a line alone", async () => {
+      const [first] = LINE.kind === "line" ? LINE.lines : [];
+      const alone = { ...LINE, lines: [first] } as BlockData;
+      show({ type: "chart", form: "line", field: "day", color: RED }, alone);
+      const plot = await screen.findByRole("img", { name: /By month/ });
+      expect(plot.querySelector("path")).toHaveStyle({ stroke: RED });
+    });
   });
 });

@@ -37,6 +37,8 @@ export const partsLimit = ({ form, limit }: ChartBlock): number =>
 export const FILTER_VALUES = 50;
 /** Lines of a line chart, without the one for the rest. */
 export const CHART_LINES = 5;
+/** Values of a chart with a colour of their own (D-233), at most. */
+export const CHART_COLORS = 50;
 /** Values chosen in one filter, at most: as many as a rule may have. */
 export const MAX_CHOSEN = 200;
 

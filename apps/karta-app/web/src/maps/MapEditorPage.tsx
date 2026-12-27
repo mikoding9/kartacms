@@ -53,6 +53,7 @@ import {
 } from "../map/thumbnail.ts";
 import { useMapImages } from "../map/useMapImages.ts";
 import { isDataRaster } from "../raster/raster.ts";
+import { showUnfinished } from "../styles/unfinished.ts";
 import {
   Alert,
   Badge,
@@ -657,6 +658,11 @@ function MapEditor({
 
   /** With `grantLayers`, teams the map is shared with also read its new layers through it. */
   async function save(grantLayers = false) {
+    // A number typed in a layer's style that is wrong: the map would be saved with the one before.
+    if (showUnfinished()) {
+      toast.error("A number isn't right yet. Its field says why.", "The map is not saved");
+      return;
+    }
     setSaving(true);
     setSlugTaken(null);
     // Taken now, while the canvas shows the draft; sent only once the save succeeds.
@@ -1148,6 +1154,7 @@ function MapEditor({
             )}
             {drawer === "layout" && (
               <LayoutDrawer
+                page={page}
                 mapId={initial.id}
                 design={draft.design}
                 selected={part}

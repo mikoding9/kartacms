@@ -12,6 +12,7 @@ import {
 } from "@karta/job-types/map-data";
 import type { AttributeKind } from "@karta/job-types/row-rule";
 import { Alert, Checkbox, NumberField, SelectField, TextField } from "../../ui/index.tsx";
+import { ChartColours } from "./ChartColours.tsx";
 import { chartKinds, type DataSource, firstField, refit, renamed, suiting } from "./dataSource.ts";
 import { Labelled } from "./PanelSettings.tsx";
 
@@ -303,7 +304,12 @@ function ChartSettings({ block, source, swap, onChange }: Inner<ChartBlock>) {
         onChange={(field) => {
           if (!field) return;
           const { heading } = renamed(block, source, { ...block, field }, source);
-          onChange(heading === block.heading ? { field } : { field, heading });
+          onChange({
+            field,
+            ...(heading !== block.heading && { heading }),
+            // The colours are of the other field's values; a line's are of `by`.
+            ...(parts && block.colors && { colors: undefined }),
+          });
         }}
       />
       {form !== "histogram" && (
@@ -370,7 +376,13 @@ function ChartSettings({ block, source, swap, onChange }: Inner<ChartBlock>) {
             kinds={FIELD_KINDS.by}
             value={block.by}
             none="One line for all"
-            onChange={(by) => onChange({ by })}
+            onChange={(by) =>
+              onChange({
+                by,
+                ...(block.colors && { colors: undefined }),
+                ...(by && block.color && { color: undefined }),
+              })
+            }
           />
         </>
       )}
@@ -384,6 +396,12 @@ function ChartSettings({ block, source, swap, onChange }: Inner<ChartBlock>) {
           onChange={(decimals) => onChange({ decimals })}
         />
       )}
+      <ChartColours
+        key={`${block.layer} ${form} ${block.field} ${block.by}`}
+        block={block}
+        source={source}
+        onChange={onChange}
+      />
       {parts && (
         <Checkbox
           label="A click filters the map"

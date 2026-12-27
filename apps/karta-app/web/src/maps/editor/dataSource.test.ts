@@ -149,4 +149,18 @@ describe("the layers a number, a chart or a filter can use (D-211)", () => {
     const [panel] = forLayers(design, new Set(["l1"])).panels ?? [];
     expect(panel?.blocks.map((b) => b.id)).toEqual(["c"]);
   });
+
+  it("keeps a chart's colours only for the values they were chosen for (D-233)", () => {
+    const colors = [{ value: "a", color: "#ff0000" }];
+    const own = chart({ field: "kind", color: "#00ff00", colors });
+    expect(refit({ ...own, form: "ring" }, parks)).toEqual({
+      ...chart({ field: "kind", form: "ring" }),
+      colors,
+    });
+    const histogram = refit({ ...own, form: "histogram" }, parks);
+    expect(histogram).toMatchObject({ field: "area", color: "#00ff00" });
+    expect(histogram).not.toHaveProperty("colors");
+    const other = dataSource(info({ id: "l3" }));
+    expect(refit(own, other ?? undefined)).not.toHaveProperty("colors");
+  });
 });

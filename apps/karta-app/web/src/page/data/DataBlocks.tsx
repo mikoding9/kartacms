@@ -17,10 +17,12 @@ import type { FieldView } from "../../fields/format.ts";
 import { ALIGN, FOCUS, Section, SIZES } from "../blocks.tsx";
 import { usePage } from "../context.ts";
 import { FilterView } from "./FilterView.tsx";
-import { Histogram, Lines } from "./Plots.tsx";
+import { ACCENT, Histogram, Lines } from "./Plots.tsx";
 import { type Rows, useRows } from "./rows.ts";
+import { useTellShown } from "./shown.ts";
 import {
   legendColours,
+  ownColours,
   partColours,
   REST_COLOUR,
   shareText,
@@ -117,10 +119,12 @@ function ChartView({ block }: { block: ChartBlock }) {
       {(data) => (
         <figure className="m-0">
           {data.kind === "parts" && <Parts block={block} data={data} value={value} />}
-          {data.kind === "histogram" && <Histogram data={data} field={field} />}
+          {data.kind === "histogram" && (
+            <Histogram data={data} field={field} colour={block.color} />
+          )}
           {data.kind === "line" && (
             <LineChart
-              layerId={block.layer}
+              block={block}
               data={data}
               value={value}
               name={(line) =>
@@ -153,10 +157,23 @@ function Newer({ data }: { data: BlockData }) {
 }
 
 function LineChart({
-  layerId,
+  block,
   ...props
-}: Omit<ComponentProps<typeof Lines>, "colours"> & { layerId: string }) {
-  return <Lines {...props} colours={useColours(layerId, props.data.lines.filter(isValue))} />;
+}: Omit<ComponentProps<typeof Lines>, "colours" | "alone"> & { block: ChartBlock }) {
+  const values = props.data.lines.filter(isValue);
+  const colours = useColours(block.layer, values);
+  const own = ownColours(block);
+  const [first] = values;
+  const alone = block.by === undefined ? block.color : first && own(first.value);
+  const drawn = values.map(({ value }, at) => own(value) ?? colours[at] ?? REST_COLOUR);
+  useTellShown(
+    block.id,
+    values.map(({ value }, at) => ({
+      value,
+      colour: (props.data.lines.length === 1 ? (alone ?? ACCENT) : drawn[at]) ?? REST_COLOUR,
+    })),
+  );
+  return <Lines {...props} colours={drawn} alone={alone} />;
 }
 
 /** The line of the rest is always last, and has a colour of its own. */
@@ -182,7 +199,17 @@ function Parts({
   const bars = block.form === "bars";
   const colours = useColours(block.layer, parts);
   // Bars of one chart have one colour, unless the map gives each its own.
-  const own = bars && colours.every((c) => c.startsWith("var("));
+  const plain = bars && colours.every((c) => c.startsWith("var("));
+  const own = ownColours(block);
+  const colourOf = (value: DataValue, at: number) =>
+    own(value) ??
+    (bars ? block.color : undefined) ??
+    (plain ? ACCENT : (colours[at] ?? REST_COLOUR));
+
+  useTellShown(
+    block.id,
+    parts.map((part, at) => ({ value: part.value, colour: colourOf(part.value, at) })),
+  );
 
   const choice = rows.choices[block.id];
   const chosen = choice && "in" in choice ? choice.in : [];
@@ -195,7 +222,7 @@ function Parts({
     key: `${typeof part.value}:${part.value}`,
     label: valueText(part.value, field),
     y: part.y,
-    colour: own ? "var(--color-primary-600)" : (colours[at] ?? REST_COLOUR),
+    colour: colourOf(part.value, at),
     faded: chosen.length > 0 && !chosen.includes(part.value),
     chosen: chosen.includes(part.value),
     onChoose: block.clicks === false || part.inexact ? undefined : () => choose(part),
@@ -297,6 +324,9 @@ function Bars({ items, value }: { items: Item[]; value: (y: number | null) => st
   );
 }
 
+/** As on the map's legend: a pale colour is still seen on the page. */
+const THIN_OUTLINE = "outline outline-1 -outline-offset-1 outline-neutral-500/40";
+
 const TURN = 2 * Math.PI;
 
 /** A slice of a ring from `from` to `to`, in parts of a turn, clockwise from the top. */
@@ -346,7 +376,7 @@ function Shares({
                 key={item.key}
                 title={`${item.label}: ${value(item.y)} (${shareText(to - from)})`}
                 onClick={item.onChoose}
-                className={`karta-slice min-w-0.5 basis-0 rounded-[4px] ${item.faded ? "opacity-30" : ""} ${item.onChoose ? "cursor-pointer" : ""}`}
+                className={`karta-slice min-w-0.5 basis-0 rounded-[4px] ${THIN_OUTLINE} ${item.faded ? "opacity-30" : ""} ${item.onChoose ? "cursor-pointer" : ""}`}
                 style={{ flexGrow: to - from, background: item.colour }}
               />
             ) : null,
@@ -374,6 +404,17 @@ function Shares({
               </path>
             ) : null,
           )}
+          {/* The round edges; between the slices there is a gap. */}
+          {total > 0 &&
+            (form === "ring" ? [50, 30] : [50]).map((r) => (
+              <circle
+                key={r}
+                r={r}
+                fill="none"
+                strokeWidth={0.8}
+                className="pointer-events-none stroke-neutral-500/40"
+              />
+            ))}
         </svg>
       )}
       <ul className="-mx-1 min-w-28 flex-1">
@@ -382,7 +423,7 @@ function Shares({
             <span className="flex items-baseline gap-2">
               <span
                 aria-hidden
-                className="size-2.5 shrink-0 self-center rounded-[3px]"
+                className={`size-2.5 shrink-0 self-center rounded-[3px] ${THIN_OUTLINE}`}
                 style={{ background: item.colour }}
               />
               <span className="min-w-0 flex-1 truncate" title={item.label}>

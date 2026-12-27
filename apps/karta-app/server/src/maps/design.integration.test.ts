@@ -120,6 +120,37 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
     );
   });
 
+  it("keeps a chart's own colours, and refuses two for one value (D-233)", async () => {
+    const map = await newMap();
+    const withColors = (values: (string | number | null)[]): MapDesign => ({
+      version: 1,
+      panels: [
+        {
+          id: "p1",
+          place: "left",
+          blocks: [
+            {
+              id: "c1",
+              type: "chart",
+              form: "bars",
+              layer: "00000000-0000-4000-8000-000000000000",
+              field: "kind",
+              color: "#112233",
+              colors: values.map((value) => ({ value, color: "#445566" })),
+            },
+          ],
+        },
+      ],
+    });
+    // The marker for a layer that isn't there: what matters is that the design is taken.
+    expect((await save(map, { design: withColors(["a", 2, null]) })).status).toBe(200);
+    const stored = await testDb.query("superuser", "select design from karta.maps where id = $1", [
+      map.id,
+    ]);
+    expect(JSON.stringify(stored)).toContain('"value":null');
+    expect(await save(map, { design: withColors(["2", 2]) })).toMatchObject({ status: 400 });
+  });
+
   it("shows a picture to the readers of the saved map, and before that to its editors", async () => {
     const map = await newMap();
     expect((await send(map.id, vic)).status).toBe(404);

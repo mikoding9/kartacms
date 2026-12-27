@@ -608,7 +608,16 @@ def design(name: str, layer_id: str) -> dict[str, Any]:
     other = "00000000-0000-4000-8000-000000000000"
     blocks: list[dict[str, Any]] = [
         {"id": "a", "type": "title", "text": "kind"},
-        {"id": "b", "type": "chart", "form": "bars", "layer": layer_id, "field": name},
+        {
+            "id": "b",
+            "type": "chart",
+            "form": "bars",
+            "layer": layer_id,
+            "field": name,
+            # A value that reads like the field's name stays (D-233).
+            "color": "#112233",
+            "colors": [{"value": "kind", "color": "#445566"}, {"value": None, "color": "#778899"}],
+        },
         {
             "id": "c",
             "type": "chart",

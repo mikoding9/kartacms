@@ -227,15 +227,18 @@ function Plot({
   );
 }
 
-const ACCENT = "var(--color-primary-600)";
+/** Of a chart with one colour. */
+export const ACCENT = "var(--color-primary-600)";
 const rowsText = (n: number) => `${n.toLocaleString()} ${n === 1 ? "row" : "rows"}`;
 
 export function Histogram({
   data: { from, step, counts },
   field,
+  colour = ACCENT,
 }: {
   data: Extract<BlockData, { kind: "histogram" }>;
   field: FieldView | undefined;
+  colour?: string | undefined;
 }) {
   if (counts.length === 0) return null;
   const { prefix = "", suffix = "" } = field?.format ?? {};
@@ -260,7 +263,7 @@ export function Histogram({
       ]}
       tip={(at) => ({
         title: range(at),
-        rows: [{ colour: ACCENT, value: rowsText(counts[at] ?? 0), name: null }],
+        rows: [{ colour, value: rowsText(counts[at] ?? 0), name: null }],
       })}
       table={{
         head: ["From, to", "Rows"],
@@ -279,7 +282,7 @@ export function Histogram({
               key={at}
               d={`M ${l} ${y(0)} V ${t + r} q 0 ${-r} ${r} ${-r} H ${l + w - r} q ${r} 0 ${r} ${r} V ${y(0)} Z`}
               className={place !== null && place !== at ? "opacity-60" : ""}
-              style={{ fill: ACCENT }}
+              style={{ fill: colour }}
             />
           );
         })
@@ -295,6 +298,7 @@ export function Lines({
   value,
   name,
   colours,
+  alone = ACCENT,
   adds,
 }: {
   data: LineData;
@@ -302,6 +306,8 @@ export function Lines({
   name: (line: LineData["lines"][number]) => string;
   /** Of the lines, for more than one. */
   colours: readonly string[];
+  /** Of a line that is the only one. */
+  alone?: string | undefined;
   /** A step without rows is 0, not unknown. */
   adds: boolean;
 }) {
@@ -314,7 +320,7 @@ export function Lines({
     const points = new Map(line.points);
     return {
       name: name(line),
-      colour: line.rest ? REST_COLOUR : lines.length === 1 ? ACCENT : (colours[at] ?? REST_COLOUR),
+      colour: line.rest ? REST_COLOUR : lines.length === 1 ? alone : (colours[at] ?? REST_COLOUR),
       values: steps.map((day) => points.get(day) ?? (adds ? 0 : null)),
     };
   });

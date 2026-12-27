@@ -27,7 +27,15 @@ export const RAMP_LABELS: Record<RampName, string> = {
 
 export const isRampName = (value: string): value is RampName => value in RAMPS;
 
-/** Tableau 10: distinct colours for categories, repeated beyond ten. */
+/**
+ * Distinct colours for categories: Tableau 10, then forty more for long lists
+ * (D-233), repeated beyond fifty. Each of the forty is the one farthest from all
+ * before it, from white and from the grey of "other values", in OKLab, where
+ * distance is how different two colours look; neither very dark, very light nor
+ * glaring (lightness 0.32 to 0.9, chroma 0.16 at most). So any first part of the
+ * list is as far apart as it can be, and no two of the fifty are closer than the
+ * closest two of Tableau's ten.
+ */
 const QUALITATIVE = [
   "#4e79a7",
   "#f28e2b",
@@ -39,6 +47,46 @@ const QUALITATIVE = [
   "#ff9da7",
   "#9c755f",
   "#bab0ac",
+  "#5a0f3c",
+  "#005a00",
+  "#003c96",
+  "#1effe1",
+  "#962d00",
+  "#873c87",
+  "#d296ff",
+  "#003c3c",
+  "#4ba5ff",
+  "#4b5a5a",
+  "#d2d2ff",
+  "#69d278",
+  "#696900",
+  "#5a2d00",
+  "#8778e1",
+  "#b4a500",
+  "#ffd2b4",
+  "#00d2ff",
+  "#b4f096",
+  "#4b1e78",
+  "#b43c5a",
+  "#008769",
+  "#5a4bb4",
+  "#870f4b",
+  "#a5e1d2",
+  "#5a9696",
+  "#e178c3",
+  "#c37800",
+  "#d28778",
+  "#a5b4f0",
+  "#a55ab4",
+  "#4b3c5a",
+  "#ffb4ff",
+  "#00781e",
+  "#b44b00",
+  "#875a69",
+  "#005a87",
+  "#2d87e1",
+  "#694b0f",
+  "#78000f",
 ];
 
 export function categoryColor(index: number): string {
