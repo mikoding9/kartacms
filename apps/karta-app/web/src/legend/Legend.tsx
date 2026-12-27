@@ -5,8 +5,9 @@
  *
  * The swatches are decoration for a screen reader; the text says the rest.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { type GetImage, iconCanvas } from "./icon.ts";
+import { middleMarks } from "./marks.ts";
 import {
   circleRadius,
   dashes,
@@ -97,10 +98,15 @@ function Block({
   );
 }
 
+/** In pixels, with values under the colours. */
+const BAR_WIDTH = 176;
+
 function GradientBar({ gradient }: { gradient: LegendGradient }) {
   const stops = gradient.stops.map(({ at, color }) => `${color} ${at * 100}%`).join(", ");
+  // Measured by the digits' width: the bar is never narrower than this.
+  const middle = middleMarks(gradient.marks, BAR_WIDTH, (text) => text.length * 6.8);
   return (
-    <div>
+    <div style={gradient.marks && { minWidth: BAR_WIDTH }}>
       <div aria-hidden className="rounded-sm bg-white">
         <div
           style={{
@@ -110,8 +116,19 @@ function GradientBar({ gradient }: { gradient: LegendGradient }) {
           className="h-2.5 w-full rounded-sm outline outline-1 -outline-offset-1 outline-neutral-500/40"
         />
       </div>
-      <p className="mt-0.5 flex justify-between gap-2">
+      <p className="relative mt-0.5 flex justify-between gap-2">
         <span>{gradient.from}</span>
+        {middle.map(({ at, text }) => (
+          <Fragment key={at}>
+            <span className="sr-only">, </span>
+            <span
+              className="absolute -translate-x-1/2 before:absolute before:-top-0.5 before:left-1/2 before:h-1 before:w-px before:bg-neutral-500"
+              style={{ left: `${at * 100}%` }}
+            >
+              {text}
+            </span>
+          </Fragment>
+        ))}
         <span className="sr-only"> to </span>
         <span className="text-right">{gradient.to}</span>
       </p>

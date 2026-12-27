@@ -24,6 +24,7 @@ import {
 } from "react-icons/lu";
 import type { Basemap } from "../../api/types.ts";
 import { cx } from "../../layers/shared.tsx";
+import { PageContext, type PageData } from "../../page/context.ts";
 import { insideLook } from "../../page/look.ts";
 import { ActionsMenu, Alert, Button, ConfirmDialog, IconButton } from "../../ui/index.tsx";
 import { useReorderRows } from "../../ui/useReorder.ts";
@@ -59,6 +60,8 @@ import { LAYOUTS, type ReadyLayout } from "./layouts.ts";
 import { PanelSettings } from "./PanelSettings.tsx";
 
 export interface LayoutDrawerProps {
+  /** What the page is drawn from: a chart's settings ask it for the values (D-233). */
+  page?: PageData | null;
   mapId: string;
   design: MapDesign | null;
   /** The id of the chosen panel or block; null for the list. */
@@ -175,28 +178,30 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           onChange(removeBlock(design, block.id));
         }}
       >
-        <BlockSettings
-          key={block.id}
-          mapId={props.mapId}
-          block={block}
-          panels={design.panels}
-          look={insideLook(design.look ?? {}, panel.look ?? {})}
-          views={design.views ?? []}
-          layers={props.layers}
-          sources={props.sources}
-          basemaps={props.basemaps}
-          error={errors?.[block.id]}
-          onChange={(change) =>
-            onChange(updateBlock(design, block.id, change), `${block.id}:${Object.keys(change)}`)
-          }
-          onMoveTo={(id) => {
-            const target = findPanel(design, id);
-            if (target) onChange(placeBlock(design, block, id, target.blocks.length));
-          }}
-          idProblem={(id) => idProblem(design, id, block.id)}
-          onRename={(id) => rename("block", block.id, id)}
-          focusId={renamed.current === block.id}
-        />
+        <PageContext value={props.page ?? null}>
+          <BlockSettings
+            key={block.id}
+            mapId={props.mapId}
+            block={block}
+            panels={design.panels}
+            look={insideLook(design.look ?? {}, panel.look ?? {})}
+            views={design.views ?? []}
+            layers={props.layers}
+            sources={props.sources}
+            basemaps={props.basemaps}
+            error={errors?.[block.id]}
+            onChange={(change) =>
+              onChange(updateBlock(design, block.id, change), `${block.id}:${Object.keys(change)}`)
+            }
+            onMoveTo={(id) => {
+              const target = findPanel(design, id);
+              if (target) onChange(placeBlock(design, block, id, target.blocks.length));
+            }}
+            idProblem={(id) => idProblem(design, id, block.id)}
+            onRename={(id) => rename("block", block.id, id)}
+            focusId={renamed.current === block.id}
+          />
+        </PageContext>
       </Deeper>
     );
   }

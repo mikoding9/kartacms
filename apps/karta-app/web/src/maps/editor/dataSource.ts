@@ -123,6 +123,14 @@ export function renamed<T extends DataBlock>(
   return own ? next : { ...next, heading: fieldHeading(to, next.field) };
 }
 
+/** The field whose values have a colour each in the chart; undefined for a chart of one colour. */
+export const colouredField = (block: ChartBlock): string | undefined =>
+  hasParts(block) ? block.field : block.form === "line" ? block.by : undefined;
+
+/** Whether one colour can be chosen for all of the chart: bars, a histogram, a line alone. */
+export const hasOneColour = (block: ChartBlock): boolean =>
+  block.form === "bars" || colouredField(block) === undefined;
+
 /** The kinds of field that a form of chart is about. */
 export const chartKinds = (form: ChartBlock["form"]): readonly AttributeKind[] =>
   form === "histogram" || form === "line" ? FIELD_KINDS[form] : FIELD_KINDS.parts;
@@ -159,6 +167,14 @@ export function refit<T extends DataBlock>(block: T, source: DataSource | undefi
     const field = firstField(source, kinds);
     if (field === undefined) return null;
     next.field = field;
+  }
+  if (next.type === "chart" && block.type === "chart") {
+    // The colours are of one field's values. (`block` may have its new form already.)
+    const field = colouredField(next);
+    const same = next.layer === block.layer && field === colouredField(block);
+    if (!same || field === undefined) delete next.colors;
+    // One colour for all of them: only where the settings still offer it.
+    if (!hasOneColour(next)) delete next.color;
   }
   return next as T;
 }

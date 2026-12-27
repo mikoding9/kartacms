@@ -140,7 +140,18 @@ export function useRows(block: DataBlock): Rows {
   const { ask, choices } = rows;
   // How it looks doesn't change what it shows.
   const asked = useMemo(() => {
-    const looks = ["look", "show", "heading", "folded", "text", "label", "size", "align"];
+    const looks = [
+      "look",
+      "show",
+      "heading",
+      "folded",
+      "text",
+      "label",
+      "size",
+      "align",
+      "color",
+      "colors",
+    ];
     return JSON.stringify(block, (key, value) => (looks.includes(key) ? undefined : value));
   }, [block]);
   const chosen = JSON.stringify(choices);

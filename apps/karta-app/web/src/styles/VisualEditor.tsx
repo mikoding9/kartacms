@@ -21,8 +21,8 @@ import {
 } from "react";
 import { LuArrowUp, LuRefreshCw } from "react-icons/lu";
 import useSWR from "swr";
-import { ApiError, api } from "../api/client.ts";
-import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
+import type { ApiError } from "../api/client.ts";
+import type { Layer, SpriteSet } from "../api/types.ts";
 import { SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
 import { fieldOptionWithType } from "../layers/fieldText.ts";
 import { SelectField } from "../layers/shared.tsx";
@@ -38,14 +38,7 @@ import {
   RadioGroup,
   Spinner,
 } from "../ui/index.tsx";
-import {
-  categoryColor,
-  classColors,
-  isRampName,
-  RAMP_LABELS,
-  RAMPS,
-  type RampName,
-} from "./colors.ts";
+import { CategorizedEditor, GraduatedEditor } from "./ColourEditors.tsx";
 import {
   ADD_BUTTON,
   ADD_DRAWING_HELP,
@@ -61,9 +54,6 @@ import { labelForMark } from "./labelStart.ts";
 import { orderAlong } from "./lines.ts";
 import {
   addDrawing,
-  type BreakMethod,
-  type CategorizedSettings,
-  categoriesFromValues,
   changeDrawing,
   DEFAULT_ZOOM,
   type Drawing,
@@ -71,7 +61,6 @@ import {
   duplicateDrawing,
   type EditorModel,
   type GeometryFamily,
-  type GraduatedSettings,
   hasOwnPlace,
   isNumericType,
   moveDrawing,
@@ -80,22 +69,15 @@ import {
   shownName,
   usesIcon,
 } from "./model.ts";
+import { useStatsLoader } from "./stats.ts";
 
-/** At most this many categories get their own colour; the rest are "other". */
-export const MAX_CATEGORIES = 12;
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+export { StatsSource } from "./stats.ts";
 
 /**
  * The editor's `disabled`, for every control inside it: Base UI controls are not
  * disabled by a surrounding fieldset, so each one is told (D-140).
  */
 export const EditorDisabled = createContext(false);
-
-function statsUrl(layerId: string, attribute: string, classes = 5) {
-  return `/api/layers/${layerId}/attributes/${encodeURIComponent(attribute)}/stats?classes=${classes}`;
-}
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -333,6 +315,8 @@ export function VisualEditor({
                     <CategorizedEditor
                       layer={layer}
                       settings={drawing.categorized}
+                      disabled={disabled}
+                      gone={goneField(layer, drawing.categorized?.attribute)}
                       onChange={(categorized) => set({ categorized })}
                     />
                   )}
@@ -340,6 +324,8 @@ export function VisualEditor({
                     <GraduatedEditor
                       layer={layer}
                       settings={drawing.graduated}
+                      disabled={disabled}
+                      gone={goneField(layer, drawing.graduated?.attribute)}
                       onChange={(graduated) => set({ graduated })}
                     />
                   )}
@@ -589,6 +575,10 @@ export function grows(family: GeometryFamily, icon: boolean): string {
   }
 }
 
+function formatNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toPrecision(4).replace(/\.?0+$/, "");
+}
+
 /** Any number a value in the data can be. */
 const ANY = 1e15;
 
@@ -830,270 +820,6 @@ function SizeEditor({
             </p>
           )}
         </>
-      )}
-    </div>
-  );
-}
-
-/** Where the statistics come from when the server doesn't give them: for those who don't manage the layer. */
-export const StatsSource = createContext<
-  ((attribute: string, classes: number) => AttributeStats | null) | null
->(null);
-
-/** Loads stats for an attribute on demand; returns the loader and its state. */
-function useStatsLoader(layerId: string) {
-  const source = useContext(StatsSource);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function load(attribute: string, classes?: number): Promise<AttributeStats | null> {
-    if (source) {
-      const stats = source(attribute, classes ?? 5);
-      setError(
-        stats ? null : "The map shows no feature with a value here. Move to where some are.",
-      );
-      return stats;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      return await api<AttributeStats>(statsUrl(layerId, attribute, classes));
-    } catch (caught) {
-      setError(toMessage(caught));
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }
-  return { load, loading, error };
-}
-
-function CategorizedEditor({
-  layer,
-  settings,
-  onChange,
-}: {
-  layer: Layer;
-  settings: CategorizedSettings | null;
-  onChange: (settings: CategorizedSettings) => void;
-}) {
-  const disabled = useContext(EditorDisabled);
-  const { load, loading, error } = useStatsLoader(layer.id);
-  const [more, setMore] = useState<number | null>(null);
-
-  async function choose(attribute: string) {
-    const base: CategorizedSettings = {
-      attribute,
-      categories: [],
-      otherColor: settings?.otherColor ?? "#9ca3af",
-    };
-    onChange(base);
-    if (!attribute) return;
-    const stats = await load(attribute);
-    if (!stats) return;
-    const categories = categoriesFromValues(stats.values, categoryColor, MAX_CATEGORIES);
-    const distinct = stats.values.filter((value) => value.value !== null).length;
-    setMore(Math.max(0, distinct - categories.length));
-    onChange({ ...base, categories });
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-end gap-2">
-        <SelectField
-          disabled={disabled}
-          className="flex-1"
-          label="Attribute"
-          value={settings?.attribute ?? ""}
-          placeholder="Choose an attribute"
-          error={goneField(layer, settings?.attribute)}
-          options={layer.attributes.map((attribute) => ({
-            value: attribute.name,
-            label: fieldOptionWithType(layer, attribute),
-          }))}
-          onChange={(event) => void choose(event.target.value)}
-        />
-        {settings?.attribute && (
-          <Button onClick={() => void choose(settings.attribute)} busy={loading}>
-            {!loading && <LuRefreshCw className="size-4" aria-hidden />}
-            Reload values
-          </Button>
-        )}
-      </div>
-      {loading && <Spinner className="size-4 text-neutral-500" label="Loading values" />}
-      {error && <Alert>{error}</Alert>}
-      {settings?.attribute && !loading && (
-        <>
-          {settings.categories.length === 0 ? (
-            <p className="text-sm text-neutral-500">
-              No values: every feature gets the other colour.
-            </p>
-          ) : (
-            <ul aria-label="Categories" className="grid gap-3 @sm:grid-cols-2">
-              {settings.categories.map((category, index) => (
-                <li key={String(category.value)}>
-                  <ColorField
-                    label={`“${String(category.value)}”`}
-                    value={category.color}
-                    onChange={(color) =>
-                      onChange({
-                        ...settings,
-                        categories: settings.categories.map((item, at) =>
-                          at === index ? { ...item, color } : item,
-                        ),
-                      })
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-          {more !== null && more > 0 && (
-            <p className="text-xs text-neutral-500">
-              {more} more value{more === 1 ? "" : "s"} {more === 1 ? "is" : "are"} drawn in the
-              other colour.
-            </p>
-          )}
-          <ColorField
-            label="Other values"
-            value={settings.otherColor}
-            onChange={(otherColor) => onChange({ ...settings, otherColor })}
-          />
-        </>
-      )}
-    </div>
-  );
-}
-
-const METHODS: { value: BreakMethod; label: string }[] = [
-  { value: "equalInterval", label: "Equal interval" },
-  { value: "quantile", label: "Quantile (equal count)" },
-];
-
-function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toPrecision(4).replace(/\.?0+$/, "");
-}
-
-function GraduatedEditor({
-  layer,
-  settings,
-  onChange,
-}: {
-  layer: Layer;
-  settings: GraduatedSettings | null;
-  onChange: (settings: GraduatedSettings) => void;
-}) {
-  const disabled = useContext(EditorDisabled);
-  const { load, loading, error } = useStatsLoader(layer.id);
-  const numeric = layer.attributes.filter((attribute) => isNumericType(attribute.type));
-  const current: GraduatedSettings = settings ?? {
-    attribute: "",
-    method: "quantile",
-    classes: 5,
-    ramp: "blues",
-    breaks: [],
-    colors: classColors("blues", 5),
-    noDataColor: "#d1d5db",
-  };
-  const [range, setRange] = useState<{ min: number; max: number } | null>(null);
-
-  async function reclassify(next: GraduatedSettings) {
-    onChange({ ...next, colors: classColors(next.ramp, next.classes) });
-    if (!next.attribute) return;
-    const stats = await load(next.attribute, next.classes);
-    if (!stats?.numeric) return;
-    setRange({ min: stats.numeric.min, max: stats.numeric.max });
-    onChange({
-      ...next,
-      breaks: stats.numeric.breaks[next.method],
-      colors: classColors(next.ramp, next.classes),
-    });
-  }
-
-  const limits = [range?.min, ...current.breaks, range?.max];
-
-  return (
-    <div className="space-y-3">
-      <div className="grid gap-3 @sm:grid-cols-2">
-        <SelectField
-          disabled={disabled}
-          label="Attribute"
-          value={current.attribute}
-          placeholder="Choose a numeric attribute"
-          error={goneField(layer, current.attribute)}
-          options={numeric.map((attribute) => ({
-            value: attribute.name,
-            label: fieldOptionWithType(layer, attribute),
-          }))}
-          onChange={(event) => void reclassify({ ...current, attribute: event.target.value })}
-        />
-        <SelectField
-          disabled={disabled}
-          label="Method"
-          value={current.method}
-          options={METHODS}
-          onChange={(event) =>
-            void reclassify({ ...current, method: event.target.value as BreakMethod })
-          }
-        />
-        <SelectField
-          disabled={disabled}
-          label="Classes"
-          value={String(current.classes)}
-          options={Array.from({ length: 9 }, (_, index) => ({
-            value: String(index + 2),
-            label: String(index + 2),
-          }))}
-          onChange={(event) => void reclassify({ ...current, classes: Number(event.target.value) })}
-        />
-        <SelectField
-          disabled={disabled}
-          label="Colour ramp"
-          value={current.ramp}
-          options={(Object.keys(RAMPS) as RampName[]).map((ramp) => ({
-            value: ramp,
-            label: RAMP_LABELS[ramp],
-          }))}
-          onChange={(event) => {
-            const ramp = isRampName(event.target.value) ? event.target.value : "blues";
-            onChange({ ...current, ramp, colors: classColors(ramp, current.classes) });
-          }}
-        />
-      </div>
-      {loading && <Spinner className="size-4 text-neutral-500" label="Loading classes" />}
-      {error && <Alert>{error}</Alert>}
-      {current.attribute && !loading && (
-        <ol aria-label="Classes" className="space-y-1 text-sm">
-          {current.colors.map((color, index) => {
-            const from = limits[index];
-            const to = limits[index + 1];
-            const text =
-              index === 0
-                ? to === undefined
-                  ? "all values"
-                  : `below ${formatNumber(to)}`
-                : to === undefined || index === current.colors.length - 1
-                  ? `${from === undefined ? "" : formatNumber(from)} and above`
-                  : `${from === undefined ? "?" : formatNumber(from)} to ${formatNumber(to)}`;
-            return (
-              <li key={text} className="flex items-center gap-2">
-                <span
-                  aria-hidden
-                  className="inline-block size-4 rounded border border-neutral-300"
-                  style={{ backgroundColor: color }}
-                />
-                <span className="font-mono text-xs text-neutral-500">{color}</span>
-                <span className="text-neutral-800">{text}</span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {current.attribute && (
-        <ColorField
-          label="No value"
-          value={current.noDataColor}
-          onChange={(noDataColor) => onChange({ ...current, noDataColor })}
-        />
       )}
     </div>
   );

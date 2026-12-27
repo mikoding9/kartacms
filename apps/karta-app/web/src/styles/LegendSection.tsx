@@ -91,7 +91,9 @@ export function LegendSection({
           {legend && (
             <section
               aria-label="Legend preview"
-              className="max-h-80 overflow-y-auto rounded-md border border-neutral-200 bg-neutral-50 p-3"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a long legend is scrolled with the arrow keys.
+              tabIndex={0}
+              className="max-h-80 focus-visible:outline-2 focus-visible:outline-primary-600 overflow-y-auto rounded-md border border-neutral-200 bg-neutral-50 p-3"
             >
               <LegendView legend={legend} getImage={getImage} />
             </section>

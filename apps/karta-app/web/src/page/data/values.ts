@@ -1,5 +1,5 @@
 /** How values and numbers of the data blocks read (D-214), and which colour a value has. */
-import type { DataPart, DataValue, LineStep, Measure } from "@karta/job-types/map-data";
+import type { ChartBlock, DataPart, DataValue, LineStep, Measure } from "@karta/job-types/map-data";
 import { type FieldView, formatLine } from "../../fields/format.ts";
 import type { Legend, LegendSymbol } from "../../legend/types.ts";
 
@@ -92,7 +92,14 @@ const symbolColour = (symbol: LegendSymbol | undefined): string | null => {
   return symbol.kind === "line" ? (symbol.strokes.at(-1)?.color ?? null) : symbol.color;
 };
 
-const textOf = (value: DataValue) => (value === null ? null : String(value));
+/** What a value is compared by; no value is another than the text "null". */
+export const textOf = (value: DataValue) => (value === null ? null : String(value));
+
+/** The colours that the block's author chose for values (D-233), by the same texts as a legend's. */
+export function ownColours({ colors = [] }: ChartBlock): (value: DataValue) => string | undefined {
+  const own = new Map(colors.map(({ value, color }) => [textOf(value), color]));
+  return (value) => own.get(textOf(value));
+}
 
 /** The colours a legend gives to values, as text; null is no value. */
 export interface LegendColours {

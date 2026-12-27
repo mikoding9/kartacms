@@ -19808,6 +19808,48 @@
                                           "clicks": {
                                             "description": "A click on a part filters the map by its value, by default.",
                                             "type": "boolean"
+                                          },
+                                          "color": {
+                                            "description": "Of all bars, of a histogram, or of a line without `by` (D-233). Absent: Karta's own; for bars, the map's where it gives the values colours.",
+                                            "type": "string",
+                                            "pattern": "^#[0-9a-f]{6}$"
+                                          },
+                                          "colors": {
+                                            "description": "Colours for values of `field`, or of `by` in a line (D-233). A value that isn't here has the colour that the map gives it, else one of Karta's own.",
+                                            "maxItems": 50,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "value": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string",
+                                                      "maxLength": 2000
+                                                    },
+                                                    {
+                                                      "type": "number"
+                                                    },
+                                                    {
+                                                      "type": "boolean"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ],
+                                                  "description": "As the chart has it; null: the rows without a value."
+                                                },
+                                                "color": {
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                }
+                                              },
+                                              "required": [
+                                                "value",
+                                                "color"
+                                              ],
+                                              "additionalProperties": false
+                                            }
                                           }
                                         },
                                         "required": [
@@ -23029,6 +23071,48 @@
                           "clicks": {
                             "description": "A click on a part filters the map by its value, by default.",
                             "type": "boolean"
+                          },
+                          "color": {
+                            "description": "Of all bars, of a histogram, or of a line without `by` (D-233). Absent: Karta's own; for bars, the map's where it gives the values colours.",
+                            "type": "string",
+                            "pattern": "^#[0-9a-f]{6}$"
+                          },
+                          "colors": {
+                            "description": "Colours for values of `field`, or of `by` in a line (D-233). A value that isn't here has the colour that the map gives it, else one of Karta's own.",
+                            "maxItems": 50,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "value": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 2000
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "As the chart has it; null: the rows without a value."
+                                },
+                                "color": {
+                                  "type": "string",
+                                  "pattern": "^#[0-9a-f]{6}$"
+                                }
+                              },
+                              "required": [
+                                "value",
+                                "color"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -26048,6 +26132,47 @@
                                                             "clicks": {
                                                               "description": "A click on a part filters the map by its value, by default.",
                                                               "type": "boolean"
+                                                            },
+                                                            "color": {
+                                                              "description": "Of all bars, of a histogram, or of a line without `by` (D-233). Absent: Karta's own; for bars, the map's where it gives the values colours.",
+                                                              "type": "string",
+                                                              "pattern": "^#[0-9a-f]{6}$"
+                                                            },
+                                                            "colors": {
+                                                              "description": "Colours for values of `field`, or of `by` in a line (D-233). A value that isn't here has the colour that the map gives it, else one of Karta's own.",
+                                                              "maxItems": 50,
+                                                              "type": "array",
+                                                              "items": {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                  "value": {
+                                                                    "anyOf": [
+                                                                      {
+                                                                        "type": "string",
+                                                                        "maxLength": 2000
+                                                                      },
+                                                                      {
+                                                                        "type": "number"
+                                                                      },
+                                                                      {
+                                                                        "type": "boolean"
+                                                                      },
+                                                                      {
+                                                                        "type": "null"
+                                                                      }
+                                                                    ],
+                                                                    "description": "As the chart has it; null: the rows without a value."
+                                                                  },
+                                                                  "color": {
+                                                                    "type": "string",
+                                                                    "pattern": "^#[0-9a-f]{6}$"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "value",
+                                                                  "color"
+                                                                ]
+                                                              }
                                                             }
                                                           },
                                                           "required": [
@@ -29497,6 +29622,48 @@
                                                   "clicks": {
                                                     "description": "A click on a part filters the map by its value, by default.",
                                                     "type": "boolean"
+                                                  },
+                                                  "color": {
+                                                    "description": "Of all bars, of a histogram, or of a line without `by` (D-233). Absent: Karta's own; for bars, the map's where it gives the values colours.",
+                                                    "type": "string",
+                                                    "pattern": "^#[0-9a-f]{6}$"
+                                                  },
+                                                  "colors": {
+                                                    "description": "Colours for values of `field`, or of `by` in a line (D-233). A value that isn't here has the colour that the map gives it, else one of Karta's own.",
+                                                    "maxItems": 50,
+                                                    "type": "array",
+                                                    "items": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "value": {
+                                                          "anyOf": [
+                                                            {
+                                                              "type": "string",
+                                                              "maxLength": 2000
+                                                            },
+                                                            {
+                                                              "type": "number"
+                                                            },
+                                                            {
+                                                              "type": "boolean"
+                                                            },
+                                                            {
+                                                              "type": "null"
+                                                            }
+                                                          ],
+                                                          "description": "As the chart has it; null: the rows without a value."
+                                                        },
+                                                        "color": {
+                                                          "type": "string",
+                                                          "pattern": "^#[0-9a-f]{6}$"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "value",
+                                                        "color"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    }
                                                   }
                                                 },
                                                 "required": [
@@ -45526,6 +45693,47 @@
                                   "clicks": {
                                     "description": "A click on a part filters the map by its value, by default.",
                                     "type": "boolean"
+                                  },
+                                  "color": {
+                                    "description": "Of all bars, of a histogram, or of a line without `by` (D-233). Absent: Karta's own; for bars, the map's where it gives the values colours.",
+                                    "type": "string",
+                                    "pattern": "^#[0-9a-f]{6}$"
+                                  },
+                                  "colors": {
+                                    "description": "Colours for values of `field`, or of `by` in a line (D-233). A value that isn't here has the colour that the map gives it, else one of Karta's own.",
+                                    "maxItems": 50,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 2000
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "boolean"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "description": "As the chart has it; null: the rows without a value."
+                                        },
+                                        "color": {
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "color"
+                                      ]
+                                    }
                                   }
                                 },
                                 "required": [

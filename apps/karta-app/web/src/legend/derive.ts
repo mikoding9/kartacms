@@ -128,6 +128,8 @@ type Rule =
       outputs: string[];
       noData: string | null;
       signature: string;
+      /** The values of the style itself, without those added for a ramp that bends; not for a picture. */
+      stops?: readonly number[];
     }
   | { kind: "unknown" };
 
@@ -348,10 +350,16 @@ function readInterpolate(
   if (edges) return classRule(input, edges.starts, edges.outputs);
   // A colour relief is blended evenly whatever its type: its shader has only the stops.
   const ramp = relief ? stops : bendRamp(operator, type, stops);
-  return ramp ? gradient(input.attribute, input.key, ramp) : UNKNOWN;
+  if (!ramp) return UNKNOWN;
+  const rule = gradient(input.attribute, input.key, ramp);
+  return relief ? rule : { ...rule, stops: stops.values };
 }
 
-function gradient(attribute: string | null, key: string, { values, outputs }: Ramp): Rule {
+function gradient(
+  attribute: string | null,
+  key: string,
+  { values, outputs }: Ramp,
+): Rule & { kind: "gradient" } {
   const signature = JSON.stringify([key, values]);
   return { kind: "gradient", attribute, values, outputs, noData: null, signature };
 }
@@ -1157,6 +1165,26 @@ function withoutLabels(field: FieldView | undefined): FieldView | undefined {
   return rest;
 }
 
+/** A colour's part of the bar is too small to see below this share of an even one. */
+const TOO_SMALL = 0.25;
+
+/**
+ * Where a value stands on a bar on which the stops are spaced evenly; null where
+ * their values are even enough for a bar that is true to them.
+ */
+function evenPlaces(stops: readonly number[]): ((value: number) => number) | null {
+  const parts = stops.length - 1;
+  const whole = (stops.at(-1) as number) - (stops[0] as number);
+  const gaps = stops.slice(1).map((stop, index) => stop - (stops[index] as number));
+  if (parts < 2 || !gaps.every((gap) => gap > 0)) return null;
+  if ((Math.min(...gaps) / whole) * parts >= TOO_SMALL) return null;
+  return (value) => {
+    const next = stops.findIndex((stop) => stop > value);
+    const at = next === -1 ? parts - 1 : Math.max(0, next - 1);
+    return Math.min(1, (at + (value - (stops[at] as number)) / (gaps[at] as number)) / parts);
+  };
+}
+
 /** `text` is null for a heatmap, whose density has no number to show. */
 function gradientOf(
   rule: Rule & { kind: "gradient" },
@@ -1168,13 +1196,19 @@ function gradientOf(
   const to = rule.values.at(-1) as number;
   const parts = shape ? [...(shape.main ? [shape.main] : []), ...shape.strokes] : [];
   const own = parts.findLast((part) => part.rule === rule)?.opacity ?? 1;
+  const place = text && rule.stops ? evenPlaces(rule.stops) : null;
   return {
     stops: rule.values.map((value, index) => ({
-      at: (value - from) / (to - from),
+      at: place ? place(value) : (value - from) / (to - from),
       color: rule.outputs[index] as string,
     })),
     from: text ? text(from) : "Low",
     to: text ? text(to) : "High",
     opacity: Math.min(1, Math.max(MIN_OPACITY, own * opacity)),
+    ...(place &&
+      text &&
+      rule.stops && {
+        marks: rule.stops.map((value) => ({ at: place(value), text: text(value) })),
+      }),
   };
 }

@@ -48,6 +48,7 @@ import {
 } from "./model.ts";
 import { useSavedStyle } from "./savedStyle.tsx";
 import { canonicalJson, parseSpec, prettyJson } from "./spec.ts";
+import { showUnfinished, Unfinished } from "./unfinished.ts";
 import { VisualEditor } from "./VisualEditor.tsx";
 
 const LayerMap = lazy(() =>
@@ -211,6 +212,10 @@ export function useStyleDraft({
   const [switchError, setSwitchError] = useState<string | null>(null);
   // The drawings hidden while working: for the preview only, never saved.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  // Numbers that are typed and aren't in the draft yet; a loaded style takes them away.
+  const [typing, setTyping] = useState(false);
+  const [loads, setLoads] = useState(0);
+  const unfinished = useMemo(() => ({ loads, onTyping: setTyping }), [loads]);
   const result = useMemo(
     () => draftSpec(draft, style, family, sourceLayers, layer),
     [draft, style, family, sourceLayers, layer],
@@ -344,6 +349,9 @@ export function useStyleDraft({
     },
     parsed,
     legendSettings,
+    /** A number is typed that isn't in the draft yet. */
+    typing,
+    unfinished,
     switchError,
     switchTo,
     startVisual,
@@ -352,6 +360,7 @@ export function useStyleDraft({
     load(next: Pick<Style, "spec">) {
       setDraft(initialDraft(next, family, draft.mode, sourceLayers, layer));
       setSwitchError(null);
+      setLoads((count) => count + 1);
     },
     changeModel(change: (model: EditorModel) => EditorModel) {
       onEdit?.();
@@ -407,17 +416,19 @@ export function StyleControls({
                 the visual editor rewrites the layers.
               </Alert>
             )}
-            <VisualEditor
-              layer={layer}
-              sourceLayers={sourceLayers}
-              family={family}
-              model={draft.model}
-              fonts={fonts}
-              disabled={disabled}
-              hidden={editing.hidden}
-              onHide={canHide ? editing.setDrawingHidden : undefined}
-              onChange={editing.changeModel}
-            />
+            <Unfinished value={editing.unfinished}>
+              <VisualEditor
+                layer={layer}
+                sourceLayers={sourceLayers}
+                family={family}
+                model={draft.model}
+                fonts={fonts}
+                disabled={disabled}
+                hidden={editing.hidden}
+                onHide={canHide ? editing.setDrawingHidden : undefined}
+                onChange={editing.changeModel}
+              />
+            </Unfinished>
           </>
         ) : (
           <JsonOnlyNotice
@@ -494,7 +505,7 @@ export function StyleEditor({
   const { draft, result, candidate } = editing;
   const dirty =
     draft.edited && (candidate === null || canonicalJson(candidate) !== canonicalJson(saved.spec));
-  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty);
+  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty || editing.typing);
 
   const stored = useSavedStyle({
     style,
@@ -548,6 +559,11 @@ export function StyleEditor({
   }
 
   function requestSave() {
+    // Leaving a field puts a right number into the draft; a wrong one is not saved as something else.
+    if (showUnfinished()) {
+      toast.error("A number isn't right yet. Its field says why.", "The style is not saved");
+      return;
+    }
     if (result.source === "json" && storedIsVisual) setConfirmJsonOnly(true);
     else void save();
   }
@@ -571,7 +587,7 @@ export function StyleEditor({
           />
         }
         status={
-          dirty
+          dirty || editing.typing
             ? `Unsaved changes${willBeJsonOnly ? " — saving from JSON makes this style JSON-only" : ""}.`
             : undefined
         }
@@ -580,9 +596,9 @@ export function StyleEditor({
             ? {
                 // What the edits started from is not the saved style any more.
                 onDiscard: stored.changed ? stored.load : discard,
-                canDiscard: draft.edited,
+                canDiscard: draft.edited || editing.typing,
                 onSave: requestSave,
-                canSave: dirty && candidate !== null && !stored.changed,
+                canSave: (dirty || editing.typing) && candidate !== null && !stored.changed,
                 saving: saving || stored.loading,
               }
             : undefined

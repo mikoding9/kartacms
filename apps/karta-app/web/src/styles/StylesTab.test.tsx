@@ -429,6 +429,54 @@ describe("Styles tab", () => {
     });
   });
 
+  it("doesn't save while a typed edge is wrong, and saves what is typed once it is right", async () => {
+    const own = {
+      ...defaultDrawing("polygon"),
+      kind: "graduated" as const,
+      graduated: {
+        attribute: "pop",
+        method: "own" as const,
+        classes: 3,
+        ramp: "blues" as const,
+        breaks: [10, 5000],
+        colors: ["#eff6ff", "#60a5fa", "#1e3a8a"],
+        noDataColor: "#d1d5db",
+      },
+    };
+    const style = { ...VISUAL, spec: modelToSpec(modelOf(own), "polygon") };
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${STYLES}`]: { body: { styles: [STARTING, style] } },
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
+        body: { style: { ...style, ...(body as object) } },
+      }),
+    });
+    const patches = () => calls.filter((call) => call.method === "PATCH");
+    const edge = await screen.findByRole("textbox", { name: "Edge 1" });
+    const save = screen.getByRole("button", { name: "Save style" });
+    expect(save).toBeDisabled();
+    await userEvent.clear(edge);
+    await userEvent.type(edge, "1,234");
+    expect(screen.getByText(/Unsaved changes/)).toBeVisible();
+    await userEvent.click(save);
+    expect(patches()).toHaveLength(0);
+    expect(edge).toHaveFocus();
+    expect(screen.getByText(/the comma could mean both/)).toBeVisible();
+    expect((await screen.findAllByText("The style is not saved")).length).toBeGreaterThan(0);
+    // Discard takes away what was typed.
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(edge).toHaveValue("10");
+    expect(save).toBeDisabled();
+    // Straight from the field to the button.
+    await userEvent.clear(edge);
+    await userEvent.type(edge, "1234");
+    await userEvent.click(save);
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    const { spec } = (patches()[0] as { body: unknown }).body as { spec: StyleSpec };
+    expect(spec.metadata?.[EDITOR_KEY]).toMatchObject({
+      drawings: [{ graduated: { breaks: [1234, 5000] } }],
+    });
+  });
+
   it("asks before JSON that the form can't read makes a visual style JSON-only, and says why", async () => {
     const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
       [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({

@@ -273,3 +273,36 @@ describe("ids that the author names (D-230)", () => {
     expect(renameId(design, "panel", "p-1", "p-1")).toBe(design);
   });
 });
+
+describe("a chart's own colours (D-233)", () => {
+  const design = (more: object) => ({
+    version: 1,
+    panels: [
+      {
+        id: "p",
+        place: "left",
+        blocks: [{ id: "c", type: "chart", form: "bars", layer: "l", field: "kind", ...more }],
+      },
+    ],
+  });
+  const colour = (value: unknown, color = "#ff0000") => ({ value, color });
+
+  it("are optional, and checked", () => {
+    expect(checkDesign(design({}))).toEqual({ ok: true, design: design({}) });
+    const own = design({
+      color: "#00ff00",
+      colors: [colour("a"), colour(1), colour(true), colour(null), colour("null"), colour("")],
+    });
+    expect(checkDesign(own)).toEqual({ ok: true, design: own });
+    const problem = (more: object) => {
+      const result = checkDesign(design(more));
+      return result.ok ? null : result.problem;
+    };
+    expect(problem({ colors: [colour("a"), colour("a")] })).toMatch(/Name each value once/);
+    expect(problem({ colors: [colour(1), colour("1")] })).toMatch(/Name each value once/);
+    expect(problem({ colors: [colour("a", "red")] })).toMatch(/colors\[0\]\.color/);
+    expect(problem({ color: "url(x)" })).toMatch(/color/);
+    const many = Array.from({ length: 51 }, (_, index) => colour(index));
+    expect(problem({ colors: many })).toMatch(/colors/);
+  });
+});

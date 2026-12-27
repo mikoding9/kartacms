@@ -9,6 +9,7 @@
  * Licensed MIT, like the rest of this package.
  */
 import { z } from "zod";
+import { CHART_COLORS } from "./map-data.ts";
 import { BASEMAP_GROUPS, type BasemapGroup } from "./map-scene.ts";
 
 export const DESIGN_LIMITS = {
@@ -121,6 +122,22 @@ const Measure = z
   })
   .optional()
   .meta({ description: "The number of rows, by default, or something of a field." });
+
+/** Two values of one field are the same when they read the same, as a style compares them. */
+const valueKey = (value: unknown) => (value === null ? "null" : `=${String(value)}`);
+const chartColors = z
+  .array(
+    z.strictObject({
+      value: z.union([z.string().max(2000), z.number(), z.boolean(), z.null()]).meta({
+        description: "As the chart has it; null: the rows without a value.",
+      }),
+      color: Colour,
+    }),
+  )
+  .max(CHART_COLORS)
+  .refine((list) => new Set(list.map(({ value }) => valueKey(value))).size === list.length, {
+    message: "Name each value once.",
+  });
 
 const Block = z.discriminatedUnion("type", [
   z.strictObject({
@@ -268,6 +285,14 @@ const Block = z.discriminatedUnion("type", [
       decimals: z.int().min(0).max(6).optional(),
       clicks: z.boolean().optional().meta({
         description: "A click on a part filters the map by its value, by default.",
+      }),
+      color: Colour.optional().meta({
+        description:
+          "Of all bars, of a histogram, or of a line without `by` (D-233). Absent: Karta's own; for bars, the map's where it gives the values colours.",
+      }),
+      colors: chartColors.optional().meta({
+        description:
+          "Colours for values of `field`, or of `by` in a line (D-233). A value that isn't here has the colour that the map gives it, else one of Karta's own.",
       }),
     })
     .refine((c) => !["pie", "ring", "stack"].includes(c.form) || c.measure?.of !== "avg", {

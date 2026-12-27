@@ -89,5 +89,17 @@ def test_rename_in_rule() -> None:
     assert fn.rule_attributes(rule("a")) == {"a", "b"}
 
 
+def test_rename_leaves_a_charts_own_colours() -> None:
+    """They are of values, which may read like the field (D-233)."""
+
+    def design(field: str) -> dict[str, Any]:
+        colors = [{"value": "a", "color": "#112233"}, {"value": None, "color": "#445566"}]
+        chart = {"id": "c", "type": "chart", "form": "bars", "layer": "l", "field": field}
+        blocks = [{**chart, "color": "#778899", "colors": colors}]
+        return {"version": 1, "panels": [{"id": "p", "place": "left", "blocks": blocks}]}
+
+    assert fn.rename_in_design(design("a"), "l", "a", "z") == design("z")
+
+
 def test_no_column_is_listed_twice() -> None:
     assert not fn.FIELD_COLUMNS.keys() & fn.OTHER_COLUMNS.keys()
