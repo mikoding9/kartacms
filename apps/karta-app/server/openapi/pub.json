@@ -2704,7 +2704,7 @@
                                         "type": "boolean"
                                       }
                                     },
-                                    "description": "Where it shows; everywhere by default."
+                                    "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                   },
                                   "look": {
                                     "type": "object",
@@ -2902,7 +2902,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3038,7 +3038,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3173,7 +3173,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3324,7 +3324,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3511,7 +3511,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3650,7 +3650,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3780,7 +3780,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -3898,7 +3898,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -4026,7 +4026,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -4160,7 +4160,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -4299,7 +4299,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -4420,7 +4420,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -4544,7 +4544,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -4733,7 +4733,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -5001,7 +5001,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",
@@ -5178,7 +5178,7 @@
                                                   "type": "boolean"
                                                 }
                                               },
-                                              "description": "Where it shows; everywhere by default."
+                                              "description": "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width."
                                             },
                                             "look": {
                                               "type": "object",

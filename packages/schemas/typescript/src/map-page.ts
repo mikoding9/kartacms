@@ -19,8 +19,19 @@ export interface PageScreen {
 
 export const isDocked = (place: PanelPlace): boolean => place.startsWith("dock-");
 
-export function showsOn({ show }: Pick<PageBlock, "show">, { phone, embed }: PageScreen): boolean {
+type Shown = Pick<PageBlock, "show">;
+
+/** Neither on wide screens nor on phones, which also hides it in embeds unless `embed` says true. */
+const onNoScreen = ({ show }: Shown) => show?.desktop === false && show.phone === false;
+
+/** In embeds and nowhere else, on every width: `embed: true` with both screens off (D-203). */
+export const onlyInEmbeds = (item: Shown): boolean => onNoScreen(item) && item.show?.embed === true;
+
+export const showsNowhere = (item: Shown): boolean => onNoScreen(item) && !onlyInEmbeds(item);
+
+export function showsOn({ show }: Shown, { phone, embed }: PageScreen): boolean {
   if (embed && show?.embed === false) return false;
+  if (embed && onlyInEmbeds({ show })) return true;
   return (phone ? show?.phone : show?.desktop) !== false;
 }
 

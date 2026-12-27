@@ -241,10 +241,10 @@ export function Histogram({
   colour?: string | undefined;
 }) {
   if (counts.length === 0) return null;
-  const { prefix = "", suffix = "" } = field?.format ?? {};
+  const { prefix = "", suffix = "", thousands = false } = field?.format ?? {};
   const edge = (at: number) => {
     const value = Number((from + at * step).toPrecision(12));
-    return `${prefix}${value.toLocaleString(undefined, { maximumFractionDigits: 6, useGrouping: Math.abs(value) >= 10_000 })}${suffix}`;
+    return `${prefix}${value.toLocaleString(undefined, { maximumFractionDigits: 6, useGrouping: thousands || Math.abs(value) >= 10_000 })}${suffix}`;
   };
   const range = (at: number) => `${edge(at)} to ${edge(at + 1)}`;
   const middle = Math.floor(counts.length / 2);

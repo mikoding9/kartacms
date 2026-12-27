@@ -488,7 +488,7 @@ describe("Publishing", () => {
     expect(mode.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(mode.getByText(/Publish the layer to switch it/)).toBeInTheDocument();
     const publish = await publishSection();
-    const zoom = publish.getByLabelText("Maximum zoom");
+    const zoom = publish.getByLabelText("Build tiles up to zoom");
     expect(zoom).toHaveTextContent("14");
     expect(zoom).toHaveAccessibleDescription("Maps zoom in past it by enlarging the last tiles.");
     await userEvent.click(zoom);
@@ -533,7 +533,7 @@ describe("Publishing", () => {
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(modeSection().getByRole("radio", { name: /Published/ }));
     const publish = await publishSection();
-    await chooseOption(publish.getByLabelText("Maximum zoom"), "12");
+    await chooseOption(publish.getByLabelText("Build tiles up to zoom"), "12");
     await userEvent.click(publish.getByRole("button", { name: "Publish" }));
     expect(
       calls.filter((c) => c.method === "POST" && c.path === PUBLISH).map((c) => c.body),
@@ -582,7 +582,7 @@ describe("Publishing", () => {
     const publish = await publishSection();
     expect(await publish.findByRole("button", { name: "Rebuild" })).toBeEnabled();
     // The current build's maximum zoom is the starting choice.
-    expect(publish.getByLabelText("Maximum zoom")).toHaveTextContent("12");
+    expect(publish.getByLabelText("Build tiles up to zoom")).toHaveTextContent("12");
     expect(publish.getByText("5 MB")).toBeInTheDocument();
     expect(publish.getByText("0–12")).toBeInTheDocument();
     const file = publish.getByRole("textbox", { name: "File address" });

@@ -1,6 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import type { PageLook, PagePanel, PanelPlace } from "@karta/job-types/map-page";
-import { inSheet, isDocked } from "@karta/job-types/map-page";
+import { inSheet, isDocked, onlyInEmbeds, showsNowhere } from "@karta/job-types/map-page";
 import { useId } from "react";
 import { LuChevronRight } from "react-icons/lu";
 import { DEFAULT_OFFSET, DEFAULT_WIDTH } from "../../page/parts.tsx";
@@ -139,7 +139,7 @@ export function PanelSettings({
         />
       )}
       <ShowOn show={panel.show} onChange={(show) => onChange({ show })} />
-      {panel.show?.phone !== false && (
+      {(panel.show?.phone !== false || onlyInEmbeds(panel)) && (
         <>
           <SelectField
             label="On phones"
@@ -229,6 +229,7 @@ const SCREENS = [
   ["phone", "Phones"],
   ["embed", "Embedded in other pages"],
 ] as const;
+type Screen = (typeof SCREENS)[number][0];
 
 export function ShowOn({
   show = {},
@@ -237,6 +238,10 @@ export function ShowOn({
   show: PagePanel["show"];
   onChange: (show: PagePanel["show"]) => void;
 }) {
+  const item = { show };
+  const nowhere = showsNowhere(item);
+  // A design of before with both screens off shows nowhere, whatever it leaves out: so says the box.
+  const isOn = (key: Screen) => (key === "embed" && nowhere ? false : show[key] !== false);
   return (
     <fieldset className="space-y-1.5">
       <legend className="mb-1 text-sm font-medium text-neutral-800">Show on</legend>
@@ -244,14 +249,25 @@ export function ShowOn({
         <Checkbox
           key={key}
           label={label}
-          checked={show[key] !== false}
+          checked={isOn(key)}
           onCheckedChange={(on) => {
-            const { [key]: _, ...rest } = show;
-            const next = on ? rest : { ...rest, [key]: false };
-            onChange(Object.keys(next).length > 0 ? next : undefined);
+            const now = (other: Screen) => (other === key ? on : isOn(other));
+            const off = SCREENS.flatMap(([other]) => (now(other) ? [] : [[other, false]]));
+            const next = Object.fromEntries(off) as NonNullable<PagePanel["show"]>;
+            if (!now("desktop") && !now("phone") && now("embed")) next.embed = true;
+            onChange(off.length > 0 ? next : undefined);
           }}
         />
       ))}
+      {/* Said when it changes, too. */}
+      <div role="status" className="text-xs empty:hidden">
+        {nowhere && <p className="text-amber-800">It shows nowhere now. Tick where it should.</p>}
+        {onlyInEmbeds(item) && (
+          <p className="text-neutral-500">
+            In embeds of any width, and not in this preview, which is the page itself.
+          </p>
+        )}
+      </div>
     </fieldset>
   );
 }

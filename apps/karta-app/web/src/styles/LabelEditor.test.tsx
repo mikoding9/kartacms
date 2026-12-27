@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { makeLayer } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import {
+  BUNDLED_FONTS,
   type Drawing,
   defaultDrawing,
   defaultLabel,
@@ -66,6 +67,16 @@ async function optionTexts(combobox: HTMLElement): Promise<(string | null)[]> {
 const more = () => userEvent.click(screen.getByRole("button", { name: "More for labels" }));
 
 describe("the Labels section", () => {
+  it("says so where the basemap shortens the list of fonts", () => {
+    open("point", { label: plain });
+    expect(select("Font")).toHaveAccessibleDescription(/the fonts of the basemap shown here/);
+  });
+
+  it("says nothing of the basemap where every bundled font is there", () => {
+    open("point", { label: plain }, { fonts: ["My font", ...BUNDLED_FONTS] });
+    expect(select("Font")).not.toHaveAccessibleDescription(/basemap/);
+  });
+
   it("starts on a name, in the regular font, and never on the feature id", async () => {
     const held = open("point");
     await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));

@@ -22,6 +22,7 @@ import {
   runsAlong,
 } from "./labels.ts";
 import {
+  BUNDLED_FONTS,
   type Drawing,
   type GeometryFamily,
   type LabelSettings,
@@ -220,9 +221,15 @@ function LabelFields({
           label="Font"
           value={label.font}
           description={
-            fonts.includes(label.font)
-              ? undefined
-              : "The map shown here may not have this font. If the labels are missing, choose another."
+            [
+              !fonts.includes(label.font) &&
+                "The map shown here may not have this font. If the labels are missing, choose another.",
+              // With a basemap that brings its own letters, only the fonts it uses can be drawn.
+              !BUNDLED_FONTS.every((font) => fonts.includes(font)) &&
+                "The list has the fonts of the basemap shown here. With another one, or none, it can be longer.",
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
           options={[...new Set([label.font, ...fonts])].map((font) => ({
             value: font,

@@ -12,6 +12,7 @@ import {
   removePoint,
   toOwn,
   withCount,
+  withOwnCount,
   withoutHandColors,
   withRamp,
   withSmooth,
@@ -156,6 +157,52 @@ describe("typed edges", () => {
       values: null,
       problems: [null, "Type a number.", null],
     });
+  });
+});
+
+describe("another number of typed classes", () => {
+  const own = (breaks: number[], more: Partial<GraduatedSettings> = {}): GraduatedSettings => ({
+    attribute: "pop",
+    method: "own",
+    classes: breaks.length + 1,
+    ramp: "blues",
+    breaks,
+    colors: classColors("blues", breaks.length + 1),
+    noDataColor: "#d1d5db",
+    ...more,
+  });
+
+  it("goes on at the top end in the last step, the typed ones as they are", () => {
+    const { settings } = withOwnCount(own([70, 300]), 5, 5000);
+    expect(settings.breaks).toEqual([70, 300, 530, 760]);
+    expect(settings).toMatchObject({ classes: 5, colors: classColors("blues", 5) });
+    expect(withOwnCount(own([0.1, 0.2]), 4).settings.breaks).toEqual([0.1, 0.2, 0.3]);
+    expect(withOwnCount(own([5]), 3).settings.breaks).toEqual([5, 10]);
+    expect(withOwnCount(own([0]), 3).settings.breaks).toEqual([0, 1]);
+  });
+
+  it("takes smaller steps where the data ends before, and always rises", () => {
+    expect(withOwnCount(own([70, 300]), 5, 650).settings.breaks).toEqual([70, 300, 410, 520]);
+    expect(withOwnCount(own([70, 300]), 4, 200).settings.breaks).toEqual([70, 300, 530]);
+    for (const max of [300.0001, 301, 1e9]) {
+      const { breaks } = withOwnCount(own([70, 300]), 10, max).settings;
+      expect(breaks).toHaveLength(9);
+      expect(breaks.every((at, index) => index === 0 || at > (breaks[index - 1] ?? 0))).toBe(true);
+    }
+  });
+
+  it("takes edges off the top end, and names a changed colour that goes", () => {
+    const colors = classColors("blues", 4).with(2, "#111111").with(3, "#222222");
+    const { settings, lost } = withOwnCount(own([1, 2, 3], { colors }), 2);
+    expect(settings.breaks).toEqual([1]);
+    expect(settings.colors).toHaveLength(2);
+    expect(lost).toContain("#222222");
+  });
+
+  it("does the same with the values of a smooth colour", () => {
+    const smooth = own([], { smooth: [0, 10, 20], colors: classColors("blues", 3), classes: 3 });
+    expect(withOwnCount(smooth, 4, 20).settings.smooth).toEqual([0, 10, 20, 30]);
+    expect(withOwnCount(smooth, 2, 20).settings.smooth).toEqual([0, 10]);
   });
 });
 

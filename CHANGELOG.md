@@ -28,6 +28,9 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **A thumbnail of your own** (D-230). In the map editor's Details, **Use a picture** puts a picture of yours in place of the one the editor takes: PNG, JPEG or WebP of at least 320 by 200 pixels, cut to the thumbnail's shape. Saving the map no longer replaces it. **Back to the automatic picture** brings the editor's own back: at once, or at your next save when you have unsaved changes; the chosen picture stays until then, and **Keep this picture** takes the request back. In the API, a picture sent with `PUT /api/maps/{id}/thumbnail` without `automatic=true` counts as chosen and is kept; a map says so in `thumbnailChosen`; `DELETE /api/maps/{id}/thumbnail` takes it off. **An API key that writes can now set a map's thumbnail** (D-235), so a script no longer signs in for it; taking one off still needs a session.
 - **See and name the ids of a page's parts** (D-230). A panel, a block and a saved view show their id in their settings, with a button to copy it. Own CSS names it as `[data-id="…"]`; a link filters the map by a filter's or a chart's id with `#filter=`; a button that goes to a saved view points to the view's id. You can give one a name of your own, in lower-case letters, digits and hyphens, with Enter or **Rename**. A rename changes what points to it in the same map: buttons and lists of saved views, links with a filter in buttons, pictures and texts, and the own CSS. Popup texts, the map's description and links on other pages are not changed; the form says so.
 - **The colour behind the map** (D-230). One colour in the Basemap drawer, for where nothing is drawn: with no basemap, around a globe, and while the map loads. It shows in the editor, on the map's page and in an embed, and the editor's thumbnail has it too. In the design it is `scene.background`. A map's own CSS that sets the page's background still wins.
+- **Categories in the order you want** (D-233): **Sort by value**, or **Change the order** with arrows, the keyboard or by dragging. The legend follows, and **Reload values** keeps the order.
+- With typed class edges, the number of classes can be chosen as with the other methods (D-233). Edges come and go at the top end.
+- A saved view can be moved down, not only up.
 
 ### Changed
 
@@ -44,12 +47,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - A colour field in the panel reads the short form, `#abc`, as `#aabbcc` once you leave it.
 - The style form says "field" everywhere, where it said both "attribute" and "field".
 - **Remove field** says what happens once for all styles that use the field alike, not once for each.
+- **Only labels** switches the labels on. Until now such a drawing drew nothing before **Show labels** was ticked too.
+- The style form says when the preview's basemap shortens the list of fonts, and why a colour with a transparency (`#rrggbbaa`) is not taken.
+- The map editor proposes the layer's popup title for the label under the pointer and for a popup's own text, as the viewer uses it. It was the first field.
+- Clearer names: **Build tiles up to zoom** in the Publish box, beside the layer's own **Maximum zoom**, and **Text colour** in a look.
 
 ### Fixed
 
 - In Safari, a map's page with side panels and a globe was often drawn stretched, and stayed so.
 - **Download PNG** has the colour behind the map in the picture.
 - On a phone: the map editor's **Save** is no longer cut off, a page's row of tabs shows the current one, and Files, a layer's overview and the catalogue's settings can't be pushed sideways any more.
+- On a map's page, the smallest and the largest of a field are written as its settings say, so a year is 1347 and not 1,347 (D-214). Counts, sums and averages keep their separators.
+- A panel or block with only **Embedded in other pages** ticked shows in embeds, on wide screens and phones (D-203). It showed nowhere. One saved that way before stays hidden, and its settings say so: tick the box to show it.
+- In the style page's preview, the zoom no longer covers a long attribution.
 
 ## [0.9.0] - 2026-12-27
 

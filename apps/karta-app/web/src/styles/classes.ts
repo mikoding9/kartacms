@@ -87,6 +87,44 @@ export const withCount = (settings: GraduatedSettings, count: number) => {
     each(count).map((index) => (index === count - 1 ? top : index < top ? index : null)),
   );
 };
+/**
+ * Typed edges, or values, for another number of classes: they come and go at the
+ * top end, and the others stay as they were typed. New ones go on in the last
+ * step, or in smaller even ones where the data ends before.
+ */
+export function withOwnCount(settings: GraduatedSettings, count: number, max?: number): Recoloured {
+  const more = count - settings.colors.length;
+  const points = pointsOf(settings);
+  const last = points.at(-1);
+  if (last === undefined || more === 0)
+    return { settings: withCount(settings, count).settings, lost: [] };
+  let next: Recoloured = { settings, lost: [] };
+  if (more < 0) {
+    for (let left = more; left < 0; left += 1) {
+      const { settings: now, lost } = removePoint(
+        next.settings,
+        pointsOf(next.settings).length - 1,
+      );
+      next = { settings: now, lost: [...next.lost, ...lost] };
+    }
+    return next;
+  }
+  const before = points.at(-2);
+  let step = before === undefined ? Math.abs(last) || 1 : last - before;
+  if (max !== undefined && max > last && last + step * more >= max) {
+    const even = (max - last) / (more + 1);
+    // Down to two digits: 116.7 is 110.
+    const unit = 10 ** (Math.floor(Math.log10(even)) - 1);
+    step = Math.floor(even / unit) * unit;
+  }
+  for (let at = 1; at <= more; at += 1) {
+    const exact = last + step * at;
+    const short = Number(exact.toPrecision(12));
+    const above = pointsOf(next.settings).at(-1) ?? last;
+    next = addPoint(next.settings, short > above ? short : exact);
+  }
+  return next;
+}
 /** Every colour as the ramp has it. */
 export const withoutHandColors = (settings: GraduatedSettings): GraduatedSettings => ({
   ...settings,
