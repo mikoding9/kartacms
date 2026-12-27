@@ -2487,3 +2487,23 @@ Reason: one drawing per style was the form's largest gap. A list is what people 
 - `thumbnailChosen` on a map, `chosen` in the answer of the thumbnail's `PUT`, its `automatic` and `replace` parameters and the `DELETE` are additions ([D-220](#d-220)); the thumbnail's routes stay internal.
 
 Reason: fifteen showcase maps were made by script, and the form could not make them. Nine needed own CSS only for the colour behind the map; fourteen needed ids that the form never showed, for own CSS and for links with a filter; and all fifteen lost the thumbnail their script had set as soon as someone saved them in the editor.
+
+## Decisions on the parts of a drawing (2026-12-27)
+
+<a id="d-231"></a>
+**D-231. A drawing's label has a place, a second line, and an order in which labels win. Extends [D-229](#d-229).** Ten of the fifteen showcase maps needed JSON for a label beside its circle, a number under a name, or the large towns' names before the small ones'.
+
+- **Every setting is optional and absent in older styles,** whose layers stay byte-identical (`fixtures/v1-layers.json`). They are keys of the drawing's `label`: `place`, `distance`, `capitals`, `letterSpacing`, `secondAttribute`, `overlap`, `sortAttribute`, `sortOrder` (`web/src/styles/labels.ts`). A value that the form can't read leaves the style alone, as anywhere in the model.
+- **Places by geometry.** Points: above, below, left, right, in the middle. Polygons: the same, around the point well inside the shape where MapLibre puts their label. Lines: along the line, on it, above it or below it; or level, at the line's middle, with the same five. Mixed geometry: the five, one for all shapes, where a line's point is its start; nothing along lines, because a layer of points would then have no labels.
+- **The distance is in pixels from what the drawing draws,** not from the point: the circle's edge with its outline, about the icon's (its picture's size is not in the style), or the line's. A circle whose size comes from a field takes its label along. With sizes that grow with the zoom the offset is that of the next whole zoom, because MapLibre works it out once for each: never on the circle, and a little too far just after a whole zoom. A drawing of only labels knows nothing of another drawing's circle, and counts from the point.
+- **Above and below a line are written with the line height,** not an offset: MapLibre counts an offset from the side the line was drawn to, so that half of a road network's names would be on the wrong side. A line height can't differ by feature, so where the width follows a field the widest counts.
+- **The second line is 0.8 of the first's size** and is written with its line break, so a feature without the value has no empty line. Along a line it follows on the same line, after " · ".
+- **Which label wins** is a number field, largest or smallest first (`symbol-sort-key`, which places the lowest first, so the largest is negated). Without a value a label loses. Where labels may overlap none is left out, and the winner is drawn on top instead: MapLibre's order is the other way round there, and the key with it.
+- **Capitals and spacing are MapLibre's own.** It spaces no text with letters of a script that joins them, as Arabic. A script without capitals is unchanged. Georgian has them in Unicode, and a font without them leaves those letters out.
+- **A new label starts on a sensible field:** the popup's title, else a text called name, title or label, else the first text that is no address, picture or Markdown, else any field. Never on an integer primary key, as an upload's `karta_fid`: it is the tiles' feature id and no property, so a label of it drew nothing. The list leaves it out too, unless a style has it.
+- **A new label's font is always Noto Sans Regular.** It was the first of the list, which was Regular until the map had loaded and Bold after. Where the map shown doesn't list the font, a line under the field says so.
+- **A new label on points is 4 px below the circle's edge.** An earlier one stays 1.2 text sizes below the point until its place or distance is changed; where its circle can grow under it, a button takes it off.
+- **All of it is read back from the layers** ([D-229](#d-229)), except beside a size from a field or by zoom, which the form doesn't read back for the drawing either. A label nearer to the point than the circle's edge is read as a drawing of only labels.
+- **When a field is removed,** the second line and the order count as `label` in `uses`, and the dialog says that labels "no longer show or follow it".
+
+Reason: MapLibre has all of this; the form had one text in one place. Common choices are in view, the rest is under "More for labels".

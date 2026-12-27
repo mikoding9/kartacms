@@ -62,7 +62,12 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
           filter: ["all", ["==", ["get", "kind"], "road"], [">", ["get", "floors"], 2]],
           paint: { "circle-color": ["get", "colour"], "circle-radius": ["get", "floors"] },
         },
-        { id: "b", type: "symbol", filter: ["==", "old", 1], layout: { "text-field": "{name}" } },
+        {
+          id: "b",
+          type: "symbol",
+          filter: ["==", "old", 1],
+          layout: { "text-field": "{name}", "symbol-sort-key": ["get", "rank"] },
+        },
         "not a layer",
       ],
       metadata: {
@@ -70,16 +75,31 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
           version: 2,
           drawings: [
             { id: "main", filter: { all: [{ attr: "only_here", op: "is_null" }] }, label: null },
-            { id: "d2", filter: null, label: { attribute: "title" }, size: { attribute: "big" } },
+            {
+              id: "d2",
+              filter: null,
+              label: { attribute: "title", secondAttribute: "sub", sortAttribute: "order" },
+              size: { attribute: "big" },
+            },
           ],
         },
       },
     };
     const uses = Object.fromEntries(
-      ["kind", "floors", "colour", "old", "name", "only_here", "title", "big", "none"].map((n) => [
-        n,
-        styleUses(spec, n),
-      ]),
+      [
+        "kind",
+        "floors",
+        "colour",
+        "old",
+        "name",
+        "only_here",
+        "title",
+        "big",
+        "rank",
+        "sub",
+        "order",
+        "none",
+      ].map((n) => [n, styleUses(spec, n)]),
     );
     expect(uses).toEqual({
       kind: ["filter"],
@@ -89,6 +109,10 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
       name: ["label"],
       only_here: ["filter"],
       title: ["label"],
+      // Which label wins, and its second line (D-231): the labels', not the look's.
+      rank: ["label"],
+      sub: ["label"],
+      order: ["label"],
       big: ["look"],
       none: [],
     });

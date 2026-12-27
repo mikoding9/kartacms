@@ -485,7 +485,7 @@ describe("what a drawing has of its own", () => {
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
-    expect(held.drawing("d2").label).toMatchObject({ attribute: "id" });
+    expect(held.drawing("d2").label).toMatchObject({ attribute: "name" });
     // The other drawing still draws the features.
     await userEvent.click(button("Edit Ring"));
     expect(headings()).toEqual([

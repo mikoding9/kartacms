@@ -825,6 +825,8 @@ describe("the fields a model names", () => {
       "graduated.attribute",
       "label.attribute",
       "label.attribute",
+      "label.secondAttribute",
+      "label.sortAttribute",
       "size.attribute",
     ]);
   });

@@ -167,13 +167,16 @@ function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
 
 /** What a style uses a field for, in the order it is said. */
 export const STYLE_USES = ["look", "label", "filter"] as const;
+/** A label's text, and which label wins (D-231). */
+const LABEL_LAYOUT = ["text-field", "symbol-sort-key"];
 export type StyleUse = (typeof STYLE_USES)[number];
 
 /**
  * What a style uses one attribute for, in its layers and in the visual editor's
  * model (D-229), because each fails in its own way once the field is gone:
  * `look` (a colour, a size, an icon) is drawn as if the value were empty, a
- * `label` is not shown, and what a `filter` picks is not drawn.
+ * `label` does not show it, or no longer goes by it where there is no room for
+ * all, and what a `filter` picks is not drawn.
  */
 export function styleUses(spec: unknown, name: string): StyleUse[] {
   if (!isObject(spec)) return [];
@@ -191,11 +194,16 @@ export function styleUses(spec: unknown, name: string): StyleUse[] {
     isObject(node)
       ? Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)))
       : {};
+  const pick = (node: Record<string, unknown>, ...keys: string[]) =>
+    Object.fromEntries(Object.entries(node).filter(([key]) => keys.includes(key)));
   const textOf = (layer: Record<string, unknown>) =>
-    isObject(layer.layout) ? { "text-field": layer.layout["text-field"] } : {};
+    isObject(layer.layout) ? pick(layer.layout, ...LABEL_LAYOUT) : {};
   const used: Record<StyleUse, boolean> = {
     look: names(
-      layers.map((layer) => ({ paint: layer.paint, layout: without(layer.layout, "text-field") })),
+      layers.map((layer) => ({
+        paint: layer.paint,
+        layout: without(layer.layout, ...LABEL_LAYOUT),
+      })),
       drawings.map((drawing) => without(drawing, "label", "filter")),
     ),
     label: names(

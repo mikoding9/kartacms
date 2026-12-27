@@ -229,7 +229,7 @@ export function RemoveFieldDialog({
 
 const USE_TEXT: Record<StyleUse, string> = {
   look: "its colours or sizes no longer follow the field",
-  label: "its labels are no longer shown",
+  label: "its labels no longer show or follow it",
   filter: "what is filtered by it is no longer drawn",
 };
 

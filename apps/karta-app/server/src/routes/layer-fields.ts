@@ -119,7 +119,7 @@ const UsageJson = z.strictObject({
         name: z.string(),
         uses: z.array(z.enum(STYLE_USES)).meta({
           description:
-            "What the style uses the field for (D-229). Without the field, `look` (a colour, a size, an icon) is drawn as if the value were empty, a `label` is not shown, and what a `filter` picks is not drawn.",
+            "What the style uses the field for (D-229). Without the field, `look` (a colour, a size, an icon) is drawn as if the value were empty, a `label` no longer shows it or goes by it, and what a `filter` picks is not drawn.",
         }),
       }),
     )

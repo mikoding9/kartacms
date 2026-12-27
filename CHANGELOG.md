@@ -13,6 +13,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Added
 
 - **Several drawings in one style** (D-229). The style form can now draw a layer's features more than once: a glow under a line, a white edge around a shape, a ring around a circle. **Add a drawing** starts a second one; a list shows them, the top one drawn on top, and you can reorder, copy, rename and delete them, and hide one while you work on another. Each drawing has its own colours, sizes and labels, and three things more: **which features** it draws (all of them, or those of a filter, built as a map layer's filter is), **from which zoom until which**, and whether it is **in the legend**. A drawing can also draw labels only, so that capitals have names from zoom 3 and towns from zoom 7. A style has 8 drawings at most. A style with one drawing looks as before, and styles saved by earlier versions open unchanged.
+- **Labels with a place, a second line and an order** (D-231). In the style form, a label can stand above, below, left or right of its feature or in the middle, and along a line also above or below it, at a distance you set. The distance is counted from the circle's or line's edge, also where its size follows a field or the zoom. Under **More for labels**: a smaller second line from another field, capitals, letter spacing, **May overlap others**, and **Which label wins** where there is no room for all, by a number field, largest or smallest first. Labels of earlier styles stay as they are.
 - More styles written as JSON open in the form: several plain layers, each from its own zoom, are read as drawings.
 - A style of several one-colour drawings stays in the form after its JSON was edited: names, filters, zooms and the legend switch are read back from the layers, whichever tab you save from. Where the form can't read a style, it says why.
 - The style page's preview says its zoom and scale, so that a drawing's **From zoom** is not set blind.
@@ -25,6 +26,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - The legend lists a style's drawings in the order of the form's list, the top one first.
+- **Show labels** starts on a field that is a name where there is one, and always in Noto Sans Regular (D-231). It started on an upload's internal id, which draws nothing, and in Regular or Bold depending on what had loaded. A new label on points stands a little nearer to its circle.
 - **Saving a map in the editor keeps a thumbnail that someone chose** (D-230). Until now every save replaced the map's thumbnail with a picture of the editor's canvas, also one that a script had set through the API. Restoring an earlier version still takes the thumbnail off, a chosen one too, and the dialog now says so.
 - The map editor's Details show a private map's thumbnail too, not only a public one's.
 - The sample map takes its dark colour behind the map from the new setting, not from own CSS, so the control changes it. A sample map made before keeps its CSS line.

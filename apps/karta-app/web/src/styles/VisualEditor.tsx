@@ -24,7 +24,7 @@ import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
 import { SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
-import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
+import { fieldOptionWithType } from "../layers/fieldText.ts";
 import { SelectField } from "../layers/shared.tsx";
 import {
   Alert,
@@ -55,6 +55,7 @@ import {
   NAME_BUTTON,
   NEW_DRAWING_HELP,
 } from "./DrawingList.tsx";
+import { LabelEditor } from "./LabelEditor.tsx";
 import {
   addDrawing,
   type BreakMethod,
@@ -63,7 +64,6 @@ import {
   changeDrawing,
   DEFAULT_ZOOM,
   type Drawing,
-  defaultLabel,
   drawingOf,
   duplicateDrawing,
   type EditorModel,
@@ -88,7 +88,7 @@ const toMessage = (error: unknown) =>
  * The editor's `disabled`, for every control inside it: Base UI controls are not
  * disabled by a surrounding fieldset, so each one is told (D-140).
  */
-const EditorDisabled = createContext(false);
+export const EditorDisabled = createContext(false);
 
 function statsUrl(layerId: string, attribute: string, classes = 5) {
   return `/api/layers/${layerId}/attributes/${encodeURIComponent(attribute)}/stats?classes=${classes}`;
@@ -350,7 +350,7 @@ export function VisualEditor({
             )}
 
             <Section title="Labels">
-              <LabelEditor layer={layer} model={drawing} fonts={fonts} set={set} />
+              <LabelEditor layer={layer} family={family} model={drawing} fonts={fonts} set={set} />
             </Section>
           </Fragment>
           {!several && (
@@ -372,7 +372,7 @@ export function VisualEditor({
 }
 
 /** The message for a setting that names a field the layer no longer has. */
-function goneField(layer: Layer, name: string | undefined): string | undefined {
+export function goneField(layer: Layer, name: string | undefined): string | undefined {
   // A remote layer's fields aren't known.
   if (!name || layer.sourceType === "remote") return undefined;
   if (layer.attributes.some((attribute) => attribute.name === name)) return undefined;
@@ -399,7 +399,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  * shown with a message and not reported; the steppers and leaving the field
  * clamp it.
  */
-function NumberField({
+export function NumberField({
   label,
   value,
   min,
@@ -1051,87 +1051,6 @@ function GraduatedEditor({
           value={current.noDataColor}
           onChange={(noDataColor) => onChange({ ...current, noDataColor })}
         />
-      )}
-    </div>
-  );
-}
-
-function LabelEditor({
-  layer,
-  model,
-  fonts,
-  set,
-}: {
-  layer: Layer;
-  model: Drawing;
-  fonts: string[];
-  set: (change: Partial<Omit<Drawing, "id">>) => void;
-}) {
-  const disabled = useContext(EditorDisabled);
-  const label = model.label;
-  const fontOptions = [...new Set([...(label ? [label.font] : []), ...fonts])];
-  return (
-    <div className="space-y-3">
-      <Checkbox
-        label="Show labels"
-        checked={label !== null}
-        disabled={disabled || layer.attributes.length === 0}
-        onCheckedChange={(checked) =>
-          set({
-            label: checked ? defaultLabel(layer.attributes[0]?.name ?? "", fonts) : null,
-          })
-        }
-      />
-      {layer.attributes.length === 0 && (
-        <p className="text-xs text-neutral-500">The layer has no attributes to label with.</p>
-      )}
-      {label && (
-        <div className="grid gap-4 @sm:grid-cols-2">
-          <SelectField
-            disabled={disabled}
-            label="Label attribute"
-            value={label.attribute}
-            error={goneField(layer, label.attribute)}
-            options={layer.attributes.map((attribute) => ({
-              value: attribute.name,
-              label: fieldOption(layer, attribute.name),
-            }))}
-            onChange={(event) => set({ label: { ...label, attribute: event.target.value } })}
-          />
-          <SelectField
-            disabled={disabled}
-            label="Font"
-            value={label.font}
-            options={fontOptions.map((font) => ({ value: font, label: font }))}
-            onChange={(event) => set({ label: { ...label, font: event.target.value } })}
-          />
-          <NumberField
-            label="Text size (px)"
-            value={label.size}
-            min={6}
-            max={48}
-            step={1}
-            onChange={(size) => set({ label: { ...label, size } })}
-          />
-          <ColorField
-            label="Text colour"
-            value={label.color}
-            onChange={(color) => set({ label: { ...label, color } })}
-          />
-          <ColorField
-            label="Halo colour"
-            value={label.haloColor}
-            onChange={(haloColor) => set({ label: { ...label, haloColor } })}
-          />
-          <NumberField
-            label="Halo width (px)"
-            value={label.haloWidth}
-            min={0}
-            max={10}
-            step={0.5}
-            onChange={(haloWidth) => set({ label: { ...label, haloWidth } })}
-          />
-        </div>
       )}
     </div>
   );
