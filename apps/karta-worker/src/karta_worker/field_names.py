@@ -221,9 +221,20 @@ def rename_in_design(design: Any, layer_id: str, old: str, new: str) -> Any:
 # --- Styles ---------------------------------------------------------------------------
 
 EDITOR_KEY = "karta:editor"
-# Keys in the visual editor's model (web/src/styles/model.ts) whose string value
-# names an attribute: categorized, graduated and label settings.
-EDITOR_ATTRIBUTE_KEYS = frozenset({"attribute"})
+
+
+def is_editor_attribute_key(key: str) -> bool:
+    """Whether a key in the visual editor's model names an attribute.
+
+    The model is in web/src/styles/model.ts, version 1 and each drawing of
+    version 2 (D-229): ``attribute`` in the categorized, graduated, label and
+    size settings, any key ending in ``Attribute``, and ``attr`` in the
+    conditions of a drawing's filter, which is a row rule. ``isEditorAttributeKey``
+    in the server's registry/columns.ts says the same.
+    """
+    return key in ("attribute", "attr") or key.endswith("Attribute")
+
+
 # Expressions that read a feature's property. With a third argument they read an
 # object given to them instead, which may be the feature's own properties.
 _PROPERTY_EXPRESSIONS = frozenset({"get", "has"})
@@ -358,7 +369,7 @@ def _editor(node: Any, name: Name) -> Any:
     if isinstance(node, dict):
         return {
             key: name(value)
-            if key in EDITOR_ATTRIBUTE_KEYS and isinstance(value, str) and value
+            if is_editor_attribute_key(key) and isinstance(value, str) and value
             else _editor(value, name)
             for key, value in node.items()
         }

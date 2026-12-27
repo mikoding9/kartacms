@@ -1,0 +1,3934 @@
+{
+  "description": "Version 1 models of the style form and the MapLibre layers that 0.9.0 wrote from them. Version 2 must write the same (D-229). Never regenerate from newer code.",
+  "cases": [
+    {
+      "name": "simple, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "simple, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "simple, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "simple, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "another colour and sizes, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#dc2626",
+        "opacity": 0.6,
+        "strokeColor": "#111827",
+        "strokeWidth": 2.5,
+        "lineWidth": 4,
+        "radius": 7,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 7,
+            "circle-color": "#dc2626",
+            "circle-opacity": 0.6,
+            "circle-stroke-width": 2.5,
+            "circle-stroke-color": "#111827"
+          }
+        }
+      ]
+    },
+    {
+      "name": "another colour and sizes, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#dc2626",
+        "opacity": 0.6,
+        "strokeColor": "#111827",
+        "strokeWidth": 2.5,
+        "lineWidth": 4,
+        "radius": 7,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#dc2626",
+            "line-width": 4,
+            "line-opacity": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "name": "another colour and sizes, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#dc2626",
+        "opacity": 0.6,
+        "strokeColor": "#111827",
+        "strokeWidth": 2.5,
+        "lineWidth": 4,
+        "radius": 7,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#dc2626",
+            "fill-opacity": 0.6
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#111827",
+            "line-width": 2.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "another colour and sizes, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#dc2626",
+        "opacity": 0.6,
+        "strokeColor": "#111827",
+        "strokeWidth": 2.5,
+        "lineWidth": 4,
+        "radius": 7,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#dc2626",
+            "fill-opacity": 0.6
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#111827",
+            "line-width": 2.5
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#dc2626",
+            "line-width": 4,
+            "line-opacity": 0.6
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 7,
+            "circle-color": "#dc2626",
+            "circle-opacity": 0.6,
+            "circle-stroke-width": 2.5,
+            "circle-stroke-color": "#111827"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "categories of text, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            },
+            {
+              "value": "b",
+              "color": "#222222"
+            },
+            {
+              "value": "a",
+              "color": "#333333"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "kind"]],
+              "a",
+              "#111111",
+              "b",
+              "#222222",
+              "#999999"
+            ],
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of text, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            },
+            {
+              "value": "b",
+              "color": "#222222"
+            },
+            {
+              "value": "a",
+              "color": "#333333"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": [
+              "match",
+              ["to-string", ["get", "kind"]],
+              "a",
+              "#111111",
+              "b",
+              "#222222",
+              "#999999"
+            ],
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of text, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            },
+            {
+              "value": "b",
+              "color": "#222222"
+            },
+            {
+              "value": "a",
+              "color": "#333333"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "match",
+              ["to-string", ["get", "kind"]],
+              "a",
+              "#111111",
+              "b",
+              "#222222",
+              "#999999"
+            ],
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of text, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            },
+            {
+              "value": "b",
+              "color": "#222222"
+            },
+            {
+              "value": "a",
+              "color": "#333333"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "match",
+              ["to-string", ["get", "kind"]],
+              "a",
+              "#111111",
+              "b",
+              "#222222",
+              "#999999"
+            ],
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": [
+              "match",
+              ["to-string", ["get", "kind"]],
+              "a",
+              "#111111",
+              "b",
+              "#222222",
+              "#999999"
+            ],
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "kind"]],
+              "a",
+              "#111111",
+              "b",
+              "#222222",
+              "#999999"
+            ],
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "categories of whole numbers, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1,
+              "color": "#111111"
+            },
+            {
+              "value": 2,
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": ["match", ["get", "floors"], 1, "#111111", 2, "#222222", "#999999"],
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of whole numbers, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1,
+              "color": "#111111"
+            },
+            {
+              "value": 2,
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": ["match", ["get", "floors"], 1, "#111111", 2, "#222222", "#999999"],
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of whole numbers, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1,
+              "color": "#111111"
+            },
+            {
+              "value": 2,
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": ["match", ["get", "floors"], 1, "#111111", 2, "#222222", "#999999"],
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of whole numbers, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1,
+              "color": "#111111"
+            },
+            {
+              "value": 2,
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": ["match", ["get", "floors"], 1, "#111111", 2, "#222222", "#999999"],
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": ["match", ["get", "floors"], 1, "#111111", 2, "#222222", "#999999"],
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": ["match", ["get", "floors"], 1, "#111111", 2, "#222222", "#999999"],
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "categories of mixed values, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1.5,
+              "color": "#111111"
+            },
+            {
+              "value": "two",
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "floors"]],
+              "1.5",
+              "#111111",
+              "two",
+              "#222222",
+              "#999999"
+            ],
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of mixed values, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1.5,
+              "color": "#111111"
+            },
+            {
+              "value": "two",
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": [
+              "match",
+              ["to-string", ["get", "floors"]],
+              "1.5",
+              "#111111",
+              "two",
+              "#222222",
+              "#999999"
+            ],
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of mixed values, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1.5,
+              "color": "#111111"
+            },
+            {
+              "value": "two",
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "match",
+              ["to-string", ["get", "floors"]],
+              "1.5",
+              "#111111",
+              "two",
+              "#222222",
+              "#999999"
+            ],
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "categories of mixed values, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "floors",
+          "categories": [
+            {
+              "value": 1.5,
+              "color": "#111111"
+            },
+            {
+              "value": "two",
+              "color": "#222222"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "match",
+              ["to-string", ["get", "floors"]],
+              "1.5",
+              "#111111",
+              "two",
+              "#222222",
+              "#999999"
+            ],
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": [
+              "match",
+              ["to-string", ["get", "floors"]],
+              "1.5",
+              "#111111",
+              "two",
+              "#222222",
+              "#999999"
+            ],
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "floors"]],
+              "1.5",
+              "#111111",
+              "two",
+              "#222222",
+              "#999999"
+            ],
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "no categories, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#999999",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "no categories, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#999999",
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "no categories, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#999999",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "no categories, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#999999",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#999999",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#999999",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "classes, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "graduated",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": {
+          "attribute": "population",
+          "method": "quantile",
+          "classes": 4,
+          "ramp": "blues",
+          "breaks": [10, 100, 100, 1000],
+          "colors": ["#eff6ff", "#93c5fd", "#3b82f6", "#1d4ed8"],
+          "noDataColor": "#cccccc"
+        },
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": [
+              "case",
+              ["==", ["get", "population"], null],
+              "#cccccc",
+              [
+                "step",
+                ["to-number", ["get", "population"]],
+                "#eff6ff",
+                10,
+                "#93c5fd",
+                100,
+                "#3b82f6"
+              ]
+            ],
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classes, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "graduated",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": {
+          "attribute": "population",
+          "method": "quantile",
+          "classes": 4,
+          "ramp": "blues",
+          "breaks": [10, 100, 100, 1000],
+          "colors": ["#eff6ff", "#93c5fd", "#3b82f6", "#1d4ed8"],
+          "noDataColor": "#cccccc"
+        },
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": [
+              "case",
+              ["==", ["get", "population"], null],
+              "#cccccc",
+              [
+                "step",
+                ["to-number", ["get", "population"]],
+                "#eff6ff",
+                10,
+                "#93c5fd",
+                100,
+                "#3b82f6"
+              ]
+            ],
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "classes, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "graduated",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": {
+          "attribute": "population",
+          "method": "quantile",
+          "classes": 4,
+          "ramp": "blues",
+          "breaks": [10, 100, 100, 1000],
+          "colors": ["#eff6ff", "#93c5fd", "#3b82f6", "#1d4ed8"],
+          "noDataColor": "#cccccc"
+        },
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "case",
+              ["==", ["get", "population"], null],
+              "#cccccc",
+              [
+                "step",
+                ["to-number", ["get", "population"]],
+                "#eff6ff",
+                10,
+                "#93c5fd",
+                100,
+                "#3b82f6"
+              ]
+            ],
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "classes, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "graduated",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": {
+          "attribute": "population",
+          "method": "quantile",
+          "classes": 4,
+          "ramp": "blues",
+          "breaks": [10, 100, 100, 1000],
+          "colors": ["#eff6ff", "#93c5fd", "#3b82f6", "#1d4ed8"],
+          "noDataColor": "#cccccc"
+        },
+        "label": null,
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "case",
+              ["==", ["get", "population"], null],
+              "#cccccc",
+              [
+                "step",
+                ["to-number", ["get", "population"]],
+                "#eff6ff",
+                10,
+                "#93c5fd",
+                100,
+                "#3b82f6"
+              ]
+            ],
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": [
+              "case",
+              ["==", ["get", "population"], null],
+              "#cccccc",
+              [
+                "step",
+                ["to-number", ["get", "population"]],
+                "#eff6ff",
+                10,
+                "#93c5fd",
+                100,
+                "#3b82f6"
+              ]
+            ],
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": [
+              "case",
+              ["==", ["get", "population"], null],
+              "#cccccc",
+              [
+                "step",
+                ["to-number", ["get", "population"]],
+                "#eff6ff",
+                10,
+                "#93c5fd",
+                100,
+                "#3b82f6"
+              ]
+            ],
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "label, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Bold",
+          "size": 14,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": 14,
+            "text-offset": [0, 1.2],
+            "text-anchor": "top"
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "label, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Bold",
+          "size": 14,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": 14,
+            "symbol-placement": "line"
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "label, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Bold",
+          "size": 14,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": 14
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "label, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Bold",
+          "size": 14,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": 14
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "label without a field, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "label without a field, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "label without a field, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "label without a field, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "icon, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1.5
+        }
+      },
+      "layers": [
+        {
+          "id": "icon",
+          "type": "symbol",
+          "layout": {
+            "icon-image": "karta-maki:star",
+            "icon-size": 1.5,
+            "icon-allow-overlap": true
+          },
+          "paint": {
+            "icon-color": "#2563eb",
+            "icon-opacity": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1.5
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1.5
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1.5
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "icon",
+          "type": "symbol",
+          "layout": {
+            "icon-image": "karta-maki:star",
+            "icon-size": 1.5,
+            "icon-allow-overlap": true
+          },
+          "paint": {
+            "icon-color": "#2563eb",
+            "icon-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "icon in a categorized style, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        }
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": ["match", ["to-string", ["get", "kind"]], "a", "#111111", "#999999"],
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon in a categorized style, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": ["match", ["to-string", ["get", "kind"]], "a", "#111111", "#999999"],
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon in a categorized style, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": ["match", ["to-string", ["get", "kind"]], "a", "#111111", "#999999"],
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon in a categorized style, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "categorized",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": {
+          "attribute": "kind",
+          "categories": [
+            {
+              "value": "a",
+              "color": "#111111"
+            }
+          ],
+          "otherColor": "#999999"
+        },
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": ["match", ["to-string", ["get", "kind"]], "a", "#111111", "#999999"],
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": ["match", ["to-string", ["get", "kind"]], "a", "#111111", "#999999"],
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": ["match", ["to-string", ["get", "kind"]], "a", "#111111", "#999999"],
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "size from a field, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 100,
+          "max": 5000,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "layout": {
+            "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "population"], 100], 100]]
+          },
+          "paint": {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              [
+                "sqrt",
+                [
+                  "max",
+                  0,
+                  [
+                    "/",
+                    ["-", ["to-number", ["coalesce", ["get", "population"], 100], 100], 100],
+                    ["-", 5000, 100]
+                  ]
+                ]
+              ],
+              0,
+              3,
+              1,
+              16
+            ],
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "size from a field, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 100,
+          "max": 5000,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["to-number", ["coalesce", ["get", "population"], 100], 100],
+              100,
+              1,
+              5000,
+              8
+            ],
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size from a field, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 100,
+          "max": 5000,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size from a field, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 100,
+          "max": 5000,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["to-number", ["coalesce", ["get", "population"], 100], 100],
+              100,
+              1,
+              5000,
+              8
+            ],
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "layout": {
+            "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "population"], 100], 100]]
+          },
+          "paint": {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              [
+                "sqrt",
+                [
+                  "max",
+                  0,
+                  [
+                    "/",
+                    ["-", ["to-number", ["coalesce", ["get", "population"], 100], 100], 100],
+                    ["-", 5000, 100]
+                  ]
+                ]
+              ],
+              0,
+              3,
+              1,
+              16
+            ],
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "size without a range, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 5,
+          "max": 5,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "size without a range, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 5,
+          "max": 5,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size without a range, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 5,
+          "max": 5,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size without a range, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 5,
+          "max": 5,
+          "radius": [3, 16],
+          "width": [1, 8]
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "grows with zoom, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 5, 14, 15],
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3],
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "name": "grows with zoom, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2, 14, 6],
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "grows with zoom, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3]
+          }
+        }
+      ]
+    },
+    {
+      "name": "grows with zoom, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": null,
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3]
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2, 14, 6],
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 5, 14, 15],
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3],
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "size and zoom, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 11,
+          "color": "#000000",
+          "haloColor": "#ffffff",
+          "haloWidth": 1
+        },
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 0,
+          "max": 10,
+          "radius": [2, 20],
+          "width": [0.5, 6]
+        },
+        "zoom": {
+          "from": 4,
+          "to": 12,
+          "factor": 2.5
+        }
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "layout": {
+            "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "population"], 0], 0]]
+          },
+          "paint": {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              4,
+              [
+                "interpolate",
+                ["linear"],
+                [
+                  "sqrt",
+                  [
+                    "max",
+                    0,
+                    [
+                      "/",
+                      ["-", ["to-number", ["coalesce", ["get", "population"], 0], 0], 0],
+                      ["-", 10, 0]
+                    ]
+                  ]
+                ],
+                0,
+                2,
+                1,
+                20
+              ],
+              12,
+              [
+                "interpolate",
+                ["linear"],
+                [
+                  "sqrt",
+                  [
+                    "max",
+                    0,
+                    [
+                      "/",
+                      ["-", ["to-number", ["coalesce", ["get", "population"], 0], 0], 0],
+                      ["-", 10, 0]
+                    ]
+                  ]
+                ],
+                0,
+                5,
+                1,
+                50
+              ]
+            ],
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 12, 2.5],
+            "circle-stroke-color": "#ffffff"
+          }
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 11,
+            "text-offset": [0, 1.2],
+            "text-anchor": "top"
+          },
+          "paint": {
+            "text-color": "#000000",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size and zoom, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 11,
+          "color": "#000000",
+          "haloColor": "#ffffff",
+          "haloWidth": 1
+        },
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 0,
+          "max": 10,
+          "radius": [2, 20],
+          "width": [0.5, 6]
+        },
+        "zoom": {
+          "from": 4,
+          "to": 12,
+          "factor": 2.5
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              4,
+              [
+                "interpolate",
+                ["linear"],
+                ["to-number", ["coalesce", ["get", "population"], 0], 0],
+                0,
+                0.5,
+                10,
+                6
+              ],
+              12,
+              [
+                "interpolate",
+                ["linear"],
+                ["to-number", ["coalesce", ["get", "population"], 0], 0],
+                0,
+                1.25,
+                10,
+                15
+              ]
+            ],
+            "line-opacity": 1
+          }
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 11,
+            "symbol-placement": "line"
+          },
+          "paint": {
+            "text-color": "#000000",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size and zoom, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 11,
+          "color": "#000000",
+          "haloColor": "#ffffff",
+          "haloWidth": 1
+        },
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 0,
+          "max": 10,
+          "radius": [2, 20],
+          "width": [0.5, 6]
+        },
+        "zoom": {
+          "from": 4,
+          "to": 12,
+          "factor": 2.5
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 12, 2.5]
+          }
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 11
+          },
+          "paint": {
+            "text-color": "#000000",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "size and zoom, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 11,
+          "color": "#000000",
+          "haloColor": "#ffffff",
+          "haloWidth": 1
+        },
+        "icon": null,
+        "size": {
+          "attribute": "population",
+          "min": 0,
+          "max": 10,
+          "radius": [2, 20],
+          "width": [0.5, 6]
+        },
+        "zoom": {
+          "from": 4,
+          "to": 12,
+          "factor": 2.5
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 12, 2.5]
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              4,
+              [
+                "interpolate",
+                ["linear"],
+                ["to-number", ["coalesce", ["get", "population"], 0], 0],
+                0,
+                0.5,
+                10,
+                6
+              ],
+              12,
+              [
+                "interpolate",
+                ["linear"],
+                ["to-number", ["coalesce", ["get", "population"], 0], 0],
+                0,
+                1.25,
+                10,
+                15
+              ]
+            ],
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "layout": {
+            "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "population"], 0], 0]]
+          },
+          "paint": {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              4,
+              [
+                "interpolate",
+                ["linear"],
+                [
+                  "sqrt",
+                  [
+                    "max",
+                    0,
+                    [
+                      "/",
+                      ["-", ["to-number", ["coalesce", ["get", "population"], 0], 0], 0],
+                      ["-", 10, 0]
+                    ]
+                  ]
+                ],
+                0,
+                2,
+                1,
+                20
+              ],
+              12,
+              [
+                "interpolate",
+                ["linear"],
+                [
+                  "sqrt",
+                  [
+                    "max",
+                    0,
+                    [
+                      "/",
+                      ["-", ["to-number", ["coalesce", ["get", "population"], 0], 0], 0],
+                      ["-", 10, 0]
+                    ]
+                  ]
+                ],
+                0,
+                5,
+                1,
+                50
+              ]
+            ],
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 1, 12, 2.5],
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 11
+          },
+          "paint": {
+            "text-color": "#000000",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon that grows, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        },
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "icon",
+          "type": "symbol",
+          "layout": {
+            "icon-image": "karta-maki:star",
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3],
+            "icon-allow-overlap": true
+          },
+          "paint": {
+            "icon-color": "#2563eb",
+            "icon-opacity": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon that grows, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        },
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2, 14, 6],
+            "line-opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon that grows, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        },
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3]
+          }
+        }
+      ]
+    },
+    {
+      "name": "icon that grows, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": null,
+        "icon": {
+          "set": "maki",
+          "name": "star",
+          "size": 1
+        },
+        "zoom": {
+          "from": 6,
+          "to": 14,
+          "factor": 3
+        }
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3]
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]]
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2, 14, 6],
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]]
+        },
+        {
+          "id": "icon",
+          "type": "symbol",
+          "layout": {
+            "icon-image": "karta-maki:star",
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3],
+            "icon-allow-overlap": true
+          },
+          "paint": {
+            "icon-color": "#2563eb",
+            "icon-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]]
+        }
+      ]
+    },
+    {
+      "name": "a source layer, point",
+      "family": "point",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.85,
+        "strokeColor": "#ffffff",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null,
+        "sourceLayer": "roads"
+      },
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.85,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#ffffff"
+          },
+          "source-layer": "roads"
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 12,
+            "text-offset": [0, 1.2],
+            "text-anchor": "top"
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          },
+          "source-layer": "roads"
+        }
+      ]
+    },
+    {
+      "name": "a source layer, line",
+      "family": "line",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 1,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null,
+        "sourceLayer": "roads"
+      },
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 1
+          },
+          "source-layer": "roads"
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 12,
+            "symbol-placement": "line"
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          },
+          "source-layer": "roads"
+        }
+      ]
+    },
+    {
+      "name": "a source layer, polygon",
+      "family": "polygon",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null,
+        "sourceLayer": "roads"
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "source-layer": "roads"
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "source-layer": "roads"
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 12
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          },
+          "source-layer": "roads"
+        }
+      ]
+    },
+    {
+      "name": "a source layer, geometry",
+      "family": "geometry",
+      "model": {
+        "version": 1,
+        "kind": "simple",
+        "color": "#2563eb",
+        "opacity": 0.25,
+        "strokeColor": "#1d4ed8",
+        "strokeWidth": 1,
+        "lineWidth": 2,
+        "radius": 5,
+        "categorized": null,
+        "graduated": null,
+        "label": {
+          "attribute": "name",
+          "font": "Noto Sans Regular",
+          "size": 12,
+          "color": "#1f2937",
+          "haloColor": "#ffffff",
+          "haloWidth": 1.5
+        },
+        "icon": null,
+        "sourceLayer": "roads"
+      },
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#2563eb",
+            "fill-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+          "source-layer": "roads"
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#1d4ed8",
+            "line-width": 1
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+          "source-layer": "roads"
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#2563eb",
+            "line-width": 2,
+            "line-opacity": 0.25
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+          "source-layer": "roads"
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5,
+            "circle-color": "#2563eb",
+            "circle-opacity": 0.25,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#1d4ed8"
+          },
+          "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+          "source-layer": "roads"
+        },
+        {
+          "id": "label",
+          "type": "symbol",
+          "layout": {
+            "text-field": ["to-string", ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 12
+          },
+          "paint": {
+            "text-color": "#1f2937",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+          },
+          "source-layer": "roads"
+        }
+      ]
+    }
+  ]
+}

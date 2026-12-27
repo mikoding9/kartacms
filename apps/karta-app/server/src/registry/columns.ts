@@ -116,9 +116,15 @@ export function misfitMessage(m: Misfit): string {
 }
 
 const EDITOR_KEY = "karta:editor";
-// Keys in the visual editor's model (web/src/styles/model.ts) whose string
-// value names an attribute: categorized, graduated and label settings.
-const EDITOR_ATTRIBUTE_KEYS = new Set(["attribute"]);
+/**
+ * The keys in the visual editor's model (web/src/styles/model.ts) whose string
+ * value names an attribute, in version 1 and in each drawing of version 2
+ * (D-229): `attribute` in the categorized, graduated, label and size settings,
+ * any key ending in `Attribute`, and `attr` in the conditions of a drawing's
+ * filter, which is a row rule.
+ */
+export const isEditorAttributeKey = (key: string): boolean =>
+  key === "attribute" || key === "attr" || key.endsWith("Attribute");
 // Expressions whose arguments are data: a list in it is not an expression.
 const DATA_EXPRESSIONS = new Set(["literal", "within", "distance"]);
 const COMPARISONS = new Set(["==", "!=", ">", ">=", "<", "<="]);
@@ -236,7 +242,7 @@ export function styleColumns(spec: unknown): Set<string> {
       for (const item of node) editor(item);
     } else if (isObject(node)) {
       for (const [key, value] of Object.entries(node)) {
-        if (EDITOR_ATTRIBUTE_KEYS.has(key) && typeof value === "string" && value) found.add(value);
+        if (isEditorAttributeKey(key) && typeof value === "string" && value) found.add(value);
         else editor(value);
       }
     }

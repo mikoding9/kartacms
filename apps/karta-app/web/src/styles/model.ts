@@ -1,18 +1,33 @@
 /**
- * The visual style editor's model and the pure functions around it (D-062).
+ * The visual style editor's model and the pure functions around it (D-062, D-229).
  *
  * The model is stored in a style's `metadata["karta:editor"]`; the server keeps
  * it as opaque JSON. The MapLibre layers are always written from the model, so
  * the model is the truth for a visual style and the layers follow from it.
  *
- * - `modelToLayers` writes the layers for a geometry family:
+ * A model is a list of drawings (version 2, D-229). Each draws the layer's
+ * features once: all of them or those of a filter, at all zooms or some. The
+ * first in the list is drawn on top. Version 1 held what is now one drawing,
+ * and is read as that.
+ *
+ * - `modelToLayers` writes the layers of each drawing for a geometry family:
  *   point → circle (or a symbol with an icon), line → line,
  *   polygon → fill + outline, geometry → all of them with geometry-type filters;
- *   plus a symbol layer for labels.
- * - `inferModel` reads a simple model from a style without `karta:editor` when it
- *   is clearly one of the four starting styles (packages/schemas/styles).
+ *   plus a symbol layer for labels. Labels are written after every shape, so
+ *   that no shape covers a label.
+ * - `inferModel` reads a model from a style without `karta:editor` when its
+ *   layers are plain ones the form can write; else the style is JSON-only.
+ *
+ * A setting that names a field is called `attribute`, or ends in `Attribute`;
+ * a filter's conditions name theirs as `attr`. The server and the worker find
+ * and rename fields by those keys (registry/columns.ts, field_names.py), so a
+ * new setting needs no change there, only a place in the shared fixture
+ * (packages/schemas/rules/fixtures/style_fields.json).
  */
+import { HIDE_ALL, type MapFilterLayer, mapFilterExpression } from "@karta/job-types/map-filter";
+import type { RowRule } from "@karta/job-types/row-rule";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
+import { DRAWING_NAME_KEY, IN_LEGEND_KEY } from "../legend/derive.ts";
 import { classColors, type RampName } from "./colors.ts";
 
 export const EDITOR_KEY = "karta:editor";
@@ -88,8 +103,8 @@ export interface ZoomSettings {
   factor: number;
 }
 
-export interface EditorModelV1 {
-  version: 1;
+/** What a drawing draws by itself: the settings of version 1, without the source layer. */
+export interface DrawingSettings {
   kind: "simple" | "categorized" | "graduated";
   /** The main colour: fill, line or circle. Categorized and graduated styles vary it. */
   color: string;
@@ -105,15 +120,61 @@ export interface EditorModelV1 {
   label: LabelSettings | null;
   /** Points only, simple styles only: an icon from a sprite set instead of a circle. */
   icon: IconSettings | null;
-  /** Remote vector layers only (D-095): the source layer every style layer reads. */
-  sourceLayer?: string | null;
   /** Circle radius and line width from a number, instead of `radius` and `lineWidth`. */
   size?: SizeSettings | null;
   /** Radius, widths and the icon grow when zooming in. */
   zoom?: ZoomSettings | null;
 }
 
-export type EditorModel = EditorModelV1;
+/** The model of 0.9.0 and before: one drawing of every feature. */
+export interface EditorModelV1 extends DrawingSettings {
+  version: 1;
+  /** Remote vector layers only (D-095): the source layer every style layer reads. */
+  sourceLayer?: string | null;
+}
+
+/**
+ * How a drawing marks the features. `shape` is the circle, line or fill of the
+ * layer's geometry, `none` draws their labels only. Other marks (raised
+ * polygons, a heat map) get a name here and a case in `markLayers`.
+ */
+export type DrawingMark = "shape" | "none";
+
+/** One drawing of the layer's features (D-229). */
+export interface Drawing extends DrawingSettings {
+  /**
+   * Unique in the style and never changed: the ids of the drawing's MapLibre
+   * layers come from it (`layerId`), and the legend, the viewer and feature
+   * editing find layers by id.
+   */
+  id: string;
+  /** For people: in the list of drawings and in the legend. */
+  name: string;
+  mark: DrawingMark;
+  /** Which features it draws: all of them, or those of a filter as a map layer has (D-175). */
+  filter: RowRule | null;
+  /** Drawn from this zoom on. */
+  minZoom?: number | null;
+  /** Drawn below this zoom, as MapLibre's `maxzoom`. */
+  maxZoom?: number | null;
+  /** Whether it is in the legend. */
+  legend: boolean;
+}
+
+export interface EditorModelV2 {
+  version: 2;
+  /** The first is drawn on top. At least one, at most `MAX_DRAWINGS`. */
+  drawings: Drawing[];
+  /** Remote vector layers only (D-095): the source layer every style layer reads. */
+  sourceLayer?: string | null;
+}
+
+export type EditorModel = EditorModelV2;
+
+export const MAX_DRAWINGS = 8;
+/** The id of the drawing whose layers have the plain ids of version 1: `circle`, `fill`, `label`… */
+export const MAIN_DRAWING = "main";
+export { DRAWING_NAME_KEY, IN_LEGEND_KEY };
 
 /** Point, MultiPointZ, … → the family of layers that fits it (as the server's styleFamily). */
 export function geometryFamily(geometryType: string | null): GeometryFamily {
@@ -130,10 +191,18 @@ export function geometryFamily(geometryType: string | null): GeometryFamily {
 
 export const BUNDLED_FONTS = ["Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic"];
 
-/** A new simple model in the colours of the starting styles. */
-export function defaultModel(family: GeometryFamily): EditorModel {
+/** A new simple drawing in the colours of the starting styles. */
+export function defaultDrawing(
+  family: GeometryFamily,
+  id = MAIN_DRAWING,
+  name = "Drawing 1",
+): Drawing {
   return {
-    version: 1,
+    id,
+    name,
+    mark: "shape",
+    filter: null,
+    legend: true,
     kind: "simple",
     color: "#2563eb",
     opacity: family === "polygon" || family === "geometry" ? 0.25 : family === "point" ? 0.85 : 1,
@@ -147,6 +216,13 @@ export function defaultModel(family: GeometryFamily): EditorModel {
     icon: null,
   };
 }
+
+/** A model of these drawings. */
+export const modelOf = (...drawings: Drawing[]): EditorModel => ({ version: 2, drawings });
+
+/** A new model: one simple drawing. */
+export const defaultModel = (family: GeometryFamily): EditorModel =>
+  modelOf(defaultDrawing(family));
 
 export function defaultLabel(attribute: string, fonts: string[]): LabelSettings {
   return {
@@ -234,16 +310,13 @@ function readZoom(value: unknown): ZoomSettings | null {
   return isNumber(from) && isNumber(to) && isNumber(factor) ? { from, to, factor } : null;
 }
 
-/** The model in a style's metadata, or null when there is none or it is not one we can read. */
-export function readModel(metadata: StyleSpec["metadata"]): EditorModel | null {
-  const value = metadata?.[EDITOR_KEY];
-  if (!isObject(value) || value.version !== 1) return null;
+/** The settings of version 1, which every drawing has; null when they are not ones we can read. */
+function readSettings(value: Record<string, unknown>): DrawingSettings | null {
   const { kind, color, opacity, strokeColor, strokeWidth, lineWidth, radius } = value;
   if (kind !== "simple" && kind !== "categorized" && kind !== "graduated") return null;
   if (!isColor(color) || !isColor(strokeColor)) return null;
   if (![opacity, strokeWidth, lineWidth, radius].every(isNumber)) return null;
-  const model: EditorModel = {
-    version: 1,
+  const settings: DrawingSettings = {
     kind,
     color,
     opacity: opacity as number,
@@ -256,16 +329,76 @@ export function readModel(metadata: StyleSpec["metadata"]): EditorModel | null {
     label: readLabel(value.label),
     icon: readIcon(value.icon),
   };
-  if (typeof value.sourceLayer === "string" && value.sourceLayer !== "")
-    model.sourceLayer = value.sourceLayer;
   const size = readSize(value.size);
-  if (size) model.size = size;
+  if (size) settings.size = size;
   else if (value.size !== undefined && value.size !== null) return null;
   const zoom = readZoom(value.zoom);
-  if (zoom) model.zoom = zoom;
+  if (zoom) settings.zoom = zoom;
   else if (value.zoom !== undefined && value.zoom !== null) return null;
-  if (kind === "categorized" && !model.categorized) return null;
-  if (kind === "graduated" && !model.graduated) return null;
+  if (kind === "categorized" && !settings.categorized) return null;
+  if (kind === "graduated" && !settings.graduated) return null;
+  return settings;
+}
+
+const DRAWING_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const MAX_DRAWING_NAME = 60;
+const isMark = (value: unknown): value is DrawingMark => value === "shape" || value === "none";
+const isZoomLevel = (value: unknown): value is number =>
+  isNumber(value) && value >= 0 && value <= 24;
+
+function readDrawing(value: unknown): Drawing | null {
+  if (!isObject(value)) return null;
+  const settings = readSettings(value);
+  const { id, name, mark, filter, minZoom, maxZoom, legend } = value;
+  if (!settings || typeof id !== "string" || !DRAWING_ID.test(id)) return null;
+  if (typeof name !== "string" || name.length > MAX_DRAWING_NAME) return null;
+  // A mark this version does not know is one it must not rewrite.
+  if (!isMark(mark) || typeof legend !== "boolean") return null;
+  if (filter !== null && filter !== undefined && !isObject(filter)) return null;
+  const drawing: Drawing = {
+    id,
+    name,
+    mark,
+    filter: (filter ?? null) as RowRule | null,
+    legend,
+    ...settings,
+  };
+  for (const [key, zoom] of [
+    ["minZoom", minZoom],
+    ["maxZoom", maxZoom],
+  ] as const) {
+    if (zoom === undefined || zoom === null) continue;
+    if (!isZoomLevel(zoom)) return null;
+    drawing[key] = zoom;
+  }
+  return drawing;
+}
+
+/**
+ * The model in a style's metadata, or null when there is none or it is not one
+ * we can read. Version 1 is read as one drawing, whose layers keep their ids.
+ */
+export function readModel(metadata: StyleSpec["metadata"]): EditorModel | null {
+  const value = metadata?.[EDITOR_KEY];
+  if (!isObject(value)) return null;
+  let drawings: Drawing[];
+  if (value.version === 1) {
+    const settings = readSettings(value);
+    if (!settings) return null;
+    drawings = [{ ...defaultDrawing("point"), ...settings }];
+  } else if (value.version === 2) {
+    const list = value.drawings;
+    if (!Array.isArray(list) || list.length === 0 || list.length > MAX_DRAWINGS) return null;
+    drawings = [];
+    for (const item of list) {
+      const drawing = readDrawing(item);
+      if (!drawing || drawings.some((other) => other.id === drawing.id)) return null;
+      drawings.push(drawing);
+    }
+  } else return null;
+  const model: EditorModel = { version: 2, drawings };
+  if (typeof value.sourceLayer === "string" && value.sourceLayer !== "")
+    model.sourceLayer = value.sourceLayer;
   return model;
 }
 
@@ -324,7 +457,7 @@ function graduatedColor(settings: GraduatedSettings): unknown {
 }
 
 /** The main colour as a constant or an expression, for the model's kind. */
-export function mainColor(model: EditorModel): unknown {
+export function mainColor(model: DrawingSettings): unknown {
   if (model.kind === "categorized" && model.categorized) return categorizedColor(model.categorized);
   if (model.kind === "graduated" && model.graduated) return graduatedColor(model.graduated);
   return model.color;
@@ -339,7 +472,7 @@ function withFilter(layer: StyleLayer, types: string[] | null): StyleLayer {
 }
 
 /** Points are drawn with an icon: a simple style with an icon chosen. */
-export function usesIcon(model: EditorModel): model is EditorModel & { icon: IconSettings } {
+export function usesIcon<D extends DrawingSettings>(model: D): model is D & { icon: IconSettings } {
   return model.kind === "simple" && model.icon !== null && model.icon.name !== "";
 }
 
@@ -348,13 +481,13 @@ export function usesIcon(model: EditorModel): model is EditorModel & { icon: Ico
 export const DEFAULT_ZOOM: ZoomSettings = { from: 6, to: 14, factor: 3 };
 
 /** The size settings that draw: a field is chosen and the range has two ends. */
-export function sizeOf(model: EditorModel): SizeSettings | null {
+export function sizeOf(model: DrawingSettings): SizeSettings | null {
   const size = model.size;
   return size && size.attribute !== "" && size.max > size.min ? size : null;
 }
 
 /** The zoom settings that draw: two zooms in order and a factor that changes something. */
-export function zoomOf(model: EditorModel): ZoomSettings | null {
+export function zoomOf(model: DrawingSettings): ZoomSettings | null {
   const zoom = model.zoom;
   return zoom && zoom.to > zoom.from && zoom.factor > 0 && zoom.factor !== 1 ? zoom : null;
 }
@@ -378,7 +511,7 @@ const sizeValue = (size: SizeSettings) => [
  * the outside and the size, a number or an expression over the data, is its
  * output at each end.
  */
-function byZoom(model: EditorModel, sizeAt: (factor: number) => unknown): unknown {
+function byZoom(model: DrawingSettings, sizeAt: (factor: number) => unknown): unknown {
   const zoom = zoomOf(model);
   if (!zoom) return sizeAt(1);
   return ["interpolate", ["linear"], ["zoom"], zoom.from, sizeAt(1), zoom.to, sizeAt(zoom.factor)];
@@ -390,7 +523,7 @@ function byZoom(model: EditorModel, sizeAt: (factor: number) => unknown): unknow
  * what the eye compares, follows the value. `interpolate` holds the largest
  * size above the range, and `max` the smallest below it.
  */
-export function circleRadius(model: EditorModel): unknown {
+export function circleRadius(model: DrawingSettings): unknown {
   const size = sizeOf(model);
   if (!size) return byZoom(model, (factor) => times(model.radius, factor));
   const place = ["/", ["-", sizeValue(size), size.min], ["-", size.max, size.min]];
@@ -407,7 +540,7 @@ export function circleRadius(model: EditorModel): unknown {
 }
 
 /** The line width; from a field it is in proportion to the value, held at both ends of the range. */
-export function lineWidth(model: EditorModel): unknown {
+export function lineWidth(model: DrawingSettings): unknown {
   const size = sizeOf(model);
   if (!size) return byZoom(model, (factor) => times(model.lineWidth, factor));
   const [smallest, largest] = size.width;
@@ -422,10 +555,10 @@ export function lineWidth(model: EditorModel): unknown {
   ]);
 }
 
-const strokeWidth = (model: EditorModel) =>
+const strokeWidth = (model: DrawingSettings) =>
   byZoom(model, (factor) => times(model.strokeWidth, factor));
 
-function pointLayer(model: EditorModel, color: unknown, types: string[] | null): StyleLayer {
+function pointLayer(model: DrawingSettings, color: unknown, types: string[] | null): StyleLayer {
   if (usesIcon(model)) {
     return withFilter(
       {
@@ -461,7 +594,7 @@ function pointLayer(model: EditorModel, color: unknown, types: string[] | null):
   );
 }
 
-function lineLayer(model: EditorModel, color: unknown, types: string[] | null): StyleLayer {
+function lineLayer(model: DrawingSettings, color: unknown, types: string[] | null): StyleLayer {
   return withFilter(
     {
       id: "line",
@@ -477,7 +610,11 @@ function lineLayer(model: EditorModel, color: unknown, types: string[] | null): 
   );
 }
 
-function polygonLayers(model: EditorModel, color: unknown, types: string[] | null): StyleLayer[] {
+function polygonLayers(
+  model: DrawingSettings,
+  color: unknown,
+  types: string[] | null,
+): StyleLayer[] {
   return [
     withFilter(
       { id: "fill", type: "fill", paint: { "fill-color": color, "fill-opacity": model.opacity } },
@@ -513,32 +650,111 @@ function labelLayer(label: LabelSettings, family: GeometryFamily): StyleLayer {
   };
 }
 
-/** The MapLibre layers (without source) a model draws for a geometry family. */
-export function modelToLayers(model: EditorModel, family: GeometryFamily): StyleLayer[] {
-  const color = mainColor(model);
-  const layers: StyleLayer[] = [];
-  switch (family) {
-    case "point":
-      layers.push(pointLayer(model, color, null));
-      break;
-    case "line":
-      layers.push(lineLayer(model, color, null));
-      break;
-    case "polygon":
-      layers.push(...polygonLayers(model, color, null));
-      break;
-    case "geometry":
-      layers.push(
-        ...polygonLayers(model, color, POLYGONS),
-        lineLayer(model, color, LINES),
-        pointLayer(model, color, POINTS),
-      );
-      break;
+/** The layers of a drawing's mark, bottom first, with the plain ids of version 1. */
+function markLayers(drawing: Drawing, family: GeometryFamily): StyleLayer[] {
+  switch (drawing.mark) {
+    case "none":
+      return [];
+    case "shape": {
+      const color = mainColor(drawing);
+      switch (family) {
+        case "point":
+          return [pointLayer(drawing, color, null)];
+        case "line":
+          return [lineLayer(drawing, color, null)];
+        case "polygon":
+          return polygonLayers(drawing, color, null);
+        case "geometry":
+          return [
+            ...polygonLayers(drawing, color, POLYGONS),
+            lineLayer(drawing, color, LINES),
+            pointLayer(drawing, color, POINTS),
+          ];
+      }
+    }
   }
-  if (model.label?.attribute) layers.push(labelLayer(model.label, family));
-  const sourceLayer = model.sourceLayer;
-  return sourceLayer ? layers.map((layer) => ({ ...layer, "source-layer": sourceLayer })) : layers;
 }
+
+/**
+ * The id of one of a drawing's layers. The main drawing's are plain, as
+ * version 1 wrote them; another's start with its id.
+ */
+export const layerId = (drawing: Pick<Drawing, "id">, part: string) =>
+  drawing.id === MAIN_DRAWING ? part : `${drawing.id}-${part}`;
+
+export interface LayersOptions {
+  /**
+   * What a filter needs to know of the layer. Without it, or with a filter that
+   * its tiles can't answer, a filtered drawing shows nothing, as a map layer
+   * with such a filter does (D-175).
+   */
+  layer?: MapFilterLayer | null | undefined;
+  /** Drawings left out: hidden in the form while working. Never for what is saved. */
+  hidden?: ReadonlySet<string> | undefined;
+}
+
+/** A drawing's filter as MapLibre's; null when it draws every feature. */
+export function drawingFilter(
+  drawing: Pick<Drawing, "filter">,
+  layer: MapFilterLayer | null | undefined,
+): unknown[] | null {
+  if (!drawing.filter) return null;
+  const result = layer ? mapFilterExpression(drawing.filter, layer) : null;
+  return result?.ok ? result.expression : HIDE_ALL;
+}
+
+/** The MapLibre layers (without source) a model draws for a geometry family, bottom first. */
+export function modelToLayers(
+  model: EditorModel,
+  family: GeometryFamily,
+  options: LayersOptions = {},
+): StyleLayer[] {
+  const several = model.drawings.length > 1;
+  const sourceLayer = model.sourceLayer;
+  const marks: StyleLayer[] = [];
+  const labels: StyleLayer[] = [];
+  // The first of the list is on top, so it is written last.
+  for (const drawing of [...model.drawings].reverse()) {
+    if (options.hidden?.has(drawing.id)) continue;
+    const filter = drawingFilter(drawing, options.layer);
+    const metadata = {
+      ...(several && { [DRAWING_NAME_KEY]: drawing.name }),
+      ...(!drawing.legend && { [IN_LEGEND_KEY]: false }),
+    };
+    const finish = (layer: StyleLayer): StyleLayer => ({
+      ...layer,
+      id: layerId(drawing, layer.id),
+      ...(filter && { filter: layer.filter ? ["all", layer.filter, filter] : filter }),
+      ...(isNumber(drawing.minZoom) && drawing.minZoom > 0 && { minzoom: drawing.minZoom }),
+      ...(isNumber(drawing.maxZoom) && { maxzoom: drawing.maxZoom }),
+      ...(Object.keys(metadata).length > 0 && { metadata }),
+      ...(sourceLayer && { "source-layer": sourceLayer }),
+    });
+    marks.push(...markLayers(drawing, family).map(finish));
+    if (drawing.label?.attribute) labels.push(finish(labelLayer(drawing.label, family)));
+  }
+  return [...marks, ...labels];
+}
+
+/** Every field the model names, in any drawing: what a rename or a removal has to walk. */
+export function modelFields(model: EditorModel): string[] {
+  const found = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (isObject(node)) {
+      for (const [key, value] of Object.entries(node)) {
+        if (isFieldKey(key) && typeof value === "string" && value !== "") found.add(value);
+        else walk(value);
+      }
+    }
+  };
+  walk(model.drawings);
+  return [...found];
+}
+
+/** The keys whose text names a field, as the server and the worker know them. */
+export const isFieldKey = (key: string) =>
+  key === "attribute" || key === "attr" || key.endsWith("Attribute");
 
 /**
  * The style document a model saves as: its layers, the model under
@@ -548,9 +764,10 @@ export function modelToSpec(
   model: EditorModel,
   family: GeometryFamily,
   metadata?: StyleSpec["metadata"],
+  layer?: MapFilterLayer | null,
 ): StyleSpec {
   return {
-    layers: modelToLayers(model, family),
+    layers: modelToLayers(model, family, { layer }),
     metadata: { ...(metadata ?? {}), [EDITOR_KEY]: model },
   };
 }
@@ -602,7 +819,7 @@ const CIRCLE_PAINT = [
   "circle-stroke-color",
 ];
 
-function inferPoint(layer: StyleLayer, base: EditorModel): EditorModel | null {
+function inferPoint(layer: StyleLayer, base: Drawing): Drawing | null {
   if (layer.type !== "circle" || layer.layout !== undefined) return null;
   const paint = plainPaint(layer, CIRCLE_PAINT);
   if (!paint) return null;
@@ -617,13 +834,11 @@ function inferPoint(layer: StyleLayer, base: EditorModel): EditorModel | null {
 }
 
 /**
- * A simple model read from a style that has no `karta:editor`, when its layers
- * are clearly one of the four starting styles' shapes with plain colours and
- * numbers (any values); otherwise null and the style stays JSON-only.
+ * One simple drawing read from layers that are clearly one of the four starting
+ * styles' shapes with plain colours and numbers (any values); otherwise null.
  */
-export function inferModel(spec: StyleSpec, family: GeometryFamily): EditorModel | null {
-  const layers = spec.layers;
-  const base = defaultModel(family);
+function inferOne(layers: StyleLayer[], family: GeometryFamily): Drawing | null {
+  const base = defaultDrawing(family);
   if (family === "point") {
     const [circle] = layers;
     if (layers.length !== 1 || !circle || circle.id !== "circle" || circle.filter !== undefined)
@@ -687,6 +902,178 @@ export function inferModel(spec: StyleSpec, family: GeometryFamily): EditorModel
   };
 }
 
+// A layer of a style with several drawings: it may say from which zoom it is drawn.
+const ZOOMED_LAYER_KEYS = new Set([...PLAIN_LAYER_KEYS, "minzoom", "maxzoom"]);
+
+/** The layer's zooms for a drawing, and the layer without them; null when they are not plain. */
+function splitZooms(
+  layer: StyleLayer,
+): { zooms: Pick<Drawing, "minZoom" | "maxZoom">; layer: StyleLayer } | null {
+  if (Object.keys(layer).some((key) => !ZOOMED_LAYER_KEYS.has(key))) return null;
+  const { minzoom, maxzoom, ...rest } = layer;
+  const zooms: Pick<Drawing, "minZoom" | "maxZoom"> = {};
+  if (minzoom !== undefined) {
+    if (!isZoomLevel(minzoom)) return null;
+    zooms.minZoom = minzoom;
+  }
+  if (maxzoom !== undefined) {
+    if (!isZoomLevel(maxzoom)) return null;
+    zooms.maxZoom = maxzoom;
+  }
+  return { zooms, layer: rest as StyleLayer };
+}
+
+const sameZooms = (a: Pick<Drawing, "minZoom" | "maxZoom">, b: typeof a) =>
+  (a.minZoom ?? null) === (b.minZoom ?? null) && (a.maxZoom ?? null) === (b.maxZoom ?? null);
+
+const TEXT_LAYOUT = ["text-field", "text-font", "text-size"];
+const TEXT_PAINT = ["text-color", "text-halo-color", "text-halo-width"];
+
+/** The field of a text that is one field and nothing else, in the three ways to write it. */
+function labelField(text: unknown): string | null {
+  if (typeof text === "string") return /^\{([^{}]+)\}$/.exec(text)?.[1] ?? null;
+  if (!Array.isArray(text)) return null;
+  const get = text[0] === "to-string" && text.length === 2 ? text[1] : text;
+  return Array.isArray(get) && get.length === 2 && get[0] === "get" && typeof get[1] === "string"
+    ? get[1]
+    : null;
+}
+
+/** A label read from a symbol layer that the form could have written; else null. */
+function inferLabel(layer: StyleLayer, family: GeometryFamily): LabelSettings | null {
+  if (layer.type !== "symbol" || layer.filter !== undefined) return null;
+  const layout = layer.layout;
+  if (!isObject(layout)) return null;
+  // Where the form puts a label of this geometry, which it would write again.
+  const placed = labelLayer(defaultLabel("", []), family).layout as Record<string, unknown>;
+  for (const [key, value] of Object.entries(layout)) {
+    if (TEXT_LAYOUT.includes(key)) continue;
+    if (!(key in placed) || JSON.stringify(placed[key]) !== JSON.stringify(value)) return null;
+  }
+  if (Object.keys(placed).some((key) => !TEXT_LAYOUT.includes(key) && !(key in layout)))
+    return null;
+  const attribute = labelField(layout["text-field"]);
+  const fonts = layout["text-font"];
+  const paint = plainPaint(layer, TEXT_PAINT);
+  if (!attribute || !paint) return null;
+  if (!Array.isArray(fonts) || fonts.length !== 1 || typeof fonts[0] !== "string") return null;
+  const base = defaultLabel(attribute, [fonts[0]]);
+  if (layout["text-size"] !== undefined && !isNumber(layout["text-size"])) return null;
+  return {
+    ...base,
+    size: num(layout["text-size"], 16),
+    color: col(paint["text-color"], "#000000"),
+    // MapLibre's own: no halo.
+    haloColor: col(paint["text-halo-color"], base.haloColor),
+    haloWidth: num(paint["text-halo-width"], 0),
+  };
+}
+
+/** How many layers one drawing of a family is at most, without its label. */
+const MARK_LAYERS: Record<GeometryFamily, number> = { point: 1, line: 1, polygon: 2, geometry: 3 };
+
+/** A polygon layer by itself: a fill without an outline, or an outline without a fill. */
+function inferPolygonPart(layer: StyleLayer, base: Drawing): Drawing | null {
+  if (layer.filter !== undefined || !layoutIs(layer, null)) return null;
+  if (layer.type === "fill") {
+    const paint = plainPaint(layer, ["fill-color", "fill-opacity"]);
+    return (
+      paint && {
+        ...base,
+        color: col(paint["fill-color"], base.color),
+        opacity: num(paint["fill-opacity"], 1),
+        strokeWidth: 0,
+      }
+    );
+  }
+  if (layer.type !== "line") return null;
+  const paint = plainPaint(layer, ["line-color", "line-width"]);
+  return (
+    paint && {
+      ...base,
+      opacity: 0,
+      strokeColor: col(paint["line-color"], base.strokeColor),
+      strokeWidth: num(paint["line-width"], 1),
+    }
+  );
+}
+
+/**
+ * A model read from a style that has no `karta:editor`; null when a layer is
+ * not one the form can write, and the style stays JSON-only.
+ *
+ * - One of the four starting styles' shapes, with any plain colours and
+ *   numbers, is one drawing.
+ * - Several plain layers are several drawings: circles on circles, a line on
+ *   its glow, a fill and its outline, each from its own zoom, and labels of one
+ *   field. The name of a drawing is its layer's id.
+ * - A layer with a filter of its own is not read: a MapLibre filter says more
+ *   than the form's filters can. Nor is a layer of mixed geometry beyond the
+ *   starting style.
+ */
+export function inferModel(spec: StyleSpec, family: GeometryFamily): EditorModel | null {
+  const whole = inferOne(spec.layers, family);
+  if (whole) return modelOf(whole);
+  if (family === "geometry") return null;
+
+  // Bottom first, as the layers are.
+  const drawings: Drawing[] = [];
+  const layers = [...spec.layers];
+  while (layers.length > 0) {
+    const first = layers[0] as StyleLayer;
+    const split = splitZooms(first);
+    if (!split) return null;
+    const last = drawings.at(-1);
+    const label = inferLabel(split.layer, family);
+    if (label) {
+      layers.shift();
+      // The label of the drawing below it, when that has none and the same zooms.
+      if (last && !last.label && sameZooms(last, split.zooms)) last.label = label;
+      else {
+        drawings.push({
+          ...defaultDrawing(family),
+          ...split.zooms,
+          name: first.id,
+          mark: "none",
+          label,
+        });
+      }
+      continue;
+    }
+    let drawing: Drawing | null = null;
+    // The most layers that make one drawing: a fill with its outline before a fill alone.
+    for (let count = MARK_LAYERS[family]; count >= 1 && !drawing; count -= 1) {
+      const group = layers.slice(0, count).map(splitZooms);
+      if (group.length < count) continue;
+      const parts = group.flatMap((part) =>
+        part && sameZooms(part.zooms, split.zooms) ? [part.layer] : [],
+      );
+      if (parts.length < count) continue;
+      // Any id will do for a circle that is not the only layer.
+      const named =
+        family === "point" && parts[0] ? [{ ...parts[0], id: "circle" } as StyleLayer] : parts;
+      drawing =
+        inferOne(named, family) ??
+        (family === "polygon" && count === 1
+          ? inferPolygonPart(split.layer, defaultDrawing(family))
+          : null);
+      if (drawing) layers.splice(0, count);
+    }
+    if (!drawing) return null;
+    drawings.push({ ...drawing, ...split.zooms, name: first.id });
+  }
+  if (drawings.length === 0 || drawings.length > MAX_DRAWINGS) return null;
+  // The list has the top first; the ids follow the list.
+  drawings.reverse();
+  return modelOf(
+    ...drawings.map((drawing, index) => ({
+      ...drawing,
+      id: index === 0 ? MAIN_DRAWING : `d${index + 1}`,
+      name: drawing.name.slice(0, MAX_DRAWING_NAME),
+    })),
+  );
+}
+
 /** What the visual editor can do with a stored style. */
 export type VisualState =
   { kind: "model"; model: EditorModel; inferred: boolean } | { kind: "json-only" };
@@ -730,6 +1117,111 @@ export function visualState(
   const inferred = inferModel(spec, family);
   return inferred ? { kind: "model", model: inferred, inferred: true } : { kind: "json-only" };
 }
+
+// ------------------------------------------------------------ the list of drawings
+
+/** The drawing with this id, or the first: the one the form shows. */
+export function drawingOf(model: EditorModel, id: string | null): Drawing {
+  const found = model.drawings.find((drawing) => drawing.id === id) ?? model.drawings[0];
+  if (!found) throw new Error("A model has at least one drawing.");
+  return found;
+}
+
+/** The model with one drawing changed. */
+export const changeDrawing = (
+  model: EditorModel,
+  id: string,
+  change: Partial<Omit<Drawing, "id">>,
+): EditorModel => ({
+  ...model,
+  drawings: model.drawings.map((drawing) =>
+    drawing.id === id ? { ...drawing, ...change } : drawing,
+  ),
+});
+
+export const canAddDrawing = (model: EditorModel) => model.drawings.length < MAX_DRAWINGS;
+
+/** An id no drawing of the model has: `d2`, `d3`… */
+function freshId(model: EditorModel): string {
+  const taken = new Set(model.drawings.map((drawing) => drawing.id));
+  let number = 2;
+  while (taken.has(`d${number}`)) number += 1;
+  return `d${number}`;
+}
+
+/** A name no drawing of the model has, from `base`: "Drawing 2", "Glow copy 2". */
+function freshName(model: EditorModel, base: string, first: number | null): string {
+  const taken = new Set(model.drawings.map((drawing) => drawing.name));
+  const cut = base.slice(0, MAX_DRAWING_NAME - 4);
+  if (first === null && !taken.has(cut)) return cut;
+  let number = first ?? 2;
+  while (taken.has(`${cut} ${number}`)) number += 1;
+  return `${cut} ${number}`;
+}
+
+/**
+ * The model with a new simple drawing on top, and its id; unchanged, with a
+ * null id, once it has `MAX_DRAWINGS`.
+ */
+export function addDrawing(
+  model: EditorModel,
+  family: GeometryFamily,
+): { model: EditorModel; id: string | null } {
+  if (!canAddDrawing(model)) return { model, id: null };
+  const id = freshId(model);
+  const name = freshName(model, "Drawing", model.drawings.length + 1);
+  return {
+    model: { ...model, drawings: [defaultDrawing(family, id, name), ...model.drawings] },
+    id,
+  };
+}
+
+/** The model with a copy of a drawing above it, and the copy's id. */
+export function duplicateDrawing(
+  model: EditorModel,
+  id: string,
+): { model: EditorModel; id: string | null } {
+  const at = model.drawings.findIndex((drawing) => drawing.id === id);
+  const source = model.drawings[at];
+  if (!source || !canAddDrawing(model)) return { model, id: null };
+  const copy: Drawing = {
+    ...structuredClone(source),
+    id: freshId(model),
+    name: freshName(model, `${source.name} copy`, null),
+  };
+  const drawings = [...model.drawings];
+  drawings.splice(at, 0, copy);
+  return { model: { ...model, drawings }, id: copy.id };
+}
+
+/** The model without a drawing; the last one stays. */
+export function removeDrawing(model: EditorModel, id: string): EditorModel {
+  if (model.drawings.length <= 1) return model;
+  return { ...model, drawings: model.drawings.filter((drawing) => drawing.id !== id) };
+}
+
+/** The model with a drawing at another place in the list, counted from the top. */
+export function moveDrawing(model: EditorModel, id: string, to: number): EditorModel {
+  const from = model.drawings.findIndex((drawing) => drawing.id === id);
+  const target = Math.max(0, Math.min(model.drawings.length - 1, to));
+  const moved = model.drawings[from];
+  if (!moved || target === from) return model;
+  const drawings = model.drawings.filter((drawing) => drawing.id !== id);
+  drawings.splice(target, 0, moved);
+  return { ...model, drawings };
+}
+
+/**
+ * Whether a drawing has something only the form's "This drawing" section
+ * shows: with one plain drawing that section and the list stay away, and the
+ * form is as simple as it was with version 1.
+ */
+export const hasOwnPlace = (drawing: Drawing) =>
+  drawing.filter !== null ||
+  isNumber(drawing.minZoom) ||
+  isNumber(drawing.maxZoom) ||
+  !drawing.legend ||
+  drawing.mark !== "shape";
 
 // ------------------------------------------------------------ helpers for the form
 

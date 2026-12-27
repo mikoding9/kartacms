@@ -1,0 +1,413 @@
+/**
+ * The drawings of a style in the visual form (D-229): the list, where one is
+ * chosen, added, copied, removed, moved and hidden while working; and the
+ * settings a drawing has beside what it draws: its name, which features, from
+ * which zoom, and whether it is in the legend.
+ *
+ * The list is shown for a style with two drawings or more. A style with one
+ * has "Add a drawing" and nothing else of this.
+ */
+import { mapFilterExpression } from "@karta/job-types/map-filter";
+import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
+import { useId, useMemo, useState } from "react";
+import {
+  LuArrowDown,
+  LuArrowUp,
+  LuCopy,
+  LuEye,
+  LuEyeOff,
+  LuFilter,
+  LuGripVertical,
+  LuPlus,
+  LuTrash2,
+} from "react-icons/lu";
+import type { Layer } from "../api/types.ts";
+import { ruleAttributes } from "../layers/filters.ts";
+import { RuleFilterDialog } from "../layers/RuleFilterDialog.tsx";
+import {
+  Button,
+  IconButton,
+  NumberField,
+  Radio,
+  RadioGroup,
+  Switch,
+  TextField,
+  Toggle,
+} from "../ui/index.tsx";
+import { useReorder } from "../ui/useReorder.ts";
+import {
+  canAddDrawing,
+  type Drawing,
+  type EditorModel,
+  MAX_DRAWING_NAME,
+  MAX_DRAWINGS,
+} from "./model.ts";
+
+const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ");
+
+/** What "Add a drawing" is for, said where there is one drawing only. */
+export const ADD_DRAWING_HELP =
+  "Draw the features a second time: a glow under a line, a white edge, a ring around a circle, or names for some of them only.";
+
+export function AddDrawingButton({
+  model,
+  disabled,
+  onAdd,
+}: {
+  model: EditorModel;
+  disabled: boolean;
+  onAdd: () => void;
+}) {
+  return (
+    <Button disabled={disabled || !canAddDrawing(model)} onClick={onAdd}>
+      <LuPlus className="size-4" aria-hidden />
+      Add a drawing
+    </Button>
+  );
+}
+
+export function DrawingList({
+  model,
+  chosen,
+  hidden,
+  disabled,
+  onChoose,
+  onAdd,
+  onDuplicate,
+  onRemove,
+  onMove,
+  onHide,
+}: {
+  model: EditorModel;
+  /** The id of the drawing the form edits. */
+  chosen: string;
+  /** The drawings hidden on the preview. */
+  hidden: ReadonlySet<string>;
+  disabled: boolean;
+  onChoose: (id: string) => void;
+  onAdd: () => void;
+  onDuplicate: (id: string) => void;
+  onRemove: (id: string) => void;
+  /** To a place in the list, counted from the top. */
+  onMove: (id: string, to: number) => void;
+  /** Absent where there is no preview to hide a drawing on. */
+  onHide?: ((id: string, hide: boolean) => void) | undefined;
+}) {
+  const headingId = useId();
+  const helpId = useId();
+  const { drawings } = model;
+  const nameOf = (drawing: Drawing) => drawing.name.trim() || "Drawing without a name";
+  const reorder = useReorder<HTMLOListElement>({
+    ids: drawings.map((drawing) => drawing.id),
+    titleOf: (id) => {
+      const drawing = drawings.find((item) => item.id === id);
+      return drawing ? nameOf(drawing) : id;
+    },
+    onMove,
+  });
+  const full = !canAddDrawing(model);
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={headingId} className="text-sm font-semibold text-neutral-900">
+          Drawings
+        </h3>
+        <AddDrawingButton model={model} disabled={disabled} onAdd={onAdd} />
+      </div>
+      <p id={helpId} className="text-xs text-neutral-500">
+        Each drawing draws the layer's features once. The first in the list is drawn on top, and
+        labels are always above. Drag a row by its handle, or use the arrows, to change the order.
+        {full && ` A style has ${MAX_DRAWINGS} drawings at most.`}
+      </p>
+      <ol
+        ref={reorder.listRef}
+        aria-label="Drawings, the top one first"
+        className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
+      >
+        {drawings.map((drawing, index) => {
+          const name = nameOf(drawing);
+          const isHidden = hidden.has(drawing.id);
+          const isChosen = drawing.id === chosen;
+          return (
+            <li
+              key={drawing.id}
+              aria-label={name}
+              {...(!disabled && reorder.rowProps(drawing.id))}
+              className={cx(
+                "flex items-center gap-1 px-2 py-1.5",
+                isChosen ? "bg-primary-50" : "bg-surface",
+                reorder.isDropTarget(drawing.id) && "ring-2 ring-primary-500 ring-inset",
+                reorder.isDragging(drawing.id) && "opacity-50",
+              )}
+            >
+              <IconButton
+                label={`Reorder ${name}`}
+                aria-describedby={helpId}
+                disabled={disabled}
+                {...reorder.handleProps(drawing.id)}
+                className="cursor-grab p-1 text-neutral-400 hover:bg-transparent hover:text-neutral-700"
+              >
+                <LuGripVertical className="size-4" aria-hidden />
+              </IconButton>
+              <Toggle
+                pressed={isChosen}
+                onPressedChange={() => onChoose(drawing.id)}
+                aria-label={`Edit ${name}`}
+                className={cx(
+                  "min-w-0 flex-1 justify-start text-left data-pressed:bg-transparent data-pressed:font-semibold data-pressed:text-primary-800",
+                  isHidden && "text-neutral-400",
+                )}
+              >
+                <span className="truncate">{name}</span>
+                {drawing.filter && (
+                  <LuFilter className="size-3.5 shrink-0 text-neutral-400" aria-label="filtered" />
+                )}
+              </Toggle>
+              {onHide && (
+                <IconButton
+                  className="p-1"
+                  label={isHidden ? `Show ${name} on the preview` : `Hide ${name} on the preview`}
+                  aria-pressed={isHidden}
+                  onClick={() => onHide(drawing.id, !isHidden)}
+                >
+                  {isHidden ? (
+                    <LuEyeOff className="size-4" aria-hidden />
+                  ) : (
+                    <LuEye className="size-4" aria-hidden />
+                  )}
+                </IconButton>
+              )}
+              <IconButton
+                className="p-1"
+                label={`Move ${name} up`}
+                disabled={disabled || index === 0}
+                onClick={() => reorder.move(drawing.id, index - 1)}
+              >
+                <LuArrowUp className="size-4" aria-hidden />
+              </IconButton>
+              <IconButton
+                className="p-1"
+                label={`Move ${name} down`}
+                disabled={disabled || index === drawings.length - 1}
+                onClick={() => reorder.move(drawing.id, index + 1)}
+              >
+                <LuArrowDown className="size-4" aria-hidden />
+              </IconButton>
+              <IconButton
+                className="p-1"
+                label={`Duplicate ${name}`}
+                disabled={disabled || full}
+                onClick={() => onDuplicate(drawing.id)}
+              >
+                <LuCopy className="size-4" aria-hidden />
+              </IconButton>
+              <IconButton
+                className="p-1"
+                label={`Delete ${name}`}
+                disabled={disabled || drawings.length === 1}
+                onClick={() => onRemove(drawing.id)}
+              >
+                <LuTrash2 className="size-4" aria-hidden />
+              </IconButton>
+            </li>
+          );
+        })}
+      </ol>
+      <p aria-live="polite" className="sr-only">
+        {reorder.announcement}
+      </p>
+      {hidden.size > 0 && (
+        <p className="text-xs text-neutral-500">
+          A hidden drawing is hidden on this preview only. It is saved and drawn on maps like the
+          others.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** A zoom, or empty for no limit. */
+function ZoomField({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number | null;
+  disabled: boolean;
+  onChange: (value: number | null) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
+        {label}
+      </label>
+      <NumberField
+        id={id}
+        value={value}
+        min={0}
+        max={24}
+        step={1}
+        placeholder="Any"
+        disabled={disabled}
+        onValueChange={(next) => onChange(next === null ? null : Math.max(0, Math.min(24, next)))}
+      />
+    </div>
+  );
+}
+
+/**
+ * What a drawing has beside its colours and sizes: its name, what it draws,
+ * which features, at which zooms, and its place in the legend.
+ */
+export function DrawingSettings({
+  layer,
+  drawing,
+  several,
+  canFilter,
+  disabled,
+  set,
+}: {
+  layer: Layer;
+  drawing: Drawing;
+  /** The style has more than one drawing: a single one needs no name. */
+  several: boolean;
+  /** False for a remote layer, whose attributes aren't known. */
+  canFilter: boolean;
+  disabled: boolean;
+  set: (change: Partial<Omit<Drawing, "id">>) => void;
+}) {
+  const [filtering, setFiltering] = useState(false);
+  const attributes = useMemo(
+    () => layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn),
+    [layer],
+  );
+  const problemOf = (rule: RowRule): string | null => {
+    const names = new Set(attributes.map((attribute) => attribute.name));
+    const gone = ruleAttributes(rule).filter((name) => !names.has(name));
+    if (gone.length > 0) {
+      const quoted = gone.map((name) => `“${name}”`).join(", ");
+      return `The layer no longer has ${quoted}, so this drawing shows none of its features. Change or remove the filter.`;
+    }
+    const result = mapFilterExpression(rule, layer);
+    return result.ok ? null : result.reason;
+  };
+  const problem = drawing.filter ? problemOf(drawing.filter) : null;
+  const min = drawing.minZoom ?? null;
+  const max = drawing.maxZoom ?? null;
+  return (
+    <div className="space-y-4">
+      {several && (
+        <TextField
+          label="Name"
+          description="In the list above, and in the legend where this drawing has a row of its own."
+          value={drawing.name}
+          maxLength={MAX_DRAWING_NAME}
+          disabled={disabled}
+          onChange={(event) => set({ name: event.target.value })}
+        />
+      )}
+      <RadioGroup
+        aria-label="What it draws"
+        value={drawing.mark}
+        disabled={disabled}
+        onValueChange={(mark) => set({ mark })}
+        className="grid gap-2 @md:grid-cols-2"
+      >
+        <Radio
+          variant="card"
+          value="shape"
+          label="The features"
+          description="Their shapes, and labels if you like."
+        />
+        <Radio
+          variant="card"
+          value="none"
+          label="Only labels"
+          description="Names for features that another drawing draws."
+        />
+      </RadioGroup>
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-neutral-800">Which features</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 basis-48 text-sm text-neutral-700">
+            {drawing.filter ? `Only where ${describeRowRule(drawing.filter)}.` : "All of them."}
+          </p>
+          <Button disabled={disabled || !canFilter} onClick={() => setFiltering(true)}>
+            <LuFilter className="size-4" aria-hidden />
+            {drawing.filter ? "Change the filter" : "Only some…"}
+          </Button>
+          {drawing.filter && (
+            <Button disabled={disabled} onClick={() => set({ filter: null })}>
+              Draw all
+            </Button>
+          )}
+        </div>
+        {!canFilter && !drawing.filter && (
+          <p className="text-xs text-neutral-500">
+            {layer.sourceType === "remote"
+              ? "The attributes of a remote layer aren't known, so its drawings can't be filtered."
+              : "The layer has no attributes to filter by."}
+          </p>
+        )}
+        {problem && (
+          <p role="alert" className="text-xs text-red-700">
+            {problem}
+          </p>
+        )}
+      </div>
+      <div className="space-y-1">
+        <div className="grid gap-4 @sm:grid-cols-2">
+          <ZoomField
+            label="Drawn from zoom"
+            value={min}
+            disabled={disabled}
+            onChange={(minZoom) => set({ minZoom })}
+          />
+          <ZoomField
+            label="Until zoom"
+            value={max}
+            disabled={disabled}
+            onChange={(maxZoom) => set({ maxZoom })}
+          />
+        </div>
+        {min !== null && max !== null && max <= min ? (
+          <p className="text-xs text-amber-800">
+            The second zoom must be above the first; until then this drawing is never drawn.
+          </p>
+        ) : (
+          <p className="text-xs text-neutral-500">
+            Empty for no limit. The drawing is gone once the map reaches the second zoom.
+          </p>
+        )}
+      </div>
+      <Switch
+        label="In the legend"
+        checked={drawing.legend}
+        disabled={disabled || drawing.mark === "none"}
+        onCheckedChange={(legend) => set({ legend })}
+      />
+      {filtering && (
+        <RuleFilterDialog
+          title={several ? `Which features “${drawing.name}” draws` : "Which features to draw"}
+          description="Only matching features are drawn by this drawing. This is not a permission: people who can open the layer can still read the others."
+          layer={{ attributes: layer.attributes, fields: layer.fields ?? [] }}
+          attributes={attributes}
+          rule={drawing.filter}
+          problemOf={problemOf}
+          empty="All features."
+          onClose={() => setFiltering(false)}
+          onApply={(rule) => {
+            set({ filter: rule });
+            setFiltering(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -7,7 +7,7 @@ import type { Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import { makeLayer, renderAt, type StubRoutes, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
-import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
+import { defaultDrawing, EDITOR_KEY, modelOf, modelToSpec } from "./model.ts";
 
 const paintOf = (layer: StyleLayer | undefined) => (layer?.paint ?? {}) as Record<string, unknown>;
 
@@ -79,7 +79,7 @@ function makeStyle(overrides: Partial<Style> & Pick<Style, "id" | "name" | "spec
   };
 }
 
-const visualModel = { ...defaultModel("polygon"), color: "#ff0000" };
+const visualModel = { ...defaultDrawing("polygon"), color: "#ff0000" };
 const STARTING = makeStyle({
   id: "s-default",
   name: "Default",
@@ -89,7 +89,7 @@ const STARTING = makeStyle({
 const VISUAL = makeStyle({
   id: "s-visual",
   name: "Red",
-  spec: modelToSpec(visualModel, "polygon"),
+  spec: modelToSpec(modelOf(visualModel), "polygon"),
 });
 const EXPRESSION = makeStyle({
   id: "s-expr",
@@ -271,6 +271,92 @@ describe("Styles tab", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens a style of version 1 as one drawing, and saves several with a filter (D-229)", async () => {
+    // As 0.9.0 stored it: the settings at the top, no drawings.
+    const {
+      id: _id,
+      name: _name,
+      mark: _mark,
+      filter: _filter,
+      legend: _legend,
+      ...v1
+    } = visualModel;
+    const old = makeStyle({
+      id: "s-visual",
+      name: "Red",
+      spec: {
+        layers: modelToSpec(modelOf(visualModel), "polygon").layers,
+        metadata: { [EDITOR_KEY]: { version: 1, ...v1 } },
+      },
+    });
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${STYLES}`]: { body: { styles: [STARTING, EXPRESSION, old] } },
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
+        body: { style: { ...old, ...(body as object) } },
+      }),
+    });
+    expect(await screen.findByLabelText("Fill colour")).toHaveValue("#ff0000");
+    expect(screen.queryByRole("list", { name: /Drawings/ })).toBeNull();
+    expect(screen.queryByText(/JSON-only/)).toBeNull();
+    expect(mapProps.preview).toEqual(old.spec.layers);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a drawing" }));
+    await waitFor(() =>
+      expect(mapProps.preview?.map((item) => item.id)).toEqual([
+        "fill",
+        "outline",
+        "d2-fill",
+        "d2-outline",
+      ]),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Only some…" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "name" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Filter name" }), "Lake");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(mapProps.preview?.[2]?.filter).toBeDefined());
+    expect(mapProps.preview?.[0]).not.toHaveProperty("filter");
+
+    // Hidden while working: gone from the preview, and saved all the same.
+    await userEvent.click(screen.getByRole("button", { name: "Hide Drawing 1 on the preview" }));
+    await waitFor(() =>
+      expect(mapProps.preview?.map((item) => item.id)).toEqual(["d2-fill", "d2-outline"]),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
+    const sent = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
+    expect(sent.spec.layers.map((item) => item.id)).toEqual([
+      "fill",
+      "outline",
+      "d2-fill",
+      "d2-outline",
+    ]);
+    // The first drawing's layers are those of version 1, but for the name the legend may use.
+    expect(sent.spec.layers.slice(0, 2).map(({ metadata: _metadata, ...rest }) => rest)).toEqual(
+      old.spec.layers,
+    );
+    expect(sent.spec.layers[2]?.filter).toEqual([
+      "all",
+      ["==", ["typeof", ["get", "name"]], "string"],
+      ["in", "lake", ["downcase", ["get", "name"]]],
+    ]);
+    expect(sent.spec.layers[3]?.filter).toEqual(sent.spec.layers[2]?.filter);
+    expect(sent.spec.metadata?.[EDITOR_KEY]).toMatchObject({
+      version: 2,
+      drawings: [
+        { id: "d2", name: "Drawing 2", filter: { attr: "name", op: "contains", value: "Lake" } },
+        { id: "main", name: "Drawing 1", color: "#ff0000", filter: null },
+      ],
+    });
+    expect(JSON.stringify(sent.spec)).not.toMatch(/hidden|hide/i);
+    // What was hidden stays hidden on the preview after the save.
+    expect(mapProps.preview?.map((item) => item.id)).toEqual(["d2-fill", "d2-outline"]);
+    expect(
+      screen.getByRole("button", { name: "Show Drawing 1 on the preview" }),
+    ).toBeInTheDocument();
+  });
+
   it("previews unsaved visual edits and saves the layers with the model", async () => {
     const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
       [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
@@ -296,7 +382,10 @@ describe("Styles tab", () => {
     expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
     const spec = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
     expect(spec.spec.layers[0]?.paint).toMatchObject({ "fill-color": "#00ff00" });
-    expect(spec.spec.metadata?.[EDITOR_KEY]).toMatchObject({ version: 1, color: "#00ff00" });
+    expect(spec.spec.metadata?.[EDITOR_KEY]).toMatchObject({
+      version: 2,
+      drawings: [{ id: "main", color: "#00ff00" }],
+    });
   });
 
   it("switches Visual → JSON with the model's layers, and saving JSON edits makes it JSON-only", async () => {
@@ -309,7 +398,7 @@ describe("Styles tab", () => {
     await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
     const textarea = screen.getByLabelText("Style JSON") as HTMLTextAreaElement;
     const shown = JSON.parse(textarea.value) as StyleSpec;
-    expect(shown.metadata?.[EDITOR_KEY]).toMatchObject({ color: "#ff0000" });
+    expect(shown.metadata?.[EDITOR_KEY]).toMatchObject({ drawings: [{ color: "#ff0000" }] });
     expect(screen.getByText(/Editing the JSON makes this style JSON-only/)).toHaveTextContent(
       "Changing only the legend does not.",
     );
@@ -381,7 +470,7 @@ describe("Styles tab", () => {
     await userEvent.type(colour, "#00ff00");
     now = {
       ...VISUAL,
-      spec: modelToSpec({ ...visualModel, color: "#0000ff" }, "polygon"),
+      spec: modelToSpec(modelOf({ ...visualModel, color: "#0000ff" }), "polygon"),
       updatedAt: T2,
     };
     await userEvent.click(screen.getByRole("button", { name: "Save style" }));
@@ -540,7 +629,7 @@ describe("Styles tab", () => {
     };
     const CLASSIFIED = {
       ...VISUAL,
-      spec: modelToSpec(classified, "polygon", {
+      spec: modelToSpec(modelOf(classified), "polygon", {
         mine: 1,
         [KEY]: { title: "Old", labels: { "value:1": "First", "value:9": "Gone" } },
       }),
@@ -585,7 +674,7 @@ describe("Styles tab", () => {
       const spec = await save(calls);
       expect(spec?.metadata).toEqual({
         mine: 1,
-        [EDITOR_KEY]: classified,
+        [EDITOR_KEY]: modelOf(classified),
         [KEY]: { labels: { "value:1": "First", "value:2": "Main road" } },
       });
       expect(spec?.layers).toEqual(CLASSIFIED.spec.layers);
@@ -620,7 +709,7 @@ describe("Styles tab", () => {
       const spec = await save(calls);
       expect(spec?.metadata).toEqual({
         mine: 1,
-        [EDITOR_KEY]: classified,
+        [EDITOR_KEY]: modelOf(classified),
         [KEY]: { title: "By hand" },
       });
     });

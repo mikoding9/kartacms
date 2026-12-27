@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Style, StyleSpec } from "../api/types.ts";
 import { changeLegend, LEGEND_KEY, withLegend } from "./legendSettings.ts";
-import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
+import { defaultDrawing, EDITOR_KEY, modelOf, modelToSpec } from "./model.ts";
 import { draftSpec, initialDraft, withDraftLegend } from "./StyleEditor.tsx";
 import { prettyJson } from "./spec.ts";
 
@@ -48,8 +48,8 @@ describe("the legend in a draft", () => {
     updatedAt: "",
   });
   const old = { title: "Old" };
-  const model = defaultModel("polygon");
-  const visual = style(modelToSpec(model, "polygon", { mine: 1, [LEGEND_KEY]: old }));
+  const model = defaultDrawing("polygon");
+  const visual = style(modelToSpec(modelOf(model), "polygon", { mine: 1, [LEGEND_KEY]: old }));
   const saved = (draft: ReturnType<typeof initialDraft>, of: Style) => {
     const result = draftSpec(draft, of, "polygon");
     if (!("spec" in result)) throw new Error(result.error);
@@ -65,12 +65,12 @@ describe("the legend in a draft", () => {
       expect(spec.metadata).toEqual({
         mine: 1,
         [LEGEND_KEY]: { title: "New" },
-        [EDITOR_KEY]: model,
+        [EDITOR_KEY]: modelOf(model),
       });
       // Removing it does not bring the stored one back.
       expect(saved(withDraftLegend(draft, null), visual).spec.metadata).toEqual({
         mine: 1,
-        [EDITOR_KEY]: model,
+        [EDITOR_KEY]: modelOf(model),
       });
     }
   });

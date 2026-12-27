@@ -13,6 +13,7 @@
  * The metadata beside the model, the legend settings among it, is part of the
  * draft: in the JSON's text while that is edited, else in `metadata`.
  */
+import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
@@ -36,6 +37,7 @@ import {
   EDITOR_KEY,
   type EditorModel,
   type GeometryFamily,
+  modelToLayers,
   modelToSpec,
   readModel,
   visualState,
@@ -98,8 +100,9 @@ function visualSpec(
   draft: Pick<Draft, "storedLayers">,
   family: GeometryFamily,
   metadata: StyleSpec["metadata"],
+  layer?: MapFilterLayer | null,
 ): StyleSpec {
-  if (!draft.storedLayers) return modelToSpec(model, family, metadata);
+  if (!draft.storedLayers) return modelToSpec(model, family, metadata, layer);
   return { layers: draft.storedLayers, ...(metadata && { metadata }) };
 }
 
@@ -115,10 +118,15 @@ export function draftSpec(
   style: Pick<Style, "spec">,
   family: GeometryFamily,
   sourceLayers?: string[],
+  /** What a drawing's filter needs to know of the layer (D-229). */
+  layer?: MapFilterLayer | null,
 ): { source: "visual" | "json"; spec: StyleSpec } | { source: "json"; error: string } {
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
   if (draft.model && !(draft.mode === "json" && jsonEdited)) {
-    return { source: "visual", spec: visualSpec(draft.model, draft, family, draft.metadata) };
+    return {
+      source: "visual",
+      spec: visualSpec(draft.model, draft, family, draft.metadata, layer),
+    };
   }
   const parsed = parseSpec(draft.jsonText, { sourceLayers });
   if (!parsed.ok) return { source: "json", error: parsed.error };
@@ -127,7 +135,7 @@ export function draftSpec(
   if (draft.model && onlyLegendEdited(draft, parsed.spec)) {
     return {
       source: "visual",
-      spec: visualSpec(draft.model, draft, family, otherMetadata(parsed.spec)),
+      spec: visualSpec(draft.model, draft, family, otherMetadata(parsed.spec), layer),
     };
   }
   return { source: "json", spec: withoutModel(parsed.spec) };
@@ -152,19 +160,24 @@ export function useStyleDraft({
   style,
   family,
   sourceLayers,
+  layer,
   onEdit,
 }: {
   /** The style as it is stored. */
   style: Pick<Style, "spec">;
   family: GeometryFamily;
   sourceLayers?: string[] | undefined;
+  /** The layer the style draws: a drawing's filter is written for its attributes (D-229). */
+  layer?: MapFilterLayer | undefined;
   onEdit?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
     initialDraft(style, family, undefined, sourceLayers),
   );
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const result = draftSpec(draft, style, family, sourceLayers);
+  // The drawings hidden while working: for the preview only, never saved.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const result = draftSpec(draft, style, family, sourceLayers, layer);
   const candidate = "spec" in result ? result.spec : null;
 
   // The preview: the draft's layers, or the last ones that parsed.
@@ -197,7 +210,7 @@ export function useStyleDraft({
     if (mode === "json") {
       if (draft.model) {
         // Write the JSON from the model, so it shows what the visual editor makes.
-        const text = prettyJson(visualSpec(draft.model, draft, family, draft.metadata));
+        const text = prettyJson(visualSpec(draft.model, draft, family, draft.metadata, layer));
         setDraft((current) => ({ ...current, mode, jsonText: text, jsonBaseline: text }));
       } else {
         setDraft((current) => ({ ...current, mode }));
@@ -220,7 +233,7 @@ export function useStyleDraft({
     // Edited JSON: its karta:editor no longer describes the layers.
     const state = visualState(withoutModel(parsed.spec), family, sourceLayers);
     if (state.kind === "model") {
-      const text = prettyJson(modelToSpec(state.model, family, metadata));
+      const text = prettyJson(modelToSpec(state.model, family, metadata, layer));
       setDraft((current) => ({
         ...current,
         mode,
@@ -246,9 +259,10 @@ export function useStyleDraft({
     const model: EditorModel = sourceLayers
       ? { ...defaultModel(family), sourceLayer: sourceLayers[0] ?? null }
       : defaultModel(family);
+    setHidden(new Set());
     // The JSON's metadata, edited or not: starting over replaces the layers only.
     const metadata = otherMetadata(parsed.ok ? parsed.spec : style.spec);
-    const text = prettyJson(modelToSpec(model, family, metadata));
+    const text = prettyJson(modelToSpec(model, family, metadata, layer));
     update({
       model,
       inferred: false,
@@ -260,11 +274,33 @@ export function useStyleDraft({
     });
   }
 
+  // What the map shows: the preview, without the drawings hidden in the form.
+  const visual = draft.mode === "visual" ? draft.model : null;
+  const shownKey = visual && hidden.size > 0 ? [...hidden].sort().join(" ") : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the keys stand for the model's layers and the hidden drawings.
+  const mapLayers = useMemo(
+    () =>
+      visual && shownKey !== null ? modelToLayers(visual, family, { layer, hidden }) : preview,
+    [preview, shownKey, candidateKey],
+  );
+
   return {
     draft,
     result,
     candidate,
     preview,
+    /** The preview as the map draws it: without the drawings hidden while working. */
+    mapLayers,
+    hidden,
+    /** Hides a drawing on the preview, or shows it again. Nothing of it is saved. */
+    setDrawingHidden(id: string, hide: boolean) {
+      setHidden((current) => {
+        const next = new Set(current);
+        if (hide) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+    },
     parsed,
     legendSettings,
     switchError,
@@ -302,7 +338,10 @@ export function StyleControls({
   getImage,
   disabled,
   visual,
+  canHide = true,
 }: {
+  /** Whether the preview beside the form shows `editing.mapLayers`, so that a drawing can be hidden. */
+  canHide?: boolean;
   editing: ReturnType<typeof useStyleDraft>;
   layer: Layer;
   family: GeometryFamily;
@@ -334,6 +373,8 @@ export function StyleControls({
               model={draft.model}
               fonts={fonts}
               disabled={disabled}
+              hidden={editing.hidden}
+              onHide={canHide ? editing.setDrawingHidden : undefined}
               onChange={editing.changeModel}
             />
           </>
@@ -398,6 +439,7 @@ export function StyleEditor({
     style: saved,
     family,
     sourceLayers,
+    layer,
     onEdit: () => setSaveError(null),
   });
   const { draft, result, candidate } = editing;
@@ -497,7 +539,7 @@ export function StyleEditor({
           <LayerMap
             slug={layer.slug}
             styleId={saved.id}
-            previewLayers={editing.preview}
+            previewLayers={editing.mapLayers}
             fields={fields}
             popupTitle={layer.popupTitle ?? null}
             onMapReady={setMap}

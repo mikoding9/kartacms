@@ -2445,3 +2445,22 @@ Reason: both were measured for M46 (`docs/speed.md`). Neither is felt at 200 map
 - `DELETE /api/maps/{id}/versions/{versionId}` is an addition ([D-220](#d-220)), internal as the other routes of versions.
 
 Reason: a text or a picture saved by mistake, a private note or a wrong photo, stayed readable in the map's earlier versions for 30 days, or for ever in one with a name, to everyone who may edit the map. Only waiting removed it.
+
+## Decisions on several drawings in a style (2026-12-27)
+
+<a id="d-229"></a>
+**D-229. A style made in the form is a list of drawings, each with its own filter and zooms. Extends [D-062](#d-062).** Twelve of the fifteen showcase maps needed JSON for a glow under a line, a white edge, a ring around a circle, or names for capitals from zoom 3 and for towns from zoom 7. The form drew one thing for each kind of geometry, and one label.
+
+- **The word is "drawing".** A style's layers inside a map's layers confuses, so the form says "Add a drawing". A drawing is what the form held before (colour, categories or classes, sizes, outline, label, icon) with a name, **which features** it draws (all, or a filter), **from which zoom until which**, and whether it is **in the legend**. A drawing can draw labels only: names for features that another drawing draws.
+- **Version 2 of the form's model** is `{ version: 2, drawings: [...] }` in `metadata["karta:editor"]` ([D-062](#d-062)). Version 1 is read as one drawing and writes the same MapLibre layers as before; a fixture of what 0.9.0 wrote proves it (`web/src/styles/fixtures/v1-layers.json`). Saving from the form writes version 2. The model stays the panel's own: the API promises the style's layers, which are MapLibre's ([D-220](#d-220)).
+- **At most 8 drawings.** The showcase maps use up to 6. More than that is a style for the JSON mode.
+- **The first in the list is drawn on top,** as in other tools, and the form says so. Labels are written after every shape, so that no drawing covers another's names.
+- **Layer ids come from the drawing's id,** which never changes: the first drawing keeps the plain ids of version 1 (`fill`, `circle`, `label`), another's start with its id (`d2-fill`). Moving or renaming a drawing renames no layer, so a legend label or a script that names a layer keeps working.
+- **The filter is a row rule,** built with the same chips as a map layer's filter ([D-175](#d-175)) and written into each of the drawing's layers by the same translation. A filter that the layer's tiles can't answer shows nothing, as on a map. A remote layer's attributes aren't known, so its drawings can't be filtered.
+- **The legend** is still read from the layers ([D-160](#d-160)). Two keys on a layer's own `metadata` tell it what the layers can't: `karta:drawing`, the drawing's name, which names its row where a style has several; and `karta:in-legend: false`. Drawings of the same features share a row, as a line and its casing always did: a glow is no entry of its own.
+- **Hiding a drawing while working is not saved.** The eye in the list changes the preview only.
+- **A field is found by its key.** A setting that names a field is called `attribute` or ends in `Attribute`, and a filter's conditions say `attr`. The server and the worker find and rename fields by those keys ([D-178](#d-178)), so a later setting needs no change there; one case in the shared fixture names a field in every place a drawing can, and a test fails when a place is missing from it.
+- **The source layer of a remote vector layer stays one for the style** ([D-095](#d-095)). A style that reads two source layers is rare, and stays JSON.
+- **A style without a model is read into drawings** where each layer is a plain one the form writes: circles on circles, a line on its glow, a fill and its outline, labels of one field, each from its own zoom. A layer with a filter of its own is not read: a MapLibre filter says more than the chips can.
+
+Reason: one drawing per style was the form's largest gap. A list is what people know from other tools, and it carries what comes next: label options, line patterns, raised buildings and heat maps are settings or kinds of one drawing.
