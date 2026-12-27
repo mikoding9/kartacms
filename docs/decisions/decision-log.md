@@ -2469,6 +2469,24 @@ Reason: a text or a picture saved by mistake, a private note or a wrong photo, s
 - **The chips have "is at least" and "is at most".** The rule model had both operators (`ge`, `le`), which "is between" already wrote; the server's validation is unchanged.
 
 Reason: one drawing per style was the form's largest gap. A list is what people know from other tools, and it carries what comes next: label options, line patterns, raised buildings and heat maps are settings or kinds of one drawing.
+
+<a id="d-232"></a>
+**D-232. A drawing's lines have a pattern, ends, corners, blur and an offset, and its features an order. Extends [D-229](#d-229).** Seven of the showcase maps needed JSON for each of the two.
+
+- **Two looks:** `line` for lines and `outline` for a polygon's outline; mixed geometry has both, apart. A setting is kept only where it differs from what was drawn before (round ends and corners for lines, MapLibre's flat ends and sharp corners for outlines), so a style without them writes the same layers.
+- **A polygon's outline can have all of it,** because the form never used the fill's own outline (`fill-outline-color`, one pixel and solid): it draws a line layer over the fill. Two things follow from tiles and data, and the form says them: polygons that share a border both draw it, so dashes there can fill each other's gaps; and dashes start anew at the edge of a tile.
+- **Four patterns and "own".** A pattern is kept as MapLibre's lengths, in line widths, for the ends it has: round ends add half a width to both sides of a dash, so the pattern is written with shorter dashes and longer gaps and looks as long with any ends. Dots are dashes of 0 with round ends, and small squares with flat ones. Own lengths are written as typed: pairs, 8 at most, checked while typing; the last good ones stay drawn.
+- **Dashes follow the width.** With a width from a field, a wide line has longer dashes than a thin one. MapLibre takes the width at the last whole zoom for them, so they grow in steps and stretch in between. This is said, not worked around: a dash of one length for all widths would need a pattern per class.
+- **Blur and offset grow with the zoom** where the drawing's sizes do, so that a glow keeps its shape. Blur is at its softest at half the width; more makes the line fainter.
+- **An offset is of the line's middle,** the same for thin and wide lines where the width comes from a field. Clicks follow it. Tiles hold 8 pixels beyond their edge (64 of 4096 units), so further out a line can be cut between two tiles and an outline can show the tiles' edges; the form warns there and allows 20.
+- **Draw order** is a number field with "small values" or "large values" on top, written as `circle-sort-key`, `line-sort-key` and `fill-sort-key`. Features without a value lie at the bottom either way. Outlines have one colour and get no order. Clicks answer in the same order. It is written only when chosen, as sorting costs drawing time on large layers.
+- **Size from a field still puts small circles on top,** and its key is unchanged. The control shows that as the starting state; a choice takes its place, and "As the data has them" is a choice too (an order without a field). For points, choosing what the size gives keeps nothing.
+- **Read back from JSON:** all of it, for drawings of one colour as before ([D-229](#d-229)). A line layer that names no ends or corners is now read with MapLibre's flat and sharp ones, where the form made them round before. An odd number of lengths, a dash by zoom and any other sort key stay JSON.
+- **The legend** draws dashes, as it did, and now their round ends, so that dots are seen. It does not draw blur, offset or order. Rows that explain a width beside colours by another field stay solid.
+- Highlighting a feature under the pointer draws it at its own place, without the offset.
+
+Reason: a glow, a railway, a border and a road beside a road are the first things people try with a second drawing.
+
 ## Decisions on the map editor's small things (2026-12-27)
 
 <a id="d-230"></a>

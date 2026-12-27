@@ -497,9 +497,9 @@ describe("reading several layers without a model", () => {
     const plain = line("road", "#ff0000", 2);
     for (const other of [
       line("glow", "#ffffff", 8, { filter: ["==", ["get", "kind"], "road"] }),
-      line("glow", "#ffffff", 8, { layout: { "line-cap": "butt" } }),
+      line("glow", "#ffffff", 8, { layout: { "line-miter-limit": 3 } }),
       { id: "glow", type: "line", paint: { "line-color": ["get", "colour"] } },
-      { id: "glow", type: "line", paint: { "line-dasharray": [2, 2] } },
+      { id: "glow", type: "line", paint: { "line-gap-width": 2 } },
       { id: "area", type: "fill", paint: { "fill-color": "#ff0000" } },
       { id: "names", type: "symbol", layout: { "text-field": ["concat", ["get", "a"], "!"] } },
       {
@@ -791,6 +791,9 @@ describe("the fields a model names", () => {
       ...defaultDrawing("geometry"),
       size: null,
       zoom: null,
+      line: null,
+      outline: null,
+      order: null,
       minZoom: null,
       maxZoom: null,
     } satisfies Required<Drawing>) as (keyof Drawing)[];
@@ -815,7 +818,7 @@ describe("the fields a model names", () => {
       }
     };
     walk(found.spec.metadata?.[EDITOR_KEY], "", "");
-    // Categories, classes, label, size, and a filter's conditions at every depth.
+    // Categories, classes, label, size, draw order, and a filter's conditions at every depth.
     expect(places.map((path) => path.replace(/^\.drawings\[\d+\]\./, "")).sort()).toEqual([
       "categorized.attribute",
       "filter.all[0].attr",
@@ -827,6 +830,7 @@ describe("the fields a model names", () => {
       "label.attribute",
       "label.secondAttribute",
       "label.sortAttribute",
+      "order.attribute",
       "size.attribute",
     ]);
   });

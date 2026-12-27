@@ -15,6 +15,8 @@ export interface Stroke {
   width: number;
   opacity: number;
   dash?: number[];
+  /** Dashes with round ends: a dash of 0 is a dot. */
+  round?: true;
 }
 
 /** One picture in a row. A colour is any CSS colour. */

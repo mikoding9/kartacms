@@ -57,6 +57,7 @@ import {
 } from "./DrawingList.tsx";
 import { LabelEditor } from "./LabelEditor.tsx";
 import { labelForMark } from "./labelStart.ts";
+import { LineSections, OrderSection } from "./LineEditor.tsx";
 import {
   addDrawing,
   type BreakMethod,
@@ -350,6 +351,9 @@ export function VisualEditor({
                 <Section title="Size">
                   <SizeEditor layer={layer} family={family} model={drawing} set={set} />
                 </Section>
+
+                <LineSections family={family} model={drawing} set={set} />
+                <OrderSection layer={layer} family={family} model={drawing} set={set} />
 
                 {(family === "point" || family === "geometry") && (
                   <Section title="Icon">
@@ -754,7 +758,7 @@ function SizeEditor({
                 {range &&
                   `The data goes from ${formatNumber(range.min)} to ${formatNumber(range.max)}. `}
                 {hasPoints &&
-                  "Circles are sized by area, and small ones are drawn over large ones. "}
+                  `Circles are sized by area${model.order ? "" : ", and small ones are drawn over large ones"}. `}
                 {hasLines && "Line width is in proportion to the value. "}
                 Values outside the two ends are drawn like the nearest end, and features without a
                 value at the smallest size.

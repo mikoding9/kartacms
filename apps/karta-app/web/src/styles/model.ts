@@ -39,6 +39,15 @@ import {
   readLabelLayout,
   readLabelOptions,
 } from "./labels.ts";
+import {
+  type LineLook,
+  type OrderSettings,
+  readLook,
+  readOrder,
+  takeLineSettings,
+  withLook,
+  withOrder,
+} from "./lines.ts";
 import { ruleFromExpression } from "./readFilter.ts";
 
 export const EDITOR_KEY = "karta:editor";
@@ -135,6 +144,12 @@ export interface DrawingSettings {
   size?: SizeSettings | null;
   /** Radius, widths and the icon grow when zooming in. */
   zoom?: ZoomSettings | null;
+  /** Dashes, ends, corners, blur and offset of lines (lines.ts, D-232). */
+  line?: LineLook | null;
+  /** The same of a polygon's outline. */
+  outline?: LineLook | null;
+  /** Which features lie on top, by a number field. */
+  order?: OrderSettings | null;
 }
 
 /** The model of 0.9.0 and before: one drawing of every feature. */
@@ -347,6 +362,13 @@ function readSettings(value: Record<string, unknown>): DrawingSettings | null {
   const zoom = readZoom(value.zoom);
   if (zoom) settings.zoom = zoom;
   else if (value.zoom !== undefined && value.zoom !== null) return null;
+  const line = readLook(value.line);
+  const outline = readLook(value.outline);
+  const order = readOrder(value.order);
+  if (line === undefined || outline === undefined || order === undefined) return null;
+  if (line) settings.line = line;
+  if (outline) settings.outline = outline;
+  if (order) settings.order = order;
   if (kind === "categorized" && !settings.categorized) return null;
   if (kind === "graduated" && !settings.graduated) return null;
   return settings;
@@ -575,6 +597,10 @@ export function lineWidth(model: DrawingSettings): unknown {
 const strokeWidth = (model: DrawingSettings) =>
   byZoom(model, (factor) => times(model.strokeWidth, factor));
 
+/** Pixels of a line's look, which grow with zoom as its width does. */
+const lookPixels = (model: DrawingSettings) => (pixels: number) =>
+  byZoom(model, (factor) => times(pixels, factor));
+
 function pointLayer(model: DrawingSettings, color: unknown, types: string[] | null): StyleLayer {
   if (usesIcon(model)) {
     return withFilter(
@@ -593,7 +619,7 @@ function pointLayer(model: DrawingSettings, color: unknown, types: string[] | nu
     );
   }
   const size = sizeOf(model);
-  return withFilter(
+  const circle = withFilter(
     {
       id: "circle",
       type: "circle",
@@ -609,10 +635,11 @@ function pointLayer(model: DrawingSettings, color: unknown, types: string[] | nu
     },
     types,
   );
+  return withOrder(circle, model.order);
 }
 
 function lineLayer(model: DrawingSettings, color: unknown, types: string[] | null): StyleLayer {
-  return withFilter(
+  const line = withFilter(
     {
       id: "line",
       type: "line",
@@ -625,6 +652,7 @@ function lineLayer(model: DrawingSettings, color: unknown, types: string[] | nul
     },
     types,
   );
+  return withOrder(withLook(line, model.line, lookPixels(model)), model.order);
 }
 
 function polygonLayers(
@@ -632,7 +660,7 @@ function polygonLayers(
   color: unknown,
   types: string[] | null,
 ): StyleLayer[] {
-  return [
+  const [fill, outline] = [
     withFilter(
       { id: "fill", type: "fill", paint: { "fill-color": color, "fill-opacity": model.opacity } },
       types,
@@ -645,7 +673,8 @@ function polygonLayers(
       },
       types,
     ),
-  ];
+  ] as const;
+  return [withOrder(fill, model.order), withLook(outline, model.outline, lookPixels(model))];
 }
 
 function labelLayer(label: LabelSettings, family: GeometryFamily, drawing: Drawing): StyleLayer {
@@ -1123,8 +1152,21 @@ interface Read {
   written: string | null;
 }
 
-/** The plain layers of one shape as a drawing, by how many there are. */
+/** The layers of one shape as a drawing: its lines' look and its order (lines.ts), and the rest. */
 function inferMark(layers: StyleLayer[], family: GeometryFamily): Drawing | null {
+  const mixed = layers.length === 4 ? "outline" : "both";
+  const taken = takeLineSettings(
+    layers,
+    family === "geometry"
+      ? [null, mixed, "line", null]
+      : layers.map(() => (family === "line" ? "line" : "outline")),
+  );
+  const drawing = taken && inferPlainMark(taken.layers, family);
+  return drawing && { ...drawing, ...taken.settings };
+}
+
+/** The plain layers of one shape as a drawing, by how many there are. */
+function inferPlainMark(layers: StyleLayer[], family: GeometryFamily): Drawing | null {
   const base = defaultDrawing(family);
   const [first] = layers;
   if (!first) return null;

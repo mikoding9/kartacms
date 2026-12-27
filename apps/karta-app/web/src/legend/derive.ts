@@ -547,6 +547,7 @@ interface Stripe {
   width: number;
   opacity: number;
   dash?: number[];
+  round?: true;
 }
 
 /** One drawn shape: a style layer, with the outline or casing that belongs to it. */
@@ -676,6 +677,7 @@ function readShape(layer: StyleLayer, idPrefix: string, step: number): Shape | n
         width: number("line-width", 1),
         opacity: number("line-opacity", 1),
         ...(dash ? { dash } : {}),
+        ...(dash && layout["line-cap"] === "round" ? { round: true } : {}),
       });
       const size = special ? null : readSize(paint["line-width"]);
       return { ...base, kind: "line", main: null, ...(size ? { size } : {}) };
@@ -852,13 +854,14 @@ function symbolAt(shape: Shape, index: number, opacity: number): LegendSymbol | 
   const strokes = shape.strokes.flatMap((stripe): Stroke[] => {
     const color = outputAt(stripe.rule, index, signature);
     if (color === null || isTransparent(color) || stripe.width <= 0) return [];
-    const { width, dash } = stripe;
+    const { width, dash, round } = stripe;
     return [
       {
         color,
         width,
         opacity: shown(stripe.opacity),
         ...(dash ? { dash } : {}),
+        ...(round ? { round } : {}),
       },
     ];
   });
@@ -1096,6 +1099,7 @@ function sizeSymbols(shape: Shape, size: SizeRule, opacity: number): LegendSymbo
           color: stroke?.color ?? SIZE_COLOR,
           opacity: stroke?.opacity ?? 1,
           ...(stroke?.dash ? { dash: stroke.dash } : {}),
+          ...(stroke?.round ? { round: stroke.round } : {}),
           width: Math.max(1, width * scale),
         },
       ],
