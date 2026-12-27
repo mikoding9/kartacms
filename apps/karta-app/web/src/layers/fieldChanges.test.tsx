@@ -40,6 +40,7 @@ const NOTHING: FieldUsage = {
   maps: [],
   otherMaps: 0,
   mapStyles: 0,
+  mapStyleFilters: 0,
   mapBlocks: 0,
   rowRules: 0,
   settings: [],
@@ -353,7 +354,12 @@ describe("changing fields", () => {
         [`GET ${PATH}/fields/area/usage`]: {
           body: {
             ...NOTHING,
-            styles: [{ id: "s1", name: "By area" }],
+            styles: [
+              { id: "s1", name: "By area", filters: false },
+              { id: "s2", name: "Big ones", filters: true },
+            ],
+            mapStyles: 2,
+            mapStyleFilters: 1,
             settings: ["fields", "time"],
           },
         },
@@ -367,6 +373,14 @@ describe("changing fields", () => {
       `/layers/${base.id}/styles/s1`,
     );
     expect(dialog).toHaveTextContent("its label and how it is shown, the time attribute.");
+    // A filter that names the field draws nothing without it, which is said (D-229).
+    expect(dialog).toHaveTextContent(
+      "A drawing that is filtered by it draws nothing after that, until its filter is changed in the style.",
+    );
+    expect(within(dialog).getByRole("list", { name: "Styles using this field" })).toHaveTextContent(
+      "By areaBig ones (filters by it)",
+    );
+    expect(dialog).toHaveTextContent("1 of them filters by it, and would draw nothing there.");
     const remove = within(dialog).getByRole("button", { name: "Remove field" });
     await waitFor(() => expect(remove).toBeEnabled());
     await userEvent.click(remove);

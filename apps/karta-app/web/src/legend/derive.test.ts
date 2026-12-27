@@ -127,11 +127,32 @@ describe("a style of several drawings (D-229)", () => {
       dot("main", { name: "Towns" }),
     );
     const legend = derive(modelToLayers(model, "point", { layer }));
-    expect(summary(legend)).toEqual([[null, "layer:circle: Towns", "layer:d2-circle: Capitals"]]);
+    // In the order of the form's list: the drawing on top first.
+    expect(summary(legend)).toEqual([[null, "layer:d2-circle: Capitals", "layer:circle: Towns"]]);
     expect(symbols(legend)?.map((row) => row[0])).toMatchObject([
-      { kind: "circle", color: "#2563eb" },
       { kind: "circle", color: "#dc2626" },
+      { kind: "circle", color: "#2563eb" },
     ]);
+  });
+
+  it("lists the drawings top first for lines and polygons too", () => {
+    for (const family of ["point", "line", "polygon"] as const) {
+      const one = (id: string, name: string, filter: Drawing["filter"]): Drawing => ({
+        ...defaultDrawing(family, id, name),
+        filter,
+      });
+      const model = modelOf(
+        one("d3", "Top", capitals),
+        one("d2", "Middle", { attr: "id", op: "gt", value: 5 }),
+        one("main", "Bottom", null),
+      );
+      const legend = derive(modelToLayers(model, family, { layer }));
+      const [rows] = summary(legend) ?? [];
+      expect(
+        rows?.slice(1).map((row) => String(row).split(": ")[1]),
+        family,
+      ).toEqual(["Top", "Middle", "Bottom"]);
+    }
   });
 
   it("leaves out a drawing that is not in the legend, and then needs no name for the other", () => {
@@ -193,8 +214,8 @@ describe("a style of several drawings (D-229)", () => {
       }),
     );
     expect(summary(derive(modelToLayers(model, "point", { layer })))).toEqual([
-      ["kind", "value:a: a", "other: Other"],
       [null, "layer:d2-circle: Capitals"],
+      ["kind", "value:a: a", "other: Other"],
     ]);
   });
 });

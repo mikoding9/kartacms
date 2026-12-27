@@ -9,8 +9,17 @@
  * with a second one. Each section below edits one part of a drawing: colours
  * (`Colour by`), `Appearance`, `Size`, `Icon`, `Labels`.
  */
-import { createContext, Fragment, type ReactNode, useContext, useId, useState } from "react";
-import { LuRefreshCw } from "react-icons/lu";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { LuArrowUp, LuRefreshCw } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
@@ -21,6 +30,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Collapsible,
   ColorField,
   Fieldset,
   NumberField as KitNumberField,
@@ -37,10 +47,13 @@ import {
   type RampName,
 } from "./colors.ts";
 import {
+  ADD_BUTTON,
   ADD_DRAWING_HELP,
   AddDrawingButton,
   DrawingList,
   DrawingSettings,
+  NAME_BUTTON,
+  NEW_DRAWING_HELP,
 } from "./DrawingList.tsx";
 import {
   addDrawing,
@@ -61,6 +74,7 @@ import {
   moveDrawing,
   removeDrawing,
   type SizeSettings,
+  shownName,
   usesIcon,
 } from "./model.ts";
 
@@ -123,6 +137,32 @@ export function VisualEditor({
     layer.sourceType !== "remote" &&
     attributes.some((attribute) => attribute.name !== layer.geometryColumn);
 
+  // Where the focus goes once the list is drawn again: a drawing's button, or "Add a drawing".
+  const root = useRef<HTMLDivElement>(null);
+  const [focusOn, setFocusOn] = useState<{ id: string | null } | null>(null);
+  useEffect(() => {
+    if (!focusOn) return;
+    const { id: target } = focusOn;
+    const found =
+      (target !== null &&
+        root.current?.querySelector<HTMLElement>(`[${NAME_BUTTON}="${CSS.escape(target)}"]`)) ||
+      root.current?.querySelector<HTMLElement>(`[${ADD_BUTTON}]`);
+    found?.focus();
+    setFocusOn(null);
+  }, [focusOn]);
+
+  /** Deletes a drawing. The focus was on its button, which is gone: it goes to the row that takes its place. */
+  const remove = (gone: string) => {
+    const at = model.drawings.findIndex((item) => item.id === gone);
+    const next = model.drawings[at + 1] ?? model.drawings[at - 1];
+    if (at < 0 || !next) return;
+    onChange((current) => removeDrawing(current, gone));
+    onHide?.(gone, false);
+    // The one that was edited is gone: its neighbour is edited next.
+    if (gone === id) setChosen(next.id);
+    setFocusOn({ id: next.id });
+  };
+
   /** Makes a change that gives a drawing to edit next, from the latest model. */
   const run = (change: (current: EditorModel) => { model: EditorModel; id: string | null }) => {
     const next = change(model);
@@ -135,149 +175,194 @@ export function VisualEditor({
 
   return (
     <EditorDisabled.Provider value={disabled}>
-      {/* Outside the fieldset: someone who can't change the style can still look at each drawing. */}
-      {several && (
-        <DrawingList
-          model={model}
-          chosen={id}
-          hidden={hidden}
-          disabled={disabled}
-          onChoose={setChosen}
-          onAdd={() => run((current) => addDrawing(current, family))}
-          onDuplicate={(source) => run((current) => duplicateDrawing(current, source))}
-          onRemove={(gone) => {
-            onChange((current) => removeDrawing(current, gone));
-            onHide?.(gone, false);
-          }}
-          onMove={(moved, to) => onChange((current) => moveDrawing(current, moved, to))}
-          onHide={onHide}
-        />
-      )}
-      <Fieldset
-        disabled={disabled}
-        legend="Visual style"
-        legendClassName="sr-only"
-        className="min-w-0 space-y-4"
-      >
-        {sourceLayers !== undefined && (
-          <Section title="Source layer">
-            <SelectField
-              disabled={disabled}
-              label="Source layer"
-              description="The layer inside the remote tiles that this style draws."
-              {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
-              options={[
-                ...sourceLayers.map((name) => ({ value: name, label: name })),
-                // A stored name no longer listed stays selectable.
-                ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
-                  ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
-                  : []),
-              ]}
-              value={model.sourceLayer ?? ""}
-              onChange={(event) => {
-                const sourceLayer = event.target.value || null;
-                onChange((current) => ({ ...current, sourceLayer }));
-              }}
-            />
-          </Section>
+      <div ref={root} className="space-y-4">
+        {/* Outside the fieldset: someone who can't change the style can still look at each drawing. */}
+        {several && (
+          <DrawingList
+            model={model}
+            chosen={id}
+            hidden={hidden}
+            fields={layer.sourceType === "remote" ? null : attributes}
+            disabled={disabled}
+            onChoose={setChosen}
+            onAdd={() => run((current) => addDrawing(current, family))}
+            onDuplicate={(source) => run((current) => duplicateDrawing(current, source))}
+            onRemove={remove}
+            onMove={(moved, to) => onChange((current) => moveDrawing(current, moved, to))}
+            onHide={onHide}
+          />
         )}
-        {/* Each drawing has its own form: what was typed for one is not shown for another. */}
-        <Fragment key={id}>
-          {(several || hasOwnPlace(drawing)) && (
-            <Section title={several ? `This drawing: ${drawing.name}` : "This drawing"}>
-              <DrawingSettings
-                layer={layer}
-                drawing={drawing}
-                several={several}
-                canFilter={canFilter}
+        {several && (
+          // Stays in view while the form scrolls, so that it is always said whose settings these are.
+          <div className="sticky top-0 z-10 flex items-center gap-2 rounded-md border border-neutral-200 bg-surface px-3 py-1.5 shadow-sm">
+            <p className="min-w-0 flex-1 truncate text-sm text-neutral-700">
+              Drawing: <span className="font-semibold text-neutral-900">{shownName(drawing)}</span>
+            </p>
+            <Button
+              variant="ghost"
+              className="shrink-0 px-2 py-1"
+              onClick={() => {
+                const button = root.current?.querySelector<HTMLElement>(
+                  `[${NAME_BUTTON}="${CSS.escape(id)}"]`,
+                );
+                button?.closest("section")?.scrollIntoView({ block: "start" });
+                button?.focus({ preventScroll: true });
+              }}
+            >
+              <LuArrowUp className="size-4" aria-hidden />
+              To the list
+            </Button>
+          </div>
+        )}
+        <Fieldset
+          disabled={disabled}
+          legend="Visual style"
+          legendClassName="sr-only"
+          className="min-w-0 space-y-4"
+        >
+          {sourceLayers !== undefined && (
+            <Section title="Source layer">
+              <SelectField
                 disabled={disabled}
-                set={set}
+                label="Source layer"
+                description="The layer inside the remote tiles that this style draws."
+                {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
+                options={[
+                  ...sourceLayers.map((name) => ({ value: name, label: name })),
+                  // A stored name no longer listed stays selectable.
+                  ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
+                    ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
+                    : []),
+                ]}
+                value={model.sourceLayer ?? ""}
+                onChange={(event) => {
+                  const sourceLayer = event.target.value || null;
+                  onChange((current) => ({ ...current, sourceLayer }));
+                }}
               />
             </Section>
           )}
-          {/* Other marks (raised polygons, a heat map) get their sections here, by `drawing.mark`. */}
-          {drawing.mark === "shape" && (
-            <>
-              <Section title="Colour by">
-                <RadioGroup
-                  aria-label="Colour by"
-                  value={drawing.kind}
+          {/* Each drawing has its own form: what was typed for one is not shown for another. */}
+          <Fragment key={id}>
+            {several ? (
+              <Section title={`This drawing: ${shownName(drawing)}`}>
+                <DrawingSettings
+                  layer={layer}
+                  drawing={drawing}
+                  several
+                  canFilter={canFilter}
                   disabled={disabled}
-                  onValueChange={(kind) => set({ kind })}
-                  className="grid gap-2 @md:grid-cols-3"
+                  set={set}
+                />
+              </Section>
+            ) : (
+              // One drawing: the same settings, folded away until one of them is used.
+              <div className="rounded-lg border border-neutral-200 bg-surface p-4">
+                <Collapsible
+                  summary="Which features, and from which zoom"
+                  // Someone who can't change the style can't open it either, inside the disabled fieldset.
+                  defaultOpen={hasOwnPlace(drawing) || disabled}
+                  triggerClassName="text-sm font-semibold text-neutral-900"
                 >
-                  <Radio
-                    variant="card"
-                    value="simple"
-                    label="One colour"
-                    description="Every feature alike."
-                  />
-                  <Radio
-                    variant="card"
-                    value="categorized"
-                    label="Categories"
-                    description="A colour per value of an attribute."
-                    disabled={attributes.length === 0}
-                  />
-                  <Radio
-                    variant="card"
-                    value="graduated"
-                    label="Classes"
-                    description={
-                      numeric.length === 0
-                        ? "Needs a numeric attribute."
-                        : "Colour ramp over a number."
-                    }
-                    disabled={numeric.length === 0}
-                  />
-                </RadioGroup>
-                {drawing.kind === "categorized" && (
-                  <CategorizedEditor
-                    layer={layer}
-                    settings={drawing.categorized}
-                    onChange={(categorized) => set({ categorized })}
-                  />
-                )}
-                {drawing.kind === "graduated" && (
-                  <GraduatedEditor
-                    layer={layer}
-                    settings={drawing.graduated}
-                    onChange={(graduated) => set({ graduated })}
-                  />
-                )}
-              </Section>
-
-              <Section title="Appearance">
-                <Appearance family={family} model={drawing} set={set} />
-              </Section>
-
-              <Section title="Size">
-                <SizeEditor layer={layer} family={family} model={drawing} set={set} />
-              </Section>
-
-              {(family === "point" || family === "geometry") && (
-                <Section title="Icon">
-                  <IconEditor family={family} model={drawing} set={set} />
+                  <div className="pt-1">
+                    <DrawingSettings
+                      layer={layer}
+                      drawing={drawing}
+                      several={false}
+                      canFilter={canFilter}
+                      disabled={disabled}
+                      set={set}
+                    />
+                  </div>
+                </Collapsible>
+              </div>
+            )}
+            {/* Other marks (raised polygons, a heat map) get their sections here, by `drawing.mark`. */}
+            {drawing.mark === "shape" && (
+              <>
+                <Section title="Colour by">
+                  <RadioGroup
+                    aria-label="Colour by"
+                    value={drawing.kind}
+                    disabled={disabled}
+                    onValueChange={(kind) => set({ kind })}
+                    className="grid gap-2 @md:grid-cols-3"
+                  >
+                    <Radio
+                      variant="card"
+                      value="simple"
+                      label="One colour"
+                      description="Every feature alike."
+                    />
+                    <Radio
+                      variant="card"
+                      value="categorized"
+                      label="Categories"
+                      description="A colour per value of an attribute."
+                      disabled={attributes.length === 0}
+                    />
+                    <Radio
+                      variant="card"
+                      value="graduated"
+                      label="Classes"
+                      description={
+                        numeric.length === 0
+                          ? "Needs a numeric attribute."
+                          : "Colour ramp over a number."
+                      }
+                      disabled={numeric.length === 0}
+                    />
+                  </RadioGroup>
+                  {drawing.kind === "categorized" && (
+                    <CategorizedEditor
+                      layer={layer}
+                      settings={drawing.categorized}
+                      onChange={(categorized) => set({ categorized })}
+                    />
+                  )}
+                  {drawing.kind === "graduated" && (
+                    <GraduatedEditor
+                      layer={layer}
+                      settings={drawing.graduated}
+                      onChange={(graduated) => set({ graduated })}
+                    />
+                  )}
                 </Section>
-              )}
-            </>
-          )}
 
-          <Section title="Labels">
-            <LabelEditor layer={layer} model={drawing} fonts={fonts} set={set} />
-          </Section>
-        </Fragment>
-        {!several && (
-          <div className="space-y-1">
-            <AddDrawingButton
-              model={model}
-              disabled={disabled}
-              onAdd={() => run((current) => addDrawing(current, family))}
-            />
-            <p className="text-xs text-neutral-500">{ADD_DRAWING_HELP}</p>
-          </div>
-        )}
-      </Fieldset>
+                <Section title="Appearance">
+                  <Appearance family={family} model={drawing} set={set} />
+                </Section>
+
+                <Section title="Size">
+                  <SizeEditor layer={layer} family={family} model={drawing} set={set} />
+                </Section>
+
+                {(family === "point" || family === "geometry") && (
+                  <Section title="Icon">
+                    <IconEditor family={family} model={drawing} set={set} />
+                  </Section>
+                )}
+              </>
+            )}
+
+            <Section title="Labels">
+              <LabelEditor layer={layer} model={drawing} fonts={fonts} set={set} />
+            </Section>
+          </Fragment>
+          {!several && (
+            <div className="space-y-1">
+              <AddDrawingButton
+                model={model}
+                disabled={disabled}
+                onAdd={() => run((current) => addDrawing(current, family))}
+              />
+              <p className="text-xs text-neutral-500">
+                {ADD_DRAWING_HELP} {NEW_DRAWING_HELP}
+              </p>
+            </div>
+          )}
+        </Fieldset>
+      </div>
     </EditorDisabled.Provider>
   );
 }

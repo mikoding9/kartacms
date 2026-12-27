@@ -797,13 +797,16 @@ export interface NewField {
 
 /** GET /api/layers/:id/fields/:name/usage: what renaming or removing a field touches (D-178). */
 export interface FieldUsage {
-  styles: { id: string; name: string }[];
+  /** `filters`: a filter of the style names the field, so what it draws is then not drawn (D-229). */
+  styles: { id: string; name: string; filters: boolean }[];
   /** The maps whose filter uses it, of those the caller can open. */
   maps: { id: string; title: string }[];
   /** How many more there are. */
   otherMaps: number;
   /** How many maps have a style of their own for the layer that uses it (D-205). */
   mapStyles: number;
+  /** How many of those name it in a filter. */
+  mapStyleFilters: number;
   mapBlocks: number;
   rowRules: number;
   settings: ("fields" | "search" | "time" | "featureId")[];

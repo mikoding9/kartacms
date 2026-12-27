@@ -1,7 +1,7 @@
 /** Shared with the worker: tests/test_field_names.py runs the same cases. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isEditorAttributeKey, styleColumns } from "./columns.js";
+import { isEditorAttributeKey, styleColumns, styleFilterColumns } from "./columns.js";
 
 interface StyleCase {
   name: string;
@@ -51,5 +51,49 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
       },
     };
     expect([...styleColumns(spec)].sort()).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("tells the fields a style's filters name from those its colours and labels name (D-229)", () => {
+    const spec = {
+      layers: [
+        {
+          id: "a",
+          type: "circle",
+          filter: ["all", ["==", ["get", "kind"], "road"], [">", ["get", "floors"], 2]],
+          paint: { "circle-color": ["get", "colour"] },
+        },
+        { id: "b", type: "line", filter: ["==", "old", 1], layout: { "text-field": "{name}" } },
+        "not a layer",
+      ],
+      metadata: {
+        "karta:editor": {
+          version: 2,
+          drawings: [
+            {
+              id: "main",
+              filter: {
+                all: [
+                  { attr: "kind", op: "eq", value: "road" },
+                  { attr: "only_here", op: "is_null" },
+                ],
+              },
+              label: { attribute: "name" },
+              categorized: { attribute: "colour" },
+            },
+            { id: "d2", filter: null, label: { attribute: "title" } },
+          ],
+        },
+      },
+    };
+    expect([...styleFilterColumns(spec)].sort()).toEqual(["floors", "kind", "old", "only_here"]);
+    expect(styleColumns(spec).has("name")).toBe(true);
+    for (const none of [
+      null,
+      "text",
+      {},
+      { layers: "x", metadata: { "karta:editor": { drawings: 3 } } },
+    ]) {
+      expect(styleFilterColumns(none).size).toBe(0);
+    }
   });
 });

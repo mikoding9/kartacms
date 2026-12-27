@@ -20,6 +20,7 @@ import {
   LuGripVertical,
   LuPlus,
   LuTrash2,
+  LuTriangleAlert,
 } from "react-icons/lu";
 import type { Layer } from "../api/types.ts";
 import { ruleAttributes } from "../layers/filters.ts";
@@ -33,6 +34,7 @@ import {
   Switch,
   TextField,
   Toggle,
+  Tooltip,
 } from "../ui/index.tsx";
 import { useReorder } from "../ui/useReorder.ts";
 import {
@@ -41,6 +43,9 @@ import {
   type EditorModel,
   MAX_DRAWING_NAME,
   MAX_DRAWINGS,
+  missingFields,
+  shownName,
+  spokenNames,
 } from "./model.ts";
 
 const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -48,6 +53,14 @@ const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).j
 /** What "Add a drawing" is for, said where there is one drawing only. */
 export const ADD_DRAWING_HELP =
   "Draw the features a second time: a glow under a line, a white edge, a ring around a circle, or names for some of them only.";
+/** Where a new drawing goes, and what to do with it. */
+export const NEW_DRAWING_HELP =
+  "The new drawing is on top. Move it down to draw it under the others, for a glow or an edge.";
+export const FULL_HELP = `A style has ${MAX_DRAWINGS} drawings at most.`;
+
+/** On the button that chooses a drawing in the list, and on "Add a drawing": where the focus goes. */
+export const NAME_BUTTON = "data-drawing-name";
+export const ADD_BUTTON = "data-add-drawing";
 
 export function AddDrawingButton({
   model,
@@ -58,18 +71,27 @@ export function AddDrawingButton({
   disabled: boolean;
   onAdd: () => void;
 }) {
-  return (
-    <Button disabled={disabled || !canAddDrawing(model)} onClick={onAdd}>
+  const full = !canAddDrawing(model);
+  const button = (
+    <Button
+      disabled={disabled || full}
+      // A full list says why on hover and focus.
+      focusableWhenDisabled={full}
+      onClick={onAdd}
+      {...{ [ADD_BUTTON]: "" }}
+    >
       <LuPlus className="size-4" aria-hidden />
       Add a drawing
     </Button>
   );
+  return full ? <Tooltip label={FULL_HELP}>{button}</Tooltip> : button;
 }
 
 export function DrawingList({
   model,
   chosen,
   hidden,
+  fields,
   disabled,
   onChoose,
   onAdd,
@@ -83,6 +105,8 @@ export function DrawingList({
   chosen: string;
   /** The drawings hidden on the preview. */
   hidden: ReadonlySet<string>;
+  /** The layer's fields, to mark a drawing that names one it no longer has; null where they aren't known. */
+  fields: readonly { name: string }[] | null;
   disabled: boolean;
   onChoose: (id: string) => void;
   onAdd: () => void;
@@ -95,14 +119,14 @@ export function DrawingList({
 }) {
   const headingId = useId();
   const helpId = useId();
+  const fullId = useId();
+  const warningId = useId();
   const { drawings } = model;
-  const nameOf = (drawing: Drawing) => drawing.name.trim() || "Drawing without a name";
+  // What the controls are called: two drawings of one name are told apart by their place.
+  const spoken = spokenNames(model);
   const reorder = useReorder<HTMLOListElement>({
     ids: drawings.map((drawing) => drawing.id),
-    titleOf: (id) => {
-      const drawing = drawings.find((item) => item.id === id);
-      return drawing ? nameOf(drawing) : id;
-    },
+    titleOf: (id) => spoken.get(id) ?? id,
     onMove,
   });
   const full = !canAddDrawing(model);
@@ -119,16 +143,26 @@ export function DrawingList({
       </div>
       <p id={helpId} className="text-xs text-neutral-500">
         Each drawing draws the layer's features once. The first in the list is drawn on top, and
-        labels are always above. Drag a row by its handle, or use the arrows, to change the order.
-        {full && ` A style has ${MAX_DRAWINGS} drawings at most.`}
+        labels are always above. {NEW_DRAWING_HELP} Drag a row by its handle, or use the arrows, to
+        change the order.
       </p>
+      {full && (
+        <p id={fullId} className="text-xs text-neutral-500">
+          {FULL_HELP}
+        </p>
+      )}
       <ol
         ref={reorder.listRef}
         aria-label="Drawings, the top one first"
         className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
       >
         {drawings.map((drawing, index) => {
-          const name = nameOf(drawing);
+          const name = spoken.get(drawing.id) ?? shownName(drawing);
+          const gone = fields ? missingFields(drawing, fields) : [];
+          const warning =
+            gone.length > 0
+              ? `Uses ${gone.map((field) => `“${field}”`).join(", ")}, which the layer no longer has.`
+              : null;
           const isHidden = hidden.has(drawing.id);
           const isChosen = drawing.id === chosen;
           return (
@@ -156,16 +190,35 @@ export function DrawingList({
                 pressed={isChosen}
                 onPressedChange={() => onChoose(drawing.id)}
                 aria-label={`Edit ${name}`}
+                {...(warning && { "aria-describedby": `${warningId}-${drawing.id}` })}
+                {...{ [NAME_BUTTON]: drawing.id }}
                 className={cx(
                   "min-w-0 flex-1 justify-start text-left data-pressed:bg-transparent data-pressed:font-semibold data-pressed:text-primary-800",
                   isHidden && "text-neutral-400",
                 )}
               >
-                <span className="truncate">{name}</span>
+                <span className="truncate">{shownName(drawing)}</span>
                 {drawing.filter && (
                   <LuFilter className="size-3.5 shrink-0 text-neutral-400" aria-label="filtered" />
                 )}
               </Toggle>
+              {warning && (
+                <Tooltip label={warning}>
+                  <span
+                    role="img"
+                    aria-label={warning}
+                    className="inline-flex shrink-0 p-1 text-amber-600"
+                  >
+                    <LuTriangleAlert className="size-4" aria-hidden />
+                  </span>
+                </Tooltip>
+              )}
+              {warning && (
+                // What the drawing's button is described by: a picture's name is not read as a description.
+                <span id={`${warningId}-${drawing.id}`} hidden>
+                  {warning}
+                </span>
+              )}
               {onHide && (
                 <IconButton
                   className="p-1"
@@ -200,6 +253,11 @@ export function DrawingList({
                 className="p-1"
                 label={`Duplicate ${name}`}
                 disabled={disabled || full}
+                {...(full && {
+                  tooltip: FULL_HELP,
+                  focusableWhenDisabled: true,
+                  "aria-describedby": fullId,
+                })}
                 onClick={() => onDuplicate(drawing.id)}
               >
                 <LuCopy className="size-4" aria-hidden />
@@ -232,16 +290,19 @@ export function DrawingList({
 /** A zoom, or empty for no limit. */
 function ZoomField({
   label,
+  help,
   value,
   disabled,
   onChange,
 }: {
   label: string;
+  help: string;
   value: number | null;
   disabled: boolean;
   onChange: (value: number | null) => void;
 }) {
   const id = useId();
+  const helpId = useId();
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium text-neutral-800">
@@ -249,6 +310,7 @@ function ZoomField({
       </label>
       <NumberField
         id={id}
+        aria-describedby={helpId}
         value={value}
         min={0}
         max={24}
@@ -257,6 +319,9 @@ function ZoomField({
         disabled={disabled}
         onValueChange={(next) => onChange(next === null ? null : Math.max(0, Math.min(24, next)))}
       />
+      <p id={helpId} className="text-xs text-neutral-500">
+        {help}
+      </p>
     </div>
   );
 }
@@ -365,12 +430,14 @@ export function DrawingSettings({
         <div className="grid gap-4 @sm:grid-cols-2">
           <ZoomField
             label="Drawn from zoom"
+            help="Drawn from this zoom on."
             value={min}
             disabled={disabled}
             onChange={(minZoom) => set({ minZoom })}
           />
           <ZoomField
             label="Until zoom"
+            help="Not drawn from this zoom on."
             value={max}
             disabled={disabled}
             onChange={(maxZoom) => set({ maxZoom })}
@@ -382,19 +449,28 @@ export function DrawingSettings({
           </p>
         ) : (
           <p className="text-xs text-neutral-500">
-            Empty for no limit. The drawing is gone once the map reaches the second zoom.
+            Empty for no limit. The preview says which zoom it is at.
           </p>
         )}
       </div>
-      <Switch
-        label="In the legend"
-        checked={drawing.legend}
-        disabled={disabled || drawing.mark === "none"}
-        onCheckedChange={(legend) => set({ legend })}
-      />
+      <div className="space-y-1">
+        <Switch
+          label="This drawing in the legend"
+          checked={drawing.legend}
+          disabled={disabled || drawing.mark === "none"}
+          onCheckedChange={(legend) => set({ legend })}
+        />
+        {drawing.mark === "none" && (
+          <p className="text-xs text-neutral-500">
+            Labels have no row in the legend, so a drawing of only labels is never in it.
+          </p>
+        )}
+      </div>
       {filtering && (
         <RuleFilterDialog
-          title={several ? `Which features “${drawing.name}” draws` : "Which features to draw"}
+          title={
+            several ? `Which features “${shownName(drawing)}” draws` : "Which features to draw"
+          }
           description="Only matching features are drawn by this drawing. This is not a permission: people who can open the layer can still read the others."
           layer={{ attributes: layer.attributes, fields: layer.fields ?? [] }}
           attributes={attributes}

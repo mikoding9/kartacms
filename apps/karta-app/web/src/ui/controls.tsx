@@ -947,6 +947,7 @@ export function Tooltip({
  */
 export function IconButton({
   label,
+  tooltip,
   tooltipSide = "top",
   className,
   children,
@@ -954,17 +955,23 @@ export function IconButton({
   ...rest
 }: Omit<ComponentProps<typeof BaseButton>, "className" | "aria-label"> & {
   label: string;
+  /**
+   * What the tooltip says where the label is not enough, such as why the button
+   * is disabled; give such a button `focusableWhenDisabled`, so that it is shown.
+   */
+  tooltip?: ReactNode | undefined;
   tooltipSide?: "top" | "bottom" | "left" | "right" | undefined;
   className?: string | undefined;
 }) {
   return (
-    <Tooltip label={label} side={tooltipSide}>
+    <Tooltip label={tooltip ?? label} side={tooltipSide}>
       <BaseButton
         type={type}
         aria-label={label}
         className={cx(
           "inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-neutral-600",
           "hover:bg-neutral-100 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-50",
+          "data-disabled:cursor-not-allowed data-disabled:opacity-50",
           FOCUS,
           className,
         )}

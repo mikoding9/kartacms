@@ -28,7 +28,7 @@ import {
 import { canonicalJson } from "../styles/spec.ts";
 
 export type ChipOp =
-  "eq" | "ne" | "contains" | "in" | "gt" | "lt" | "between" | "is_null" | "not_null";
+  "eq" | "ne" | "contains" | "in" | "gt" | "ge" | "lt" | "le" | "between" | "is_null" | "not_null";
 
 export interface Chip {
   id: string;
@@ -53,7 +53,9 @@ const CHIP_OPS: readonly Exclude<ChipOp, "between">[] = [
   "ne",
   "in",
   "gt",
+  "ge",
   "lt",
+  "le",
   "is_null",
   "not_null",
 ];
@@ -62,7 +64,7 @@ const CHIP_OPS: readonly Exclude<ChipOp, "between">[] = [
 export function chipOps(kind: AttributeKind): ChipOp[] {
   const allowed = operatorsFor(kind);
   return CHIP_OPS.filter((op) => allowed.includes(op)).flatMap<ChipOp>((op) =>
-    op === "lt" ? [op, "between"] : [op],
+    op === "le" ? [op, "between"] : [op],
   );
 }
 
@@ -77,6 +79,10 @@ export function chipOpLabel(op: ChipOp, kind: AttributeKind): string {
       return isTime(kind) ? "is after" : "is more than";
     case "lt":
       return isTime(kind) ? "is before" : "is less than";
+    case "ge":
+      return isTime(kind) ? "is on or after" : "is at least";
+    case "le":
+      return isTime(kind) ? "is on or before" : "is at most";
     default:
       return OP_LABEL[op];
   }

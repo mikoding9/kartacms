@@ -112,7 +112,16 @@ export function layerFieldRoutes(
 const JobAccepted = z.strictObject({ job: JobSchema });
 const UsageJson = z.strictObject({
   styles: z
-    .array(z.strictObject({ id: Uuid, name: z.string() }))
+    .array(
+      z.strictObject({
+        id: Uuid,
+        name: z.string(),
+        filters: z.boolean().meta({
+          description:
+            "One of the style's filters names the field (D-229): without the field, what that filter draws is not drawn at all.",
+        }),
+      }),
+    )
     .meta({ description: "The layer's styles that name the field." }),
   maps: z
     .array(z.strictObject({ id: Uuid, title: z.string() }))
@@ -124,6 +133,9 @@ const UsageJson = z.strictObject({
   mapStyles: z.number().int().meta({
     description:
       "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't.",
+  }),
+  mapStyleFilters: z.number().int().meta({
+    description: "How many of those name it in a filter, and would draw nothing where it applies.",
   }),
   rowRules: z.number().int().meta({ description: "How many row rules name it." }),
   settings: z.array(z.enum(USAGE_SETTINGS)).meta({

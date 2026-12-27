@@ -7,6 +7,7 @@ import {
   addDrawing,
   type Drawing,
   defaultDrawing,
+  defaultLabel,
   defaultModel,
   type EditorModel,
   type GeometryFamily,
@@ -85,7 +86,24 @@ describe("a style with one drawing", () => {
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
     ).toEqual(["Colour by", "Appearance", "Size", "Icon", "Labels"]);
     expect(button("Add a drawing")).toBeEnabled();
-    expect(screen.getByText(/a glow under a line, a white edge/)).toBeInTheDocument();
+    expect(screen.getByText(/a glow under a line, a white edge/)).toHaveTextContent(
+      "The new drawing is on top. Move it down to draw it under the others, for a glow or an edge.",
+    );
+  });
+
+  it("has its filter, zooms and labels alone folded away, and no name", async () => {
+    const held = open(defaultModel("point"));
+    const fold = button("Which features, and from which zoom");
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Drawn from zoom")).toBeNull();
+    await userEvent.click(fold);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.getByRole("radio", { name: /Only labels/ })).toBeInTheDocument();
+    expect(button("Only some…")).toBeEnabled();
+    await userEvent.type(screen.getByLabelText("Drawn from zoom"), "5");
+    await waitFor(() => expect(held.drawing("main").minZoom).toBe(5));
+    // No header that follows the scroll: there is one drawing.
+    expect(screen.queryByRole("button", { name: "To the list" })).toBeNull();
   });
 
   it("gets the list with the second drawing, which is on top and the one being edited", async () => {
@@ -98,22 +116,25 @@ describe("a style with one drawing", () => {
     expect(button("Edit Drawing 1")).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("heading", { name: "This drawing: Drawing 2" })).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Drawing 2");
-    // The new one starts as a plain drawing; the first is as it was.
-    expect(held.drawing("d2")).toEqual(defaultDrawing("point", "d2", "Drawing 2"));
+    // The new one starts as a plain drawing in another colour, so that it is seen; the first is as it was.
+    const { color, ...plain } = held.drawing("d2");
+    const { color: below, ...rest } = defaultDrawing("point", "d2", "Drawing 2");
+    expect(plain).toEqual(rest);
+    expect(color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(color).not.toBe(below);
     expect(held.drawing("main")).toEqual(defaultDrawing("point"));
+    expect(screen.getByText(/The new drawing is on top\. Move it down/)).toBeInTheDocument();
+    // A third one differs from both below it.
+    await userEvent.click(button("Add a drawing"));
+    expect(new Set(held.model.drawings.map((drawing) => drawing.color)).size).toBe(3);
   });
 
-  it("keeps what only this section shows in sight when one drawing is left", async () => {
-    const held = open(modelOf({ ...defaultDrawing("point"), minZoom: 5 }));
+  it("opens the folded settings when one of them is used", () => {
+    open(modelOf({ ...defaultDrawing("point"), minZoom: 5 }));
     expect(screen.queryByRole("list", { name: /Drawings/ })).toBeNull();
-    expect(screen.getByRole("heading", { name: "This drawing" })).toBeInTheDocument();
+    expect(button("Which features, and from which zoom")).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByLabelText("Name")).toBeNull();
-    const from = screen.getByLabelText("Drawn from zoom");
-    expect(from).toHaveValue("5");
-    await userEvent.clear(from);
-    await waitFor(() => expect(held.drawing("main").minZoom).toBeNull());
-    // Nothing of its own is left: the form is the simple one again.
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "This drawing" })).toBeNull());
+    expect(screen.getByLabelText("Drawn from zoom")).toHaveValue("5");
   });
 });
 
@@ -145,6 +166,81 @@ describe("the list of drawings", () => {
     await userEvent.clear(name);
     expect(held.names()).toEqual(["", "Ring"]);
     expect(button("Edit Drawing without a name")).toBeInTheDocument();
+    // In the heading of its section and in the header that follows the scroll too.
+    expect(
+      screen.getByRole("heading", { name: "This drawing: Drawing without a name" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Drawing:")).toHaveTextContent("Drawing: Drawing without a name");
+  });
+
+  it("numbers drawings of the same name in what their buttons are called", async () => {
+    const held = open(
+      modelOf(
+        defaultDrawing("point", "d3", "Glow"),
+        defaultDrawing("point", "d2", "Dot"),
+        defaultDrawing("point", "main", "Glow"),
+      ),
+    );
+    expect(rows()).toEqual(["Glow, 1 of 2", "Dot", "Glow, 2 of 2"]);
+    for (const name of ["Edit", "Reorder", "Duplicate", "Delete"]) {
+      expect(button(`${name} Glow, 1 of 2`)).toBeInTheDocument();
+      expect(button(`${name} Glow, 2 of 2`)).toBeInTheDocument();
+    }
+    // What is seen is the name alone.
+    expect(within(list()).getAllByText("Glow")).toHaveLength(2);
+    await userEvent.click(button("Delete Glow, 2 of 2"));
+    expect(held.ids()).toEqual(["d3", "d2"]);
+    expect(rows()).toEqual(["Glow", "Dot"]);
+  });
+
+  it("says which drawing is edited in a header that stays in view, with a way back to the list", async () => {
+    open(two());
+    expect(screen.getByText("Drawing:")).toHaveTextContent("Drawing: Dot");
+    expect(screen.getByText("Drawing:").parentElement).toHaveClass("sticky", "top-0");
+    await userEvent.click(button("Edit Ring"));
+    expect(screen.getByText("Drawing:")).toHaveTextContent("Drawing: Ring");
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    await userEvent.click(button("To the list"));
+    expect(scrolled).toHaveBeenCalled();
+    expect(button("Edit Ring")).toHaveFocus();
+  });
+
+  it("marks each drawing that names a field the layer no longer has", () => {
+    open(
+      modelOf(
+        {
+          ...defaultDrawing("point", "d3", "Some"),
+          filter: { attr: "kind", op: "eq", value: "a" },
+        },
+        {
+          ...defaultDrawing("point", "d2", "Named"),
+          label: { ...defaultLabel("title", ["Noto Sans Regular"]) },
+        },
+        { ...defaultDrawing("point", "main", "Fine"), filter: { attr: "pop", op: "gt", value: 1 } },
+      ),
+    );
+    const marks = within(list()).getAllByRole("img", { name: /which the layer no longer has/ });
+    expect(marks.map((mark) => mark.getAttribute("aria-label"))).toEqual([
+      "Uses “kind”, which the layer no longer has.",
+      "Uses “title”, which the layer no longer has.",
+    ]);
+    // Said with the drawing's button too, for who doesn't see the mark.
+    expect(button("Edit Named")).toHaveAccessibleDescription(
+      "Uses “title”, which the layer no longer has.",
+    );
+    expect(button("Edit Fine")).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("marks nothing for a remote layer, whose fields aren't known", () => {
+    open(
+      modelOf(
+        { ...defaultDrawing("point", "d2", "Named"), label: defaultLabel("title", ["A"]) },
+        defaultDrawing("point"),
+      ),
+      { layer: { ...towns, sourceType: "remote" } },
+    );
+    expect(within(list()).queryByRole("img", { name: /no longer has/ })).toBeNull();
   });
 
   it("moves a drawing with the buttons and with the keyboard, and says so", async () => {
@@ -178,13 +274,27 @@ describe("the list of drawings", () => {
     expect(rows()).toEqual(["Drawing 3", "Dot", "Ring"]);
     await userEvent.click(button("Delete Drawing 3"));
     expect(held.names()).toEqual(["Dot", "Ring"]);
-    // The first of what is left is edited.
+    // The row that took its place is edited, and has the focus the deleted button had.
     expect(button("Edit Dot")).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(button("Edit Dot")).toHaveFocus());
     await userEvent.click(button("Delete Dot"));
     expect(held.ids()).toEqual(["main"]);
     expect(screen.queryByRole("list", { name: /Drawings/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
     expect(screen.getByLabelText("Circle colour")).toHaveValue("#ffffff");
+    // The list is gone: the focus is on the way to get it back.
+    await waitFor(() => expect(button("Add a drawing")).toHaveFocus());
+  });
+
+  it("puts the focus on the row above when the last row is deleted, and leaves the edited one", async () => {
+    const held = open(addDrawing(two(), "point").model);
+    expect(button("Edit Drawing 3")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(button("Delete Ring"));
+    expect(held.names()).toEqual(["Drawing 3", "Dot"]);
+    await waitFor(() => expect(button("Edit Dot")).toHaveFocus());
+    // Another drawing than the edited one was deleted: the same one is still edited.
+    expect(button("Edit Drawing 3")).toHaveAttribute("aria-pressed", "true");
+    expect(document.body).not.toHaveFocus();
   });
 
   it("hides a drawing on the preview only: nothing in the model says so", async () => {
@@ -203,14 +313,30 @@ describe("the list of drawings", () => {
     expect(held.hidden.size).toBe(0);
   });
 
-  it(`takes ${MAX_DRAWINGS} drawings and no more`, () => {
+  it(`takes ${MAX_DRAWINGS} drawings and no more`, async () => {
     let model = defaultModel("point");
     for (let count = 1; count < MAX_DRAWINGS; count += 1) model = addDrawing(model, "point").model;
     open(model);
     expect(rows()).toHaveLength(MAX_DRAWINGS);
-    expect(button("Add a drawing")).toBeDisabled();
-    expect(button("Duplicate Drawing 1")).toBeDisabled();
-    expect(screen.getByText(/A style has 8 drawings at most\./)).toBeInTheDocument();
+    // Disabled, but they take the focus and the pointer, so that the tooltip says why.
+    const add = button("Add a drawing");
+    const copy = button("Duplicate Drawing 1");
+    for (const full of [add, copy]) {
+      expect(full).toHaveAttribute("aria-disabled", "true");
+      expect(full).not.toBeDisabled();
+    }
+    expect(copy).toHaveAccessibleDescription("A style has 8 drawings at most.");
+    const said = () => screen.getAllByText("A style has 8 drawings at most.").length;
+    expect(said()).toBe(1);
+    await userEvent.hover(copy);
+    await waitFor(() => expect(said()).toBe(2));
+    await userEvent.unhover(copy);
+    await waitFor(() => expect(said()).toBe(1));
+    await userEvent.hover(add);
+    await waitFor(() => expect(said()).toBe(2));
+    // And they do nothing.
+    await userEvent.click(copy);
+    expect(rows()).toHaveLength(MAX_DRAWINGS);
   });
 
   it("has no eye where there is no preview of its own", () => {
@@ -310,12 +436,14 @@ describe("what a drawing has of its own", () => {
     await userEvent.clear(until);
     await waitFor(() => expect(held.drawing("d2").maxZoom).toBeNull());
     expect(screen.getByText(/Empty for no limit/)).toBeInTheDocument();
+    expect(from).toHaveAccessibleDescription("Drawn from this zoom on.");
+    expect(until).toHaveAccessibleDescription("Not drawn from this zoom on.");
     expect(held.drawing("main")).not.toHaveProperty("minZoom");
   });
 
   it("is in the legend or not", async () => {
     const held = open(two());
-    const inLegend = screen.getByRole("switch", { name: "In the legend" });
+    const inLegend = screen.getByRole("switch", { name: "This drawing in the legend" });
     expect(inLegend).toBeChecked();
     await userEvent.click(inLegend);
     expect(held.drawing("d2").legend).toBe(false);
@@ -329,10 +457,15 @@ describe("what a drawing has of its own", () => {
     const headings = () =>
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
     expect(headings()).toEqual(["Drawings", "This drawing: Dot", "Labels"]);
-    expect(screen.getByRole("switch", { name: "In the legend" })).toHaveAttribute(
+    expect(screen.getByRole("switch", { name: "This drawing in the legend" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
+    expect(
+      screen.getByText(
+        "Labels have no row in the legend, so a drawing of only labels is never in it.",
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
     expect(held.drawing("d2").label).toMatchObject({ attribute: "id" });
     // The other drawing still draws the features.

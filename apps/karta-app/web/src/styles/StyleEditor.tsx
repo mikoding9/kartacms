@@ -25,6 +25,7 @@ import { readLegendSettings } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
 import type { LegendSettings } from "../legend/types.ts";
 import { useMapImages } from "../map/useMapImages.ts";
+import { MapReadout } from "../maps/editor/MapReadout.tsx";
 import { Alert, Button, ConfirmDialog, Field, Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
@@ -78,8 +79,10 @@ export function initialDraft(
   family: GeometryFamily,
   mode?: Mode,
   sourceLayers?: string[],
+  /** The layer the style draws: a drawing's filter is read back for its fields (D-229). */
+  layer?: MapFilterLayer | null,
 ): Draft {
-  const state = visualState(style.spec, family, sourceLayers);
+  const state = visualState(style.spec, family, sourceLayers, layer);
   const text = prettyJson(style.spec);
   const model = state.kind === "model" ? state.model : null;
   return {
@@ -172,7 +175,7 @@ export function useStyleDraft({
   onEdit?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
-    initialDraft(style, family, undefined, sourceLayers),
+    initialDraft(style, family, undefined, sourceLayers, layer),
   );
   const [switchError, setSwitchError] = useState<string | null>(null);
   // The drawings hidden while working: for the preview only, never saved.
@@ -231,7 +234,7 @@ export function useStyleDraft({
       return;
     }
     // Edited JSON: its karta:editor no longer describes the layers.
-    const state = visualState(withoutModel(parsed.spec), family, sourceLayers);
+    const state = visualState(withoutModel(parsed.spec), family, sourceLayers, layer);
     if (state.kind === "model") {
       const text = prettyJson(modelToSpec(state.model, family, metadata, layer));
       setDraft((current) => ({
@@ -309,7 +312,7 @@ export function useStyleDraft({
     update,
     /** Starts over from a stored style, in the same mode. */
     load(next: Pick<Style, "spec">) {
-      setDraft(initialDraft(next, family, draft.mode, sourceLayers));
+      setDraft(initialDraft(next, family, draft.mode, sourceLayers, layer));
       setSwitchError(null);
     },
     changeModel(change: (model: EditorModel) => EditorModel) {
@@ -536,24 +539,28 @@ export function StyleEditor({
         }
         menu={menu}
         map={
-          <LayerMap
-            slug={layer.slug}
-            styleId={saved.id}
-            previewLayers={editing.mapLayers}
-            fields={fields}
-            popupTitle={layer.popupTitle ?? null}
-            onMapReady={setMap}
-            onStyleLoad={(assembled) => {
-              const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
-                "karta:fonts"
-              ];
-              if (!Array.isArray(list)) return;
-              const next = list.filter((item): item is string => typeof item === "string");
-              setFonts((current) =>
-                current && current.join("\n") === next.join("\n") ? current : next,
-              );
-            }}
-          />
+          <div className="relative h-full">
+            <LayerMap
+              slug={layer.slug}
+              styleId={saved.id}
+              previewLayers={editing.mapLayers}
+              fields={fields}
+              popupTitle={layer.popupTitle ?? null}
+              onMapReady={setMap}
+              onStyleLoad={(assembled) => {
+                const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
+                  "karta:fonts"
+                ];
+                if (!Array.isArray(list)) return;
+                const next = list.filter((item): item is string => typeof item === "string");
+                setFonts((current) =>
+                  current && current.join("\n") === next.join("\n") ? current : next,
+                );
+              }}
+            />
+            {/* The zoom a drawing is drawn from is typed beside this map (D-229). */}
+            <MapReadout map={map} small />
+          </div>
         }
         mapNote="The preview shows unsaved changes; other clients see the saved style."
       >

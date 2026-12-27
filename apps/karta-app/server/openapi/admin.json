@@ -10001,11 +10001,16 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "filters": {
+                            "type": "boolean",
+                            "description": "One of the style's filters names the field (D-229): without the field, what that filter draws is not drawn at all."
                           }
                         },
                         "required": [
                           "id",
-                          "name"
+                          "name",
+                          "filters"
                         ]
                       },
                       "description": "The layer's styles that name the field."
@@ -10048,6 +10053,12 @@
                       "maximum": 9007199254740991,
                       "description": "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't."
                     },
+                    "mapStyleFilters": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many of those name it in a filter, and would draw nothing where it applies."
+                    },
                     "rowRules": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -10074,6 +10085,7 @@
                     "otherMaps",
                     "mapBlocks",
                     "mapStyles",
+                    "mapStyleFilters",
                     "rowRules",
                     "settings"
                   ]

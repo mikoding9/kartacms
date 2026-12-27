@@ -229,7 +229,8 @@ export function RemoveFieldDialog({
 
 function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
   const canAdminister = can(useCurrentUser(), "administer");
-  const { styles, maps, otherMaps, mapStyles, mapBlocks, rowRules } = usage;
+  const { styles, maps, otherMaps, mapStyles, mapStyleFilters, mapBlocks, rowRules } = usage;
+  const filtering = styles.some((style) => style.filters);
   const settings = usage.settings.filter((setting) => setting !== "featureId");
   const mapCount = maps.length + otherMaps;
   return (
@@ -286,6 +287,14 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
           {count(mapStyles, "map has a style of its own", "maps have styles of their own")} that{" "}
           {mapStyles === 1 ? "uses" : "use"} it, and would draw every feature as if the value were
           empty.
+          {mapStyleFilters > 0 &&
+            ` ${
+              mapStyleFilters < mapStyles
+                ? `${mapStyleFilters} of them ${mapStyleFilters === 1 ? "filters" : "filter"}`
+                : mapStyles === 1
+                  ? "It filters"
+                  : "They filter"
+            } by it, and would draw nothing there.`}
         </p>
       )}
       {mapBlocks > 0 && (
@@ -300,6 +309,12 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
             {styles.length === 1 ? "This style uses it" : "These styles use it"}, and{" "}
             {styles.length === 1 ? "draws" : "draw"} every feature as if the value were empty:
           </p>
+          {filtering && (
+            <p className="mt-1">
+              A drawing that is filtered by it draws nothing after that, until its filter is changed
+              in the style.
+            </p>
+          )}
           <ul aria-label="Styles using this field" className="mt-1 list-disc pl-5">
             {styles.map((style) => (
               <li key={style.id}>
@@ -309,6 +324,7 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
                 >
                   {style.name}
                 </Link>
+                {style.filters && " (filters by it)"}
               </li>
             ))}
           </ul>

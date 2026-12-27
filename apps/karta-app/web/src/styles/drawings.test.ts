@@ -1,8 +1,10 @@
 /** Several drawings in one style (D-229): version 2 of the form's model (styles/model.ts). */
-import { HIDE_ALL, type MapFilterLayer } from "@karta/job-types/map-filter";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { HIDE_ALL, type MapFilterLayer, mapFilterExpression } from "@karta/job-types/map-filter";
+import type { RowRule } from "@karta/job-types/row-rule";
 import { validateStyleMin } from "karta-test-style-spec";
 import { describe, expect, it } from "vitest";
-import fieldCases from "../../../../../packages/schemas/rules/fixtures/style_fields.json";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import v1 from "./fixtures/v1-layers.json";
 import {
@@ -21,6 +23,7 @@ import {
   IN_LEGEND_KEY,
   inferModel,
   isFieldKey,
+  type LabelSettings,
   layerId,
   MAX_DRAWINGS,
   modelFields,
@@ -31,6 +34,7 @@ import {
   readModel,
   removeDrawing,
   visualState,
+  withoutModel,
 } from "./model.ts";
 import { previewLayers } from "./preview.ts";
 
@@ -405,8 +409,8 @@ describe("reading several layers without a model", () => {
     };
     const model = inferModel(spec, "line");
     expect(model?.drawings).toMatchObject([
-      { id: "main", name: "road", color: "#ff0000", lineWidth: 2, minZoom: 4 },
-      { id: "d2", name: "glow", color: "#ffffff", lineWidth: 8, maxZoom: 10 },
+      { id: "main", name: "Drawing 1", color: "#ff0000", lineWidth: 2, minZoom: 4 },
+      { id: "d2", name: "Drawing 2", color: "#ffffff", lineWidth: 8, maxZoom: 10 },
     ]);
     expect(model?.drawings[0]).not.toHaveProperty("maxZoom");
     expect(visualState(spec, "line")).toMatchObject({ kind: "model", inferred: true });
@@ -452,9 +456,9 @@ describe("reading several layers without a model", () => {
       ],
     };
     expect(inferModel(spec, "point")?.drawings).toMatchObject([
-      { name: "capitals", mark: "none", minZoom: 3, label: { attribute: "name", size: 16 } },
+      { name: "Drawing 1", mark: "none", minZoom: 3, label: { attribute: "name", size: 16 } },
       {
-        name: "dot",
+        name: "Drawing 2",
         mark: "shape",
         radius: 4,
         color: "#dc2626",
@@ -466,7 +470,7 @@ describe("reading several layers without a model", () => {
           haloWidth: 0,
         },
       },
-      { name: "ring", radius: 9, color: "#ffffff", label: null },
+      { name: "Drawing 3", radius: 9, color: "#ffffff", label: null },
     ]);
   });
 
@@ -480,9 +484,9 @@ describe("reading several layers without a model", () => {
       ],
     };
     expect(inferModel(spec, "polygon")?.drawings).toMatchObject([
-      { name: "border", opacity: 0, strokeColor: "#000000", strokeWidth: 3 },
-      { name: "parks", color: "#008800", opacity: 1, strokeColor: "#004400", strokeWidth: 2 },
-      { name: "land", color: "#00ff00", opacity: 0.5, strokeWidth: 0 },
+      { name: "Drawing 1", opacity: 0, strokeColor: "#000000", strokeWidth: 3 },
+      { name: "Drawing 2", color: "#008800", opacity: 1, strokeColor: "#004400", strokeWidth: 2 },
+      { name: "Drawing 3", color: "#00ff00", opacity: 0.5, strokeWidth: 0 },
     ]);
   });
 
@@ -519,13 +523,230 @@ describe("reading several layers without a model", () => {
     );
     expect(inferModel({ layers: many }, "line")).toBeNull();
     expect(inferModel({ layers: many.slice(1) }, "line")?.drawings).toHaveLength(MAX_DRAWINGS);
-    // Mixed geometry is read as the starting style only.
+    // Mixed geometry is read as the layers the form writes for it only.
     expect(inferModel({ layers: [plain, plain] }, "geometry")).toBeNull();
   });
 });
 
+describe("reading back what the form wrote (D-229)", () => {
+  const layer: MapFilterLayer = {
+    kind: "vector",
+    sourceType: "upload",
+    primaryKey: "id",
+    attributes: [
+      { name: "id", type: "integer" },
+      { name: "kind", type: "text" },
+      { name: "name", type: "character varying(80)" },
+      { name: "floors", type: "integer" },
+      { name: "height", type: "double precision" },
+      { name: "built", type: "date" },
+      { name: "seen", type: "timestamp with time zone" },
+      { name: "open", type: "boolean" },
+    ],
+  };
+  const label = (attribute: string): LabelSettings => ({
+    attribute,
+    font: "Noto Sans Regular",
+    size: 13,
+    color: "#112233",
+    haloColor: "#ffffff",
+    haloWidth: 1.5,
+  });
+  /** Every filter the form's chips write, one or several of them. */
+  const rules: RowRule[] = [
+    { attr: "kind", op: "eq", value: "road" },
+    { attr: "kind", op: "ne", value: "path" },
+    // "Contains" looks without the case of letters, so its text comes back in small ones.
+    { attr: "name", op: "contains", value: "main st" },
+    { attr: "kind", op: "in", values: ["a", "b", "c"] },
+    { attr: "kind", op: "is_null" },
+    { attr: "kind", op: "not_null" },
+    { attr: "floors", op: "gt", value: 3 },
+    { attr: "floors", op: "lt", value: 10 },
+    { attr: "floors", op: "ge", value: 3 },
+    { attr: "floors", op: "le", value: 10 },
+    { attr: "floors", op: "eq", value: 5 },
+    { attr: "floors", op: "in", values: [1, 2, 3] },
+    { attr: "height", op: "gt", value: 2.5 },
+    { attr: "height", op: "le", value: 12 },
+    { attr: "open", op: "eq", value: true },
+    { attr: "id", op: "eq", value: 7 },
+    { attr: "id", op: "in", values: [4, 5] },
+    { attr: "built", op: "ge", value: "2020-01-31" },
+    { attr: "seen", op: "lt", value: "2024-05-06T07:08:09Z" },
+    {
+      all: [
+        { attr: "floors", op: "ge", value: 2 },
+        { attr: "floors", op: "le", value: 8 },
+      ],
+    },
+    {
+      all: [
+        { attr: "kind", op: "eq", value: "road" },
+        {
+          all: [
+            { attr: "height", op: "ge", value: 1 },
+            { attr: "height", op: "le", value: 4.5 },
+          ],
+        },
+        { attr: "name", op: "not_null" },
+      ],
+    },
+    {
+      any: [
+        { attr: "kind", op: "eq", value: "a" },
+        { attr: "floors", op: "gt", value: 1 },
+      ],
+    },
+  ];
+  const families = ["point", "line", "polygon", "geometry"] as const;
+  /** Lists of drawings of one colour, as the form writes them. */
+  const casesOf = (family: GeometryFamily): Drawing[][] => {
+    const one = (id: string, name: string, more: Partial<Drawing> = {}): Drawing => ({
+      ...defaultDrawing(family, id, name),
+      ...more,
+    });
+    return [
+      [one("main", "Roads")],
+      [one("main", "Roads", { label: label("name") })],
+      [
+        one("main", "Line", { color: "#ff0000" }),
+        one("d2", "Glow", {
+          color: "#ffffff",
+          // What its shape has: a size the family does not draw is not in the layers.
+          ...(family === "line"
+            ? { lineWidth: 9 }
+            : family === "point"
+              ? { radius: 11 }
+              : { strokeWidth: 3 }),
+        }),
+      ],
+      // The same name twice, an empty one, and one out of the legend.
+      [
+        one("d3", "Glow", { minZoom: 4 }),
+        one("main", "Glow", { maxZoom: 12, legend: false }),
+        one("d2", "", { minZoom: 2, maxZoom: 9, color: "#00aa00" }),
+      ],
+      // Labels alone above and between, and labels of drawings.
+      [
+        one("d4", "Names", { mark: "none", label: label("name"), minZoom: 8 }),
+        one("d2", "Big", { label: label("kind"), filter: rules[6] ?? null }),
+        one("d3", "Only names", { mark: "none", label: label("kind"), legend: false }),
+        one("main", "All", { label: label("name") }),
+      ],
+      // Two drawings alike in all but their ids.
+      [one("d2", "Twin", { label: label("name") }), one("main", "Twin", { label: label("name") })],
+      ...rules.map((filter, index) => [
+        one("d2", `Some ${index}`, { filter, color: "#123456", minZoom: 3 }),
+        one("main", "Rest"),
+      ]),
+      Array.from({ length: MAX_DRAWINGS }, (_, index) =>
+        one(index === 0 ? "main" : `d${index + 1}`, `Drawing ${index}`, {
+          filter: rules[index] ?? null,
+          ...(index % 2 === 0 && { label: label("name") }),
+        }),
+      ),
+    ];
+  };
+
+  it("gives the same drawings from the layers alone: names, order, filters, zooms and legend", () => {
+    let count = 0;
+    for (const family of families) {
+      for (const drawings of casesOf(family)) {
+        const model = modelOf(...drawings);
+        const spec = withoutModel(modelToSpec(model, family, undefined, layer));
+        expect(readModel(spec.metadata)).toBeNull();
+        const read = inferModel(spec, family, layer);
+        const several = drawings.length > 1;
+        expect(read?.drawings, `${family}: ${drawings.map((d) => d.name).join(", ")}`).toEqual(
+          drawings.map((drawing) => ({
+            ...drawing,
+            // One drawing has no name in its layers.
+            name: several ? drawing.name : "Drawing 1",
+          })),
+        );
+        // And what is read is written as the very same layers.
+        const again = modelToSpec(read as EditorModel, family, undefined, layer);
+        expect(withoutModel(again).layers).toEqual(spec.layers);
+        expect(visualState(spec, family, undefined, layer)).toMatchObject({
+          kind: "model",
+          inferred: true,
+        });
+        count += 1;
+      }
+    }
+    expect(count).toBeGreaterThan(100);
+  });
+
+  it("reads back the shared fixture of several drawings, but for what is more than one colour", () => {
+    // Categories, classes and icons are not read from layers (as before): such a style keeps its model.
+    const simple = modelOf(
+      { ...defaultDrawing("point", "d2", "Names"), mark: "none", label: label("name") },
+      {
+        ...defaultDrawing("point", "main", "Dots"),
+        filter: { attr: "kind", op: "eq", value: "a" },
+      },
+    );
+    const spec = withoutModel(modelToSpec(simple, "point", undefined, layer));
+    expect(inferModel(spec, "point", layer)?.drawings).toEqual(simple.drawings);
+  });
+
+  it("leaves JSON-only what the filter builder could not have written", () => {
+    const base = modelOf(
+      { ...defaultDrawing("line", "d2", "Top") },
+      { ...defaultDrawing("line", "main", "Under") },
+    );
+    const layers = modelToLayers(base, "line", { layer });
+    const withFilter = (filter: unknown, metadata?: unknown) => ({
+      layers: layers.map((item, index) =>
+        index === 0
+          ? ({ ...item, filter, ...(metadata !== undefined && { metadata }) } as StyleLayer)
+          : item,
+      ),
+    });
+    expect(inferModel(withFilter(["==", ["get", "kind"], "road"]), "line", layer)).toBeNull();
+    expect(
+      inferModel(withFilter([">", ["get", "floors"], ["get", "height"]]), "line", layer),
+    ).toBeNull();
+    expect(inferModel(withFilter(["==", ["get", "nothing"], "x"]), "line", layer)).toBeNull();
+    expect(inferModel(withFilter(["has", "kind"]), "line", layer)).toBeNull();
+    expect(inferModel(withFilter(["literal", false]), "line", layer)).toBeNull();
+    // The value comes back as it was written, capitals and all.
+    const road = mapFilterExpression({ attr: "kind", op: "eq", value: "Main Road" }, layer);
+    if (!road.ok) throw new Error("no filter");
+    expect(inferModel(withFilter(road.expression), "line", layer)?.drawings[1]?.filter).toEqual({
+      attr: "kind",
+      op: "eq",
+      value: "Main Road",
+    });
+    const part = mapFilterExpression({ attr: "name", op: "contains", value: "Main St" }, layer);
+    if (!part.ok) throw new Error("no filter");
+    expect(inferModel(withFilter(part.expression), "line", layer)?.drawings[1]?.filter).toEqual({
+      attr: "name",
+      op: "contains",
+      value: "main st",
+    });
+    // A filter is not read without the layer's fields.
+    const one = mapFilterExpression({ attr: "floors", op: "gt", value: 3 }, layer);
+    if (!one.ok) throw new Error("no filter");
+    expect(inferModel(withFilter(one.expression), "line", layer)).not.toBeNull();
+    expect(inferModel(withFilter(one.expression), "line")).toBeNull();
+    // Other metadata of a layer is somebody's own, and is kept by leaving the style alone.
+    expect(inferModel(withFilter(one.expression, { note: "mine" }), "line", layer)).toBeNull();
+    expect(
+      inferModel(withFilter(one.expression, { "karta:in-legend": true }), "line", layer),
+    ).toBeNull();
+  });
+});
+
 describe("the fields a model names", () => {
-  const { from, to, cases } = fieldCases as unknown as {
+  // Read as the server's and the worker's tests read it: the image's build has no such file to type-check against.
+  const { from, to, cases } = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../../../../../packages/schemas/rules/fixtures/style_fields.json"),
+      "utf8",
+    ),
+  ) as {
     from: string;
     to: string;
     cases: { name: string; columns: string[]; spec: StyleSpec; renamed: StyleSpec }[];

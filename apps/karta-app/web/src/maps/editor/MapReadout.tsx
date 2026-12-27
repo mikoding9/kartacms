@@ -11,7 +11,14 @@ export function scaleOf(zoom: number, latitude: number): number {
   return Number(((metresPerPixel * 96) / 0.0254).toPrecision(2));
 }
 
-export function MapReadout({ map }: { map: MapLibreMap | null }) {
+export function MapReadout({
+  map,
+  small = false,
+}: {
+  map: MapLibreMap | null;
+  /** Shown on a narrow screen too, as the zoom and the scale only: for a preview, where a zoom is typed beside it. */
+  small?: boolean;
+}) {
   const [camera, setCamera] = useState<{ zoom: number; lat: number } | null>(null);
   const [pointer, setPointer] = useState<{ lng: number; lat: number } | null>(null);
   useEffect(() => {
@@ -34,11 +41,12 @@ export function MapReadout({ map }: { map: MapLibreMap | null }) {
     <p
       className={cx(
         GLASS,
-        "pointer-events-none absolute bottom-2.5 left-32 z-10 rounded-md px-2 py-0.5 text-xs text-neutral-700 tabular-nums max-md:hidden",
+        "pointer-events-none absolute bottom-2.5 left-32 z-10 rounded-md px-2 py-0.5 text-xs text-neutral-700 tabular-nums",
+        !small && "max-md:hidden",
       )}
     >
       Zoom {camera.zoom.toFixed(1)} · 1:{scaleOf(camera.zoom, camera.lat).toLocaleString("en")}
-      {pointer && ` · ${pointer.lat.toFixed(5)}, ${pointer.lng.toFixed(5)}`}
+      {pointer && !small && ` · ${pointer.lat.toFixed(5)}, ${pointer.lng.toFixed(5)}`}
     </p>
   );
 }

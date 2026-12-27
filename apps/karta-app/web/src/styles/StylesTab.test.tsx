@@ -357,6 +357,47 @@ describe("Styles tab", () => {
     ).toBeInTheDocument();
   });
 
+  it("reads several drawings back after their JSON was edited (D-229)", async () => {
+    const drawings = modelOf(
+      {
+        ...defaultDrawing("polygon", "d2", "Lakes"),
+        color: "#0000ff",
+        filter: { attr: "pop", op: "ge", value: 5 },
+        minZoom: 4,
+        legend: false,
+      },
+      { ...defaultDrawing("polygon", "main", "Land"), color: "#00ff00" },
+    );
+    const several = makeStyle({
+      id: "s-visual",
+      name: "Two",
+      spec: modelToSpec(drawings, "polygon", undefined, layer),
+    });
+    renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${STYLES}`]: { body: { styles: [STARTING, EXPRESSION, several] } },
+    });
+    expect(await screen.findByRole("button", { name: "Edit Lakes" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    // Any edit of the JSON: its model no longer speaks for the layers, which are read again.
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>("Style JSON");
+    const edited = textarea.value.replace("#0000ff", "#ff00ff");
+    expect(edited).not.toBe(textarea.value);
+    await userEvent.clear(textarea);
+    await userEvent.paste(edited);
+    await userEvent.click(screen.getByRole("radio", { name: "Visual" }));
+    expect(screen.queryByText("This style is JSON-only")).toBeNull();
+    const list = screen.getByRole("list", { name: "Drawings, the top one first" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("aria-label")),
+    ).toEqual(["Lakes", "Land"]);
+    expect(screen.getByLabelText("Fill colour")).toHaveValue("#ff00ff");
+    expect(screen.getByLabelText("Drawn from zoom")).toHaveValue("4");
+    expect(screen.getByText(/^Only where pop /)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "This drawing in the legend" })).not.toBeChecked();
+  });
+
   it("previews unsaved visual edits and saves the layers with the model", async () => {
     const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
       [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({

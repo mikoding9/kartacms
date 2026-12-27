@@ -935,10 +935,17 @@ function build(input: LegendInput): Legend | null {
     input.switchedOff && all.every(isHidden) ? all : all.filter((layer) => !isHidden(layer));
   const drawn = shown.filter((layer) => !leftOut(layer));
   const parts = drawn.flatMap((layer) => readShape(layer, idPrefix, input.valueStep ?? 0) ?? []);
-  const groups = groupShapes(joinShapes(parts)).filter(
+  const joined = joinShapes(parts);
+  const groups = groupShapes(joined).filter(
     // One colour that is not seen is no row, and leaves another's title alone.
     ({ lead, shapes }) => "signature" in lead || symbolsAt(shapes, 0, opacity).length > 0,
   );
+  // A style of several drawings (D-229) is listed as its form lists them: the one
+  // on top first, each group where its top shape is. Other styles keep their order.
+  if (joined.some((shape) => shape.name !== undefined)) {
+    const top = (group: Group) => Math.max(...group.shapes.map((shape) => joined.indexOf(shape)));
+    groups.sort((a, b) => top(b) - top(a));
+  }
 
   const labels = settings?.labels ?? {};
   let left = MAX_ROWS;

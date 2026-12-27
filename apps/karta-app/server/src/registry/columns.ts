@@ -166,6 +166,23 @@ function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
 }
 
 /**
+ * The attributes that a style's filters name: those of its layers, and those of
+ * its drawings in the visual editor's model (D-229). A feature whose filter
+ * reads a field that is gone is not drawn at all, where one whose colour reads
+ * it is drawn as if the value were empty.
+ */
+export function styleFilterColumns(spec: unknown): Set<string> {
+  if (!isObject(spec)) return new Set();
+  const layers = Array.isArray(spec.layers)
+    ? spec.layers.filter(isObject).map((layer) => ({ filter: layer.filter }))
+    : [];
+  const model = isObject(spec.metadata) ? spec.metadata[EDITOR_KEY] : undefined;
+  const drawings = isObject(model) && Array.isArray(model.drawings) ? model.drawings : [];
+  const filters = drawings.filter(isObject).map((drawing) => drawing.filter);
+  return styleColumns({ layers, metadata: { [EDITOR_KEY]: filters } });
+}
+
+/**
  * The attributes a style reads, in both of MapLibre's syntaxes (expressions,
  * and the older filters, functions and `{field}` text), and those the visual
  * editor's settings name. The worker finds and renames the same names in
