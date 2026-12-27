@@ -45,6 +45,7 @@ import {
   AddDrawingButton,
   DrawingList,
   DrawingSettings,
+  MarkChoice,
   NAME_BUTTON,
   NEW_DRAWING_HELP,
 } from "./DrawingList.tsx";
@@ -82,6 +83,16 @@ export { StatsSource } from "./stats.ts";
 export const EditorDisabled = createContext(false);
 
 const NONE: ReadonlySet<string> = new Set();
+
+const nameButton = (form: HTMLElement | null, id: string) =>
+  form?.querySelector<HTMLElement>(`[${NAME_BUTTON}="${CSS.escape(id)}"]`);
+
+/** Brings the list of drawings into view, with the focus on one of them. */
+function toList(form: HTMLElement | null, id: string) {
+  const button = nameButton(form, id);
+  button?.closest("section")?.scrollIntoView?.({ block: "start" });
+  button?.focus({ preventScroll: true });
+}
 
 export function VisualEditor({
   layer,
@@ -126,6 +137,8 @@ export function VisualEditor({
       return changeDrawing(current, id, { ...label, ...change });
     });
   const several = model.drawings.length > 1;
+  /** Its features can be raised, or drawn as a heat map (D-234). */
+  const marked = family !== "line";
   const attributes = layer.attributes;
   const numeric = attributes.filter((attribute) => isNumericType(attribute.type));
   const canFilter =
@@ -133,17 +146,20 @@ export function VisualEditor({
     layer.sourceType !== "remote" &&
     attributes.some((attribute) => attribute.name !== layer.geometryColumn);
 
-  // Where the focus goes once the list is drawn again: a drawing's button, or "Add a drawing".
   const root = useRef<HTMLDivElement>(null);
-  const [focusOn, setFocusOn] = useState<{ id: string | null } | null>(null);
+  // Where the focus goes once the list is drawn again: a drawing's button, or "Add a drawing".
+  // `whole`: the list is new, or far from what was pressed.
+  const [focusOn, setFocusOn] = useState<{ id: string; whole?: boolean } | null>(null);
   useEffect(() => {
     if (!focusOn) return;
-    const { id: target } = focusOn;
-    const found =
-      (target !== null &&
-        root.current?.querySelector<HTMLElement>(`[${NAME_BUTTON}="${CSS.escape(target)}"]`)) ||
-      root.current?.querySelector<HTMLElement>(`[${ADD_BUTTON}]`);
-    found?.focus();
+    const { id: target, whole } = focusOn;
+    if (whole) toList(root.current, target);
+    else {
+      const found =
+        nameButton(root.current, target) ??
+        root.current?.querySelector<HTMLElement>(`[${ADD_BUTTON}]`);
+      found?.focus();
+    }
     setFocusOn(null);
   }, [focusOn]);
 
@@ -162,11 +178,12 @@ export function VisualEditor({
   /** Makes a change that gives a drawing to edit next, from the latest model. */
   const run = (change: (current: EditorModel) => { model: EditorModel; id: string | null }) => {
     const next = change(model);
-    if (next.id === null) return;
+    if (next.id === null) return null;
     onChange((current) => change(current).model);
     setChosen(next.id);
     // An id that a deleted drawing had may still be hidden; a new drawing is seen.
     onHide?.(next.id, false);
+    return next.id;
   };
 
   return (
@@ -223,13 +240,7 @@ export function VisualEditor({
             <Button
               variant="ghost"
               className="shrink-0 px-2 py-1"
-              onClick={() => {
-                const button = root.current?.querySelector<HTMLElement>(
-                  `[${NAME_BUTTON}="${CSS.escape(id)}"]`,
-                );
-                button?.closest("section")?.scrollIntoView({ block: "start" });
-                button?.focus({ preventScroll: true });
-              }}
+              onClick={() => toList(root.current, id)}
             >
               <LuArrowUp className="size-4" aria-hidden />
               To the list
@@ -256,26 +267,47 @@ export function VisualEditor({
                 />
               </Section>
             ) : (
-              // One drawing: the same settings, folded away until one of them is used.
-              <div className="rounded-lg border border-neutral-200 bg-surface p-4">
-                <Collapsible
-                  summary="What it draws, which features, and from which zoom"
-                  // Someone who can't change the style can't open it either, inside the disabled fieldset.
-                  defaultOpen={hasOwnPlace(drawing) || disabled}
-                  triggerClassName="text-sm font-semibold text-neutral-900"
-                >
-                  <div className="pt-1">
-                    <DrawingSettings
+              // One drawing: the same settings, folded away until one of them is used. What it
+              // draws stays in view where there is more to choose than labels.
+              <>
+                {marked && (
+                  <Section title="What it draws">
+                    <MarkChoice
                       layer={layer}
                       drawing={drawing}
-                      several={false}
-                      canFilter={canFilter}
+                      short
                       disabled={disabled}
                       set={set}
                     />
-                  </div>
-                </Collapsible>
-              </div>
+                  </Section>
+                )}
+                <div className="rounded-lg border border-neutral-200 bg-surface p-4">
+                  <Collapsible
+                    summary={
+                      marked
+                        ? "Which features, and from which zoom"
+                        : "What it draws, which features, and from which zoom"
+                    }
+                    // Someone who can't change the style can't open it either, inside the disabled fieldset.
+                    defaultOpen={
+                      hasOwnPlace(marked ? { ...drawing, mark: "shape" } : drawing) || disabled
+                    }
+                    triggerClassName="text-sm font-semibold text-neutral-900"
+                  >
+                    <div className="pt-1">
+                      <DrawingSettings
+                        layer={layer}
+                        drawing={drawing}
+                        several={false}
+                        markOutside={marked}
+                        canFilter={canFilter}
+                        disabled={disabled}
+                        set={set}
+                      />
+                    </div>
+                  </Collapsible>
+                </div>
+              </>
             )}
             {(drawing.mark === "shape" || drawing.mark === "raised") && (
               <Section title="Colour by">
@@ -296,7 +328,7 @@ export function VisualEditor({
                     variant="card"
                     value="categorized"
                     label="Categories"
-                    description="A colour per value of an attribute."
+                    description="A colour per value of a field."
                     disabled={attributes.length === 0}
                   />
                   <Radio
@@ -304,9 +336,7 @@ export function VisualEditor({
                     value="graduated"
                     label="Classes"
                     description={
-                      numeric.length === 0
-                        ? "Needs a numeric attribute."
-                        : "Colour ramp over a number."
+                      numeric.length === 0 ? "Needs a number field." : "Colour ramp over a number."
                     }
                     disabled={numeric.length === 0}
                   />
@@ -345,9 +375,9 @@ export function VisualEditor({
                   onChange((current) => changeDrawing(current, other, change))
                 }
                 onShowCircles={() => {
-                  run((current) => showCircles(current, id, family, layer.extent));
+                  const added = run((current) => showCircles(current, id, family, layer.extent));
                   // Its button is gone with this form: to the new drawing in the list.
-                  setFocusOn({ id: showCircles(model, id, family, layer.extent).id });
+                  if (added !== null) setFocusOn({ id: added, whole: true });
                 }}
               />
             )}
@@ -388,7 +418,11 @@ export function VisualEditor({
               <AddDrawingButton
                 model={model}
                 disabled={disabled}
-                onAdd={() => run((current) => addDrawing(current, family))}
+                onAdd={() => {
+                  const added = run((current) => addDrawing(current, family));
+                  // This button goes, and the list comes far above it.
+                  if (added !== null) setFocusOn({ id: added, whole: true });
+                }}
               />
               <p className="text-xs text-neutral-500">
                 {ADD_DRAWING_HELP} {NEW_DRAWING_HELP}
@@ -664,7 +698,7 @@ function SizeEditor({
         <Checkbox
           label="Size from a field"
           description={
-            attributes.length === 0 ? "Needs a numeric attribute." : `${what} a number in the data.`
+            attributes.length === 0 ? "Needs a number field." : `${what} a number in the data.`
           }
           checked={size !== null}
           disabled={disabled || attributes.length === 0}
@@ -684,10 +718,10 @@ function SizeEditor({
             <SelectField
               disabled={disabled}
               className="flex-1"
-              label="Size attribute"
+              label="Size field"
               value={size.attribute}
               error={goneField(layer, size.attribute)}
-              placeholder="Choose a numeric attribute"
+              placeholder="Choose a number field"
               options={attributes.map((attribute) => ({
                 value: attribute.name,
                 label: fieldOptionWithType(layer, attribute),

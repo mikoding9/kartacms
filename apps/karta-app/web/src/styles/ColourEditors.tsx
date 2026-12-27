@@ -56,7 +56,7 @@ import {
   isNumericType,
 } from "./model.ts";
 import { useStatsLoader } from "./stats.ts";
-import { Unfinished } from "./unfinished.ts";
+import { forgetUnfinished, Unfinished } from "./unfinished.ts";
 
 /** At most this many categories get their own colour; the rest are "other". As many as the server gives. */
 export const MAX_CATEGORIES = 50;
@@ -193,9 +193,9 @@ export function CategorizedEditor({
         <SelectField
           disabled={disabled}
           className="min-w-0 flex-1 basis-48"
-          label="Attribute"
+          label="Field"
           value={settings?.attribute ?? ""}
-          placeholder="Choose an attribute"
+          placeholder="Choose a field"
           error={gone}
           options={layer.attributes.map((attribute) => ({
             value: attribute.name,
@@ -475,9 +475,9 @@ export function GraduatedEditor({
       <div className="grid gap-3 @sm:grid-cols-2">
         <SelectField
           disabled={disabled}
-          label="Attribute"
+          label="Field"
           value={current.attribute}
-          placeholder="Choose a numeric attribute"
+          placeholder="Choose a number field"
           error={gone}
           options={numeric.map((attribute) => ({
             value: attribute.name,
@@ -634,7 +634,10 @@ function PointFields({
   const typing = mine !== null;
   useEffect(() => {
     onTyping(typing);
-    return () => onTyping(false);
+    return () => {
+      onTyping(false);
+      if (typing) forgetUnfinished();
+    };
   }, [typing, onTyping]);
   /** Puts what was typed into the style, once all of it is right. It then reads as it was understood: 12,5 as 12.5. */
   const finish = () => {

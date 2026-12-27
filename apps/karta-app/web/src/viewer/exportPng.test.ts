@@ -37,6 +37,28 @@ function recorder() {
   return { texts, boxes, doc: doc as unknown as Document };
 }
 
+describe("the colour behind the map (D-230)", () => {
+  const draw = (background?: string) => {
+    const done: string[] = [];
+    const ctx = {
+      set fillStyle(color: string) {
+        done.push(color);
+      },
+      fillRect: (...box: number[]) => done.push(`rect ${box.join(" ")}`),
+      drawImage: () => done.push("map"),
+    };
+    const doc = { createElement: () => ({ getContext: () => ctx }) } as unknown as Document;
+    const source = { width: 40, height: 30 } as HTMLCanvasElement;
+    composeImage(source, { title: "", attribution: "", pixelRatio: 1, background }, doc);
+    return done;
+  };
+
+  it("is painted under the map, and not where none is chosen", () => {
+    expect(draw("#101828")).toEqual(["#101828", "rect 0 0 40 30", "map"]);
+    expect(draw()).toEqual(["map"]);
+  });
+});
+
 describe("the legend on the picture (D-160)", () => {
   const layer = (color: unknown) => ({
     id: "c",

@@ -50,7 +50,7 @@ import {
   shownName,
   spokenNames,
 } from "./model.ts";
-import { TiltPreview } from "./previewTilt.tsx";
+import { TiltPreview, useOutOfZoom } from "./previewTilt.tsx";
 
 const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -124,8 +124,9 @@ export function DrawingList({
   const headingId = useId();
   const helpId = useId();
   const fullId = useId();
-  const warningId = useId();
+  const noteId = useId();
   const { drawings } = model;
+  const outOfZoom = useOutOfZoom(drawings);
   // What the controls are called: two drawings of one name are told apart by their place.
   const spoken = spokenNames(model);
   const reorder = useReorder<HTMLOListElement>({
@@ -167,7 +168,12 @@ export function DrawingList({
             gone.length > 0
               ? `Uses ${gone.map((field) => `“${field}”`).join(", ")}, which the layer no longer has.`
               : null;
+          const isOut = outOfZoom.has(drawing.id);
           const isHidden = hidden.has(drawing.id);
+          const notes = [
+            warning && `${noteId}-gone-${drawing.id}`,
+            isOut && `${noteId}-zoom-${drawing.id}`,
+          ].filter(Boolean);
           const isChosen = drawing.id === chosen;
           return (
             <li
@@ -175,7 +181,8 @@ export function DrawingList({
               aria-label={name}
               {...(!disabled && reorder.rowProps(drawing.id))}
               className={cx(
-                "flex items-center gap-1 px-2 py-1.5",
+                // On a narrow form the buttons have a line of their own, so that the name has room.
+                "flex flex-wrap items-center gap-x-1 px-2 py-1.5 @sm:flex-nowrap",
                 isChosen ? "bg-primary-50" : "bg-surface",
                 reorder.isDropTarget(drawing.id) && "ring-2 ring-primary-500 ring-inset",
                 reorder.isDragging(drawing.id) && "opacity-50",
@@ -186,7 +193,7 @@ export function DrawingList({
                 aria-describedby={helpId}
                 disabled={disabled}
                 {...reorder.handleProps(drawing.id)}
-                className="cursor-grab p-1 text-neutral-400 hover:bg-transparent hover:text-neutral-700"
+                className="shrink-0 cursor-grab p-1 text-neutral-400 hover:bg-transparent hover:text-neutral-700"
               >
                 <LuGripVertical className="size-4" aria-hidden />
               </IconButton>
@@ -194,14 +201,26 @@ export function DrawingList({
                 pressed={isChosen}
                 onPressedChange={() => onChoose(drawing.id)}
                 aria-label={`Edit ${name}`}
-                {...(warning && { "aria-describedby": `${warningId}-${drawing.id}` })}
+                {...(notes.length > 0 && { "aria-describedby": notes.join(" ") })}
                 {...{ [NAME_BUTTON]: drawing.id }}
                 className={cx(
-                  "min-w-0 flex-1 justify-start text-left data-pressed:bg-transparent data-pressed:font-semibold data-pressed:text-primary-800",
+                  "min-w-0 flex-1 basis-[60%] justify-start text-left @sm:basis-0 data-pressed:bg-transparent data-pressed:font-semibold data-pressed:text-primary-800",
                   isHidden && "text-neutral-400",
                 )}
               >
-                <span className="truncate">{shownName(drawing)}</span>
+                <span className="min-w-0">
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                    {shownName(drawing)}
+                  </span>
+                  {isOut && (
+                    <span
+                      id={`${noteId}-zoom-${drawing.id}`}
+                      className="block text-xs font-normal text-neutral-500"
+                    >
+                      Not drawn at this zoom
+                    </span>
+                  )}
+                </span>
                 {drawing.filter && (
                   <LuFilter className="size-3.5 shrink-0 text-neutral-400" aria-label="filtered" />
                 )}
@@ -219,61 +238,63 @@ export function DrawingList({
               )}
               {warning && (
                 // What the drawing's button is described by: a picture's name is not read as a description.
-                <span id={`${warningId}-${drawing.id}`} hidden>
+                <span id={`${noteId}-gone-${drawing.id}`} hidden>
                   {warning}
                 </span>
               )}
-              {onHide && (
+              <div className="flex shrink-0 items-center gap-1 pl-7 @sm:pl-0">
+                {onHide && (
+                  <IconButton
+                    className="p-1"
+                    label={isHidden ? `Show ${name} on the preview` : `Hide ${name} on the preview`}
+                    aria-pressed={isHidden}
+                    onClick={() => onHide(drawing.id, !isHidden)}
+                  >
+                    {isHidden ? (
+                      <LuEyeOff className="size-4" aria-hidden />
+                    ) : (
+                      <LuEye className="size-4" aria-hidden />
+                    )}
+                  </IconButton>
+                )}
                 <IconButton
                   className="p-1"
-                  label={isHidden ? `Show ${name} on the preview` : `Hide ${name} on the preview`}
-                  aria-pressed={isHidden}
-                  onClick={() => onHide(drawing.id, !isHidden)}
+                  label={`Move ${name} up`}
+                  disabled={disabled || index === 0}
+                  onClick={() => reorder.move(drawing.id, index - 1)}
                 >
-                  {isHidden ? (
-                    <LuEyeOff className="size-4" aria-hidden />
-                  ) : (
-                    <LuEye className="size-4" aria-hidden />
-                  )}
+                  <LuArrowUp className="size-4" aria-hidden />
                 </IconButton>
-              )}
-              <IconButton
-                className="p-1"
-                label={`Move ${name} up`}
-                disabled={disabled || index === 0}
-                onClick={() => reorder.move(drawing.id, index - 1)}
-              >
-                <LuArrowUp className="size-4" aria-hidden />
-              </IconButton>
-              <IconButton
-                className="p-1"
-                label={`Move ${name} down`}
-                disabled={disabled || index === drawings.length - 1}
-                onClick={() => reorder.move(drawing.id, index + 1)}
-              >
-                <LuArrowDown className="size-4" aria-hidden />
-              </IconButton>
-              <IconButton
-                className="p-1"
-                label={`Duplicate ${name}`}
-                disabled={disabled || full}
-                {...(full && {
-                  tooltip: FULL_HELP,
-                  focusableWhenDisabled: true,
-                  "aria-describedby": fullId,
-                })}
-                onClick={() => onDuplicate(drawing.id)}
-              >
-                <LuCopy className="size-4" aria-hidden />
-              </IconButton>
-              <IconButton
-                className="p-1"
-                label={`Delete ${name}`}
-                disabled={disabled || drawings.length === 1}
-                onClick={() => onRemove(drawing.id)}
-              >
-                <LuTrash2 className="size-4" aria-hidden />
-              </IconButton>
+                <IconButton
+                  className="p-1"
+                  label={`Move ${name} down`}
+                  disabled={disabled || index === drawings.length - 1}
+                  onClick={() => reorder.move(drawing.id, index + 1)}
+                >
+                  <LuArrowDown className="size-4" aria-hidden />
+                </IconButton>
+                <IconButton
+                  className="p-1"
+                  label={`Duplicate ${name}`}
+                  disabled={disabled || full}
+                  {...(full && {
+                    tooltip: FULL_HELP,
+                    focusableWhenDisabled: true,
+                    "aria-describedby": fullId,
+                  })}
+                  onClick={() => onDuplicate(drawing.id)}
+                >
+                  <LuCopy className="size-4" aria-hidden />
+                </IconButton>
+                <IconButton
+                  className="p-1"
+                  label={`Delete ${name}`}
+                  disabled={disabled || drawings.length === 1}
+                  onClick={() => onRemove(drawing.id)}
+                >
+                  <LuTrash2 className="size-4" aria-hidden />
+                </IconButton>
+              </div>
             </li>
           );
         })}
@@ -330,6 +351,51 @@ function ZoomField({
   );
 }
 
+/** What a drawing draws; `short` without the help, for where it is always in view. */
+export function MarkChoice({
+  layer,
+  drawing,
+  short = false,
+  disabled,
+  set,
+}: {
+  layer: Layer;
+  drawing: Drawing;
+  short?: boolean;
+  disabled: boolean;
+  set: (change: Partial<Omit<Drawing, "id">>) => void;
+}) {
+  return (
+    <>
+      <RadioGroup
+        aria-label="What it draws"
+        value={drawing.mark}
+        disabled={disabled}
+        onValueChange={(mark) =>
+          // A new heat map starts with a strength for as many points as the layer has.
+          set(mark === "heat" && !drawing.heat ? { mark, heat: startHeat(layer) } : { mark })
+        }
+        className={short ? "flex flex-wrap gap-x-6 gap-y-2" : "grid gap-2 @md:grid-cols-2"}
+      >
+        <Radio
+          variant={short ? "plain" : "card"}
+          value="shape"
+          label="The features"
+          description={short ? undefined : "Their shapes, and labels if you like."}
+        />
+        <Radio
+          variant={short ? "plain" : "card"}
+          value="none"
+          label="Only labels"
+          description={short ? undefined : "Names for features that another drawing draws."}
+        />
+        <MarkCards family={geometryFamily(layer.geometryType)} short={short} />
+      </RadioGroup>
+      {drawing.mark === "raised" && <TiltPreview />}
+    </>
+  );
+}
+
 /**
  * What a drawing has beside its colours and sizes: its name, what it draws,
  * which features, at which zooms, and its place in the legend.
@@ -338,6 +404,7 @@ export function DrawingSettings({
   layer,
   drawing,
   several,
+  markOutside = false,
   canFilter,
   disabled,
   set,
@@ -346,6 +413,8 @@ export function DrawingSettings({
   drawing: Drawing;
   /** The style has more than one drawing: a single one needs no name. */
   several: boolean;
+  /** "What it draws" is asked elsewhere in the form. */
+  markOutside?: boolean;
   /** False for a remote layer, whose attributes aren't known. */
   canFilter: boolean;
   disabled: boolean;
@@ -381,31 +450,7 @@ export function DrawingSettings({
           onChange={(event) => set({ name: event.target.value })}
         />
       )}
-      <RadioGroup
-        aria-label="What it draws"
-        value={drawing.mark}
-        disabled={disabled}
-        onValueChange={(mark) =>
-          // A new heat map starts with a strength for as many points as the layer has.
-          set(mark === "heat" && !drawing.heat ? { mark, heat: startHeat(layer) } : { mark })
-        }
-        className="grid gap-2 @md:grid-cols-2"
-      >
-        <Radio
-          variant="card"
-          value="shape"
-          label="The features"
-          description="Their shapes, and labels if you like."
-        />
-        <Radio
-          variant="card"
-          value="none"
-          label="Only labels"
-          description="Names for features that another drawing draws."
-        />
-        <MarkCards family={geometryFamily(layer.geometryType)} />
-      </RadioGroup>
-      {drawing.mark === "raised" && <TiltPreview />}
+      {!markOutside && <MarkChoice layer={layer} drawing={drawing} disabled={disabled} set={set} />}
       <div className="space-y-1">
         <p className="text-sm font-medium text-neutral-800">Which features</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -425,8 +470,8 @@ export function DrawingSettings({
         {!canFilter && !drawing.filter && (
           <p className="text-xs text-neutral-500">
             {layer.sourceType === "remote"
-              ? "The attributes of a remote layer aren't known, so its drawings can't be filtered."
-              : "The layer has no attributes to filter by."}
+              ? "The fields of a remote layer aren't known, so its drawings can't be filtered."
+              : "The layer has no fields to filter by."}
           </p>
         )}
         {problem && (

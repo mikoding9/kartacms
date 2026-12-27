@@ -44,9 +44,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - On a layer's Data tab, the selected feature of a raised layer is lit as high as it is drawn.
 - The compass on a layer's map shows the map's tilt, and changes it when dragged.
 - A colour field in the panel reads the short form, `#abc`, as `#aabbcc` once you leave it.
+- The style form says "field" everywhere, where it said both "attribute" and "field".
+- **Remove field** says what happens once for all styles that use the field alike, not once for each.
 
 ### Fixed
 
+- In Safari, a map's page with side panels and a globe was often drawn stretched, and stayed so.
+- **Download PNG** has the colour behind the map in the picture.
 - On a phone: the map editor's **Save** is no longer cut off, a page's row of tabs shows the current one, and Files, a layer's overview and the catalogue's settings can't be pushed sideways any more.
 
 ## [0.9.0] - 2026-12-27

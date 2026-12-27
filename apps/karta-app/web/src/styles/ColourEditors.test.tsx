@@ -184,7 +184,7 @@ describe("classes", () => {
   it("keeps typed edges for another field, and says where its data lies", async () => {
     stubFetch(numbers("area", 3, 44, [7]));
     const held = open(GraduatedEditor, classes({ method: "own" }));
-    await chooseOption(select("Attribute"), "area (double precision)");
+    await chooseOption(select("Field"), "area (double precision)");
     expect(await screen.findByText(/The data goes from 3 to 44/)).toBeVisible();
     expect(held.now).toMatchObject({ attribute: "area", breaks: [10, 20] });
   });
@@ -192,7 +192,7 @@ describe("classes", () => {
   it("can be typed when the statistics can't be had", async () => {
     stubFetch({});
     const held = open<GraduatedSettings>(GraduatedEditor, null);
-    await chooseOption(select("Attribute"), "pop (integer)");
+    await chooseOption(select("Field"), "pop (integer)");
     expect(await screen.findByText(/With the method “Own” you can type them/)).toBeVisible();
     await chooseOption(select("Method"), "Own (type the edges)");
     expect(held.now).toMatchObject({ method: "own", classes: 2, breaks: [0] });
@@ -252,7 +252,7 @@ describe("categories", () => {
   it("gives fifty values a colour, finds one, and says how many features are left", async () => {
     stubFetch(many);
     const held = open<CategorizedSettings>(CategorizedEditor, null);
-    await chooseOption(select("Attribute"), "kind (text)");
+    await chooseOption(select("Field"), "kind (text)");
     const list = await screen.findByRole("list", { name: "Categories" });
     expect(held.now.categories).toHaveLength(50);
     expect(within(list).getAllByRole("listitem")).toHaveLength(50);
@@ -288,7 +288,7 @@ describe("categories", () => {
     const kind = many[url("kind")] as { body: object };
     stubFetch({ [url("kind")]: { body: { ...kind.body, values: long } } });
     const held = open<CategorizedSettings>(CategorizedEditor, null);
-    await chooseOption(select("Attribute"), "kind (text)");
+    await chooseOption(select("Field"), "kind (text)");
     expect(
       await screen.findByText(/Long texts take room: this field gets 30 values/),
     ).toBeVisible();
@@ -302,8 +302,8 @@ describe("categories", () => {
       vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))),
     );
     const held = open<CategorizedSettings>(CategorizedEditor, null);
-    await chooseOption(select("Attribute"), "kind (text)");
-    await chooseOption(select("Attribute"), "pop (integer)");
+    await chooseOption(select("Field"), "kind (text)");
+    await chooseOption(select("Field"), "pop (integer)");
     const body = (value: string) =>
       Response.json({ count: 1, nulls: 0, values: [{ value, count: 1 }] });
     await act(async () => answers[0]?.(body("old")));

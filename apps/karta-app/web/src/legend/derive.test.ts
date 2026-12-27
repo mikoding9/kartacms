@@ -156,6 +156,30 @@ describe("a style of several drawings (D-229)", () => {
     }
   });
 
+  it("keeps the order where a coloured drawing lies between two of one colour", () => {
+    const kinds = {
+      attribute: "id",
+      categories: [{ value: 1, color: "#111111" }],
+      otherColor: "#999999",
+    };
+    const id = (value: number) => ({ attr: "id", op: "gt", value }) as const;
+    const model = modelOf(
+      dot("d4", { name: "Top", filter: id(4) }),
+      dot("d3", { name: "Kinds", kind: "categorized", categorized: kinds, filter: id(3) }),
+      dot("d2", { name: "Third", filter: id(2) }),
+      dot("main", { name: "Fourth" }),
+    );
+    const blocks = summary(derive(modelToLayers(model, "point", { layer })));
+    expect(blocks).toHaveLength(3);
+    expect(blocks?.[0]).toEqual([null, "layer:d4-circle: Top"]);
+    expect(blocks?.[1]?.[0]).toBe("id");
+    // Two of one colour next to each other share a block.
+    expect(blocks?.[2]).toEqual([null, "layer:d2-circle: Third", "layer:circle: Fourth"]);
+    // A style without drawings has its one colours together, as before.
+    const plain = modelToLayers(model, "point", { layer }).map(({ metadata: _, ...rest }) => rest);
+    expect(summary(derive(plain))).toHaveLength(2);
+  });
+
   it("leaves out a drawing that is not in the legend, and then needs no name for the other", () => {
     const model = modelOf(
       dot("d2", { name: "Capitals", color: "#dc2626", filter: capitals, legend: false }),

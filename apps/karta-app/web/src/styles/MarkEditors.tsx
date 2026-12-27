@@ -52,24 +52,32 @@ type ChangeOther = (id: string, change: Partial<Omit<Drawing, "id">>) => void;
 const RED_FIRST: RampName = "red-yellow-blue";
 
 /** The cards of "What it draws" for a geometry that can be raised or drawn as heat. */
-export function MarkCards({ family }: { family: GeometryFamily }) {
+export function MarkCards({ family, short }: { family: GeometryFamily; short: boolean }) {
   const mixed = family === "geometry";
   return (
     <>
       {(family === "polygon" || mixed) && (
         <Radio
-          variant="card"
+          variant={short ? "plain" : "card"}
           value="raised"
           label="Raised shapes"
-          description={`${mixed ? "The polygons" : "Polygons"} with a height, for buildings. Seen on a tilted map.`}
+          description={
+            short
+              ? undefined
+              : `${mixed ? "The polygons" : "Polygons"} with a height, for buildings. Seen on a tilted map.`
+          }
         />
       )}
       {(family === "point" || mixed) && (
         <Radio
-          variant="card"
+          variant={short ? "plain" : "card"}
           value="heat"
           label="Heat map"
-          description={`Where ${mixed ? "the points" : "points"} are many, in one glow of colour.`}
+          description={
+            short
+              ? undefined
+              : `Where ${mixed ? "the points" : "points"} are many, in one glow of colour.`
+          }
         />
       )}
     </>
@@ -79,7 +87,7 @@ export function MarkCards({ family }: { family: GeometryFamily }) {
 /** Metres, or how many for each unit: a population can be drawn as a height too. */
 const MOST = 1e7;
 
-const NO_NUMBERS = "Needs a numeric attribute.";
+const NO_NUMBERS = "Needs a number field.";
 
 /** Says of a field that the layer no longer has what the map shows without it. */
 const goneSo = (layer: Layer, name: string, so: string) =>
@@ -114,7 +122,7 @@ function FieldInMetres({
         label={label}
         value={attribute}
         error={goneSo(layer, attribute, without)}
-        placeholder="Choose a numeric attribute"
+        placeholder="Choose a number field"
         options={sizeAttributes(layer).map((item) => ({
           value: item.name,
           label: fieldOptionWithType(layer, item),
@@ -184,7 +192,7 @@ export function RaisedEditor({
           <>
             <FieldInMetres
               layer={layer}
-              label="Height attribute"
+              label="Height field"
               attribute={heightAttribute}
               without="the shapes lie flat on the ground"
               factorLabel="Metres for each unit"
@@ -229,7 +237,7 @@ export function RaisedEditor({
         ) : (
           <FieldInMetres
             layer={layer}
-            label="Base attribute"
+            label="Base field"
             attribute={baseAttribute}
             without="the shapes start on the ground"
             factorLabel="Metres for each unit of the base"
@@ -417,14 +425,14 @@ export function HeatEditor({
               <SelectField
                 disabled={disabled}
                 className="flex-1"
-                label="Weight attribute"
+                label="Weight field"
                 value={weightAttribute}
                 error={
                   isWeighed(heat)
                     ? goneSo(layer, weightAttribute, "the heat map is empty")
                     : goneField(layer, weightAttribute)
                 }
-                placeholder="Choose a numeric attribute"
+                placeholder="Choose a number field"
                 options={attributes.map((attribute) => ({
                   value: attribute.name,
                   label: fieldOptionWithType(layer, attribute),

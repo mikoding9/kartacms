@@ -363,6 +363,8 @@ describe("changing fields", () => {
               { id: "s6", name: "Raised", uses: ["height"] },
               { id: "s7", name: "Bridges", uses: ["base"] },
               { id: "s8", name: "Heat", uses: ["weight"] },
+              { id: "s9", name: "Print", uses: ["look", "label", "filter"] },
+              { id: "s10", name: "Night", uses: ["look", "label", "filter"] },
             ],
             mapStyles: 2,
             mapStyleUses: ["label", "filter"],
@@ -389,14 +391,14 @@ describe("changing fields", () => {
       "By area: its colours or sizes no longer follow the field.",
       "Big ones: what is filtered by it is no longer drawn.",
       "Named: its labels no longer show or follow it.",
-      "All of it: its colours or sizes no longer follow the field, its labels no longer show or follow it, and what is filtered by it is no longer drawn.",
+      "All of it, Print and Night: their colours or sizes no longer follow the field, their labels no longer show or follow it, and what is filtered by it is no longer drawn.",
       "Ordered: its draw order no longer follows the field.",
       "Raised: its raised shapes lie flat on the ground.",
       "Bridges: its raised shapes start on the ground.",
       "Heat: its heat map is empty.",
     ]);
     expect(dialog).toHaveTextContent(
-      "2 maps have styles of their own that use it. Without the field, its labels no longer show or follow it and what is filtered by it is no longer drawn.",
+      "2 maps have styles of their own that use it. Without the field, their labels no longer show or follow it and what is filtered by it is no longer drawn.",
     );
     const remove = within(dialog).getByRole("button", { name: "Remove field" });
     await waitFor(() => expect(remove).toBeEnabled());
