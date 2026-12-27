@@ -81,7 +81,7 @@ export function RasterFileSection({ layer }: { layer: Layer }) {
       <h3 className="mt-4 mb-2 text-sm font-medium text-neutral-800">
         Bands ({inspection.bands.length})
       </h3>
-      <div className="overflow-x-auto rounded-md border border-neutral-200">
+      <div className="relative overflow-x-auto rounded-md border border-neutral-200">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Bands</caption>
           <thead className="border-b border-neutral-200 bg-neutral-50 text-xs text-neutral-600">

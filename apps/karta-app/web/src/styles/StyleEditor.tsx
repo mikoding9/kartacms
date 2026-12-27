@@ -37,6 +37,7 @@ import { LEGEND_KEY, legendMetadata, withLegend } from "./legendSettings.ts";
 import {
   BUNDLED_FONTS,
   defaultModel,
+  EDITOR_KEY,
   type EditorModel,
   type GeometryFamily,
   modelToLayers,
@@ -153,6 +154,27 @@ export function draftSpec(
   return { source: "json", spec };
 }
 
+/**
+ * Whether the JSON's `karta:editor` was edited by hand to say something else
+ * than its layers: it is written from the layers, so that edit would be dropped.
+ */
+export function editorEditIgnored(
+  draft: Draft,
+  family: GeometryFamily,
+  sourceLayers?: string[],
+  layer?: MapFilterLayer | null,
+): boolean {
+  if (draft.jsonText === draft.jsonBaseline) return false;
+  const parsed = parseSpec(draft.jsonText, { sourceLayers });
+  const edited = parsed.ok ? parsed.spec.metadata?.[EDITOR_KEY] : undefined;
+  if (!parsed.ok || edited === undefined) return false;
+  const text = canonicalJson(edited);
+  const before = (JSON.parse(draft.jsonBaseline) as StyleSpec).metadata?.[EDITOR_KEY];
+  if (before !== undefined && canonicalJson(before) === text) return false;
+  const state = visualState(withoutModel(parsed.spec), family, sourceLayers, layer);
+  return state.kind !== "model" || canonicalJson(state.model) !== text;
+}
+
 /** The draft with other legend settings; unchanged while its JSON does not parse. */
 export function withDraftLegend(
   draft: Draft,
@@ -216,6 +238,10 @@ export function useStyleDraft({
 
   function update(change: Partial<Draft>) {
     onEdit?.();
+    // "Fix the JSON" has been done.
+    if (change.jsonText !== undefined && parseSpec(change.jsonText, { sourceLayers }).ok) {
+      setSwitchError(null);
+    }
     setDraft((current) => ({ ...current, ...change, edited: true }));
   }
 
@@ -408,6 +434,7 @@ export function StyleControls({
           error={parsed.ok ? null : parsed.error}
           disabled={disabled}
           visual={draft.model !== null || visual}
+          ignored={editorEditIgnored(draft, family, sourceLayers, layer)}
           onChange={(jsonText) => editing.update({ jsonText })}
         />
       )}
@@ -713,8 +740,11 @@ export function JsonEditor({
   visual,
   onChange,
   ownSourceLayer = false,
+  ignored = false,
   help,
 }: {
+  /** The JSON's `karta:editor` was edited, which is not read. */
+  ignored?: boolean;
   /** Remote vector layers name their own `source-layer` (D-095). */
   ownSourceLayer?: boolean;
   /** Replaces the usual help line. */
@@ -731,6 +761,12 @@ export function JsonEditor({
         <Alert tone="info">
           The visual editor keeps what it can read. If it can't read your change, the style becomes
           JSON-only when you save.
+        </Alert>
+      )}
+      {ignored && !disabled && (
+        <Alert tone="warning">
+          The settings under <span className="font-mono text-xs">{EDITOR_KEY}</span> are written
+          from the layers. Change the layers instead.
         </Alert>
       )}
       <Field.Root invalid={Boolean(error)} className="space-y-2">

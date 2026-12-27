@@ -334,7 +334,7 @@ function Attributes({ attributes }: { attributes: CatalogueLayer["attributes"] }
       {attributes.length === 0 ? (
         <p className="text-sm text-neutral-500">This layer has no attributes.</p>
       ) : (
-        <div className="max-h-96 overflow-auto rounded-lg border border-neutral-200">
+        <div className="relative max-h-96 overflow-auto rounded-lg border border-neutral-200">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 bg-neutral-50 text-xs text-neutral-500 uppercase">
               <tr>

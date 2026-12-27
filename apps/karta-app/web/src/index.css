@@ -16,6 +16,13 @@ body {
   position: relative;
 }
 
+/* A header that sticks (`data-sticks`) must not cover what gets the focus, whichever scrolls:
+   the window, the page's main area or a drawer. */
+html:has([data-sticks]),
+.overflow-y-auto:has([data-sticks]) {
+  scroll-padding-top: 3.5rem;
+}
+
 /* A map's page in the editor (maps/editor/EditorPage.tsx): visitors always get the light
    colours, so the author does too, whatever the panel's theme. The values of
    brand/theme.css that its dark theme changes; index.css.test.ts compares them. */

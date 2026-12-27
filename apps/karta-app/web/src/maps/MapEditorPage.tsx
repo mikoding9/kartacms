@@ -993,6 +993,8 @@ function MapEditor({
             className={cx(
               GLASS,
               "pointer-events-auto flex shrink-0 items-center gap-1 rounded-lg p-1",
+              // On a phone: narrower, and in two rows where it is still too wide, so that Save is always there.
+              "max-md:max-w-full max-md:flex-wrap max-md:justify-end max-md:gap-0.5 max-md:[&_button]:px-1.5",
             )}
           >
             {/* What changes the view or a step is an icon; what acts on the map is a word. */}

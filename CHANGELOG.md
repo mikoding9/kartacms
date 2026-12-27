@@ -30,6 +30,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - The sample map takes its dark colour behind the map from the new setting, not from own CSS, so the control changes it. A sample map made before keeps its CSS line.
 - A colour field in the panel reads the short form, `#abc`, as `#aabbcc` once you leave it.
 
+### Fixed
+
+- On a phone: the map editor's **Save** is no longer cut off, a page's row of tabs shows the current one, and Files, a layer's overview and the catalogue's settings can't be pushed sideways any more.
+
 ## [0.9.0] - 2026-12-27
 
 Its release candidate was 0.9.0-rc.1. Since then: two fixes for phones and one for the table of exports, marked "since the release candidate" below.

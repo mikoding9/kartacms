@@ -803,6 +803,7 @@ export function NumberField({
   invalid,
   grouping = false,
   className,
+  id,
   ...aria
 }: NumberFieldProps) {
   const stepper =
@@ -810,6 +811,8 @@ export function NumberField({
     "data-disabled:cursor-not-allowed data-disabled:opacity-40";
   return (
     <BaseNumberField.Root
+      // On the root, which gives it to the input and names it in the steppers' aria-controls.
+      id={id}
       value={value}
       min={min}
       max={max}

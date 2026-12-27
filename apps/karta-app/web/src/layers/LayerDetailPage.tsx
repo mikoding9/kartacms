@@ -1177,7 +1177,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
       <dt className="text-neutral-500">{label}</dt>
-      <dd className="col-span-2 text-neutral-900">{children}</dd>
+      <dd className="col-span-2 break-words text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -1255,7 +1255,9 @@ function AttributeList({ layer }: { layer: Layer }) {
         >
           {layer.attributes.map((attribute) => (
             <li key={attribute.name} className="flex justify-between gap-3 px-3 py-1.5">
-              <span className="font-mono text-neutral-900">{attribute.name}</span>
+              <span className="min-w-0 break-words font-mono text-neutral-900">
+                {attribute.name}
+              </span>
               <span className="text-neutral-500">{attribute.type}</span>
             </li>
           ))}

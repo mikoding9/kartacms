@@ -282,7 +282,7 @@ function CatalogueForm({
 
   const usesPicture = shown.hero === "picture" && shown.heroImage;
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       {dialog}
       <div className="space-y-6">
         <Card>
