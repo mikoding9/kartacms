@@ -6,8 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.10.0-rc.1] - 2026-12-27
+
+A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, so the `latest` and `0.10` image tags don't move to it; name `0.10.0-rc.1`.
+
 ### Upgrading from 0.9.0
 
+- **Back up first** (`scripts/backup.sh`).
+- **Upgrade `karta-app` and the worker together:** set `KARTA_VERSION` to this version for both. The files in `deploy/` and `scripts/` and the settings in `.env` are those of 0.9.0.
 - The first start runs migration 0064. It adds one column to the maps, which says whether a map's thumbnail was chosen by someone. Every thumbnail that is there counts as taken by the editor, as it was. If a script of yours set a map's thumbnail, set it once more after the upgrade: from then on the editor keeps it.
 
 ### Added
@@ -54,7 +60,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
-- In Safari, a map's page with side panels and a globe was often drawn stretched, and stayed so.
+- In Safari's engine (WebKit), a map's page with side panels and a globe was often drawn stretched, and stayed so.
 - **Download PNG** has the colour behind the map in the picture.
 - On a phone: the map editor's **Save** is no longer cut off, a page's row of tabs shows the current one, and Files, a layer's overview and the catalogue's settings can't be pushed sideways any more.
 - On a map's page, the smallest and the largest of a field are written as its settings say, so a year is 1347 and not 1,347 (D-214). Counts, sums and averages keep their separators.
@@ -614,7 +620,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.0-rc.1...HEAD
+[0.10.0-rc.1]: https://github.com/mikoding9/kartacms/compare/v0.9.0...v0.10.0-rc.1
 [0.9.0]: https://github.com/mikoding9/kartacms/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/mikoding9/kartacms/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/mikoding9/kartacms/compare/v0.8.0...v0.8.1
