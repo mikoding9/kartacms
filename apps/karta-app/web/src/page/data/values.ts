@@ -10,7 +10,12 @@ export function valueText(value: DataValue, field: FieldView | undefined): strin
   return formatLine(value, field);
 }
 
-/** A total: the field's own format, unless the block says how many decimals. */
+/**
+ * The number of a block (D-214). The smallest and the largest are values of the field, so
+ * they are written as the field is everywhere: separators only where its settings ask for
+ * them, as a year has none. A count, a sum and an average are Karta's own numbers: they
+ * have separators, unless the field has a format, which then says.
+ */
 export function totalText(
   value: number | string | null,
   measure: Measure | undefined,
@@ -21,6 +26,13 @@ export function totalText(
   const own = measure !== undefined && measure.of !== "count" ? field : undefined;
   if (typeof value === "string") return formatLine(value, own);
   if (own?.format && decimals === undefined) return formatLine(value, own);
+  if (measure?.of === "min" || measure?.of === "max") {
+    // A visitor's page knows only the fields that have settings.
+    const view: FieldView = own ?? { name: measure.field ?? "", kind: "number" };
+    return decimals === undefined
+      ? formatLine(Number(value.toFixed(Math.abs(value) < 100 ? 2 : 0)), view)
+      : formatLine(value, { ...view, format: { ...view.format, decimals } });
+  }
   const text = new Intl.NumberFormat(undefined, {
     minimumFractionDigits: decimals ?? 0,
     maximumFractionDigits: decimals ?? (Math.abs(value) < 100 ? 2 : 0),

@@ -1,6 +1,7 @@
 /** Where the pointer is and how far the map is zoomed in, for whoever draws the map (D-202). */
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "../../layers/shared.tsx";
 import { GLASS } from "./EditorDrawer.tsx";
 
@@ -36,17 +37,34 @@ export function MapReadout({
       map.off("mouseout", onOut);
     };
   }, [map]);
-  if (!camera) return null;
-  return (
+  // On a preview it stands in the map's own corner, above the attribution however long that is.
+  const [corner, setCorner] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!map || !small) return;
+    const element = document.createElement("div");
+    element.className = "maplibregl-ctrl";
+    element.style.pointerEvents = "none";
+    const control = { onAdd: () => element, onRemove: () => element.remove() };
+    map.addControl(control, "bottom-right");
+    setCorner(element);
+    return () => {
+      setCorner(null);
+      // The map may be gone already, with its controls.
+      if (map.hasControl(control)) map.removeControl(control);
+    };
+  }, [map, small]);
+  if (!camera || (small && !corner)) return null;
+  const text = (
     <p
       className={cx(
         GLASS,
-        "pointer-events-none absolute bottom-2.5 left-32 z-10 rounded-md px-2 py-0.5 text-xs text-neutral-700 tabular-nums",
-        !small && "max-md:hidden",
+        "pointer-events-none rounded-md px-2 py-0.5 text-xs text-neutral-700 tabular-nums",
+        !small && "absolute bottom-2.5 left-32 z-10 max-md:hidden",
       )}
     >
       Zoom {camera.zoom.toFixed(1)} · 1:{scaleOf(camera.zoom, camera.lat).toLocaleString("en")}
       {pointer && !small && ` · ${pointer.lat.toFixed(5)}, ${pointer.lng.toFixed(5)}`}
     </p>
   );
+  return corner ? createPortal(text, corner) : text;
 }

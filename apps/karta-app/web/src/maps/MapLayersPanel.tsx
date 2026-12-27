@@ -94,6 +94,8 @@ export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "
   attributes?: Layer["attributes"];
   geometryColumn?: Layer["geometryColumn"];
   fields?: Layer["fields"];
+  /** What heads the popup and the hover label (D-158). */
+  popupTitle?: Layer["popupTitle"];
   /** For the page's search box (D-134). */
   searchAttributes?: Layer["searchAttributes"];
   /** For the filter (D-175). */

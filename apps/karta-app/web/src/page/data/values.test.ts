@@ -26,6 +26,43 @@ const mapColours = (color: unknown) =>
 
 const parts = (...values: DataValue[]) => values.map((value) => ({ value }));
 
+describe("the number of a block (D-214)", () => {
+  const year = { name: "year", kind: "number" } as const;
+  const of = (kind: "min" | "max" | "sum" | "avg") => ({ of: kind, field: "year" });
+  const grouped = (n: number, decimals = 0) =>
+    n.toLocaleString(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+
+  it("writes the smallest and the largest as the field is written", () => {
+    expect(totalText(1347, of("min"), year, undefined)).toBe("1347");
+    expect(totalText(1347, of("max"), year, 0)).toBe("1347");
+    // As on a visitor's page, for a field without settings.
+    expect(totalText(1347, of("min"), undefined, undefined)).toBe("1347");
+    expect(totalText(1347, of("max"), undefined, 1)).toBe(
+      (1347).toLocaleString(undefined, { minimumFractionDigits: 1, useGrouping: false }),
+    );
+    expect(totalText(7.4, of("max"), year, undefined)).toBe("7.4");
+    expect(totalText(1234.56, of("max"), year, undefined)).toBe("1235");
+    const area = { ...year, format: { thousands: true, suffix: " ha" } };
+    expect(totalText(1347, of("max"), area, undefined)).toBe(`${grouped(1347)} ha`);
+    expect(totalText(1347, of("max"), area, 1)).toBe(`${grouped(1347, 1)} ha`);
+    const plain = { ...year, format: { suffix: " ha" } };
+    expect(totalText(1347, of("max"), plain, 0)).toBe("1347 ha");
+  });
+
+  it("keeps the separators of what Karta counts and adds up", () => {
+    expect(totalText(21903, undefined, undefined, undefined)).toBe(grouped(21903));
+    expect(totalText(21903, of("sum"), year, undefined)).toBe(grouped(21903));
+    expect(totalText(1893, of("avg"), year, 0)).toBe(grouped(1893));
+    // The field's own format says, once it has one.
+    expect(totalText(1893.4, of("avg"), { ...year, format: { decimals: 0 } }, undefined)).toBe(
+      "1893",
+    );
+  });
+});
+
 describe("what charts are drawn from (D-214)", () => {
   it("has round axis steps that hold every number, from zero", () => {
     expect(ticks(0, 4321)).toEqual([0, 2000, 4000, 6000]);

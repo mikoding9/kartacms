@@ -7,6 +7,7 @@ import { chooseOption } from "../ui/testing.ts";
 import { CategorizedEditor, GraduatedEditor, keepColors } from "./ColourEditors.tsx";
 import { categoryColor, classColors } from "./colors.ts";
 import type { CategorizedSettings, GraduatedSettings } from "./model.ts";
+import { inOrderOf, sortedByValue } from "./sortCategories.ts";
 
 const layer = makeLayer({
   attributes: [
@@ -82,6 +83,16 @@ async function type(name: string, text: string) {
 }
 
 describe("classes", () => {
+  it("offers another number of typed classes, which come and go at the top", async () => {
+    stubFetch({});
+    const held = open(GraduatedEditor, classes({ method: "own" }));
+    expect(select("Classes")).toHaveTextContent("3");
+    await chooseOption(select("Classes"), "5");
+    expect(held.now.breaks).toEqual([10, 20, 30, 40]);
+    await chooseOption(select("Classes"), "2");
+    expect(held.now.breaks).toEqual([10]);
+  });
+
   it("lets each colour be changed, keeps it with another ramp, and gives the ramp back", async () => {
     stubFetch({});
     const held = open(GraduatedEditor, classes());
@@ -153,7 +164,7 @@ describe("classes", () => {
     const held = open(GraduatedEditor, classes());
     await chooseOption(select("Method"), "Own (type the edges)");
     expect(held.now).toMatchObject({ method: "own", breaks: [10, 20] });
-    expect(screen.queryByRole("combobox", { name: "Classes" })).toBeNull();
+    expect(select("Classes")).toHaveTextContent("3");
 
     await type("Edge 1", "12,5");
     expect(held.now.breaks).toEqual([10, 20]);
@@ -281,6 +292,49 @@ describe("categories", () => {
     expect(held.now.categories[49]).toEqual({ value: "v0", color: categoryColor(0) });
     expect(held.now).not.toHaveProperty("others");
     expect(screen.queryByRole("combobox", { name: "Add a value" })).toBeNull();
+  });
+
+  it("puts values in order by value or by hand, and loading again keeps it", async () => {
+    const few = ["b", "c", "a"].map((value, index) => ({ value, count: 9 - index }));
+    const kind = many[url("kind")] as { body: object };
+    stubFetch({ [url("kind")]: { body: { ...kind.body, values: few } } });
+    const held = open<CategorizedSettings>(CategorizedEditor, null);
+    await chooseOption(select("Field"), "kind (text)");
+    await screen.findByRole("list", { name: "Categories" });
+    const order = () => held.now.categories.map(({ value }) => value).join("");
+    expect(order()).toBe("bca");
+    const colours = new Map(held.now.categories.map(({ value, color }) => [value, color]));
+    await userEvent.click(screen.getByRole("button", { name: "Sort by value" }));
+    expect(order()).toBe("abc");
+
+    await userEvent.click(screen.getByRole("button", { name: "Change the order" }));
+    expect(screen.queryByRole("list", { name: "Categories" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Move “a” down" }));
+    expect(order()).toBe("bac");
+    expect(screen.getByText("“a” moved to position 2 of 3.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move “a” down" })).toHaveFocus();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    expect(order()).toBe("bca");
+    // At the end its button is off: the keyboard goes on from the handle.
+    expect(screen.getByRole("button", { name: "Reorder “a”" })).toHaveFocus();
+    await userEvent.keyboard("{Alt>}{ArrowUp}{ArrowUp}{/Alt}");
+    expect(order()).toBe("abc");
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to the colours" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reload values" }));
+    await screen.findByRole("list", { name: "Categories" });
+    expect(order()).toBe("abc");
+    for (const { value, color } of held.now.categories) expect(color).toBe(colours.get(value));
+  });
+
+  it("sorts numbers as numbers and everything else as text", () => {
+    const sorted = (...values: (string | number)[]) =>
+      sortedByValue(values.map((value) => ({ value, color: "#000000" }))).map(({ value }) => value);
+    expect(sorted(10, 9, -1)).toEqual([-1, 9, 10]);
+    expect(sorted("10.5", "9", "1e1")).toEqual(["9", "1e1", "10.5"]);
+    expect(sorted("b", "10", "9", "")).toEqual(["", "9", "10", "b"]);
+    const all = (...values: string[]) => values.map((value) => ({ value, color: "#000000" }));
+    expect(inOrderOf(all("new", "a", "b"), all("b", "gone", "a"))).toEqual(all("b", "a", "new"));
   });
 
   it("says that long texts take room", async () => {

@@ -1,7 +1,7 @@
 /** Saved views, the opening flight and how far visitors can go (D-206), in the View drawer. */
 import type { MapDesign, SavedView } from "@karta/job-types/map-page";
 import { useEffect, useRef } from "react";
-import { LuArrowUp, LuCrosshair, LuNavigation, LuTrash2 } from "react-icons/lu";
+import { LuArrowDown, LuArrowUp, LuCrosshair, LuNavigation, LuTrash2 } from "react-icons/lu";
 import type { MapView } from "../../api/types.ts";
 import {
   Button,
@@ -100,6 +100,13 @@ export function ViewSettings({
                   onClick={() => setViews(views.toSpliced(at, 1).toSpliced(at - 1, 0, view))}
                 >
                   <LuArrowUp className="size-4" aria-hidden />
+                </IconButton>
+                <IconButton
+                  label={`Move ${view.name} down`}
+                  disabled={at === views.length - 1}
+                  onClick={() => setViews(views.toSpliced(at, 1).toSpliced(at + 1, 0, view))}
+                >
+                  <LuArrowDown className="size-4" aria-hidden />
                 </IconButton>
                 <IconButton
                   label={`Delete ${view.name}`}

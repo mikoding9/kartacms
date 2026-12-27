@@ -551,8 +551,18 @@ describe("what a drawing has of its own", () => {
         "Labels have no row in the legend, so a drawing of only labels is never in it.",
       ),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
+    // Without them it would draw nothing, so they are on.
+    expect(screen.getByRole("checkbox", { name: "Show labels" })).toBeChecked();
     expect(held.drawing("d2").label).toMatchObject({ attribute: "name" });
+    // They go with the choice, unless someone changed them.
+    await userEvent.click(screen.getByRole("radio", { name: /The features/ }));
+    expect(held.drawing("d2").label).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: /Only labels/ }));
+    await userEvent.click(screen.getByRole("button", { name: "More for labels" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Capitals/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /The features/ }));
+    expect(held.drawing("d2").label).toMatchObject({ attribute: "name", capitals: true });
+    await userEvent.click(screen.getByRole("radio", { name: /Only labels/ }));
     // The other drawing still draws the features.
     await userEvent.click(button("Edit Ring"));
     expect(headings()).toEqual([

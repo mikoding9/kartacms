@@ -1,9 +1,15 @@
-import type { LayerInteraction, MapDesign } from "@karta/job-types/map-page";
+import {
+  type LayerInteraction,
+  type MapDesign,
+  type PagePanel,
+  showsOn,
+} from "@karta/job-types/map-page";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { chooseOption } from "../../ui/testing.ts";
 import type { MapDraft } from "../draft.ts";
 import type { LayerInfo } from "../MapLayersPanel.tsx";
 import { BasemapDrawer } from "./BasemapDrawer.tsx";
@@ -12,6 +18,7 @@ import { copyDesign, forLayers } from "./copyDesign.ts";
 import { changeDesign } from "./design.ts";
 import { InteractionDrawer } from "./InteractionDrawer.tsx";
 import { LookDrawer } from "./LookDrawer.tsx";
+import { ShowOn } from "./PanelSettings.tsx";
 import { ViewSettings } from "./ViewSettings.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -64,12 +71,12 @@ describe("the Look drawer (D-204)", () => {
     render(<Holder draw={(design, set) => <LookDrawer design={design} onChange={set} />} />);
     await userEvent.click(screen.getByRole("button", { name: "Night" }));
     expect(now.design?.look).toMatchObject({ background: "#0f172a" });
-    const text = screen.getByLabelText("Text");
+    const text = screen.getByLabelText("Text colour");
     await userEvent.clear(text);
     await userEvent.type(text, "#111111");
     expect(now.design?.look?.text).toBe("#111111");
     expect(screen.getByText(/hard to read/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Text: karta's own" }));
+    await userEvent.click(screen.getByRole("button", { name: "Text colour: karta's own" }));
     expect(now.design?.look).not.toHaveProperty("text");
     await userEvent.click(screen.getByRole("button", { name: "Karta" }));
     expect(now.design).toBeNull();
@@ -99,6 +106,80 @@ describe("the Interaction drawer (D-206)", () => {
   });
 });
 
+describe("the Interaction drawer's first words", () => {
+  const parks = {
+    id: "l1",
+    title: "Parks",
+    kind: "vector",
+    attributes: ["code", "name"].map((name) => ({ name, type: "text" })),
+  };
+  const label = async (info: object) => {
+    render(<OneLayer info={info as LayerInfo} />);
+    await chooseOption(
+      screen.getByRole("combobox", { name: "The pointer over a feature" }),
+      "Shows a label",
+    );
+    return screen.getByRole("textbox", { name: "Label" });
+  };
+
+  it("are the popup title, which the viewer uses", async () => {
+    expect(await label({ ...parks, popupTitle: "name" })).toHaveAttribute("placeholder", "{name}");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Its own text/ }));
+    expect(now.interaction?.text).toBe("**{name}**");
+  });
+
+  it.each([null, "gone"])(
+    "are the layer's title for the label with %s as popup title",
+    async (popupTitle) => {
+      const field = await label({ ...parks, popupTitle });
+      expect(field).toHaveAttribute("placeholder", "Parks");
+      expect(field).toHaveAccessibleDescription(/the layer's title/);
+    },
+  );
+});
+
+type Show = PagePanel["show"];
+const held: { show: Show } = { show: undefined };
+function Boxes({ start }: { start?: Show }) {
+  const [show, setShow] = useState<Show>(start);
+  held.show = show;
+  return <ShowOn show={show} onChange={setShow} />;
+}
+
+describe("where a part of the page shows (D-203)", () => {
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+  const on = (screenOf: { phone: boolean; embed: boolean }) =>
+    showsOn({ show: held.show }, screenOf);
+
+  it("may be embeds only, on every width", async () => {
+    render(<Boxes />);
+    await userEvent.click(box("Wide screens"));
+    expect(held.show).toEqual({ desktop: false });
+    await userEvent.click(box("Phones"));
+    expect(held.show).toEqual({ desktop: false, phone: false, embed: true });
+    expect(screen.getByText(/In embeds of any width/)).toBeInTheDocument();
+    for (const phone of [true, false]) {
+      expect(on({ phone, embed: true })).toBe(true);
+      expect(on({ phone, embed: false })).toBe(false);
+    }
+    await userEvent.click(box("Embedded in other pages"));
+    expect(held.show).toEqual({ desktop: false, phone: false, embed: false });
+    expect(screen.getByText(/shows nowhere/)).toBeInTheDocument();
+    for (const name of ["Embedded in other pages", "Phones", "Wide screens"])
+      await userEvent.click(box(name));
+    expect(held.show).toBeUndefined();
+  });
+
+  it("stays nowhere for a design saved before, and says so", async () => {
+    render(<Boxes start={{ desktop: false, phone: false }} />);
+    expect(on({ phone: false, embed: true })).toBe(false);
+    expect(box("Embedded in other pages")).not.toBeChecked();
+    expect(screen.getByText(/shows nowhere/)).toBeInTheDocument();
+    await userEvent.click(box("Embedded in other pages"));
+    expect(on({ phone: false, embed: true })).toBe(true);
+  });
+});
+
 describe("the Interaction drawer of a heat map (D-234)", () => {
   it("says that it answers no click", () => {
     const info = { id: "l1", title: "Finds", kind: "vector" } as unknown as LayerInfo;
@@ -106,6 +187,35 @@ describe("the Interaction drawer of a heat map (D-234)", () => {
     expect(screen.getByText(/A heat map answers no click/)).toBeInTheDocument();
     rerender(<OneLayer info={info} />);
     expect(screen.queryByText(/A heat map answers no click/)).toBeNull();
+  });
+});
+
+const at = { center: [1, 2] as [number, number], zoom: 3, bearing: 0, pitch: 0 };
+const views = ["a", "b", "c"].map((name) => ({ id: `v-${name}`, name, ...at }));
+function Views() {
+  const [design, setDesign] = useState<MapDesign | null>({ version: 1, views });
+  now.design = design;
+  return (
+    <ViewSettings
+      design={design}
+      onChange={(change) => setDesign((before) => changeDesign(before, change))}
+      getView={() => null}
+      getArea={() => null}
+      onGo={() => {}}
+      visible={[]}
+    />
+  );
+}
+
+describe("the order of saved views (D-206)", () => {
+  it("goes up and down", async () => {
+    const order = () => (now.design?.views ?? []).map(({ name }) => name).join("");
+    render(<Views />);
+    await userEvent.click(screen.getByRole("button", { name: "Move a down" }));
+    expect(order()).toBe("bac");
+    await userEvent.click(screen.getByRole("button", { name: "Move c up" }));
+    expect(order()).toBe("bca");
+    expect(screen.getByRole("button", { name: "Move a down" })).toBeDisabled();
   });
 });
 

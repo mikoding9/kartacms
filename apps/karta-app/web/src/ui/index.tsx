@@ -670,6 +670,8 @@ export function FormDialog({
 const HEX = /^#[0-9a-fA-F]{6}$/;
 /** The short form, `#abc`, which is read as `#aabbcc` when the field is left. */
 const SHORT_HEX = /^#[0-9a-fA-F]{3}$/;
+/** With a transparency at its end. */
+const ALPHA_HEX = /^#(?:[0-9a-fA-F]{4}|[0-9a-fA-F]{8})$/;
 
 /**
  * A colour: the browser's colour picker and the same colour as `#rrggbb` text,
@@ -700,6 +702,9 @@ export function ColorField({
   const current = unset ? "" : value;
   const [text, setText] = useState(current);
   const [editing, setEditing] = useState(false);
+  /** What was left in the field and is no colour: the last one is back, which is said until it changes. */
+  const [refused, setRefused] = useState<{ text: string; kept: string } | null>(null);
+  const note = !editing && refused?.kept === current ? refused.text : null;
   const shown = editing ? text : current;
   const cleared = text === "" && (onClear !== undefined || unset);
   // The short form is on its way to a colour: it counts once the field is left.
@@ -740,8 +745,9 @@ export function ColorField({
           placeholder={placeholder}
           disabled={disabled}
           aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? `${id}-error` : undefined}
+          aria-describedby={invalid ? `${id}-error` : note !== null ? `${id}-note` : undefined}
           onFocus={() => {
+            setRefused(null);
             setText(current);
             setEditing(true);
           }}
@@ -756,16 +762,30 @@ export function ColorField({
             // Only once it is left: `#abc` is also how `#abcdef` begins.
             if (SHORT_HEX.test(text)) {
               onChange(text.toLowerCase().replace(/[0-9a-f]/g, (digit) => digit + digit));
-            }
+            } else if (invalid) setRefused({ text, kept: current });
           }}
           className={cx(CONTROL, "font-mono", invalid && "border-red-500")}
         />
       </div>
       {invalid && (
         <p id={`${id}-error`} className="text-xs text-red-600">
-          Use the form #rrggbb.
+          {ALPHA_HEX.test(text)
+            ? "Use six digits, #rrggbb. A colour here can't be see-through."
+            : "Use the form #rrggbb."}
         </p>
       )}
+      <div role="status" className="text-xs text-amber-800 empty:hidden">
+        {note !== null && (
+          <p id={`${id}-note`} className="[overflow-wrap:anywhere]">
+            {ALPHA_HEX.test(note)
+              ? `The end of ${note} makes it see-through, which a colour here can't be.`
+              : note === ""
+                ? "A colour is needed here."
+                : `“${note}” is not a colour like #rrggbb.`}{" "}
+            {current === "" ? "No colour is set." : `The colour is ${current}.`}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -41,7 +41,10 @@ const Show = z
     phone: z.boolean().optional(),
     embed: z.boolean().optional(),
   })
-  .meta({ description: "Where it shows; everywhere by default." });
+  .meta({
+    description:
+      "Where it shows; everywhere by default. An embedded page is also a wide screen or a phone, and what is off there is off in it. With both `desktop` and `phone` false, `embed: true` shows it in embedded pages only, on every width.",
+  });
 
 const Colour = z.string().regex(/^#[0-9a-f]{6}$/i, "a colour such as #3f4a2a");
 const Font = z

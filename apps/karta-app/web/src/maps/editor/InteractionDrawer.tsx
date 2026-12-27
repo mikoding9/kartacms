@@ -48,6 +48,7 @@ export function InteractionDrawer({
   const names = info?.attributes
     ?.map((attribute) => attribute.name)
     .filter((name) => name !== info.geometryColumn);
+  const heading = popupTitleIn(names, info?.popupTitle);
   const set = (change: Change) => onChange(layerId, changed(interaction, change));
   return (
     <div className="space-y-4">
@@ -84,7 +85,9 @@ export function InteractionDrawer({
             label="Its own text"
             description="Otherwise it lists the fields, as the layer's settings say."
             checked={text !== undefined}
-            onCheckedChange={(on) => set({ text: on ? firstText(names) : undefined })}
+            onCheckedChange={(on) =>
+              set({ text: on ? firstText(names, info?.popupTitle) : undefined })
+            }
           />
           {text !== undefined && (
             <>
@@ -117,9 +120,13 @@ export function InteractionDrawer({
         <>
           <TextField
             label="Label"
-            description="Left empty, it is what heads the popup."
+            description={
+              info?.attributes && !heading
+                ? "Left empty, it is the layer's title, as in the popup: the layer has no popup title."
+                : "Left empty, it is what heads the popup."
+            }
             maxLength={200}
-            placeholder={firstField(names) && `{${firstField(names)}}`}
+            placeholder={heading ? `{${heading}}` : info?.title}
             value={label ?? ""}
             onChange={(event) => set({ label: event.target.value || undefined })}
           />
@@ -137,11 +144,16 @@ export function InteractionDrawer({
   );
 }
 
-/** Something to begin with: the first field that isn't Karta's own number of the row. */
-const firstField = (names: readonly string[] | undefined) =>
-  names?.find((name) => name !== "karta_fid") ?? names?.[0];
-const firstText = (names: readonly string[] | undefined) => {
-  const name = firstField(names);
+type Names = readonly string[] | undefined;
+
+/** The layer's popup title, as long as the layer has that field: the viewer then heads the popup with it. */
+const popupTitleIn = (names: Names, title: string | null | undefined) =>
+  title && names?.includes(title) ? title : undefined;
+
+/** Something to begin with: the popup title, or the first field that isn't Karta's own number of the row. */
+const firstText = (names: Names, title: string | null | undefined) => {
+  const name =
+    popupTitleIn(names, title) ?? names?.find((item) => item !== "karta_fid") ?? names?.[0];
   return name ? `**{${name}}**` : "Write what the popup says.";
 };
 

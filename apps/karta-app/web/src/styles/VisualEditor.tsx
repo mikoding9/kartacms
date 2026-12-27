@@ -51,7 +51,7 @@ import {
 } from "./DrawingList.tsx";
 import { LabelEditor } from "./LabelEditor.tsx";
 import { LineSections, OrderSection } from "./LineEditor.tsx";
-import { labelForMark } from "./labelStart.ts";
+import { labelAttributes, labelForMark, newLabel } from "./labelStart.ts";
 import { orderAlong } from "./lines.ts";
 import { HeatEditor, RaisedEditor } from "./MarkEditors.tsx";
 import {
@@ -65,6 +65,7 @@ import {
   type GeometryFamily,
   hasOwnPlace,
   isNumericType,
+  type LabelSettings,
   moveDrawing,
   removeDrawing,
   type SizeSettings,
@@ -125,17 +126,29 @@ export function VisualEditor({
   const drawing = drawingOf(model, chosen);
   const { id } = drawing;
   // By id, so that an answer that arrives after another drawing was chosen changes the right one.
-  const set = (change: Partial<Omit<Drawing, "id">>) =>
+  /** The labels that "Only labels" switched on, by drawing: they go with it while nobody changed them. */
+  const startedLabels = useRef(new Map<string, LabelSettings>());
+  const set = (change: Partial<Omit<Drawing, "id">>) => {
+    const { mark } = change;
+    if (mark === "none" && !drawing.label && labelAttributes(layer).length > 0) {
+      // It would draw nothing without them.
+      const label = newLabel(layer, family, { ...drawing, mark }, model.drawings);
+      startedLabels.current.set(id, label);
+      change = { label, ...change };
+    } else if (mark && drawing.label && drawing.label === startedLabels.current.get(id)) {
+      change = { label: null, ...change };
+    }
     onChange((current) => {
       const { drawings } = current;
       const before = drawings.find((item) => item.id === id);
       // A label counts its distance from another place once its drawing draws labels only.
       const label =
-        before && change.mark !== undefined
+        before && change.mark !== undefined && change.label === undefined
           ? { label: labelForMark(drawings, before, change.mark, family) }
           : {};
       return changeDrawing(current, id, { ...label, ...change });
     });
+  };
   const several = model.drawings.length > 1;
   /** Its features can be raised, or drawn as a heat map (D-234). */
   const marked = family !== "line";

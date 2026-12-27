@@ -2038,6 +2038,7 @@ Reason: maps differ from one another more than their owners do. An author needs 
 - **An address in a block** is `http`, `https`, `mailto`, `tel` or a path on the same site. A draft may hold a half-typed one; saving refuses it, and the page never makes a link of it.
 - **A design needs no panels.** Without them the page is Karta's usual one, and a look, views or limits still apply to it.
 - **The parts are the same code** in the editor, the preview and the visitor's page (`web/src/page/`). Visitors load it only for a map with a design. Everything that dragging does, the Layout drawer does too, for the keyboard.
+- **Where a part shows** is three switches, `show.desktop`, `show.phone` and `show.embed`. An embed is also a wide screen or a phone, so what is off there is off in it. "Embedded in other pages" alone is stored with `embed: true` beside the two that are false, and shows in embeds of every width (M47). A design saved before with only the two false showed nowhere and still does: the author may have hidden the part that way. The drawer then has no box ticked and says so.
 
 Reason: a page that its author can arrange freely, and that still works on a phone and in a small frame.
 
@@ -2072,6 +2073,7 @@ Reason: the look belongs to the map, and until now it could only be had by addin
 
 - **A click** shows a popup, a panel at the side, or nothing; **hovering** shows a label, a highlight, or nothing; for each layer. The content is the layer's fields, or a text in Markdown with their values, such as `{name}`. A value is only ever text: it can't become Markdown, HTML or the end of a link.
 - **Saved views** are named cameras with their visible layers, for a block or a button. A map may open with a flight, though not for visitors who ask for less motion, and may limit zoom and area. Limits guide the visitor and protect nothing: the data outside them can still be read.
+- **What the Interaction drawer proposes** is what the viewer does without it: the popup title of the layer for the label and the first text (M47). A layer without one has its own title there, and a text of its own starts on the first field.
 
 Reason: what happens on a click is as much a part of a map as its colours.
 
@@ -2156,6 +2158,7 @@ Reason: numbers that don't match the points beside them would make both useless.
 **D-214. Charts are our own SVG and HTML, without a library.**
 - They load only on a page that has one. Bars and parts are lists of buttons, which a keyboard and a screen reader use as they are. A histogram and a line are read with the arrow keys, and each has a table.
 - **Colours:** the map's own where its legend is about the same values, else six fixed ones, checked for colour-blind readers and for light and dark pages. A value keeps its colour when others go. Past the limit (10 bars, 6 parts, 5 lines) the rest is taken together.
+- **Which numbers are the field's, and which are Karta's** (M47): the smallest and the largest are values of the field and are written with its format ([D-158](#d-158)), so without "Separate thousands" a year is 1347, as in the popup and the data table. A count, a sum and an average are Karta's: they have separators, as before, unless the field has a format of its own, which then decides. Without decimals in the field's format or the block, a number is rounded to two below 100 and to none above, where a popup shows it as stored.
 
 Reason: the viewer stays small, and six kinds of chart are less code than fitting a library to our looks, languages and accessibility.
 
@@ -2468,6 +2471,7 @@ Reason: a text or a picture saved by mistake, a private note or a wrong photo, s
 - **A new drawing takes a colour of the bundled palette that no other drawing has,** so that it is seen at once on the preview.
 - **A field that a filter names** is told apart when a field is removed: `GET …/fields/:name/usage` says what each style uses it for (`uses`: `look`, `label`, `filter`; `mapStyleUses` for maps' own styles), because each fails in its own way: a colour or size is drawn as if the value were empty, a label is not shown, and what a filter picks is not drawn.
 - **The chips have "is at least" and "is at most".** The rule model had both operators (`ge`, `le`), which "is between" already wrote; the server's validation is unchanged.
+- **"Only labels" switches labels on** (M47), as such a drawing draws nothing without them. They go again with the choice, unless someone changed them meanwhile.
 
 Reason: one drawing per style was the form's largest gap. A list is what people know from other tools, and it carries what comes next: label options, line patterns, raised buildings and heat maps are settings or kinds of one drawing.
 
@@ -2507,6 +2511,7 @@ Reason: fifteen showcase maps were made by script, and the form could not make t
 - **A new label on points is 4 px below the circle's edge,** in mixed geometry too, so that it is not written across its point. **On lines it is above the line,** 2 px from its edge: on the line, the line shows through between the letters and the two texts. An earlier one stays 1.2 text sizes below the point until its place or distance is changed; where its circle can grow under it, a button takes it off.
 - **All of it is read back from the layers** ([D-229](#d-229)), except beside a size from a field or by zoom, which the form doesn't read back for the drawing either. A label nearer to the point than the circle's edge is read as a drawing of only labels.
 - **When a field is removed,** the second line and the order count as `label` in `uses`, and the dialog says that labels "no longer show or follow it".
+- **The list of fonts is the basemap's,** as its letters come from there, so it can be short. A line under the field says so where a bundled font is missing from it (M47).
 
 Reason: MapLibre has all of this; the form had one text in one place. Common choices are in view, the rest is under "More for labels".
 
@@ -2544,6 +2549,8 @@ Reason: a glow, a railway, a border and a road beside a road are the first thing
 - **Renaming a field changes neither,** as both hold values and not names. A test has a value that reads like the field.
 - **Values in `colors` are in the map's design,** which everyone who can open the map and read the layer gets, also when a row rule keeps rows from them. A style with categories tells the same. A reader who can't read the layer doesn't get the block ([D-211](#d-211)).
 - **Not read back from JSON:** categories, classes and smooth colours, as before ([D-229](#d-229)). The form keeps them in its model and says so for a style that lost it.
+- **The number of classes can be chosen with typed edges too** (M47). They come and go at the top end, so what was typed below stays. New ones go on in the last step, or in smaller even ones, rounded down to two digits, where the data ends before. An edge that goes joins its two classes as when it is removed by hand, and a changed colour that is lost is named.
+- **Categories have an order** (M47), which the legend follows: by how many features they have at first, then "Sort by value" (as numbers where all are, else as text) or by hand in a list of its own, with the arrows, Alt+Arrow or dragging. Nothing new is stored, as the model's list had an order already. Loading the values again keeps it, and new values go to the end.
 
 Reason: typed edges, a smooth colour, more than twelve kinds, and colours for a chart each sent about two of the fifteen showcase maps to JSON. For the last, scripts wrote a drawing that draws nothing, only so that the chart had colours to read.
 ## Decisions on raised shapes and heat maps (2026-12-27)

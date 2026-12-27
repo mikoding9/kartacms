@@ -716,7 +716,7 @@ function PublishSection({
         <div className="space-y-5">
           <div className="space-y-3">
             <SelectField
-              label="Maximum zoom"
+              label="Build tiles up to zoom"
               description="Maps zoom in past it by enlarging the last tiles."
               value={chosen}
               disabled={busy}

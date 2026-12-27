@@ -4,7 +4,14 @@
  */
 import { type FormEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { LuPlus, LuRefreshCw, LuRotateCcw, LuX } from "react-icons/lu";
+import {
+  LuArrowDownAZ,
+  LuArrowUpDown,
+  LuPlus,
+  LuRefreshCw,
+  LuRotateCcw,
+  LuX,
+} from "react-icons/lu";
 import type { Layer } from "../api/types.ts";
 import { fieldOptionWithType } from "../layers/fieldText.ts";
 import { SelectField } from "../layers/shared.tsx";
@@ -17,6 +24,7 @@ import {
   Spinner,
   TextField,
 } from "../ui/index.tsx";
+import { CategoryOrder } from "./CategoryOrder.tsx";
 import {
   addPoint,
   changedByHand,
@@ -30,6 +38,7 @@ import {
   removePoint,
   toOwn,
   withCount,
+  withOwnCount,
   withoutHandColors,
   withPoints,
   withRamp,
@@ -55,6 +64,7 @@ import {
   hasRoom,
   isNumericType,
 } from "./model.ts";
+import { inOrderOf, moved, sortedByValue } from "./sortCategories.ts";
 import { useStatsLoader } from "./stats.ts";
 import { forgetUnfinished, Unfinished } from "./unfinished.ts";
 
@@ -101,6 +111,9 @@ export function CategorizedEditor({
   /** Long texts left no room for all of them. */
   const [cramped, setCramped] = useState(false);
   const [search, setSearch] = useState("");
+  /** The list is there to put the values in order, instead of to colour them. */
+  const [ordering, setOrdering] = useState(false);
+  const [said, setSaid] = useState("");
   const list = useRef<HTMLUListElement>(null);
   const categories = settings?.categories ?? [];
   const others = settings?.others ?? [];
@@ -142,7 +155,8 @@ export function CategorizedEditor({
       all: stats.count - stats.nulls,
       of: new Map(stats.values.map(({ value, count }) => [String(value), count])),
     });
-    change({ ...now, categories: keepColors(found, now.categories) });
+    const coloured = keepColors(found, now.categories);
+    change({ ...now, categories: inOrderOf(coloured, now.categories) });
   }
 
   /** Values that can have a colour again, or for the first time. */
@@ -219,7 +233,15 @@ export function CategorizedEditor({
               No values: every feature gets the other colour.
             </p>
           )}
-          {long && (
+          {ordering && categories.length > 1 && (
+            <CategoryOrder
+              categories={categories}
+              onMove={(from, to) =>
+                change({ ...settings, categories: moved(categories, from, to) })
+              }
+            />
+          )}
+          {!ordering && long && (
             <TextField
               label="Find a value"
               type="search"
@@ -233,7 +255,7 @@ export function CategorizedEditor({
               onChange={(event) => setSearch(event.target.value)}
             />
           )}
-          {shown.length > 0 && (
+          {!ordering && shown.length > 0 && (
             <ul
               ref={list}
               aria-label="Categories"
@@ -270,6 +292,29 @@ export function CategorizedEditor({
                 </li>
               ))}
             </ul>
+          )}
+          {categories.length > 1 && !disabled && (
+            <div className="space-y-1">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    change({ ...settings, categories: sortedByValue(categories) });
+                    setSaid("Sorted by value.");
+                  }}
+                >
+                  <LuArrowDownAZ className="size-4" aria-hidden />
+                  Sort by value
+                </Button>
+                <Button aria-pressed={ordering} onClick={() => setOrdering(!ordering)}>
+                  <LuArrowUpDown className="size-4" aria-hidden />
+                  {ordering ? "Back to the colours" : "Change the order"}
+                </Button>
+              </div>
+              <p className="text-xs text-neutral-500">The legend has them in this order.</p>
+              <p role="status" className="sr-only">
+                {said}
+              </p>
+            </div>
           )}
           {cramped && (
             <p className="text-xs text-neutral-500">
@@ -492,18 +537,23 @@ export function GraduatedEditor({
           options={METHODS}
           onChange={(event) => chooseMethod(event.target.value as BreakMethod)}
         />
-        {!own && (
+        {(!own || points.length > 0) && (
           <SelectField
             disabled={disabled}
             label={current.smooth ? "Colours" : "Classes"}
-            value={String(current.classes)}
+            description={
+              own ? "More or fewer at the top end; the others stay as typed." : undefined
+            }
+            value={String(own ? current.colors.length : current.classes)}
             options={Array.from({ length: MAX_CLASSES - MIN_CLASSES + 1 }, (_, index) => ({
               value: String(index + MIN_CLASSES),
               label: String(index + MIN_CLASSES),
             }))}
-            onChange={(event) =>
-              void classify(apply(withCount(current, Number(event.target.value))))
-            }
+            onChange={(event) => {
+              const count = Number(event.target.value);
+              if (own) apply(withOwnCount(latest.current, count, range?.max));
+              else void classify(apply(withCount(current, count)));
+            }}
           />
         )}
         <SelectField

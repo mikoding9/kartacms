@@ -47,7 +47,7 @@ export function LookFields({
   const used = lookColors(all);
   const colors = [
     ["background", "Background", used.background],
-    ["text", "Text", used.text],
+    ["text", "Text colour", used.text],
     ["accent", "Accent", used.accent],
     ["border", "Border", all.border ?? "#e3d8c6"],
   ] as const;
