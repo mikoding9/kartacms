@@ -32,6 +32,10 @@ export function playwright() {
 export class Api {
   cookie = "";
 
+  constructor(timeoutMs) {
+    this.timeoutMs = timeoutMs;
+  }
+
   async signIn(email = setting("KARTA_ADMIN_EMAIL"), password = setting("KARTA_ADMIN_PASSWORD")) {
     await this.call("POST", "/api/auth/sign-in/email", { email, password });
     return this;
@@ -51,6 +55,7 @@ export class Api {
     const res = await fetch(APP + path, {
       method,
       headers,
+      signal: this.timeoutMs === undefined ? undefined : AbortSignal.timeout(this.timeoutMs),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
