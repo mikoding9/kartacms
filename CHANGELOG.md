@@ -6,18 +6,9 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
-### Changed
+## [0.9.0] - 2026-12-27
 
-- **On a phone, the opened sheet of a map's page lies over the map.** The map keeps its size, so what it shows stays the same, and so do the numbers and charts that count what is in view. Opening the sheet made the map smaller before. Folded, the sheet takes its room below the map as before.
-
-### Fixed
-
-- On **My exports**, with everyone's exports shown, the table was wider than its box on a laptop, and the delete button at the end of each row was half cut off.
-- **A tap on a phone no longer opens the hover label under the popup.** A finger doesn't hover, but the browser sends a mouse move after each tap, and the viewer answered it. A mouse on the same device still gets the label and the highlight.
-
-## [0.9.0-rc.1] - 2026-12-27
-
-A release candidate: what 0.9.0 will be, for trying out. It is a pre-release, so the `latest` and `0.9` image tags don't move to it; name `0.9.0-rc.1`.
+Its release candidate was 0.9.0-rc.1. Since then: two fixes for phones and one for the table of exports, marked "since the release candidate" below.
 
 ### Upgrading from 0.8.2
 
@@ -110,6 +101,7 @@ Error codes and statuses:
 - A request to `/api` can be at most 4 MB, or 64 MB for a feature; more answers `413 body_too_large`. Files, maps and styles keep their own limits.
 - **The Getting started list on the dashboard has four steps** for everyone who can add data: add data, style it, make a map, share it. Each is ticked by what you did yourself. Before, a new layer's own style ticked "Style it", and other people's uploads and maps ticked steps too. `GET /api/stats` has them as `firstSteps`.
 - **Messages in the panel and on maps say what to do next,** for example when the server fails, an upload doesn't arrive or a map can't be shown. The one for a failed PNG download no longer blames the layers.
+- **On a phone, the opened sheet of a map's page lies over the map.** The map keeps its size, so what it shows stays the same, and so do the numbers and charts that count what is in view. Opening the sheet made the map smaller before. Folded, the sheet takes its room below the map as before. (Since the release candidate.)
 
 ### Fixed
 
@@ -134,6 +126,8 @@ Error codes and statuses:
 - **Replacing a layer's data says no before the file is sent.** That another replace or build of the layer runs, that photos would be lost or that the file is of the wrong kind was said only after the whole file had arrived. In the API: `replaceLayerId` and `dropAttachments` on `POST /api/uploads` ask for the same checks there; `/complete` still makes them.
 - **A row rule's time is the time you typed.** The builder took a time without saying in which zone, and the server read it as UTC: in Jakarta, “from 12:00” let a team see rows from 19:00 on. Now the builder says “In your time zone (…)”, and keeps the moment. A rule saved before means what it meant, UTC, and the builder shows that moment in your zone: look at the rules on columns with a time zone, and set the time you meant. A column without a time zone is compared as its data is written, and the builder says so.
 - **The browser's Back and Forward buttons ask before unsaved changes are lost**, in the same dialog as a link does: in the style editor, the fields, the data table, the catalogue settings, the map editor and the photo import. Staying keeps the page as it was, with its own address; "Leave" goes where you wanted, however far. Before, the change was gone without a question.
+- On **My exports**, with everyone's exports shown, the table was wider than its box on a laptop, and the delete button at the end of each row was half cut off. (Since the release candidate.)
+- **A tap on a phone no longer opens the hover label under the popup.** A finger doesn't hover, but the browser sends a mouse move after each tap, and the viewer answered it. A mouse on the same device still gets the label and the highlight. (Since the release candidate.)
 
 ### Security
 
@@ -565,8 +559,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.9.0-rc.1...HEAD
-[0.9.0-rc.1]: https://github.com/mikoding9/kartacms/compare/v0.8.2...v0.9.0-rc.1
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mikoding9/kartacms/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/mikoding9/kartacms/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/mikoding9/kartacms/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mikoding9/kartacms/compare/v0.7.2...v0.8.0
