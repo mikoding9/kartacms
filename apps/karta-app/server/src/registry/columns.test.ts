@@ -68,13 +68,27 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
           filter: ["==", "old", 1],
           layout: { "text-field": "{name}", "symbol-sort-key": ["get", "rank"] },
         },
+        // An order (D-232), and one that comes with the size of a circle.
+        { id: "c", type: "line", layout: { "line-sort-key": ["get", "depth"] } },
+        {
+          id: "d",
+          type: "circle",
+          layout: { "circle-sort-key": ["-", ["get", "sized"]] },
+          paint: { "circle-radius": ["get", "sized"] },
+        },
         "not a layer",
       ],
       metadata: {
         "karta:editor": {
           version: 2,
           drawings: [
-            { id: "main", filter: { all: [{ attr: "only_here", op: "is_null" }] }, label: null },
+            {
+              id: "main",
+              filter: { all: [{ attr: "only_here", op: "is_null" }] },
+              label: null,
+              size: { attribute: "both" },
+              order: { attribute: "both", top: "small" },
+            },
             {
               id: "d2",
               filter: null,
@@ -98,6 +112,9 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
         "rank",
         "sub",
         "order",
+        "depth",
+        "sized",
+        "both",
         "none",
       ].map((n) => [n, styleUses(spec, n)]),
     );
@@ -114,6 +131,9 @@ describe("the keys of the style form's model that name a field (D-229)", () => {
       sub: ["label"],
       order: ["label"],
       big: ["look"],
+      depth: ["order"],
+      sized: ["look"],
+      both: ["look", "order"],
       none: [],
     });
     // Version 1 of the editor's model: one drawing's settings at the top.

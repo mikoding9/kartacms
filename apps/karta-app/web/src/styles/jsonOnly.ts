@@ -70,6 +70,9 @@ const propertiesOf = (layer: StyleLayer): Map<string, unknown> =>
     [layer.layout, layer.paint].flatMap((group) => (isObject(group) ? Object.entries(group) : [])),
   );
 
+const isOddDash = (value: unknown): boolean =>
+  Array.isArray(value) && value.length % 2 === 1 && value.every((item) => typeof item === "number");
+
 /** Whether an expression uses one of these operators anywhere. */
 const uses = (node: unknown, ...ops: string[]): boolean =>
   Array.isArray(node) &&
@@ -95,6 +98,7 @@ export function jsonOnlyReasons(
   let color: string | null = null;
   let place: string[] | null = null;
   let transform: string | null = null;
+  let pairs = false;
   for (const layer of spec.layers) {
     if (layer.type === "heatmap" || layer.type === "fill-extrusion") {
       kept.add(layer.type === "heatmap" ? "a heat map" : "raised polygons");
@@ -115,6 +119,7 @@ export function jsonOnlyReasons(
       else if (key === "text-font" || key === "text-offset") continue;
       // It follows a circle or a line that is said already.
       else if (key === "text-radial-offset" || key === "text-line-height") continue;
+      else if (key === "line-dasharray" && isOddDash(value)) pairs = true;
       else if (Array.isArray(value) || isObject(value)) {
         const byField = uses(value, "get");
         const isColor = key.endsWith("-color");
@@ -152,6 +157,7 @@ export function jsonOnlyReasons(
           `The visual editor could not have written the ${expressions.size === 1 ? "expression" : "expressions"} in ${quoted(expressions)}.`,
         ]
       : []),
+    ...(pairs ? ["The dash lengths are not in pairs of a dash and a gap."] : []),
     ...(color !== null
       ? [`The visual editor reads colours written as #rrggbb only, not “${color}”.`]
       : []),

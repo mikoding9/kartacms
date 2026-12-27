@@ -93,13 +93,24 @@ export function dashFor(dash: number[], from: LineCap, to: LineCap): number[] {
   return to === "round" ? dash : dash.map((item, at) => (at % 2 === 0 && item === 0 ? 1 : item));
 }
 
-/** What someone typed as lengths, or what is wrong with it. */
+/**
+ * What someone typed as lengths, or what is wrong with it. A decimal comma is
+ * read where it can be nothing else, and asked about where it could.
+ */
 export function parseDash(
   text: string,
   cap: LineCap,
 ): { ok: true; dash: number[] } | { ok: false; error: string } {
   const no = (error: string) => ({ ok: false, error }) as const;
-  const parts = text.split(/[\s,;]+/).filter((part) => part !== "");
+  let clear = text.trim();
+  // A comma inside a number, beside other separators: "1,5 2,5" has decimal commas.
+  if (/\d,\d/.test(clear) && /[\s;]/.test(clear)) {
+    const decimals = clear.split(/\s*;\s*|\s+/).every((part) => /^\d+(,\d+)?$/.test(part));
+    if (!decimals)
+      return no("Use a point for decimals, 1.5 2.5, or a space after every comma, 4, 2, 1, 2.");
+    clear = clear.replaceAll(",", ".");
+  }
+  const parts = clear.split(/[\s,;]+/).filter((part) => part !== "");
   if (parts.length === 0) return no("Type a dash and a gap, for example 4, 2.");
   if (!parts.every((part) => /^\d*\.?\d+$/.test(part)))
     return no("Use numbers with commas between them, for example 4, 2 or 1.5, 1.");
@@ -213,6 +224,27 @@ export function withOrder(layer: StyleLayer, order: OrderSettings | null | undef
   } as StyleLayer;
 }
 
+/** How far from its place a line reaches where it is largest: its offset and half its width. */
+export const reachOf = (offset: number, width: number, factor: number): number =>
+  (Math.abs(offset) + width / 2) * Math.max(1, factor);
+
+/**
+ * The order of circles after their size's field changed from one to another
+ * (empty: none). An order by the size's own field goes along with it, and a
+ * size that is new gets one, small on top. Circles that were sized before
+ * D-232 have none, and keep the order that is in their size.
+ */
+export function orderAlong(
+  order: OrderSettings | null | undefined,
+  from: string,
+  to: string,
+): OrderSettings | null | undefined {
+  if (from === to) return order;
+  if (order && (from === "" || order.attribute !== from)) return order;
+  if (!order && from !== "") return order;
+  return to === "" ? null : { attribute: to, top: order?.top ?? "small" };
+}
+
 // ------------------------------------------------------------ out of a layer
 
 /** The order a sort key was written for; null for any other key. */
@@ -301,13 +333,13 @@ export function takeLineSettings(
     const look = takeLook(layer, part === "line" ? "line" : "outline");
     if (!look) return null;
     plain.push(look.layer);
-    if (!look.look) continue;
     if (part === "both") {
-      // One layer for lines and outlines, as the starting style has: both look like it.
+      // One layer for lines and outlines, as the starting style has: both look like it. Also
+      // where it says nothing, which is usual for an outline and not for a line.
       const line = takeLook(layer, "line")?.look;
       if (line) settings.line = line;
     }
-    settings[part === "line" ? "line" : "outline"] = look.look;
+    if (look.look) settings[part === "line" ? "line" : "outline"] = look.look;
   }
   if (orders.size > 1) return null;
   const order = JSON.parse([...orders][0] ?? "null") as OrderSettings | null;

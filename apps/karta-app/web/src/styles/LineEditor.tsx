@@ -15,10 +15,10 @@ import {
   type LineJoin,
   type LineKind,
   type LineLook,
-  type OrderSettings,
   parseDash,
   patternDash,
   patternOf,
+  reachOf,
   tidyLook,
   USUAL_LOOK,
 } from "./lines.ts";
@@ -116,7 +116,8 @@ function Choice<V extends string>({
             variant="segment"
             value={option.value}
             label={option.label}
-            className="px-2.5"
+            // Three of them fit in half of the form's column.
+            className="px-2!"
             disabled={disabled}
           />
         ))}
@@ -133,7 +134,7 @@ function Choice<V extends string>({
 /** Lengths as someone types them. */
 const lengths = (dash: readonly number[]) => dash.join(", ");
 
-/** Further than this from the line's place, tiles may not hold the line for their neighbour (64 of 4096 units). */
+/** Pixels beyond a tile's edge that it holds of its neighbour (64 of 4096 units): further out nothing is drawn. */
 const TILE_REACH = 8;
 
 function LookEditor({
@@ -157,15 +158,20 @@ function LookEditor({
   // "Own" stays chosen while its lengths happen to be a pattern's.
   const [own, setOwn] = useState(false);
   const [text, setText] = useState<string | null>(null);
+  /** Lengths that could not be used when the field was left, and why. */
+  const [unused, setUnused] = useState<string | null>(null);
   const shown = look.dash ? (own || !pattern ? "own" : pattern) : "solid";
   const typed = text ?? lengths(look.dash ?? []);
   const parsed = parseDash(typed, cap);
 
   const choose = (value: string) => {
     setText(null);
+    setUnused(null);
     setOwn(value === "own");
-    const { dash: _old, ...rest } = look;
-    if (value === "solid") onChange(tidyLook(rest, kind));
+    const { dash: _old, cap: ends, ...rest } = look;
+    // A solid outline has no ends, so it keeps none that can't be seen or changed.
+    if (value === "solid")
+      onChange(tidyLook({ ...rest, ...(kind === "line" && ends && { cap: ends }) }, kind));
     else if (value === "own") change({ dash: look.dash ?? patternDash("long", cap) });
     else change({ dash: patternDash(value as DashPattern, cap) });
   };
@@ -177,7 +183,8 @@ function LookEditor({
         ? Math.max(...(sizeOf(model)?.width ?? []))
         : model.lineWidth;
   const byField = kind === "line" && sizeOf(model) !== null;
-  const byZoom = zoomOf(model) !== null;
+  const grown = Math.max(1, zoomOf(model)?.factor ?? 1);
+  const reach = look.offset ? reachOf(look.offset, width, grown) : 0;
   const line = kind === "line" ? "line" : "outline";
 
   return (
@@ -243,29 +250,42 @@ function LookEditor({
             inputMode="text"
             autoComplete="off"
             spellCheck={false}
+            // As a number field does: what can't be used doesn't stay behind, looking saved.
+            onBlur={() => {
+              if (text !== null && !parsed.ok)
+                setUnused(
+                  `${text.trim() ? `“${text.trim()}” was not used. ` : ""}${parsed.error} The last lengths that work are back.`,
+                );
+              setText(null);
+            }}
             onChange={(event) => {
               const next = event.target.value;
               setText(next);
+              setUnused(null);
               const read = parseDash(next, cap);
               if (read.ok) change({ dash: read.dash });
             }}
           />
+        )}
+        {shown === "own" && (
+          <p role="status" className="text-xs text-amber-800 empty:hidden">
+            {unused}
+          </p>
         )}
         {look.dash && (
           <p className="text-xs text-neutral-500">
             {byField
               ? "Dashes are as long as the line is wide: a wide line has longer dashes than a thin one. "
               : "Dashes get longer with a wider line. "}
-            {byZoom
-              ? "While the map zooms in, they grow in steps, at each whole zoom, and not evenly as the width does."
-              : "While the map zooms, they stretch a little until the next whole zoom."}
+            While zooming in, dashes grow to twice their length, then start again at the next whole
+            zoom. The edge of a map tile can cut a dash.
             {kind === "outline" &&
               " Where two polygons share a border, both draw it, and one's dashes can fill the other's gaps."}
           </p>
         )}
       </div>
       <div className="grid gap-4 @md:grid-cols-2">
-        {(kind === "line" || look.dash || look.cap) && (
+        {(kind === "line" || look.dash) && (
           <Choice
             label={kind === "line" ? "Ends" : "Ends of the dashes"}
             value={cap}
@@ -277,6 +297,7 @@ function LookEditor({
             }
             onChange={(next) => {
               setText(null);
+              setUnused(null);
               change({ cap: next, ...(look.dash && { dash: dashFor(look.dash, cap, next) }) });
             }}
           />
@@ -311,15 +332,18 @@ function LookEditor({
           />
           <p className="text-xs text-neutral-500">
             {kind === "line"
-              ? "Seen in the direction the line was drawn; less than 0 is to the left."
+              ? "Seen in the direction the line was drawn; less than 0 is to the left. Labels stay at the line's own place."
               : "Less than 0 is outwards."}
-            {byField && " It moves the middle of the line, by the same for thin and wide lines."}
+            {byField && " It moves the middle of the line, by the same for thin and wide lines."} A
+            large offset can make small crosses at sharp corners.
           </p>
-          {Math.abs(look.offset ?? 0) + width / 2 > TILE_REACH && Boolean(look.offset) && (
+          {reach > TILE_REACH && (
             <p className="text-xs text-amber-800">
+              The {line}'s far edge is {Math.round(reach * 10) / 10} px from its place
+              {grown > 1 && " when zoomed in"}.{" "}
               {kind === "line"
-                ? `More than ${TILE_REACH} px from its place, a line can be cut where two map tiles meet.`
-                : `More than ${TILE_REACH} px from its place, an outline can show the edges of map tiles as lines.`}
+                ? `Beyond ${TILE_REACH} px, a line can be cut where two map tiles meet.`
+                : `Beyond ${TILE_REACH} px, an outline can show the edges of map tiles as lines.`}
             </p>
           )}
         </div>
@@ -377,8 +401,8 @@ export function LineSections({
 const AS_DATA = "\u0000data";
 
 /**
- * Which features lie on top. Circles sized from a field start with the small
- * ones on top, as they always did; a choice here takes that order's place.
+ * Which features lie on top. Circles that were sized from a field before
+ * D-232 have the small ones on top by their size; a choice here takes that order's place.
  */
 export function OrderSection({
   layer,
@@ -401,17 +425,9 @@ export function OrderSection({
   const bySize = size && !order ? size.attribute : null;
   const attribute = order ? order.attribute : "";
   const top = order?.top ?? "small";
-  const change = (next: OrderSettings) =>
-    // For circles alone this is what the size gives, so nothing of its own is kept.
-    set({
-      order:
-        family === "point" && size && next.attribute === size.attribute && next.top === "small"
-          ? null
-          : next,
-    });
   const known = attributes.some((item) => item.name === attribute);
   return (
-    <Folded title="Draw order" open={order !== null}>
+    <Folded title="Draw order" open={order !== null && order.attribute !== size?.attribute}>
       <SelectField
         disabled={disabled || (attributes.length === 0 && !order)}
         label="Which features lie on top"
@@ -423,12 +439,11 @@ export function OrderSection({
         value={bySize !== null ? "" : attribute || (size ? AS_DATA : "")}
         error={goneField(layer, attribute)}
         options={[
-          ...(size
-            ? [
-                { value: "", label: "Small circles, from their size" },
-                { value: AS_DATA, label: "As the data has them" },
-              ]
-            : [{ value: "", label: "As the data has them" }]),
+          // For circles alone the size's own field says the same, and better.
+          ...(size && (bySize !== null || family === "geometry")
+            ? [{ value: "", label: "Small circles, from their size" }]
+            : []),
+          { value: size ? AS_DATA : "", label: "As the data has them" },
           ...attributes.map((item) => ({
             value: item.name,
             label: fieldOptionWithType(layer, item),
@@ -451,10 +466,11 @@ export function OrderSection({
             { value: "small", label: "Small values" },
             { value: "large", label: "Large values" },
           ]}
-          onChange={(next) => change({ attribute: attribute || (bySize ?? ""), top: next })}
+          onChange={(next) => set({ order: { attribute: attribute || (bySize ?? ""), top: next } })}
           help={
-            bySize && family === "geometry"
-              ? "This is for circles; choose a field to order lines and polygons too."
+            bySize
+              ? // The size's own order takes a missing value for its smallest one.
+                `Features without a value are drawn smallest, so they lie on top.${family === "geometry" ? " This is for circles; choose a field to order lines and polygons too." : ""}`
               : "Features without a value lie at the bottom."
           }
         />

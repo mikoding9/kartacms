@@ -29,7 +29,13 @@ export const HOVER_LAYERS = [
     type: "line",
     source: HOVER_SOURCE,
     filter: ["==", ["geometry-type"], "LineString"],
-    paint: { "line-color": COLOR, "line-width": 5, "line-opacity": 0.8 },
+    paint: {
+      "line-color": COLOR,
+      "line-width": 5,
+      "line-opacity": 0.8,
+      // It is set for each line: it must not slide there from the last one.
+      "line-offset-transition": { duration: 0 },
+    },
   },
   {
     id: "viewer-hover-point",
@@ -161,6 +167,10 @@ export function followPointer(
     const key = `${feature.layer.id} ${feature.id ?? JSON.stringify(feature.properties)}`;
     if (key === lit) return;
     lit = key;
+    // As the line is drawn, beside its place (D-232). The paint is this feature's own, at this zoom.
+    const paint = feature.layer.paint as { "line-offset"?: number } | undefined;
+    if (map.getLayer("viewer-hover-line"))
+      map.setPaintProperty("viewer-hover-line", "line-offset", paint?.["line-offset"] ?? 0);
     light(whole(map, hit));
   };
   // A finger doesn't hover. After a tap the browser still sends a mouse move, for old

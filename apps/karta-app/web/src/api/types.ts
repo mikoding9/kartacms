@@ -796,7 +796,7 @@ export interface NewField {
 }
 
 /** What a style uses a field for: a colour, size or icon; a label; a filter. */
-export type StyleUse = "look" | "label" | "filter";
+export type StyleUse = "look" | "order" | "label" | "filter";
 
 /** GET /api/layers/:id/fields/:name/usage: what renaming or removing a field touches (D-178). */
 export interface FieldUsage {

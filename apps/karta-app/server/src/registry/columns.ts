@@ -165,8 +165,10 @@ function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
   return "expression";
 }
 
+const SORT_KEYS = ["circle-sort-key", "line-sort-key", "fill-sort-key"];
+
 /** What a style uses a field for, in the order it is said. */
-export const STYLE_USES = ["look", "label", "filter"] as const;
+export const STYLE_USES = ["look", "order", "label", "filter"] as const;
 /** A label's text, and which label wins (D-231). */
 const LABEL_LAYOUT = ["text-field", "symbol-sort-key"];
 export type StyleUse = (typeof STYLE_USES)[number];
@@ -174,9 +176,10 @@ export type StyleUse = (typeof STYLE_USES)[number];
 /**
  * What a style uses one attribute for, in its layers and in the visual editor's
  * model (D-229), because each fails in its own way once the field is gone:
- * `look` (a colour, a size, an icon) is drawn as if the value were empty, a
- * `label` does not show it, or no longer goes by it where there is no room for
- * all, and what a `filter` picks is not drawn.
+ * `look` (a colour, a size, an icon) is drawn as if the value were empty, the
+ * draw `order` (D-232) no longer follows it, a `label` does not show it, or no
+ * longer goes by it where there is no room for all, and what a `filter` picks
+ * is not drawn.
  */
 export function styleUses(spec: unknown, name: string): StyleUse[] {
   if (!isObject(spec)) return [];
@@ -194,18 +197,31 @@ export function styleUses(spec: unknown, name: string): StyleUse[] {
     isObject(node)
       ? Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)))
       : {};
-  const pick = (node: Record<string, unknown>, ...keys: string[]) =>
-    Object.fromEntries(Object.entries(node).filter(([key]) => keys.includes(key)));
-  const textOf = (layer: Record<string, unknown>) =>
-    isObject(layer.layout) ? pick(layer.layout, ...LABEL_LAYOUT) : {};
+  const only = (node: unknown, keys: string[]) =>
+    isObject(node)
+      ? Object.fromEntries(Object.entries(node).filter(([key]) => keys.includes(key)))
+      : {};
+  const textOf = (layer: Record<string, unknown>) => only(layer.layout, LABEL_LAYOUT);
+  // A key that names what the layer's paint does too comes with that: the size of a circle.
+  const orders = layers.filter(
+    (layer) =>
+      names([{ layout: only(layer.layout, SORT_KEYS) }], []) &&
+      !names([{ paint: layer.paint }], []),
+  );
   const used: Record<StyleUse, boolean> = {
     look: names(
       layers.map((layer) => ({
         paint: layer.paint,
-        layout: without(layer.layout, ...LABEL_LAYOUT),
+        layout: without(layer.layout, ...LABEL_LAYOUT, ...SORT_KEYS),
       })),
-      drawings.map((drawing) => without(drawing, "label", "filter")),
+      drawings.map((drawing) => without(drawing, "label", "filter", "order")),
     ),
+    order:
+      orders.length > 0 ||
+      names(
+        [],
+        drawings.map((drawing) => drawing.order),
+      ),
     label: names(
       layers.map((layer) => ({ layout: textOf(layer) })),
       drawings.map((drawing) => drawing.label),

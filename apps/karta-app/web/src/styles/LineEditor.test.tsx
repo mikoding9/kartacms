@@ -94,6 +94,44 @@ describe("line patterns", () => {
     expect(field).toHaveValue("2, 2");
   });
 
+  it("puts the last good lengths back when the field is left, and says so", async () => {
+    const held = open("line", { line: { dash: [6, 3], cap: "butt" } });
+    const field = screen.getByLabelText("Dash and gap lengths");
+    await userEvent.type(field, ", 1");
+    await userEvent.tab();
+    expect(field).toHaveValue("6, 3");
+    expect(field).toBeValid();
+    expect(screen.getByText(/“6, 3, 1” was not used\. Lengths go in pairs/)).toHaveTextContent(
+      "The last lengths that work are back.",
+    );
+    expect(held.drawing.line?.dash).toEqual([6, 3]);
+    await userEvent.clear(field);
+    await userEvent.type(field, "1,5 2,5");
+    expect(screen.queryByText(/was not used/)).toBeNull();
+    // How the commas were read is seen.
+    await userEvent.tab();
+    expect(field).toHaveValue("1.5, 2.5");
+  });
+
+  it("counts the width and the growth in how far a line reaches", async () => {
+    const zoom = { from: 6, to: 14, factor: 4 };
+    const held = open("line", { lineWidth: 2, line: { offset: 5 }, zoom });
+    expect(screen.getByText(/far edge is 24 px from its place when zoomed in/)).toBeInTheDocument();
+    held.drawing.zoom = null;
+    const offset = screen.getByLabelText("Offset to the right (px)");
+    await userEvent.clear(offset);
+    await userEvent.type(offset, "7");
+    expect(screen.queryByText(/far edge/)).toBeNull();
+  });
+
+  it("has no ends on a solid outline", async () => {
+    const held = open("polygon", { outline: { dash: [1, 3], cap: "round" } });
+    expect(screen.getByRole("radiogroup", { name: "Ends of the dashes" })).toBeInTheDocument();
+    await pick("Outline pattern", "Solid");
+    expect(screen.queryByRole("radiogroup", { name: "Ends of the dashes" })).toBeNull();
+    expect(held.drawing.outline).toBeNull();
+  });
+
   it("sets a polygon's outline, and warns of what tiles can't hold", async () => {
     const held = open("polygon");
     await unfold(/^Outline: pattern/);
@@ -132,14 +170,30 @@ describe("draw order", () => {
     expect(field()).toHaveTextContent("Small circles, from their size");
     expect(screen.getByRole("radio", { name: "Small values" })).toBeChecked();
     expect(held.drawing).not.toHaveProperty("order");
+    expect(screen.getByText(/drawn smallest, so they lie on top/)).toBeInTheDocument();
     await pick("On top", "Large values");
     expect(held.drawing.order).toEqual({ attribute: "mag", top: "large" });
     expect(screen.queryByText(/small ones are drawn over large ones/)).toBeNull();
-    // Back to what the size gives: nothing of its own is kept.
+    // Chosen by a person, small values is an order too: what has no value lies at the bottom.
     await pick("On top", "Small values");
-    expect(held.drawing.order).toBeNull();
+    expect(held.drawing.order).toEqual({ attribute: "mag", top: "small" });
+    expect(screen.getByText("Features without a value lie at the bottom.")).toBeInTheDocument();
     await chooseOption(field(), "As the data has them");
     expect(held.drawing.order).toEqual({ attribute: "", top: "small" });
+  });
+
+  it("is stored for circles that get a size from a field now, and goes with it", async () => {
+    const held = open("point");
+    const sized = () => screen.getByRole("checkbox", { name: "Size from a field" });
+    await userEvent.click(sized());
+    await chooseOption(
+      screen.getByRole("combobox", { name: "Size attribute" }),
+      "mag (double precision)",
+    );
+    expect(held.drawing.order).toEqual({ attribute: "mag", top: "small" });
+    await userEvent.click(sized());
+    expect(held.drawing.size).toBeNull();
+    expect(held.drawing.order).toBeNull();
   });
 
   it("says when its field is gone", () => {

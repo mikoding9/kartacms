@@ -9,9 +9,11 @@ import {
   dashFor,
   type LineLook,
   type OrderSettings,
+  orderAlong,
   parseDash,
   patternDash,
   patternOf,
+  reachOf,
   tidyLook,
 } from "./lines.ts";
 import {
@@ -167,6 +169,23 @@ describe("what an order writes", () => {
   });
 });
 
+describe("an order beside the size's field", () => {
+  const mag: OrderSettings = { attribute: "mag", top: "small" };
+  it("is written for a new size, follows its field, and goes with it", () => {
+    expect(orderAlong(undefined, "", "mag")).toEqual(mag);
+    expect(orderAlong(mag, "mag", "pop")).toEqual({ attribute: "pop", top: "small" });
+    expect(orderAlong(mag, "mag", "")).toBeNull();
+  });
+
+  it("leaves a choice of another field, and circles sized before, as they are", () => {
+    const pop: OrderSettings = { attribute: "pop", top: "large" };
+    expect(orderAlong(pop, "", "mag")).toBe(pop);
+    expect(orderAlong(pop, "mag", "")).toBe(pop);
+    expect(orderAlong(undefined, "mag", "mag")).toBeUndefined();
+    expect(orderAlong(undefined, "mag", "pop")).toBeUndefined();
+  });
+});
+
 describe("patterns", () => {
   it("look as long with any ends, and are known again", () => {
     for (const pattern of DASH_PATTERNS) {
@@ -200,6 +219,26 @@ describe("patterns", () => {
     expect(error("1,1,1,1,1,1,1,1,1,1")).toMatch(/At most 8/);
     expect(error("0, 2")).toBeNull();
     expect(error("0, 2", "butt")).toMatch(/dot with round ends/);
+  });
+
+  it("reads a decimal comma where it is clear, and asks where it isn't", () => {
+    const read = (text: string) => {
+      const result = parseDash(text, "butt");
+      return result.ok ? result.dash : result.error;
+    };
+    expect(read("1,5 2,5")).toEqual([1.5, 2.5]);
+    expect(read("1,5; 2")).toEqual([1.5, 2]);
+    expect(read(" 4,2,1,2 ")).toEqual([4, 2, 1, 2]);
+    expect(read("4, 2, 1, 2")).toEqual([4, 2, 1, 2]);
+    expect(read("1.5,2.5")).toEqual([1.5, 2.5]);
+    for (const unclear of ["1,5, 2,5", "6, 3,1", "4,2,1 2", "1,5 2.5"])
+      expect(read(unclear), unclear).toMatch(/^Use a point for decimals/);
+  });
+
+  it("reach as far as the offset and half the width, where they are largest", () => {
+    expect(reachOf(-5, 2, 4)).toBe(24);
+    expect(reachOf(6, 5, 1)).toBe(8.5);
+    expect(reachOf(6, 2, 0.5)).toBe(7);
   });
 
   it("keeps only what is not usual", () => {
@@ -263,7 +302,11 @@ describe("reading", () => {
     ];
     const [plain] = inferModel({ layers: layers({}) }, "geometry")?.drawings ?? [];
     expect(plain).toBeDefined();
-    expect(plain).not.toHaveProperty("line");
+    // As it was drawn: a line of the form has round ends and corners where nothing is said.
+    expect(plain).toMatchObject({ line: { cap: "butt", join: "miter" } });
+    expect(plain).not.toHaveProperty("outline");
+    const saved = layerOf(modelToLayers(modelOf(plain as Drawing), "geometry"), "line");
+    expect(saved.layout).toEqual({ "line-cap": "butt", "line-join": "miter" });
     const [dashed] =
       inferModel({ layers: layers({ "line-dasharray": [2, 2] }) }, "geometry")?.drawings ?? [];
     expect(dashed).toMatchObject({
@@ -280,7 +323,9 @@ describe("reading", () => {
       expect(inferModel({ layers }, "line", layer)).toBeNull();
       return jsonOnlyReasons({ layers }, "line", layer).join(" ");
     };
-    expect(reasons({ paint: { "line-dasharray": [2, 1, 3] } })).toContain("“line-dasharray”");
+    expect(reasons({ paint: { "line-dasharray": [2, 1, 3] } })).toBe(
+      "The dash lengths are not in pairs of a dash and a gap.",
+    );
     expect(
       reasons({ paint: { "line-dasharray": ["step", ["zoom"], ["literal", [1, 2]]] } }),
     ).toContain("could not have written the expression in “line-dasharray”");
