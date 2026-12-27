@@ -28,11 +28,13 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - In a registered table that an admin unlocked and whose owner granted `UPDATE`, existing features can be corrected (D-192, D-193).
 
 **Styling and maps**
-- Several MapLibre styles per layer, edited visually or as JSON, with icon sets, bundled and uploaded fonts, colour relief and hillshade (D-062 to D-066, D-107, D-149). In the style form a size can follow a field and grow when zooming in.
+- Several MapLibre styles per layer, edited visually or as JSON, with icon sets, bundled and uploaded fonts, colour relief and hillshade (D-062 to D-066, D-107, D-149).
+- The style form (Milestone 47): up to 8 drawings in one style, each with its own filter, zooms and place in the legend (D-229). Colours by category (50) or by class with typed edges, hand-picked or smooth colours (D-233); sizes from a field that grow with the zoom; dashed, soft and offset lines, and a draw order (D-232); labels with a place, a second line and an order of who wins (D-231); raised shapes and heat maps (D-234).
 - Legends read from the style (D-160, D-161).
 - Maps of several layers over a basemap, with groups and a display filter per layer (D-067, D-174, D-175). Everyone can duplicate a map they see.
 - A full-screen map builder: a page around the map with panels, texts, pictures, a look, own CSS, saved views, a globe or 3D terrain (D-202 to D-208).
-- Numbers, charts and filters on a map's page (D-211 to D-214).
+- Numbers, charts and filters on a map's page (D-211 to D-214). A chart takes the map's colours or its own (D-233).
+- A map's picture is taken by the editor or chosen, also by a script with an API key (D-230, D-235).
 - Earlier versions of a map can be looked at, named, restored and deleted (D-217, D-228).
 
 **Sharing and delivery**
@@ -121,6 +123,9 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - In the viewer, a popup's close button lies over a short text. [`web/viewer`]
 - On the dashboard, the labels of the tiles are cut off in a window 1280 px wide, and the page asks twice for `/api/stats` and for the failed jobs. [`web/dashboard`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts`]
+- The style form can't choose an icon by a field, or write a number in a label with separators. A style with colours or sizes by a field can't be read back from edited JSON. [D-229, D-231, D-233]
+- The legend shows neither what the height of raised shapes means nor a line's blur and offset. The downloaded picture names 20 rows of a legend at most. [D-232, D-234]
+- On a layer's Data tab, an offset line's selection is marked at its own place, not where it is drawn. [D-232]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. The Add dialog has a list for WMS. [`web/layers/RemoteSections.tsx`]
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
 - The map builder's journeys run in three browsers; building a map at a phone's width is not among them. [D-216; `apps/karta-app/browser-tests`]
@@ -201,6 +206,10 @@ By design. The reason is at the end of each item.
 - There is no limit to versions of a map with a name, and a version's pictures count in their sender's storage. A renamed field isn't renamed in earlier versions: a restored filter that names it shows nothing of its layer, and the panel says why; a style, a popup text or a chart that names it must be changed by hand. *A version is what was saved, unchanged (D-178, D-217).*
 - While another map uses a layer of the sample data, that part stays and new sample data can't be loaded. A style that was changed and put back counts as changed. The sample map's texts are in English. [D-219]
 - A legend is the same on every map that uses the style. *It is read from the style (D-160).*
+- A heat map answers no click or pointer on a map, and it is empty when the field of its weight is gone. *MapLibre has no single feature there (D-234).*
+- Raised shapes cover flat drawings, while labels and drawings above them are painted at the height of the ground. On 3D terrain, long ones stand in steps. *MapLibre's (D-234).*
+- Lines offset by more than about 8 px can be cut where two tiles meet, and dashes grow and start again at each whole zoom. The form says both. *Tiles hold little beyond their edge, and MapLibre fixes dashes at whole zooms (D-232).*
+- A label doesn't follow a line's offset, and doesn't move when another drawing's circle is made larger. *Each drawing knows only itself (D-231, D-232).*
 - Sorting an indexed column with few distinct values still reads every row that shares the value: 0.1 to 0.2 s on a million rows. Text in a filter chip is trimmed, and "is one of" cannot hold a value with a comma. [D-163, D-164]
 - A map popup doesn't show a whole-number primary key, because tiles hold it as the feature id, so an address on that field shows only on the Data tab. An address template has only the field's own value. [D-188]
 - A Markdown text stays plain when it is over 20,000 characters, or holds more marks, lines or nested quotes than the parser takes without a pause. Bold text directly before a line to sign on (`**Signed:**_______`) shows its asterisks. In a word of 2,000 characters or more, a bare address is not a link. *The parser must never hang a page (D-189).*
