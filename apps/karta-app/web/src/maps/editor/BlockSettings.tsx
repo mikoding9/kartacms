@@ -134,7 +134,7 @@ function Own(props: BlockSettingsProps) {
         <>
           <OwnText
             label="Its own text"
-            description="Otherwise it is the map's description, from Details."
+            description="Otherwise it is the map's description, from Metadata."
             on={block.text !== undefined}
             onSwitch={(on) => onChange({ text: on ? "" : undefined })}
           >

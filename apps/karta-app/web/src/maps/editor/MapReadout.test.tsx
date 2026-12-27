@@ -26,11 +26,14 @@ it("says the zoom and the scale, and on a preview nothing else, at any width", (
     removeControl: ({ onRemove }: { onRemove: () => void }) => onRemove(),
   } as unknown as MapLibreMap;
   const { rerender } = render(<MapReadout map={map} />);
+  const readout = () => screen.getByText(/^Zoom/);
   const text = `Zoom 5.3 · 1:${scaleOf(5.34, 0).toLocaleString("en")}`;
-  expect(screen.getByText(text)).toHaveClass("max-md:hidden");
+  expect(readout()).toHaveTextContent(text);
+  expect(readout()).toHaveClass("max-md:hidden");
   rerender(<MapReadout map={map} small />);
-  expect(screen.getByText(text)).not.toHaveClass("max-md:hidden");
-  expect(corner).toContainElement(screen.getByText(text));
+  expect(readout()).toHaveTextContent(text);
+  expect(readout()).not.toHaveClass("max-md:hidden");
+  expect(corner).toContainElement(readout());
   rerender(<MapReadout map={null} small />);
   expect(corner).toBeEmptyDOMElement();
 });

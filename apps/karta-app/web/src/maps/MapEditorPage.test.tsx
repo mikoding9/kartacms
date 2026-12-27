@@ -225,7 +225,7 @@ async function ready() {
 }
 
 /** The drawer opens unless it is open already. */
-async function openDrawer(name: "Layers" | "Basemap" | "Layout" | "View" | "Details" | "History") {
+async function openDrawer(name: "Layers" | "Basemap" | "Layout" | "View" | "Metadata" | "History") {
   const button = await screen.findByRole("button", { name });
   if (button.getAttribute("aria-expanded") !== "true") await userEvent.click(button);
 }
@@ -374,16 +374,16 @@ describe("MapEditorPage", () => {
     renderEditor();
     await ready();
     const region = (name: string) => screen.queryByRole("region", { name });
-    await userEvent.keyboard("2");
+    await userEvent.keyboard("3");
     expect(region("Basemap")).toBeInTheDocument();
     expect(region("Layers")).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(region("Basemap")).not.toBeInTheDocument();
     expect(overlaySlugs()).toEqual(["parks", "roads"]);
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     // A digit in a text field is text.
     await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "1");
-    expect(region("Details")).toBeInTheDocument();
+    expect(region("Metadata")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("City1");
   });
 
@@ -455,11 +455,11 @@ describe("MapEditorPage", () => {
 
   it("says which drawer has something to fix", async () => {
     renderEditor();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     await userEvent.clear(screen.getByRole("textbox", { name: "Title" }));
     await openDrawer("Layers");
-    expect(screen.getByText("Fix what is marked in Details to save.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Details" })).toHaveAccessibleDescription(
+    expect(screen.getByText("Fix what is marked in Metadata to save.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Metadata" })).toHaveAccessibleDescription(
       "Has something to fix",
     );
   });
@@ -696,6 +696,16 @@ describe("MapEditorPage", () => {
     await pageShown();
     const panels = screen.getByRole("list", { name: "Panels" });
     expect(within(panels).getAllByRole("button", { name: /^Move .* up$/ })).toHaveLength(7);
+    // Beside it, a switch between the two screens it can be shown as on.
+    const screens = screen.getByRole("group", { name: "Show the page as on" });
+    expect(within(screens).getByRole("button", { name: "Desktop", pressed: true })).toBeVisible();
+    await userEvent.click(within(screens).getByRole("button", { name: "Phone" }));
+    expect(within(screens).getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
+    expect(document.querySelector("[data-screen=phone]")).toBeInTheDocument();
+    // One of the two is always on.
+    await userEvent.click(within(screens).getByRole("button", { name: "Phone" }));
+    expect(within(screens).getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
+    await userEvent.click(within(screens).getByRole("button", { name: "Desktop" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Add panel" }));
     await userEvent.click(screen.getByRole("button", { name: "Add a block" }));
@@ -746,7 +756,7 @@ describe("MapEditorPage", () => {
     await fromMenu("Parks", "Move up");
     await openDrawer("View");
     await userEvent.click(screen.getByRole("button", { name: "Use current view" }));
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     const title = screen.getByLabelText("Title");
     await userEvent.clear(title);
     await userEvent.type(title, "Old town");
@@ -818,7 +828,7 @@ describe("MapEditorPage", () => {
       makeMap({ keywords: ["parks"] }),
     );
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     const keywords = within(screen.getByRole("list", { name: "Keywords added" }));
     expect(keywords.getByText("parks")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Keywords"), "Trees, PARKS,");
@@ -876,7 +886,7 @@ describe("MapEditorPage", () => {
       return file;
     };
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     const file = await choose();
     expect(pictures()).toEqual([OWN]);
     expect(calls.find((c) => c.path.endsWith("/thumbnail"))?.body).toBe(file);
@@ -941,7 +951,7 @@ describe("MapEditorPage", () => {
     };
     const { calls } = renderEditor({}, makeMap(chosen));
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
     await findToast(/The basemap does not allow taking a picture of the map/);
     expect(calls.some((call) => call.path.endsWith("/thumbnail"))).toBe(false);
@@ -964,7 +974,7 @@ describe("MapEditorPage", () => {
       makeMap(chosen),
     );
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     // A private map's picture too.
     expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toHaveAttribute(
       "src",
@@ -988,7 +998,7 @@ describe("MapEditorPage", () => {
       "GET /api/maps": { body: { maps: [] } },
     });
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     const title = screen.getByLabelText("Title");
     await userEvent.clear(title);
     await userEvent.type(title, "Old town");
@@ -1003,7 +1013,7 @@ describe("MapEditorPage", () => {
   it("warns that old links stop working when the slug changes", async () => {
     renderEditor();
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     const slug = screen.getByLabelText("Slug");
     await userEvent.clear(slug);
     await userEvent.type(slug, "old-town");
@@ -1324,7 +1334,7 @@ describe("MapEditorPage", () => {
         "PUT /api/maps/m1": { body: { map: makeMap({ revision: 4, title: "City!" }) } },
       });
       await ready();
-      await openDrawer("Details");
+      await openDrawer("Metadata");
       await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "!");
       await userEvent.click(saveButton());
       await findToast("Saved.");
@@ -1340,7 +1350,7 @@ describe("MapEditorPage", () => {
         {},
         makeMap({ visibility: "public", owner: { id: "u9", name: "Ada" }, canEdit: false }),
       );
-      await screen.findByRole("button", { name: "Details" });
+      await screen.findByRole("button", { name: "Metadata" });
       expect(screen.queryByRole("button", { name: "History" })).not.toBeInTheDocument();
       await userEvent.keyboard("8");
       expect(screen.queryByRole("region", { name: "History" })).not.toBeInTheDocument();
@@ -1375,7 +1385,7 @@ describe("MapEditorPage", () => {
       },
     });
     await ready();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     await userEvent.clear(screen.getByRole("textbox", { name: "Title" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Town");
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
@@ -1402,7 +1412,7 @@ describe("MapEditorPage", () => {
     );
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("City");
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     expect(screen.getByRole("textbox", { name: "Title" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
     const share = await screen.findByRole("dialog", { name: /Share/ });
@@ -1418,7 +1428,7 @@ describe("MapEditorPage", () => {
       { "PUT /api/maps/m1": { status: 403, body: { error, message: "x" } } },
       makeMap({ visibility: "public" }),
     );
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     const title = await screen.findByRole("textbox", { name: "Title" });
     await userEvent.type(title, "!");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -1434,7 +1444,7 @@ describe("MapEditorPage", () => {
     expect(await screen.findByText(/Ada's map\. You can look, but not change it\./)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
-    await openDrawer("Details");
+    await openDrawer("Metadata");
     expect(screen.getByRole("textbox", { name: "Title" })).toBeDisabled();
     await openDrawer("View");
     expect(screen.getByRole("button", { name: "Use current view" })).toBeDisabled();
@@ -1620,7 +1630,7 @@ describe("MapEditorPage", () => {
           "Visitors no longer see this layer. Saving the map shows it to them again.",
         ),
       ).toBeVisible();
-      await openDrawer("Details");
+      await openDrawer("Metadata");
       await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "!");
       expect(saveButton()).toBeEnabled();
     });

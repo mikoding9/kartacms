@@ -1,4 +1,7 @@
-/** Where the pointer is and how far the map is zoomed in, for whoever draws the map (D-202). */
+/**
+ * How far the map is zoomed in and where the pointer is, for whoever draws the map (D-202).
+ * In the editor it stands beside the map's name, so that nothing lies below the map.
+ */
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -58,12 +61,21 @@ export function MapReadout({
     <p
       className={cx(
         GLASS,
-        "pointer-events-none rounded-md px-2 py-0.5 text-xs text-neutral-700 tabular-nums",
-        !small && "absolute bottom-2.5 left-32 z-10 max-md:hidden",
+        "pointer-events-none text-xs text-neutral-700 tabular-nums",
+        small
+          ? "rounded-md px-2 py-0.5"
+          : // As high as the name's box, and one width whether the pointer is on the map or not.
+            "flex min-h-[2.75rem] min-w-52 shrink-0 items-center rounded-lg px-3 whitespace-pre max-md:hidden @max-md:hidden",
       )}
     >
-      Zoom {camera.zoom.toFixed(1)} · 1:{scaleOf(camera.zoom, camera.lat).toLocaleString("en")}
-      {pointer && !small && ` · ${pointer.lat.toFixed(5)}, ${pointer.lng.toFixed(5)}`}
+      Zoom {camera.zoom.toFixed(1)}
+      {/* Little room: where the pointer is says more than the scale. */}
+      <span className={cx(pointer && !small && "@max-3xl:hidden")}>
+        {` · 1:${scaleOf(camera.zoom, camera.lat).toLocaleString("en")}`}
+      </span>
+      {pointer && !small && (
+        <span>{` · ${pointer.lat.toFixed(5)}, ${pointer.lng.toFixed(5)}`}</span>
+      )}
     </p>
   );
   return corner ? createPortal(text, corner) : text;

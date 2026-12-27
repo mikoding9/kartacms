@@ -6,6 +6,12 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- The map editor's buttons stand in the order one works in: Layers, Interaction, Basemap, View, Layout, Look, Metadata (it was **Details**) and History. The keys 1 to 8 follow.
+- In the map editor, the zoom, the scale and the pointer's place are beside the map's name, so that the visitor's page reaches the bottom.
+- The button that shows the visitor's page comes first in the map editor's bar. While the page shows, a switch beside the bar turns between **Desktop** and **Phone**.
+
 ## [0.10.0-rc.1] - 2026-12-27
 
 A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, so the `latest` and `0.10` image tags don't move to it; name `0.10.0-rc.1`.
