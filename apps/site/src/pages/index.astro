@@ -177,12 +177,39 @@ const parts = [
   { name: "S3-compatible storage", icon: "storage", text: "Uploads, published layers and exports" },
   { name: "Hatchet", icon: "queue", text: "The queue of background jobs" },
 ] as const;
+const home = new URL("/", Astro.site).href;
+const about = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${home}#website`,
+      url: home,
+      name: "kartaCMS",
+      alternateName: "Karta",
+      description:
+        "An open-source content management system for maps: publish PostGIS tables and uploaded files as styled maps, vector tiles and standard OGC APIs.",
+      inLanguage: "en",
+      publisher: { "@id": `${home}#project` },
+    },
+    {
+      "@type": "Organization",
+      "@id": `${home}#project`,
+      name: "kartaCMS",
+      url: home,
+      logo: new URL("/apple-touch-icon.png", Astro.site).href,
+      sameAs: [links.github],
+    },
+  ],
+};
 ---
 
 <Site
   title="kartaCMS: an open-source CMS for publishing spatial data"
   description="kartaCMS turns PostGIS tables and uploaded files into styled maps, vector tiles and standard OGC APIs. Open source, on your own server."
 >
+  {/* For search engines: what this site is, and whose. Facts only (see the site's rules). */}
+  <script is:inline type="application/ld+json" set:html={JSON.stringify(about)} />
   <section class="hero night">
     <canvas data-parnassum aria-hidden="true"></canvas>
     <div class="wrap opening">

@@ -1,0 +1,7 @@
+# kartacms.com: everything here is public, and its text is under CC BY 4.0.
+# Search engines and AI systems may read it, answer from it and learn from it.
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+Allow: /
+
+Sitemap: https://kartacms.com/sitemap-index.xml
