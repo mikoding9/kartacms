@@ -125,7 +125,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 **Replicas for requests, and for background work** (D-185). By default, one `karta-app` does everything (`KARTA_SERVER_ROLE=all`), and one machine needs no more. With several replicas, split them: one that answers requests can then be stopped or added at any time, because no download runs in it.
 
 1. In `.env`, set `KARTA_SERVER_ROLE=api,tiles` and add `deploy/compose.background.yaml` to `COMPOSE_FILE`. The `karta-background` service sets its own role.
-2. `docker compose up -d`. For more of each: `--scale karta-app=2 --scale karta-background=2`. Each `karta-app` publishes a port, so give a range: `KARTA_APP_PORT=3000-3001`. Caddy finds the replicas by their service name.
+2. With the bundled Caddy, use the [two-replica operations guide](../operations.md#run-two-app-replicas-with-compose) for the port override and upstream discovery. If your own proxy connects through host ports, give the app a port range such as `KARTA_APP_PORT=3000-3001` and start it with `--scale karta-app=2`.
 
 - **At least one replica must have the role `background`** (or `all`). Without one, schedules, webhooks and clean-up stand still, and admins see a warning in the panel.
 - Two are enough. When one stops, the other takes over its downloads, which start again from the beginning.

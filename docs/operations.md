@@ -47,6 +47,67 @@ The list of contents leaves out what is compiled in without a trace: tippecanoe,
 
 **Known vulnerabilities:** a weekly scan of `main`, of the latest release and of the images in the Compose files keeps its result in [one issue](https://github.com/mikoding9/kartacms/issues?q=label%3Avulnerability-scan). `docker compose pull` alone brings no fix, since every version is fixed: upgrade to the next release.
 
+## Run two app replicas with Compose
+
+This setup runs two request replicas behind Caddy, one dedicated background replica, and one Python worker. They share one PostgreSQL server with PostGIS, one RustFS bucket and prefix, and one Hatchet Lite instance. Caddy serves the public app and storage URLs. Each shared service still runs on one machine.
+
+### Configure the replicas and proxy
+
+1. Start with the [one-machine setup](architecture/05-deployment.md#option-a-one-machine-docker-compose-production). Set `KARTA_PUBLIC_APP_URL` and `KARTA_PUBLIC_STORAGE_URL` to the two public addresses. Set `KARTA_STORAGE_CORS_ORIGINS` to the app origin and keep `KARTA_BIND_ADDRESS` on loopback for the bundled services. All replicas in the Compose project use the same URLs, storage settings, database and secrets from `.env`.
+2. Set these values in `.env`. The background preset assigns its own service role.
+
+   ```dotenv
+   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml:compose.replicas.yaml
+   KARTA_SERVER_ROLE=api,tiles
+   KARTA_TRUST_PROXY=true
+   ```
+
+3. In the directory with `.env`, create `compose.replicas.yaml`. Compose keeps both app containers on its internal network and publishes the app through Caddy. [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/#reset-value) · [Compose scale](https://docs.docker.com/reference/compose-file/services/#scale)
+
+   ```yaml
+   services:
+     karta-app:
+       scale: 2
+       ports: !reset []
+   ```
+
+4. In `deploy/caddy/Caddyfile`, replace the single `reverse_proxy karta-app:3000` line in the app site block with the following. Keep the rest of the app site and the storage import. The 5-second DNS refresh lets Caddy discover Compose replicas as they change. Requests can briefly fail while Caddy still has the address of a stopped replica. [Caddy dynamic upstreams](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#dynamic-upstreams)
+
+   ```caddyfile
+   respond /api/metrics 404
+   reverse_proxy {
+       dynamic a karta-app 3000 {
+           refresh 5s
+       }
+       lb_policy round_robin
+   }
+   ```
+
+5. Use Caddy as the internet-facing proxy for this setup. Its default handling discards client-supplied forwarded addresses and sets its own. kartaCMS counts the final address in `X-Forwarded-For` when `KARTA_TRUST_PROXY=true`. Keep direct connections to the app private. For a proxy chain with a CDN or another hop, configure trusted forwarding so the final entry sent to kartaCMS is the verified client address. [Caddy forwarded headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
+
+For a fresh install, fill the secrets, start Hatchet and create its token as described in the one-machine setup. Then validate the Compose configuration and start the request replicas before the background replica, so the app applies migrations first.
+
+```sh
+docker compose config --quiet
+docker compose up -d --wait karta-app
+docker compose up -d --wait --no-deps karta-background karta-worker caddy
+docker compose ps
+```
+
+Check that Compose reports two healthy `karta-app` containers and a healthy background replica and worker. Open the public app, sign in, and confirm that a map opens and a publish job completes. For each app replica and the background replica, point your [Prometheus scraper](#monitor) at its own address on the private network. Caddy returns `404` for the public metrics route in this setup.
+
+### Check capacity and choose a layer mode
+
+Run the [mixed-load benchmark](speed.md#mixed-load-behind-caddy) against a throwaway stack with the same image versions and pool settings. Start with the default pool size, track the [queue and overload metrics](#when-public-requests-queue), then change one setting at a time. Compare live tile latency with the [existing goals](speed.md#goals) and check that sign-in, map saves and jobs still complete. Extra app replicas also increase the total number of PostgreSQL connections.
+
+For a dense vector layer, test the lowest zoom your visitors need. Use **Publish** to build PMTiles when a snapshot is acceptable and intended readers may access the whole layer. After the job succeeds, open the map at that zoom and check the new build. Plan to rebuild when source data changes. Use cached tiles when the layer needs to pick up changes within a configured maximum age and whole-layer access is appropriate. Keep layers that rely on row rules in live mode. For a slow live layer with row rules, narrow the displayed zoom range or publish a separate dataset approved for whole-layer access. [Layer modes and access rules](architecture/04-tile-request-flow.md#mode-3-published-pmtiles-or-cog)
+
+### Verify recovery
+
+Keep the replica override and your Caddyfile with your deployment configuration. The regular [backup](#back-up) covers the database and storage. Rehearse the [restore](#restore) on a separate Compose project with its own ports and volumes. Preserve the secrets used by the backup, and run the startup commands above after the restore script writes a fresh Hatchet token.
+
+Choose a public map with a published layer before taking the backup. After restoring, open that same map anonymously and confirm it displays the layer. Then sign in and upload a small fixture to confirm that the restored worker can ingest new data. From a checkout, the [backup round-trip probe](speed.md#mixed-load-behind-caddy) automates those checks.
+
 ## What holds state
 
 | What | Where | Back it up? |
