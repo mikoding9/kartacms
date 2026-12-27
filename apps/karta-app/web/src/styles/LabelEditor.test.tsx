@@ -71,7 +71,7 @@ describe("the Labels section", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
     // The bold one is the first that has loaded.
     expect(held.label).toMatchObject({ attribute: "name", font: "Noto Sans Regular" });
-    expect(await optionTexts(select("Label attribute"))).toEqual(["kind", "name", "pop"]);
+    expect(await optionTexts(select("Label field"))).toEqual(["kind", "name", "pop"]);
   });
 
   it("shows the common choices, and folds the rest away until it is used", async () => {

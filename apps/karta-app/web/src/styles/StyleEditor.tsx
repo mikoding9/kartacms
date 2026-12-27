@@ -561,10 +561,7 @@ export function StyleEditor({
 
   function requestSave() {
     // Leaving a field puts a right number into the draft; a wrong one is not saved as something else.
-    if (showUnfinished()) {
-      toast.error("A number isn't right yet. Its field says why.", "The style is not saved");
-      return;
-    }
+    if (showUnfinished("The style is not saved")) return;
     if (result.source === "json" && storedIsVisual) setConfirmJsonOnly(true);
     else void save();
   }

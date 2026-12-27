@@ -4,7 +4,7 @@
  * being made and how it ended. The work is a job (fieldChanges.ts), so a dialog
  * closes as soon as the job is taken on.
  */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import useSWR from "swr";
 import { Link } from "wouter";
 import { isJobActive, JobProgress, JobStatusBadge } from "../activity/shared.tsx";
@@ -135,7 +135,7 @@ export function RenameFieldDialog({
     >
       <TextField
         label="New name"
-        description="The column's name in the table, the tiles, the API and exports. This layer's styles, settings, map filters and row rules follow; anything outside that uses the old name, such as a script, has to be changed by hand."
+        description="The column's name in the table, the tiles, the API and exports. This layer's styles, settings, charts, map filters and row rules follow; anything outside that uses the old name, such as a script, has to be changed by hand."
         value={next}
         error={nameError}
         autoComplete="off"
@@ -237,11 +237,23 @@ const USE_TEXT: Record<StyleUse, string> = {
   filter: "what is filtered by it is no longer drawn",
 };
 
-/** What happens to a style without the field, by what it used it for, as one clause. */
-export function withoutField(uses: readonly StyleUse[]): string {
-  const texts = uses.map((use) => USE_TEXT[use]);
+/** What happens to a style, or to several, without the field, by what it was used for, as one clause. */
+export function withoutField(uses: readonly StyleUse[], several = false): string {
+  const texts = uses.map((use) =>
+    several ? USE_TEXT[use].replace(/^its /, "their ") : USE_TEXT[use],
+  );
   const last = texts.pop() ?? "";
   return texts.length > 0 ? `${texts.join(", ")}${texts.length > 1 ? "," : ""} and ${last}` : last;
+}
+
+/** The styles that use the field for the same things, together: the sentence is said once for them. */
+function alike(styles: FieldUsage["styles"]): FieldUsage["styles"][] {
+  const groups = new Map<string, FieldUsage["styles"]>();
+  for (const style of styles) {
+    const key = style.uses.join();
+    groups.set(key, [...(groups.get(key) ?? []), style]);
+  }
+  return [...groups.values()];
 }
 
 function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
@@ -301,7 +313,8 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
       {mapStyles > 0 && (
         <p className="mt-3">
           {count(mapStyles, "map has a style of its own", "maps have styles of their own")} that{" "}
-          {mapStyles === 1 ? "uses" : "use"} it. Without the field, {withoutField(mapStyleUses)}.
+          {mapStyles === 1 ? "uses" : "use"} it. Without the field,{" "}
+          {withoutField(mapStyleUses, mapStyles > 1)}.
         </p>
       )}
       {mapBlocks > 0 && (
@@ -317,15 +330,20 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
             field:
           </p>
           <ul aria-label="Styles using this field" className="mt-1 list-disc pl-5">
-            {styles.map((style) => (
-              <li key={style.id}>
-                <Link
-                  href={`/layers/${layer.id}/styles/${style.id}`}
-                  className="text-link hover:underline"
-                >
-                  {style.name}
-                </Link>
-                : {withoutField(style.uses)}.
+            {alike(styles).map((group) => (
+              <li key={group[0]?.id}>
+                {group.map((style, index) => (
+                  <Fragment key={style.id}>
+                    {index > 0 && (index === group.length - 1 ? " and " : ", ")}
+                    <Link
+                      href={`/layers/${layer.id}/styles/${style.id}`}
+                      className="text-link hover:underline"
+                    >
+                      {style.name}
+                    </Link>
+                  </Fragment>
+                ))}
+                : {withoutField(group[0]?.uses ?? [], group.length > 1)}.
               </li>
             ))}
           </ul>

@@ -83,7 +83,7 @@ describe("size from a field", () => {
     expect(screen.queryByRole("option", { name: /^id/ })).toBeNull();
 
     await chooseOption(
-      screen.getByRole("combobox", { name: "Size attribute" }),
+      screen.getByRole("combobox", { name: "Size field" }),
       "mag (double precision)",
     );
     await waitFor(() =>
@@ -112,7 +112,7 @@ describe("size from a field", () => {
     open("line");
     await userEvent.click(screen.getByRole("checkbox", { name: "Size from a field" }));
     await chooseOption(
-      screen.getByRole("combobox", { name: "Size attribute" }),
+      screen.getByRole("combobox", { name: "Size field" }),
       "mag (double precision)",
     );
     expect(
@@ -155,7 +155,7 @@ describe("size from a field", () => {
       "aria-disabled",
       "true",
     );
-    expect(screen.getAllByText("Needs a numeric attribute.")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Needs a number field.")[0]).toBeInTheDocument();
     view.unmount();
 
     stubFetch({ "GET /api/sprite-sets": { body: { spriteSets: [] } } });

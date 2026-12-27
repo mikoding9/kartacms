@@ -66,7 +66,6 @@ const pick = (label: string, option: string) =>
   chooseOption(screen.getByRole("combobox", { name: label }), option);
 const headings = () =>
   screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
-const fold = () => userEvent.click(screen.getByRole("button", { name: /^What it draws, which/ }));
 const card = (name: RegExp) => screen.queryByRole("radio", { name });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -79,7 +78,8 @@ describe("the cards of what a drawing draws", () => {
     ["Geometry", true, true],
   ])("%s: only what the geometry can be", async (type, polygons, points) => {
     open(type);
-    await fold();
+    // Only labels to choose beside the lines themselves: that stays folded away.
+    expect(card(/^Only labels/) !== null).toBe(polygons || points);
     expect(card(/^Raised shapes/) !== null).toBe(polygons);
     expect(card(/^Heat map/) !== null).toBe(points);
   });
@@ -88,10 +88,9 @@ describe("the cards of what a drawing draws", () => {
     const held = open("Polygon");
     await userEvent.clear(screen.getByLabelText("Outline width (px)"));
     await userEvent.type(screen.getByLabelText("Outline width (px)"), "4");
-    await fold();
     await userEvent.click(card(/^Raised shapes/) as HTMLElement);
     expect(held.drawing().mark).toBe("raised");
-    expect(headings()).toEqual(["Colour by", "Height", "Appearance", "Labels"]);
+    expect(headings()).toEqual(["What it draws", "Colour by", "Height", "Appearance", "Labels"]);
     expect(screen.queryByLabelText("Outline width (px)")).toBeNull();
     expect(screen.getByText("Tilt the map to see the heights")).toBeInTheDocument();
     // No preview beside this form.
@@ -114,7 +113,6 @@ describe("the cards of what a drawing draws", () => {
     const sections = () => screen.queryAllByRole("button", { name: /pattern, |^Draw order/i });
     const before = sections().length;
     expect(before).toBeGreaterThan(0);
-    await fold();
     await userEvent.click(card(name) as HTMLElement);
     expect(sections()).toEqual([]);
     expect(held.drawing()).toMatchObject({ line: look, outline: look, order });
@@ -162,13 +160,13 @@ describe("raised shapes", () => {
     expect(screen.getByText(/Until a field is chosen, every shape is 10 m high/)).toHaveTextContent(
       "A feature without a height is drawn flat on the ground.",
     );
-    await pick("Height attribute", "floors (integer)");
+    await pick("Height field", "floors (integer)");
     await userEvent.clear(screen.getByLabelText("Metres for each unit"));
     await userEvent.type(screen.getByLabelText("Metres for each unit"), "3");
     expect(held.drawing().raised).toMatchObject({ heightAttribute: "floors", factor: 3 });
     // The base starts with the same unit.
     await userEvent.click(screen.getByRole("checkbox", { name: /Base from a field/ }));
-    await pick("Base attribute", "floors (integer)");
+    await pick("Base field", "floors (integer)");
     expect(held.drawing().raised).toMatchObject({ baseAttribute: "floors", baseFactor: 3 });
   });
 
@@ -208,9 +206,9 @@ describe("a heat map", () => {
       extent: [106.77, -6.25, 106.87, -6.15],
       dataSize: { features: 12800, bytes: 1 },
     });
-    await fold();
     await userEvent.click(card(/^Heat map/) as HTMLElement);
     expect(held.drawing().heat?.grow).toEqual({ from: 11, to: 15 });
+    expect(held.drawing().heat?.strength).toBe(0.5);
     const zoom = screen.getByLabelText("Full strength from zoom");
     await userEvent.clear(zoom);
     await userEvent.type(zoom, "5");
@@ -266,9 +264,9 @@ describe("a heat map", () => {
       },
     });
     const held = open("Point", modelOf(heat()));
-    expect(headings()).toEqual(["Heat", "Close by", "Labels"]);
+    expect(headings()).toEqual(["What it draws", "Heat", "Close by", "Labels"]);
     await userEvent.click(screen.getByRole("checkbox", { name: /Weight from a field/ }));
-    await pick("Weight attribute", "floors (integer)");
+    await pick("Weight field", "floors (integer)");
     await waitFor(() =>
       expect(held.drawing().heat).toMatchObject({ weightAttribute: "floors", min: 1, max: 40 }),
     );

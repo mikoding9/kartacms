@@ -433,7 +433,7 @@ export function OrderSection({
         label="Which features lie on top"
         description={
           attributes.length === 0
-            ? "Needs a numeric attribute."
+            ? "Needs a number field."
             : "Where features overlap, by a number in the data."
         }
         value={bySize !== null ? "" : attribute || (size ? AS_DATA : "")}

@@ -158,7 +158,7 @@ describe("attribute pickers", () => {
     const { rerender } = render(editor());
     await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
     rerender(editor());
-    await chooseOption(screen.getByRole("combobox", { name: "Label attribute" }), "Area (area_ha)");
+    await chooseOption(screen.getByRole("combobox", { name: "Label field" }), "Area (area_ha)");
     expect(model.drawings[0]?.label?.attribute).toBe("area_ha");
   });
 });

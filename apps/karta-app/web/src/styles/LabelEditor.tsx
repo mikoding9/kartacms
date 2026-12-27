@@ -126,7 +126,7 @@ export function LabelEditor({
         }
       />
       {usable.length === 0 && (
-        <p className="text-xs text-neutral-500">The layer has no attributes to label with.</p>
+        <p className="text-xs text-neutral-500">The layer has no fields to label with.</p>
       )}
       {label && (
         <LabelFields
@@ -209,7 +209,7 @@ function LabelFields({
       <div className="grid gap-4 @sm:grid-cols-2">
         <SelectField
           disabled={disabled}
-          label="Label attribute"
+          label="Label field"
           value={label.attribute}
           error={goneField(layer, label.attribute)}
           options={kept(label.attribute, names)}
@@ -358,7 +358,7 @@ function LabelFields({
               error={goneField(layer, label.sortAttribute)}
               description={
                 numbers.length === 0
-                  ? "Needs a numeric attribute."
+                  ? "Needs a number field."
                   : label.overlap
                     ? `Where labels overlap.${label.sortAttribute ? " One without a value is under the others." : ""}`
                     : `Where there is no room for all.${label.sortAttribute ? " One without a value gives way first." : ""}`

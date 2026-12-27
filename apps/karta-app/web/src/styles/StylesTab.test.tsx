@@ -466,6 +466,8 @@ describe("Styles tab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(edge).toHaveValue("10");
     expect(save).toBeDisabled();
+    // Nor is it said any more that something is not saved.
+    await waitFor(() => expect(screen.queryAllByText("The style is not saved")).toHaveLength(0));
     // Straight from the field to the button.
     await userEvent.clear(edge);
     await userEvent.type(edge, "1234");
@@ -701,7 +703,7 @@ describe("Styles tab", () => {
     });
     await screen.findByLabelText("Fill colour");
     await userEvent.click(screen.getByRole("radio", { name: /Categories/ }));
-    await chooseOption(screen.getByRole("combobox", { name: "Attribute" }), "name (text)");
+    await chooseOption(screen.getByRole("combobox", { name: "Field" }), "name (text)");
     const categories = await screen.findByRole("list", { name: "Categories" });
     expect(within(categories).getByLabelText("“north”")).toBeInTheDocument();
     expect(within(categories).getByLabelText("“south”")).toBeInTheDocument();
@@ -727,7 +729,7 @@ describe("Styles tab", () => {
     await screen.findByLabelText("Fill colour");
     await userEvent.click(screen.getByRole("radio", { name: /Classes/ }));
     await chooseOption(screen.getByRole("combobox", { name: "Classes" }), "2");
-    await chooseOption(screen.getByRole("combobox", { name: "Attribute" }), "pop (bigint)");
+    await chooseOption(screen.getByRole("combobox", { name: "Field" }), "pop (bigint)");
     const classes = await screen.findByRole("list", { name: "Classes" });
     expect(within(classes).getByText("below 20")).toBeInTheDocument();
     expect(within(classes).getByText("20 and above")).toBeInTheDocument();

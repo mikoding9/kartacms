@@ -953,7 +953,8 @@ function build(input: LegendInput): Legend | null {
   );
   // A style of several drawings (D-229) is listed as its form lists them: the one
   // on top first, each group where its top shape is. Other styles keep their order.
-  if (joined.some((shape) => shape.name !== undefined)) {
+  const listed = joined.some((shape) => shape.name !== undefined);
+  if (listed) {
     const top = (group: Group) => Math.max(...group.shapes.map((shape) => joined.indexOf(shape)));
     groups.sort((a, b) => top(b) - top(a));
   }
@@ -982,8 +983,15 @@ function build(input: LegendInput): Legend | null {
 
   const format = locale === undefined ? {} : { locale };
   const blocks: LegendBlock[] = [];
-  /** The rows of layers with one colour each, together in one block. */
+  /**
+   * The rows of layers with one colour each, together in one block; in a style of
+   * several drawings only those next to each other, so that the order stays.
+   */
   let plain: LegendRow[] | null = null;
+  const push = (block: LegendBlock) => {
+    blocks.push(block);
+    if (listed) plain = null;
+  };
   /** The rows of each size rule, which a circle and a line may share. */
   const sized = new Map<string, LegendRow[]>();
   /** The block that explains the colours by an attribute. */
@@ -1001,7 +1009,7 @@ function build(input: LegendInput): Legend | null {
       });
       if (rows.length > 0) {
         const block: LegendBlock = { kind: "rows", heading: headingOf(lead.input.attribute), rows };
-        blocks.push(block);
+        push(block);
         if (lead.input.attribute !== null) coloured.set(lead.input.attribute, block);
       }
     } else if (lead.kind === "gradient") {
@@ -1017,11 +1025,11 @@ function build(input: LegendInput): Legend | null {
           (groups.length > 1 && heatmap ? (shapes.at(-1)?.name ?? null) : null),
         gradient: gradientOf(lead, shapes[0], opacity, heatmap ? null : text),
       };
-      blocks.push(block);
+      push(block);
       if (lead.attribute !== null) coloured.set(lead.attribute, block);
       if (lead.noData !== null) {
         const rows = row("nodata", () => "No data", symbolsAt(shapes, 0, opacity));
-        if (rows.length > 0) blocks.push({ kind: "rows", heading: null, rows });
+        if (rows.length > 0) push({ kind: "rows", heading: null, rows });
       }
     } else {
       const id = shapes[0]?.id ?? "";
@@ -1040,8 +1048,8 @@ function build(input: LegendInput): Legend | null {
       if (rows.length > 0) {
         if (plain) plain.push(...rows);
         else {
+          push({ kind: "rows", heading: null, rows });
           plain = rows;
-          blocks.push({ kind: "rows", heading: null, rows });
         }
       }
     }
@@ -1077,7 +1085,7 @@ function build(input: LegendInput): Legend | null {
       // One field for colour and size: two lists under one name would read as a mistake.
       const colour = coloured.get(size.attribute);
       if (colour) colour.heading = `${heading}, by colour`;
-      blocks.push({ kind: "rows", heading: colour ? `${heading}, by size` : heading, rows });
+      push({ kind: "rows", heading: colour ? `${heading}, by size` : heading, rows });
     }
   }
 

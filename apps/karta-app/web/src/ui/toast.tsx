@@ -20,14 +20,14 @@ export const TOAST_MS = 8000;
 
 const manager = Toast.createToastManager();
 
-/** Shows a toast; `title` is a short bold line above the content, as on `Alert`. */
+/** Shows a toast; `title` is a short bold line above the content, as on `Alert`. Returns its id, for `closeToast`. */
 export function showToast(
   content: ReactNode,
   tone: ToastTone = "success",
   title?: ReactNode | undefined,
-): void {
+): string {
   const error = tone === "error";
-  manager.add({
+  return manager.add({
     ...(title === undefined ? {} : { title }),
     description: content,
     type: tone,
@@ -37,7 +37,12 @@ export function showToast(
   });
 }
 
-type Show = (content: ReactNode, title?: ReactNode | undefined) => void;
+/** Takes a toast away that is no longer true. */
+export function closeToast(id: string): void {
+  manager.close(id);
+}
+
+type Show = (content: ReactNode, title?: ReactNode | undefined) => string;
 
 export const toast: Record<ToastTone, Show> = {
   success: (content, title) => showToast(content, "success", title),

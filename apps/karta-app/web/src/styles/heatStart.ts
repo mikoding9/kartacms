@@ -37,8 +37,17 @@ export function startGrow({ extent, dataSize }: Pick<Layer, "extent" | "dataSize
   return growTo(0, to);
 }
 
+/**
+ * What many points start with. A strength of 1 is right for points spread evenly;
+ * most data is crowded in places, which are then one dark patch. With less than
+ * half, evenly spread points are hardly seen.
+ */
+const MANY_STRENGTH = 0.5;
+
 /** A few points, or an unknown number, keep the one strength. */
 export function startHeat(layer: Pick<Layer, "extent" | "dataSize">): HeatSettings {
   const many = (layer.dataSize?.features ?? 0) > FEW && fitZoom(layer.extent) !== null;
-  return { ...DEFAULT_HEAT, grow: many ? startGrow(layer) : null };
+  return many
+    ? { ...DEFAULT_HEAT, strength: MANY_STRENGTH, grow: startGrow(layer) }
+    : { ...DEFAULT_HEAT };
 }

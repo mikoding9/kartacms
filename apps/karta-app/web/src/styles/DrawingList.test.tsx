@@ -1,9 +1,11 @@
 /** The style form with several drawings (D-229): the list, and what a drawing has of its own. */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeLayer } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
+import { DrawingList } from "./DrawingList.tsx";
 import {
   addDrawing,
   type Drawing,
@@ -15,6 +17,7 @@ import {
   MAX_DRAWINGS,
   modelOf,
 } from "./model.ts";
+import { PreviewMap } from "./previewTilt.tsx";
 import { VisualEditor } from "./VisualEditor.tsx";
 
 const towns = makeLayer({
@@ -85,21 +88,24 @@ describe("a style with one drawing", () => {
     expect(screen.queryByText("Which features")).toBeNull();
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
-    ).toEqual(["Colour by", "Appearance", "Size", "Icon", "Labels"]);
+    ).toEqual(["What it draws", "Colour by", "Appearance", "Size", "Icon", "Labels"]);
     expect(button("Add a drawing")).toBeEnabled();
     expect(screen.getByText(/a glow under a line, a white edge/)).toHaveTextContent(
       "The new drawing is on top. Move it down to draw it under the others, for a glow or an edge.",
     );
   });
 
-  it("has its filter, zooms and labels alone folded away, and no name", async () => {
+  it("has its filter and zooms folded away, and what it draws in view, and no name", async () => {
     const held = open(defaultModel("point"));
-    const fold = button("What it draws, which features, and from which zoom");
+    const fold = button("Which features, and from which zoom");
     expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("radio", { name: "Only labels" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "The features" })).toBeChecked();
     expect(screen.queryByLabelText("From zoom")).toBeNull();
     await userEvent.click(fold);
     expect(screen.queryByLabelText("Name")).toBeNull();
-    expect(screen.getByRole("radio", { name: /Only labels/ })).toBeInTheDocument();
+    // Asked once, not again in here.
+    expect(screen.getAllByRole("radio", { name: /Only labels/ })).toHaveLength(1);
     expect(button("Only some…")).toBeEnabled();
     await userEvent.type(screen.getByLabelText("From zoom"), "5");
     await waitFor(() => expect(held.drawing("main").minZoom).toBe(5));
@@ -112,6 +118,8 @@ describe("a style with one drawing", () => {
     await userEvent.click(button("Add a drawing"));
     expect(held.ids()).toEqual(["d2", "main"]);
     expect(rows()).toEqual(["Drawing 2", "Drawing 1"]);
+    // The button that was pressed is gone.
+    await waitFor(() => expect(button("Edit Drawing 2")).toHaveFocus());
     expect(screen.getByText(/The first in the list is drawn on top/)).toBeInTheDocument();
     expect(button("Edit Drawing 2")).toHaveAttribute("aria-pressed", "true");
     expect(button("Edit Drawing 1")).toHaveAttribute("aria-pressed", "false");
@@ -133,12 +141,68 @@ describe("a style with one drawing", () => {
   it("opens the folded settings when one of them is used", () => {
     open(modelOf({ ...defaultDrawing("point"), minZoom: 5 }));
     expect(screen.queryByRole("list", { name: /Drawings/ })).toBeNull();
-    expect(button("What it draws, which features, and from which zoom")).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(button("Which features, and from which zoom")).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.getByLabelText("From zoom")).toHaveValue("5");
+  });
+});
+
+describe("a heat map or raised shapes as the only drawing", () => {
+  it("is said outside the fold, which stays closed", () => {
+    open(modelOf({ ...defaultDrawing("point"), mark: "heat" }));
+    expect(screen.getByRole("radio", { name: "Heat map" })).toBeChecked();
+    expect(button("Which features, and from which zoom")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("isn't asked outside for lines, which can only have labels instead", () => {
+    open(defaultModel("line"), { family: "line" });
+    expect(button("What it draws, which features, and from which zoom")).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Only labels/ })).toBeNull();
+  });
+});
+
+describe("a drawing that the preview's zoom doesn't draw", () => {
+  it("says so in the list, from its first zoom on and up to its last", () => {
+    let zoom = 8.9;
+    const heard = new Set<() => void>();
+    const map = {
+      getZoom: () => zoom,
+      on: (_: string, run: () => void) => heard.add(run),
+      off: (_: string, run: () => void) => heard.delete(run),
+    } as unknown as MapLibreMap;
+    const model = modelOf(
+      { ...defaultDrawing("point", "d3", "Always") },
+      { ...defaultDrawing("point", "d2", "Close"), minZoom: 9 },
+      { ...defaultDrawing("point", "main", "Far"), maxZoom: 9 },
+    );
+    const set = () => {};
+    render(
+      <PreviewMap value={map}>
+        <DrawingList
+          model={model}
+          chosen="d3"
+          hidden={new Set()}
+          fields={null}
+          disabled={false}
+          onChoose={set}
+          onAdd={set}
+          onDuplicate={set}
+          onRemove={set}
+          onMove={set}
+        />
+      </PreviewMap>,
+    );
+    const said = () =>
+      ["Always", "Close", "Far"].filter((name) =>
+        within(screen.getByRole("listitem", { name })).queryByText("Not drawn at this zoom"),
+      );
+    expect(said()).toEqual(["Close"]);
+    expect(button("Edit Close")).toHaveAccessibleDescription("Not drawn at this zoom");
+    zoom = 9;
+    act(() => {
+      for (const run of heard) run();
+    });
+    expect(said()).toEqual(["Far"]);
   });
 });
 
@@ -248,7 +312,7 @@ describe("the list of drawings", () => {
     expect(screen.getByText(told("use"))).toBeInTheDocument();
     expect(screen.getByText(told("tall"))).toBeInTheDocument();
     expect(screen.getByText(told("title"))).toBeInTheDocument();
-    await chooseOption(screen.getByRole("combobox", { name: "Label attribute" }), "name");
+    await chooseOption(screen.getByRole("combobox", { name: "Label field" }), "name");
     await waitFor(() => expect(held.drawing("main").label?.attribute).toBe("name"));
     expect(screen.queryByText(told("title"))).toBeNull();
   });
@@ -441,7 +505,7 @@ describe("what a drawing has of its own", () => {
   it("can't filter a remote layer, whose attributes aren't known", () => {
     open(two(), { layer: { ...towns, sourceType: "remote" } });
     expect(button("Only some…")).toBeDisabled();
-    expect(screen.getByText(/attributes of a remote layer aren't known/)).toBeInTheDocument();
+    expect(screen.getByText(/fields of a remote layer aren't known/)).toBeInTheDocument();
   });
 
   it("is drawn from a zoom until a zoom, each empty for no limit", async () => {

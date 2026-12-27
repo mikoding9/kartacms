@@ -19,6 +19,8 @@ export function composeImage(
     /** The layers to explain, in order (D-160). */
     legend?: readonly LegendItem[];
     getImage?: GetImage;
+    /** The colour behind the map (D-230), where the canvas is empty. */
+    background?: string | undefined;
   },
   doc: Document = document,
 ): HTMLCanvasElement {
@@ -27,6 +29,10 @@ export function composeImage(
   canvas.height = source.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("No 2D canvas.");
+  if (options.background) {
+    ctx.fillStyle = options.background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.drawImage(source, 0, 0);
   const r = options.pixelRatio;
   const pad = 6 * r;
@@ -106,6 +112,7 @@ export function downloadPng(
   title: string,
   fileName: string,
   legend: readonly LegendItem[] = [],
+  background?: string | undefined,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     map.once("render", () => {
@@ -115,6 +122,7 @@ export function downloadPng(
           attribution: attributionText(map.getContainer()),
           pixelRatio: map.getPixelRatio(),
           legend,
+          background,
           getImage: (name) => map.getImage(name),
         });
         canvas.toBlob((blob) => {

@@ -187,7 +187,7 @@ describe("draw order", () => {
     const sized = () => screen.getByRole("checkbox", { name: "Size from a field" });
     await userEvent.click(sized());
     await chooseOption(
-      screen.getByRole("combobox", { name: "Size attribute" }),
+      screen.getByRole("combobox", { name: "Size field" }),
       "mag (double precision)",
     );
     expect(held.drawing.order).toEqual({ attribute: "mag", top: "small" });

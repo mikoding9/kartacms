@@ -51,6 +51,7 @@ import { fillText } from "../fields/fillText.ts";
 import { popupContent, popupHeading, popupText, startPopup } from "../fields/popup.ts";
 import type { GetImage } from "../legend/icon.ts";
 import type { Legend } from "../legend/types.ts";
+import { takeFirstSize } from "../map/firstSize.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
@@ -539,6 +540,7 @@ export function ViewerMap({
     drawnStyle.current = firstStyle;
     setDrawnMap(map);
     onMap?.(map);
+    const stopSize = takeFirstSize(map);
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
     map.on("style.load", () => {
@@ -640,6 +642,7 @@ export function ViewerMap({
 
     return () => {
       disposed = true;
+      stopSize();
       stopPointer();
       mapRef.current = null;
       setDrawnMap(null);
@@ -761,6 +764,7 @@ export function ViewerMap({
         meta.title,
         pngFileName(meta.mapSlug ?? meta.title),
         withLegend ? legendItems : [],
+        meta.design?.scene?.background,
       );
     } catch {
       setNotice("The image could not be made. Make the window smaller, or try another browser.");
