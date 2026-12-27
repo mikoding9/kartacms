@@ -15,6 +15,13 @@ export const outlineWidth = (outline: Stroke) => Math.min(3, Math.max(0.75, outl
 export const circleRadius = (radius: number, outline: Stroke | undefined) =>
   Math.min(7.5 - (outline ? outlineWidth(outline) : 0), Math.max(2, radius));
 
-/** Dashes are in line widths; capped so that a swatch shows more than one. */
+/**
+ * Dashes are in line widths; capped so that a swatch shows more than one. Round
+ * ends reach half a width into the gap from both sides, so a gap stays wider.
+ */
 export const dashes = (stroke: Stroke, width: number): number[] | undefined =>
-  stroke.dash?.map((part) => Math.min(8, part * width));
+  stroke.dash?.map((part, index) => {
+    const length = part * width;
+    const open = stroke.round && index % 2 === 1 && part > 1;
+    return Math.min(length, open ? width + 3 : 8);
+  });

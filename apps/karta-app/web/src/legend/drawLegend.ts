@@ -216,7 +216,14 @@ function drawSymbol(
   ctx.save();
   ctx.translate(x, y);
   /** Strokes the current path. */
-  const stroke = (color: string, width: number, opacity: number, dash: number[] = []) => {
+  const stroke = (
+    color: string,
+    width: number,
+    opacity: number,
+    dash: number[] = [],
+    round = false,
+  ) => {
+    ctx.lineCap = round ? "round" : "butt";
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.globalAlpha = opacity;
@@ -226,7 +233,7 @@ function drawSymbol(
   const outlined = (outline: Stroke | undefined) => {
     if (!outline) return;
     const width = outlineWidth(outline);
-    stroke(outline.color, width, outline.opacity, dashes(outline, width));
+    stroke(outline.color, width, outline.opacity, dashes(outline, width), outline.round);
   };
   const box = () => {
     ctx.beginPath();
@@ -260,7 +267,7 @@ function drawSymbol(
       stroke(NEUTRAL, Math.max(...widths) + 1, 0.25);
       symbol.strokes.forEach((item, index) => {
         const width = widths[index] ?? 1;
-        stroke(item.color, width, item.opacity, dashes(item, width));
+        stroke(item.color, width, item.opacity, dashes(item, width), item.round);
       });
       break;
     }

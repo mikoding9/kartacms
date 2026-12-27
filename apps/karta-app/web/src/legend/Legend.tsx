@@ -186,6 +186,7 @@ function Shape({ symbol }: { symbol: Exclude<LegendSymbol, { kind: "icon" }> }) 
               strokeOpacity={outline.opacity}
               strokeWidth={width}
               strokeDasharray={dashes(outline, width)?.join(" ")}
+              strokeLinecap={outline.round && "round"}
             />
           )}
         </>
@@ -212,6 +213,7 @@ function Shape({ symbol }: { symbol: Exclude<LegendSymbol, { kind: "icon" }> }) 
               strokeOpacity={stroke.opacity}
               strokeWidth={widths[index]}
               strokeDasharray={dashes(stroke, widths[index] ?? 1)?.join(" ")}
+              strokeLinecap={stroke.round && "round"}
             />
           ))}
         </>

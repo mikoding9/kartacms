@@ -75,20 +75,20 @@ describe("the legend in a draft", () => {
     }
   });
 
-  // The form has no setting for a dash, so it can't read this back.
-  const DASHED = { id: "x", type: "line", paint: { "line-dasharray": [2, 2] } };
+  // The form has no setting for a gap inside a line, so it can't read this back.
+  const DOUBLE = { id: "x", type: "line", paint: { "line-gap-width": 2 } };
 
   it("stays with layers edited as JSON, which make the style JSON-only", () => {
     const start = initialDraft(visual, "polygon", "json");
     const edited = {
       ...start,
-      jsonText: prettyJson({ ...visual.spec, layers: [DASHED] }),
+      jsonText: prettyJson({ ...visual.spec, layers: [DOUBLE] }),
       edited: true,
     };
     const { source, spec } = saved(withDraftLegend(edited, { title: "New" }), visual);
     expect(source).toBe("json");
     expect(spec).toEqual({
-      layers: [DASHED],
+      layers: [DOUBLE],
       metadata: { mine: 1, [LEGEND_KEY]: { title: "New" } },
     });
   });

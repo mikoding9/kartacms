@@ -56,7 +56,9 @@ import {
   NEW_DRAWING_HELP,
 } from "./DrawingList.tsx";
 import { LabelEditor } from "./LabelEditor.tsx";
+import { LineSections, OrderSection } from "./LineEditor.tsx";
 import { labelForMark } from "./labelStart.ts";
+import { orderAlong } from "./lines.ts";
 import {
   addDrawing,
   type BreakMethod,
@@ -351,6 +353,9 @@ export function VisualEditor({
                   <SizeEditor layer={layer} family={family} model={drawing} set={set} />
                 </Section>
 
+                <LineSections family={family} model={drawing} set={set} />
+                <OrderSection layer={layer} family={family} model={drawing} set={set} />
+
                 {(family === "point" || family === "geometry") && (
                   <Section title="Icon">
                     <IconEditor family={family} model={drawing} set={set} />
@@ -613,9 +618,18 @@ function SizeEditor({
   const size = model.size ?? null;
   const zoom = model.zoom ?? null;
 
+  /** Circles alone: in mixed geometry an order is of lines and polygons too. */
+  const along = (attribute: string) => {
+    const order = orderAlong(model.order, size?.attribute ?? "", attribute);
+    return family === "point" && order !== model.order && order !== undefined ? { order } : {};
+  };
+  /** Small circles lie on top: from the size itself, or from an order by the same field. */
+  const smallOnTop =
+    !model.order || (model.order.attribute === size?.attribute && model.order.top === "small");
+
   async function choose(current: SizeSettings, attribute: string) {
     const base = { ...current, attribute };
-    set({ size: base });
+    set({ size: base, ...along(attribute) });
     setRange(null);
     if (!attribute) return;
     const stats = await load(attribute);
@@ -647,6 +661,7 @@ function SizeEditor({
               size: checked
                 ? { attribute: "", min: 0, max: 0, radius: [3, 16], width: [1, 8] }
                 : null,
+              ...(!checked && along("")),
             })
           }
         />
@@ -754,7 +769,7 @@ function SizeEditor({
                 {range &&
                   `The data goes from ${formatNumber(range.min)} to ${formatNumber(range.max)}. `}
                 {hasPoints &&
-                  "Circles are sized by area, and small ones are drawn over large ones. "}
+                  `Circles are sized by area${smallOnTop ? ", and small ones are drawn over large ones" : ""}. `}
                 {hasLines && "Line width is in proportion to the value. "}
                 Values outside the two ends are drawn like the nearest end, and features without a
                 value at the smallest size.

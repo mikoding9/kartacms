@@ -7,6 +7,7 @@
 import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import { labelFields, placeProblem, placesFor, readSortKey } from "./labels.ts";
+import { isFormsOwn } from "./lines.ts";
 import {
   type Drawing,
   defaultDrawing,
@@ -39,7 +40,15 @@ function writtenProperties(): Map<string, Set<string>> {
         },
       }),
     );
-    for (const drawing of [plain, icon, sized, ...labels]) {
+    // Each property of a line's look (D-232).
+    const look = { dash: [1, 1], cap: "square", join: "bevel", blur: 1, offset: 1 } as const;
+    const lined: Drawing = {
+      ...plain,
+      line: { ...look, dash: [...look.dash] },
+      outline: { ...look, dash: [...look.dash] },
+      order: { attribute: "a", top: "large" },
+    };
+    for (const drawing of [plain, icon, sized, lined, ...labels]) {
       for (const layer of modelToLayers(modelOf(drawing), family)) {
         const known = written.get(layer.type) ?? new Set<string>();
         for (const key of propertiesOf(layer).keys()) known.add(key);
@@ -60,6 +69,9 @@ const propertiesOf = (layer: StyleLayer): Map<string, unknown> =>
   new Map(
     [layer.layout, layer.paint].flatMap((group) => (isObject(group) ? Object.entries(group) : [])),
   );
+
+const isOddDash = (value: unknown): boolean =>
+  Array.isArray(value) && value.length % 2 === 1 && value.every((item) => typeof item === "number");
 
 /** Whether an expression uses one of these operators anywhere. */
 const uses = (node: unknown, ...ops: string[]): boolean =>
@@ -86,6 +98,7 @@ export function jsonOnlyReasons(
   let color: string | null = null;
   let place: string[] | null = null;
   let transform: string | null = null;
+  let pairs = false;
   for (const layer of spec.layers) {
     if (layer.type === "heatmap" || layer.type === "fill-extrusion") {
       kept.add(layer.type === "heatmap" ? "a heat map" : "raised polygons");
@@ -99,15 +112,18 @@ export function jsonOnlyReasons(
       else if (key === "text-transform" && typeof value === "string") {
         if (value !== "uppercase" && value !== "none") transform ??= value;
       }
-      // Written beside a size from a field, which is said already.
-      else if (key.endsWith("-sort-key")) continue;
+      // Read back, or written beside a size from a field, which is said already.
+      else if (isFormsOwn(key, value) || key === "symbol-sort-key") continue;
+      else if (key === "circle-sort-key" && uses(propertiesOf(layer).get("circle-radius"), "get"))
+        continue;
       else if (key === "text-font" || key === "text-offset") continue;
       // It follows a circle or a line that is said already.
       else if (key === "text-radial-offset" || key === "text-line-height") continue;
+      else if (key === "line-dasharray" && isOddDash(value)) pairs = true;
       else if (Array.isArray(value) || isObject(value)) {
         const byField = uses(value, "get");
         const isColor = key.endsWith("-color");
-        const size = key.endsWith("-radius") || key.endsWith("-width") || key.endsWith("-size");
+        const size = /-(radius|width|size|blur|offset)$/.test(key);
         if (isColor && byField && uses(value, "match")) kept.add("colours by category");
         else if (isColor && byField && uses(value, "step")) kept.add("colours by class");
         else if (size && byField) kept.add("sizes from a field");
@@ -141,6 +157,7 @@ export function jsonOnlyReasons(
           `The visual editor could not have written the ${expressions.size === 1 ? "expression" : "expressions"} in ${quoted(expressions)}.`,
         ]
       : []),
+    ...(pairs ? ["The dash lengths are not in pairs of a dash and a gap."] : []),
     ...(color !== null
       ? [`The visual editor reads colours written as #rrggbb only, not “${color}”.`]
       : []),
