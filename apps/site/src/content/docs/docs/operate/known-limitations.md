@@ -14,10 +14,6 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - A Helm chart for Kubernetes.
 - Styles in the SLD format.
 
-## To be checked before version 1.0
-
-- The map viewer was tested in three browser engines and at phone sizes, but not yet on a real phone or in Safari itself.
-
 ## Data
 
 - In a registered table, features can be corrected, not added or deleted.

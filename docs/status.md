@@ -1,6 +1,6 @@
 # Status
 
-What kartaCMS does today, and what is known to be missing or limited, sorted by what happens to it: fixed before 1.0, done after 1.0, or staying as it is. Release `0.8.2`, December 2026, with what is merged for 0.9.0. The API is not stable before 1.0.0.
+What kartaCMS does today, and what is known to be missing or limited, sorted by what happens to it: fixed before 1.0, done after 1.0, or staying as it is. Release `0.9.0`, December 2026. The API is not stable before 1.0.0.
 
 The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md). What each milestone built is in the [roadmap](roadmap.md), and what each release changed in the [changelog](../CHANGELOG.md). This page is updated when a milestone ends.
 
@@ -77,7 +77,9 @@ The three groups:
 
 ### Fix before 1.0
 
-1. **The viewer was not opened on a real phone or in Safari itself.** The journeys run in Chromium, Firefox and WebKit, and at the sizes of a Pixel 7 and an iPhone 15, all emulated (D-216). A check by hand, and then whatever it finds. [`apps/karta-app/browser-tests/playwright.config.ts`]
+Nothing is on this list now.
+
+The viewer was opened by hand on real phones with the release candidate of 0.9.0. That found two things, both fixed in 0.9.0: a tap opened the hover label under the popup, and the opened sheet made the map smaller. The journeys go on running in Chromium, Firefox and WebKit at phone sizes, emulated (D-216).
 
 Twelve more were on this list in December 2026 and are done in 0.9.0: the Back button, the secrets key of a new installation, a row rule and public maps, the large live layer, a CSV that is not UTF-8, Duplicate for everyone, the reason an export has no Download, the check before a replace is sent, a row rule's time zone, a view's key, deleting a version of a map, and errors under `/ogc`. What each of them left open is in the two groups below.
 
@@ -118,7 +120,6 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A row rule's description in words uses column names, not labels, and shows a time as it is stored, in UTC, where the builder shows it in the browser's zone. A field's description in a popup shows only on hover. [D-158; `web/permissions/ruleDraft.ts`]
 - In the viewer, a popup's close button lies over a short text. [`web/viewer`]
 - On the dashboard, the labels of the tiles are cut off in a window 1280 px wide, and the page asks twice for `/api/stats` and for the failed jobs. [`web/dashboard`]
-- On Files › Exports, the admin's "Requested by" column runs out of the table. [`web/exports/MyExportsPage.tsx`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. The Add dialog has a list for WMS. [`web/layers/RemoteSections.tsx`]
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
