@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { StyleLayer } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
-import { defaultLabel, defaultModel, type EditorModel, modelToLayers } from "../styles/model.ts";
+import {
+  type Drawing,
+  defaultDrawing,
+  defaultLabel,
+  modelOf,
+  modelToLayers,
+} from "../styles/model.ts";
 import { presetStops, RAMP_PRESETS, reliefExpression } from "../styles/relief.ts";
 import {
   deriveLegend,
@@ -99,9 +105,124 @@ describe("the starting styles", () => {
   });
 });
 
+describe("a style of several drawings (D-229)", () => {
+  const dot = (id: string, change: Partial<Drawing> = {}): Drawing => ({
+    ...defaultDrawing("point", id, id),
+    ...change,
+  });
+  const layer = {
+    kind: "vector",
+    sourceType: "upload",
+    primaryKey: "id",
+    attributes: [
+      { name: "id", type: "integer" },
+      { name: "capital", type: "boolean" },
+    ],
+  };
+  const capitals = { attr: "capital", op: "eq", value: true } as const;
+
+  it("has a row for each drawing of other features, called by the drawing's name", () => {
+    const model = modelOf(
+      dot("d2", { name: "Capitals", color: "#dc2626", filter: capitals }),
+      dot("main", { name: "Towns" }),
+    );
+    const legend = derive(modelToLayers(model, "point", { layer }));
+    // In the order of the form's list: the drawing on top first.
+    expect(summary(legend)).toEqual([[null, "layer:d2-circle: Capitals", "layer:circle: Towns"]]);
+    expect(symbols(legend)?.map((row) => row[0])).toMatchObject([
+      { kind: "circle", color: "#dc2626" },
+      { kind: "circle", color: "#2563eb" },
+    ]);
+  });
+
+  it("lists the drawings top first for lines and polygons too", () => {
+    for (const family of ["point", "line", "polygon"] as const) {
+      const one = (id: string, name: string, filter: Drawing["filter"]): Drawing => ({
+        ...defaultDrawing(family, id, name),
+        filter,
+      });
+      const model = modelOf(
+        one("d3", "Top", capitals),
+        one("d2", "Middle", { attr: "id", op: "gt", value: 5 }),
+        one("main", "Bottom", null),
+      );
+      const legend = derive(modelToLayers(model, family, { layer }));
+      const [rows] = summary(legend) ?? [];
+      expect(
+        rows?.slice(1).map((row) => String(row).split(": ")[1]),
+        family,
+      ).toEqual(["Top", "Middle", "Bottom"]);
+    }
+  });
+
+  it("leaves out a drawing that is not in the legend, and then needs no name for the other", () => {
+    const model = modelOf(
+      dot("d2", { name: "Capitals", color: "#dc2626", filter: capitals, legend: false }),
+      dot("main", { name: "Towns" }),
+    );
+    const legend = derive(modelToLayers(model, "point", { layer }));
+    expect(summary(legend)).toEqual([[null, "single: null"]]);
+    expect(symbols(legend)).toMatchObject([[{ kind: "circle", color: "#2563eb" }]]);
+    const none = modelOf(dot("main", { legend: false }));
+    expect(derive(modelToLayers(none, "point"))).toBeNull();
+  });
+
+  it("shows two drawings of the same features in one row: a line on its glow, a dot in its ring", () => {
+    const line = (id: string, change: Partial<Drawing>): Drawing => ({
+      ...defaultDrawing("line", id, id),
+      ...change,
+    });
+    const glow = modelOf(
+      line("d2", { name: "Line", color: "#dc2626", lineWidth: 2 }),
+      line("main", { name: "Glow", color: "#ffffff", lineWidth: 8 }),
+    );
+    const legend = derive(modelToLayers(glow, "line"));
+    expect(summary(legend)).toEqual([[null, "single: null"]]);
+    expect(symbols(legend)).toMatchObject([
+      [
+        {
+          kind: "line",
+          strokes: [
+            { color: "#ffffff", width: 8 },
+            { color: "#dc2626", width: 2 },
+          ],
+        },
+      ],
+    ]);
+    // Without the glow in the legend, the line alone.
+    const plain = modelOf(
+      ...glow.drawings.map((d) => (d.id === "main" ? { ...d, legend: false } : d)),
+    );
+    expect(symbols(derive(modelToLayers(plain, "line")))).toMatchObject([
+      [{ kind: "line", strokes: [{ color: "#dc2626", width: 2 }] }],
+    ]);
+    const ring = modelOf(dot("d2", { radius: 3 }), dot("main", { radius: 9, color: "#ffffff" }));
+    expect(symbols(derive(modelToLayers(ring, "point")))?.[0]).toHaveLength(2);
+  });
+
+  it("keeps the classes of a drawing, and names the plain one beside them", () => {
+    const model = modelOf(
+      dot("d2", { name: "Capitals", filter: capitals }),
+      dot("main", {
+        name: "By kind",
+        kind: "categorized",
+        categorized: {
+          attribute: "kind",
+          categories: [{ value: "a", color: "#111111" }],
+          otherColor: "#999999",
+        },
+      }),
+    );
+    expect(summary(derive(modelToLayers(model, "point", { layer })))).toEqual([
+      [null, "layer:d2-circle: Capitals"],
+      ["kind", "value:a: a", "other: Other"],
+    ]);
+  });
+});
+
 describe("the visual editor's styles", () => {
   const families = ["point", "line", "polygon", "geometry"] as const;
-  const categorized = (values: (string | number)[]): Partial<EditorModel> => ({
+  const categorized = (values: (string | number)[]): Partial<Drawing> => ({
     kind: "categorized",
     categorized: {
       attribute: "kind",
@@ -109,7 +230,7 @@ describe("the visual editor's styles", () => {
       otherColor: "#999999",
     },
   });
-  const graduated: Partial<EditorModel> = {
+  const graduated: Partial<Drawing> = {
     kind: "graduated",
     graduated: {
       attribute: "pop",
@@ -123,13 +244,15 @@ describe("the visual editor's styles", () => {
   };
 
   it.each(families)("reads a simple %s style as one swatch, with or without labels", (family) => {
-    const model = { ...defaultModel(family), label: defaultLabel("name", []) };
-    expect(summary(derive(modelToLayers(model, family)))).toEqual([[null, "single: null"]]);
+    const model = { ...defaultDrawing(family), label: defaultLabel("name", []) };
+    expect(summary(derive(modelToLayers(modelOf(model), family)))).toEqual([
+      [null, "single: null"],
+    ]);
   });
 
   it.each(families)("reads a categorized %s style", (family) => {
-    const model = { ...defaultModel(family), ...categorized([1, 2]) };
-    const legend = derive(modelToLayers(model, family));
+    const model = { ...defaultDrawing(family), ...categorized([1, 2]) };
+    const legend = derive(modelToLayers(modelOf(model), family));
     expect(summary(legend)).toEqual([["kind", "value:1: 1", "value:2: 2", "other: Other"]]);
     expect(symbols(legend)?.[0]).toHaveLength(family === "geometry" ? 3 : 1);
     if (family === "polygon") {
@@ -142,8 +265,8 @@ describe("the visual editor's styles", () => {
   });
 
   it.each(families)("reads a graduated %s style with its no-data colour", (family) => {
-    const model = { ...defaultModel(family), ...graduated };
-    expect(summary(derive(modelToLayers(model, family)))).toEqual([
+    const model = { ...defaultDrawing(family), ...graduated };
+    expect(summary(derive(modelToLayers(modelOf(model), family)))).toEqual([
       [
         "pop",
         "class:: Less than 10",
@@ -155,20 +278,20 @@ describe("the visual editor's styles", () => {
   });
 
   it("reads text categories, and one class only", () => {
-    const model = { ...defaultModel("point"), ...categorized(["a", ""]) };
-    expect(summary(derive(modelToLayers(model, "point")))).toEqual([
+    const model = { ...defaultDrawing("point"), ...categorized(["a", ""]) };
+    expect(summary(derive(modelToLayers(modelOf(model), "point")))).toEqual([
       ["kind", "value:a: a", "value:: (empty)", "other: Other"],
     ]);
-    const one = { ...defaultModel("point"), ...graduated };
+    const one = { ...defaultDrawing("point"), ...graduated };
     if (one.graduated) one.graduated = { ...one.graduated, breaks: [] };
-    expect(summary(derive(modelToLayers(one, "point")))).toEqual([
+    expect(summary(derive(modelToLayers(modelOf(one), "point")))).toEqual([
       ["pop", "class:: Any value", "nodata: No data"],
     ]);
   });
 
   it("shows an icon's picture", () => {
-    const model = { ...defaultModel("point"), icon: { set: "maki", name: "park", size: 1 } };
-    expect(symbols(derive(modelToLayers(model, "point")))).toEqual([
+    const model = { ...defaultDrawing("point"), icon: { set: "maki", name: "park", size: 1 } };
+    expect(symbols(derive(modelToLayers(modelOf(model), "point")))).toEqual([
       [{ kind: "icon", image: "karta-maki:park", color: "#2563eb", opacity: 0.85 }],
     ]);
   });
@@ -589,9 +712,13 @@ describe("the labels of choices (D-180)", () => {
 
 describe("sizes that follow a number", () => {
   const SIZE = { attribute: "mag", min: 4, max: 9, radius: [3, 16], width: [1, 8] } as const;
-  const sized = (family: "point" | "line" | "geometry", rest: Partial<EditorModel> = {}) =>
+  const sized = (family: "point" | "line" | "geometry", rest: Partial<Drawing> = {}) =>
     modelToLayers(
-      { ...defaultModel(family), size: { ...SIZE, radius: [3, 16], width: [1, 8] }, ...rest },
+      modelOf({
+        ...defaultDrawing(family),
+        size: { ...SIZE, radius: [3, 16], width: [1, 8] },
+        ...rest,
+      }),
       family,
     );
   const radii = (legend: Legend | null) =>

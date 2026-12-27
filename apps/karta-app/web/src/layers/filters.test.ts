@@ -49,7 +49,9 @@ describe("filter chips (D-163)", () => {
       "is not",
       "is one of",
       "is more than",
+      "is at least",
       "is less than",
+      "is at most",
       "is between",
       ...empty,
     ]);
@@ -57,7 +59,9 @@ describe("filter chips (D-163)", () => {
       "is",
       "is not",
       "is after",
+      "is on or after",
       "is before",
+      "is on or before",
       "is between",
       ...empty,
     ]);
@@ -180,9 +184,18 @@ describe("a stored rule as chips (D-175)", () => {
     expect(conditionCount(rule as RowRule, attributes)).toBe(chips.length);
   });
 
+  it("says at least and at most with a chip each (D-229)", () => {
+    for (const op of ["ge", "le"] as const) {
+      const rule: RowRule = { attr: "n", op, value: 3 };
+      const filters = filtersOf(rule, attributes);
+      expect(filters?.chips).toMatchObject([{ attr: "n", op, value: "3" }]);
+      expect(filterRule(filters as Filters, attributes).rule).toEqual(rule);
+    }
+  });
+
   it.each<[string, RowRule, number]>([
     ["not", { not: { attr: "n", op: "eq", value: 1 } }, 1],
-    ["an operator without a chip", { attr: "n", op: "ge", value: 1 }, 1],
+    ["an operator without a chip", { attr: "n", op: "not_in", values: [1] }, 1],
     ["a value with a comma", { attr: "name", op: "in", values: ["a, b", "c"] }, 1],
     [
       "nested groups",

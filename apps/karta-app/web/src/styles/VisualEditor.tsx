@@ -2,9 +2,24 @@
  * The visual style form: simple, categorized or graduated colours, the shape's
  * appearance, labels, and an icon for points. It edits the model only; the
  * layers are written from it (model.ts).
+ *
+ * A style is a list of drawings (D-229) and the form edits one of them at a
+ * time. With one plain drawing it shows that drawing's sections and "Add a
+ * drawing"; the list (DrawingList.tsx) and the section "This drawing" come
+ * with a second one. Each section below edits one part of a drawing: colours
+ * (`Colour by`), `Appearance`, `Size`, `Icon`, `Labels`.
  */
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
-import { LuRefreshCw } from "react-icons/lu";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { LuArrowUp, LuRefreshCw } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
@@ -15,6 +30,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Collapsible,
   ColorField,
   Fieldset,
   NumberField as KitNumberField,
@@ -31,16 +47,34 @@ import {
   type RampName,
 } from "./colors.ts";
 import {
+  ADD_BUTTON,
+  ADD_DRAWING_HELP,
+  AddDrawingButton,
+  DrawingList,
+  DrawingSettings,
+  NAME_BUTTON,
+  NEW_DRAWING_HELP,
+} from "./DrawingList.tsx";
+import {
+  addDrawing,
   type BreakMethod,
   type CategorizedSettings,
   categoriesFromValues,
+  changeDrawing,
   DEFAULT_ZOOM,
+  type Drawing,
   defaultLabel,
+  drawingOf,
+  duplicateDrawing,
   type EditorModel,
   type GeometryFamily,
   type GraduatedSettings,
+  hasOwnPlace,
   isNumericType,
+  moveDrawing,
+  removeDrawing,
   type SizeSettings,
+  shownName,
   usesIcon,
 } from "./model.ts";
 
@@ -60,6 +94,8 @@ function statsUrl(layerId: string, attribute: string, classes = 5) {
   return `/api/layers/${layerId}/attributes/${encodeURIComponent(attribute)}/stats?classes=${classes}`;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 export function VisualEditor({
   layer,
   family,
@@ -68,6 +104,8 @@ export function VisualEditor({
   disabled,
   onChange,
   sourceLayers,
+  hidden = NONE,
+  onHide,
 }: {
   layer: Layer;
   /** A remote vector layer's source layers: the style reads one of them (D-095). */
@@ -78,19 +116,67 @@ export function VisualEditor({
   disabled: boolean;
   /** Called with an update of the latest model, so answers that arrive later do not undo edits. */
   onChange: (update: (model: EditorModel) => EditorModel) => void;
+  /** The drawings hidden on the preview while working; never saved. */
+  hidden?: ReadonlySet<string> | undefined;
+  /** Absent where there is no preview to hide a drawing on. */
+  onHide?: ((id: string, hide: boolean) => void) | undefined;
 }) {
-  const set = (change: Partial<EditorModel>) => onChange((current) => ({ ...current, ...change }));
+  // The drawing the form edits: the top one at first, and again once the chosen one is gone.
+  // By id, so that it stays the same drawing when the order changes.
+  const [chosen, setChosen] = useState<string | null>(() => model.drawings[0]?.id ?? null);
+  const drawing = drawingOf(model, chosen);
+  const { id } = drawing;
+  // By id, so that an answer that arrives after another drawing was chosen changes the right one.
+  const set = (change: Partial<Omit<Drawing, "id">>) =>
+    onChange((current) => changeDrawing(current, id, change));
+  const several = model.drawings.length > 1;
   const attributes = layer.attributes;
   const numeric = attributes.filter((attribute) => isNumericType(attribute.type));
+  const canFilter =
+    layer.kind === "vector" &&
+    layer.sourceType !== "remote" &&
+    attributes.some((attribute) => attribute.name !== layer.geometryColumn);
+
+  // Where the focus goes once the list is drawn again: a drawing's button, or "Add a drawing".
+  const root = useRef<HTMLDivElement>(null);
+  const [focusOn, setFocusOn] = useState<{ id: string | null } | null>(null);
+  useEffect(() => {
+    if (!focusOn) return;
+    const { id: target } = focusOn;
+    const found =
+      (target !== null &&
+        root.current?.querySelector<HTMLElement>(`[${NAME_BUTTON}="${CSS.escape(target)}"]`)) ||
+      root.current?.querySelector<HTMLElement>(`[${ADD_BUTTON}]`);
+    found?.focus();
+    setFocusOn(null);
+  }, [focusOn]);
+
+  /** Deletes a drawing. The focus was on its button, which is gone: it goes to the row that takes its place. */
+  const remove = (gone: string) => {
+    const at = model.drawings.findIndex((item) => item.id === gone);
+    const next = model.drawings[at + 1] ?? model.drawings[at - 1];
+    if (at < 0 || !next) return;
+    onChange((current) => removeDrawing(current, gone));
+    onHide?.(gone, false);
+    // The one that was edited is gone: its neighbour is edited next.
+    if (gone === id) setChosen(next.id);
+    setFocusOn({ id: next.id });
+  };
+
+  /** Makes a change that gives a drawing to edit next, from the latest model. */
+  const run = (change: (current: EditorModel) => { model: EditorModel; id: string | null }) => {
+    const next = change(model);
+    if (next.id === null) return;
+    onChange((current) => change(current).model);
+    setChosen(next.id);
+    // An id that a deleted drawing had may still be hidden; a new drawing is seen.
+    onHide?.(next.id, false);
+  };
 
   return (
     <EditorDisabled.Provider value={disabled}>
-      <Fieldset
-        disabled={disabled}
-        legend="Visual style"
-        legendClassName="sr-only"
-        className="min-w-0 space-y-4"
-      >
+      <div ref={root} className="space-y-4">
+        {/* The whole style's, so above the list and the chosen drawing. */}
         {sourceLayers !== undefined && (
           <Section title="Source layer">
             <SelectField
@@ -106,77 +192,191 @@ export function VisualEditor({
                   : []),
               ]}
               value={model.sourceLayer ?? ""}
-              onChange={(event) => set({ sourceLayer: event.target.value || null })}
+              onChange={(event) => {
+                const sourceLayer = event.target.value || null;
+                onChange((current) => ({ ...current, sourceLayer }));
+              }}
             />
           </Section>
         )}
-        <Section title="Colour by">
-          <RadioGroup
-            aria-label="Colour by"
-            value={model.kind}
+        {/* Outside the fieldset: someone who can't change the style can still look at each drawing. */}
+        {several && (
+          <DrawingList
+            model={model}
+            chosen={id}
+            hidden={hidden}
+            fields={layer.sourceType === "remote" ? null : attributes}
             disabled={disabled}
-            onValueChange={(kind) => set({ kind })}
-            className="grid gap-2 @md:grid-cols-3"
-          >
-            <Radio
-              variant="card"
-              value="simple"
-              label="One colour"
-              description="Every feature alike."
-            />
-            <Radio
-              variant="card"
-              value="categorized"
-              label="Categories"
-              description="A colour per value of an attribute."
-              disabled={attributes.length === 0}
-            />
-            <Radio
-              variant="card"
-              value="graduated"
-              label="Classes"
-              description={
-                numeric.length === 0 ? "Needs a numeric attribute." : "Colour ramp over a number."
-              }
-              disabled={numeric.length === 0}
-            />
-          </RadioGroup>
-          {model.kind === "categorized" && (
-            <CategorizedEditor
-              layer={layer}
-              settings={model.categorized}
-              onChange={(categorized) => set({ categorized })}
-            />
-          )}
-          {model.kind === "graduated" && (
-            <GraduatedEditor
-              layer={layer}
-              settings={model.graduated}
-              onChange={(graduated) => set({ graduated })}
-            />
-          )}
-        </Section>
-
-        <Section title="Appearance">
-          <Appearance family={family} model={model} set={set} />
-        </Section>
-
-        <Section title="Size">
-          <SizeEditor layer={layer} family={family} model={model} set={set} />
-        </Section>
-
-        {(family === "point" || family === "geometry") && (
-          <Section title="Icon">
-            <IconEditor family={family} model={model} set={set} />
-          </Section>
+            onChoose={setChosen}
+            onAdd={() => run((current) => addDrawing(current, family))}
+            onDuplicate={(source) => run((current) => duplicateDrawing(current, source))}
+            onRemove={remove}
+            onMove={(moved, to) => onChange((current) => moveDrawing(current, moved, to))}
+            onHide={onHide}
+          />
         )}
+        {several && (
+          // Stays in view while the form scrolls, so that it is always said whose settings these are.
+          <div
+            data-sticks=""
+            className="sticky top-0 z-10 flex items-center gap-2 rounded-md border border-neutral-200 bg-surface px-3 py-1.5 shadow-sm"
+          >
+            <p className="min-w-0 flex-1 truncate text-sm text-neutral-700">
+              Drawing: <span className="font-semibold text-neutral-900">{shownName(drawing)}</span>
+            </p>
+            <Button
+              variant="ghost"
+              className="shrink-0 px-2 py-1"
+              onClick={() => {
+                const button = root.current?.querySelector<HTMLElement>(
+                  `[${NAME_BUTTON}="${CSS.escape(id)}"]`,
+                );
+                button?.closest("section")?.scrollIntoView({ block: "start" });
+                button?.focus({ preventScroll: true });
+              }}
+            >
+              <LuArrowUp className="size-4" aria-hidden />
+              To the list
+            </Button>
+          </div>
+        )}
+        <Fieldset
+          disabled={disabled}
+          legend="Visual style"
+          legendClassName="sr-only"
+          className="min-w-0 space-y-4"
+        >
+          {/* Each drawing has its own form: what was typed for one is not shown for another. */}
+          <Fragment key={id}>
+            {several ? (
+              <Section title="This drawing">
+                <DrawingSettings
+                  layer={layer}
+                  drawing={drawing}
+                  several
+                  canFilter={canFilter}
+                  disabled={disabled}
+                  set={set}
+                />
+              </Section>
+            ) : (
+              // One drawing: the same settings, folded away until one of them is used.
+              <div className="rounded-lg border border-neutral-200 bg-surface p-4">
+                <Collapsible
+                  summary="Which features, and from which zoom"
+                  // Someone who can't change the style can't open it either, inside the disabled fieldset.
+                  defaultOpen={hasOwnPlace(drawing) || disabled}
+                  triggerClassName="text-sm font-semibold text-neutral-900"
+                >
+                  <div className="pt-1">
+                    <DrawingSettings
+                      layer={layer}
+                      drawing={drawing}
+                      several={false}
+                      canFilter={canFilter}
+                      disabled={disabled}
+                      set={set}
+                    />
+                  </div>
+                </Collapsible>
+              </div>
+            )}
+            {/* Other marks (raised polygons, a heat map) get their sections here, by `drawing.mark`. */}
+            {drawing.mark === "shape" && (
+              <>
+                <Section title="Colour by">
+                  <RadioGroup
+                    aria-label="Colour by"
+                    value={drawing.kind}
+                    disabled={disabled}
+                    onValueChange={(kind) => set({ kind })}
+                    className="grid gap-2 @md:grid-cols-3"
+                  >
+                    <Radio
+                      variant="card"
+                      value="simple"
+                      label="One colour"
+                      description="Every feature alike."
+                    />
+                    <Radio
+                      variant="card"
+                      value="categorized"
+                      label="Categories"
+                      description="A colour per value of an attribute."
+                      disabled={attributes.length === 0}
+                    />
+                    <Radio
+                      variant="card"
+                      value="graduated"
+                      label="Classes"
+                      description={
+                        numeric.length === 0
+                          ? "Needs a numeric attribute."
+                          : "Colour ramp over a number."
+                      }
+                      disabled={numeric.length === 0}
+                    />
+                  </RadioGroup>
+                  {drawing.kind === "categorized" && (
+                    <CategorizedEditor
+                      layer={layer}
+                      settings={drawing.categorized}
+                      onChange={(categorized) => set({ categorized })}
+                    />
+                  )}
+                  {drawing.kind === "graduated" && (
+                    <GraduatedEditor
+                      layer={layer}
+                      settings={drawing.graduated}
+                      onChange={(graduated) => set({ graduated })}
+                    />
+                  )}
+                </Section>
 
-        <Section title="Labels">
-          <LabelEditor layer={layer} model={model} fonts={fonts} set={set} />
-        </Section>
-      </Fieldset>
+                <Section title="Appearance">
+                  <Appearance family={family} model={drawing} set={set} />
+                </Section>
+
+                <Section title="Size">
+                  <SizeEditor layer={layer} family={family} model={drawing} set={set} />
+                </Section>
+
+                {(family === "point" || family === "geometry") && (
+                  <Section title="Icon">
+                    <IconEditor family={family} model={drawing} set={set} />
+                  </Section>
+                )}
+              </>
+            )}
+
+            <Section title="Labels">
+              <LabelEditor layer={layer} model={drawing} fonts={fonts} set={set} />
+            </Section>
+          </Fragment>
+          {!several && (
+            <div className="space-y-1">
+              <AddDrawingButton
+                model={model}
+                disabled={disabled}
+                onAdd={() => run((current) => addDrawing(current, family))}
+              />
+              <p className="text-xs text-neutral-500">
+                {ADD_DRAWING_HELP} {NEW_DRAWING_HELP}
+              </p>
+            </div>
+          )}
+        </Fieldset>
+      </div>
     </EditorDisabled.Provider>
   );
+}
+
+/** The message for a setting that names a field the layer no longer has. */
+function goneField(layer: Layer, name: string | undefined): string | undefined {
+  // A remote layer's fields aren't known.
+  if (!name || layer.sourceType === "remote") return undefined;
+  if (layer.attributes.some((attribute) => attribute.name === name)) return undefined;
+  return `The layer no longer has “${name}”. Choose another field.`;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -261,8 +461,8 @@ function Appearance({
   set,
 }: {
   family: GeometryFamily;
-  model: EditorModel;
-  set: (change: Partial<EditorModel>) => void;
+  model: Drawing;
+  set: (change: Partial<Omit<Drawing, "id">>) => void;
 }) {
   const hasPolygons = family === "polygon" || family === "geometry";
   const hasLines = family === "line" || family === "geometry";
@@ -371,8 +571,8 @@ function SizeEditor({
 }: {
   layer: Layer;
   family: GeometryFamily;
-  model: EditorModel;
-  set: (change: Partial<EditorModel>) => void;
+  model: Drawing;
+  set: (change: Partial<Omit<Drawing, "id">>) => void;
 }) {
   const disabled = useContext(EditorDisabled);
   const { load, loading, error } = useStatsLoader(layer.id);
@@ -431,6 +631,7 @@ function SizeEditor({
               className="flex-1"
               label="Size attribute"
               value={size.attribute}
+              error={goneField(layer, size.attribute)}
               placeholder="Choose a numeric attribute"
               options={attributes.map((attribute) => ({
                 value: attribute.name,
@@ -661,6 +862,7 @@ function CategorizedEditor({
           label="Attribute"
           value={settings?.attribute ?? ""}
           placeholder="Choose an attribute"
+          error={goneField(layer, settings?.attribute)}
           options={layer.attributes.map((attribute) => ({
             value: attribute.name,
             label: fieldOptionWithType(layer, attribute),
@@ -774,6 +976,7 @@ function GraduatedEditor({
           label="Attribute"
           value={current.attribute}
           placeholder="Choose a numeric attribute"
+          error={goneField(layer, current.attribute)}
           options={numeric.map((attribute) => ({
             value: attribute.name,
             label: fieldOptionWithType(layer, attribute),
@@ -860,9 +1063,9 @@ function LabelEditor({
   set,
 }: {
   layer: Layer;
-  model: EditorModel;
+  model: Drawing;
   fonts: string[];
-  set: (change: Partial<EditorModel>) => void;
+  set: (change: Partial<Omit<Drawing, "id">>) => void;
 }) {
   const disabled = useContext(EditorDisabled);
   const label = model.label;
@@ -888,6 +1091,7 @@ function LabelEditor({
             disabled={disabled}
             label="Label attribute"
             value={label.attribute}
+            error={goneField(layer, label.attribute)}
             options={layer.attributes.map((attribute) => ({
               value: attribute.name,
               label: fieldOption(layer, attribute.name),
@@ -939,8 +1143,8 @@ function IconEditor({
   set,
 }: {
   family: GeometryFamily;
-  model: EditorModel;
-  set: (change: Partial<EditorModel>) => void;
+  model: Drawing;
+  set: (change: Partial<Omit<Drawing, "id">>) => void;
 }) {
   const disabled = useContext(EditorDisabled);
   const icon = model.icon;

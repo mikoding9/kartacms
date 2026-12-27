@@ -4,7 +4,14 @@ import rasterStyle from "../../../../../packages/schemas/styles/raster.json";
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import { applyOpacity } from "../maps/opacity.ts";
 import { namespaceLayers } from "../maps/overlay.ts";
-import { defaultModel, modelToLayers, modelToSpec, readModel, visualState } from "./model.ts";
+import {
+  defaultDrawing,
+  modelOf,
+  modelToLayers,
+  modelToSpec,
+  readModel,
+  visualState,
+} from "./model.ts";
 import { previewLayers } from "./preview.ts";
 import { parseSpec } from "./spec.ts";
 
@@ -49,11 +56,13 @@ describe("parseSpec for remote vector layers (D-095)", () => {
 
 describe("the visual model on a remote vector layer", () => {
   it("writes the chosen source layer into every style layer and reads it back", () => {
-    const model = { ...defaultModel("geometry"), sourceLayer: "water" };
+    const model = { ...modelOf(defaultDrawing("geometry")), sourceLayer: "water" };
     const layers = modelToLayers(model, "geometry");
     expect(layers.every((layer) => layer["source-layer"] === "water")).toBe(true);
     expect(readModel(modelToSpec(model, "geometry").metadata)?.sourceLayer).toBe("water");
-    expect(modelToLayers(defaultModel("line"), "line")[0]).not.toHaveProperty("source-layer");
+    expect(modelToLayers(modelOf(defaultDrawing("line")), "line")[0]).not.toHaveProperty(
+      "source-layer",
+    );
   });
 
   it("infers a model from a one-source-layer starting style, not from several", () => {

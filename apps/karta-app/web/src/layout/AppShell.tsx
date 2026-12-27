@@ -243,7 +243,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : (
           <div className="relative flex min-w-0 flex-1">
             <Decoration />
-            <main className="relative min-w-0 flex-1 overflow-y-auto">
+            {/* Below md the window scrolls and this never does, so a header that should stay in
+                view (`data-sticks`) needs it not to be a scroll area there. */}
+            <main className="relative min-w-0 flex-1 overflow-y-auto max-md:has-[[data-sticks]]:overflow-visible">
               {/* Scrolls away with the page. Narrow screens have it in the top bar. */}
               <ThemeSpinner shape="corner" className="max-md:hidden" />
               <div className="p-6 md:p-8">{children}</div>

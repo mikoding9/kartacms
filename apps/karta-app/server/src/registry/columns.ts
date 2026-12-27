@@ -116,9 +116,15 @@ export function misfitMessage(m: Misfit): string {
 }
 
 const EDITOR_KEY = "karta:editor";
-// Keys in the visual editor's model (web/src/styles/model.ts) whose string
-// value names an attribute: categorized, graduated and label settings.
-const EDITOR_ATTRIBUTE_KEYS = new Set(["attribute"]);
+/**
+ * The keys in the visual editor's model (web/src/styles/model.ts) whose string
+ * value names an attribute, in version 1 and in each drawing of version 2
+ * (D-229): `attribute` in the categorized, graduated, label and size settings,
+ * any key ending in `Attribute`, and `attr` in the conditions of a drawing's
+ * filter, which is a row rule.
+ */
+export const isEditorAttributeKey = (key: string): boolean =>
+  key === "attribute" || key === "attr" || key.endsWith("Attribute");
 // Expressions whose arguments are data: a list in it is not an expression.
 const DATA_EXPRESSIONS = new Set(["literal", "within", "distance"]);
 const COMPARISONS = new Set(["==", "!=", ">", ">=", "<", "<="]);
@@ -157,6 +163,51 @@ function filterSyntax(node: unknown): "expression" | "legacy" | "neutral" {
     return kinds.has("legacy") ? "legacy" : "neutral";
   }
   return "expression";
+}
+
+/** What a style uses a field for, in the order it is said. */
+export const STYLE_USES = ["look", "label", "filter"] as const;
+export type StyleUse = (typeof STYLE_USES)[number];
+
+/**
+ * What a style uses one attribute for, in its layers and in the visual editor's
+ * model (D-229), because each fails in its own way once the field is gone:
+ * `look` (a colour, a size, an icon) is drawn as if the value were empty, a
+ * `label` is not shown, and what a `filter` picks is not drawn.
+ */
+export function styleUses(spec: unknown, name: string): StyleUse[] {
+  if (!isObject(spec)) return [];
+  const layers = Array.isArray(spec.layers) ? spec.layers.filter(isObject) : [];
+  const model = isObject(spec.metadata) ? spec.metadata[EDITOR_KEY] : undefined;
+  // Version 1 of the model has the settings of its one drawing at the top.
+  const drawings = !isObject(model)
+    ? []
+    : Array.isArray(model.drawings)
+      ? model.drawings.filter(isObject)
+      : [model];
+  const names = (part: Record<string, unknown>[], settings: unknown[]): boolean =>
+    styleColumns({ layers: part, metadata: { [EDITOR_KEY]: settings } }).has(name);
+  const without = (node: unknown, ...keys: string[]) =>
+    isObject(node)
+      ? Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)))
+      : {};
+  const textOf = (layer: Record<string, unknown>) =>
+    isObject(layer.layout) ? { "text-field": layer.layout["text-field"] } : {};
+  const used: Record<StyleUse, boolean> = {
+    look: names(
+      layers.map((layer) => ({ paint: layer.paint, layout: without(layer.layout, "text-field") })),
+      drawings.map((drawing) => without(drawing, "label", "filter")),
+    ),
+    label: names(
+      layers.map((layer) => ({ layout: textOf(layer) })),
+      drawings.map((drawing) => drawing.label),
+    ),
+    filter: names(
+      layers.map((layer) => ({ filter: layer.filter })),
+      drawings.map((drawing) => drawing.filter),
+    ),
+  };
+  return STYLE_USES.filter((use) => used[use]);
 }
 
 /**
@@ -236,7 +287,7 @@ export function styleColumns(spec: unknown): Set<string> {
       for (const item of node) editor(item);
     } else if (isObject(node)) {
       for (const [key, value] of Object.entries(node)) {
-        if (EDITOR_ATTRIBUTE_KEYS.has(key) && typeof value === "string" && value) found.add(value);
+        if (isEditorAttributeKey(key) && typeof value === "string" && value) found.add(value);
         else editor(value);
       }
     }

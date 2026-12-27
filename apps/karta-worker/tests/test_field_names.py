@@ -40,6 +40,39 @@ def test_odd_styles_pass_through(spec: Any) -> None:
     assert fn.style_columns(spec) == set()
 
 
+def test_keys_of_the_style_form_that_name_a_field() -> None:
+    """D-229: as isEditorAttributeKey in the server's registry/columns.ts."""
+    for key in ("attribute", "attr", "sortAttribute", "heightAttribute"):
+        assert fn.is_editor_attribute_key(key), key
+    for key in ("attributes", "attribution", "name", "value", "values", "font", "id"):
+        assert not fn.is_editor_attribute_key(key), key
+
+
+def test_rename_in_every_drawing() -> None:
+    def drawing(field: str, other: str) -> dict[str, Any]:
+        return {
+            "id": "main",
+            "name": "a",
+            "label": {"attribute": field, "font": "a"},
+            "size": {"attribute": other},
+            "filter": {
+                "all": [
+                    {"attr": field, "op": "eq", "value": "a"},
+                    {"not": {"attr": other, "op": "in", "values": ["a"]}},
+                ]
+            },
+        }
+
+    def spec(field: str) -> dict[str, Any]:
+        drawings = [drawing(field, "b"), drawing("c", field)]
+        return {"layers": [], "metadata": {"karta:editor": {"version": 2, "drawings": drawings}}}
+
+    assert fn.style_columns(spec("a")) == {"a", "b", "c"}
+    assert fn.rename_in_style(spec("a"), "a", "z") == spec("z")
+    # A name or a value that reads like the field is no field.
+    assert fn.rename_in_style(spec("x"), "a", "z") == spec("x")
+
+
 def test_rename_in_rule() -> None:
     def rule(name: str) -> dict[str, Any]:
         return {

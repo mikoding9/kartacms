@@ -88,7 +88,7 @@ function VectorFields({ layer, spec, map, getImage, disabled, onChange }: Props)
   const sourceLayers = useMemo(() => remoteSourceLayers(layer), [layer]);
   // What the draft had when it was last read; edits are changes from it.
   const [start, setStart] = useState(spec);
-  const editing = useStyleDraft({ style: { spec: start }, family, sourceLayers });
+  const editing = useStyleDraft({ style: { spec: start }, family, sourceLayers, layer });
   const known = useFollow(spec, (next) => {
     setStart(next);
     editing.load({ spec: next });
@@ -138,6 +138,8 @@ function VectorFields({ layer, spec, map, getImage, disabled, onChange }: Props)
         getImage={getImage}
         disabled={disabled}
         visual={readModel(start.metadata) !== null}
+        // The map's canvas draws the whole draft: there is no preview of its own to hide one on.
+        canHide={false}
       />
     </StatsSource.Provider>
   );

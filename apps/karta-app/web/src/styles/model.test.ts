@@ -8,13 +8,14 @@ import type { StyleLayer, StyleSpec } from "../api/types.ts";
 import { categoryColor, classColors } from "./colors.ts";
 import {
   categoriesFromValues,
-  defaultModel,
+  type Drawing,
+  defaultDrawing,
   EDITOR_KEY,
-  type EditorModel,
   type GeometryFamily,
   geometryFamily,
   inferModel,
   isNumericType,
+  modelOf,
   modelToLayers,
   modelToSpec,
   readModel,
@@ -45,8 +46,8 @@ function validate(layers: StyleLayer[]): string[] {
   return validateStyleMin(style).map((error) => error.message);
 }
 
-const categorized = (family: GeometryFamily): EditorModel => ({
-  ...defaultModel(family),
+const categorized = (family: GeometryFamily): Drawing => ({
+  ...defaultDrawing(family),
   kind: "categorized",
   categorized: {
     attribute: "kind",
@@ -58,8 +59,8 @@ const categorized = (family: GeometryFamily): EditorModel => ({
   },
 });
 
-const graduated = (family: GeometryFamily): EditorModel => ({
-  ...defaultModel(family),
+const graduated = (family: GeometryFamily): Drawing => ({
+  ...defaultDrawing(family),
   kind: "graduated",
   graduated: {
     attribute: "pop",
@@ -72,7 +73,7 @@ const graduated = (family: GeometryFamily): EditorModel => ({
   },
 });
 
-const labelled = (model: EditorModel): EditorModel => ({
+const labelled = (model: Drawing): Drawing => ({
   ...model,
   label: {
     attribute: "name",
@@ -100,15 +101,17 @@ describe("modelToLayers", () => {
   });
 
   it.each(FAMILIES)("writes valid layers for every kind, with labels, for %s", (family) => {
-    for (const model of [defaultModel(family), categorized(family), graduated(family)]) {
-      expect(validate(modelToLayers(model, family))).toEqual([]);
-      expect(validate(modelToLayers(labelled(model), family))).toEqual([]);
+    for (const model of [defaultDrawing(family), categorized(family), graduated(family)]) {
+      expect(validate(modelToLayers(modelOf(model), family))).toEqual([]);
+      expect(validate(modelToLayers(modelOf(labelled(model)), family))).toEqual([]);
     }
   });
 
   it("draws points as a circle, lines as a line, polygons as fill and outline", () => {
     const ids = (family: GeometryFamily) =>
-      modelToLayers(defaultModel(family), family).map((layer) => `${layer.id}:${layer.type}`);
+      modelToLayers(modelOf(defaultDrawing(family)), family).map(
+        (layer) => `${layer.id}:${layer.type}`,
+      );
     expect(ids("point")).toEqual(["circle:circle"]);
     expect(ids("line")).toEqual(["line:line"]);
     expect(ids("polygon")).toEqual(["fill:fill", "outline:line"]);
@@ -116,7 +119,7 @@ describe("modelToLayers", () => {
   });
 
   it("filters by geometry type for mixed geometry", () => {
-    const layers = modelToLayers(defaultModel("geometry"), "geometry");
+    const layers = modelToLayers(modelOf(defaultDrawing("geometry")), "geometry");
     expect(layers.find((layer) => layer.id === "fill")?.filter).toEqual([
       "in",
       ["geometry-type"],
@@ -132,18 +135,18 @@ describe("modelToLayers", () => {
       ["geometry-type"],
       ["literal", ["Point", "MultiPoint"]],
     ]);
-    expect(modelToLayers(defaultModel("polygon"), "polygon")[0]?.filter).toBeUndefined();
+    expect(modelToLayers(modelOf(defaultDrawing("polygon")), "polygon")[0]?.filter).toBeUndefined();
   });
 
   it("writes the simple colours as constants", () => {
-    const model = { ...defaultModel("polygon"), color: "#abcdef", opacity: 0.5 };
-    const [fill, outline] = modelToLayers(model, "polygon");
+    const model = { ...defaultDrawing("polygon"), color: "#abcdef", opacity: 0.5 };
+    const [fill, outline] = modelToLayers(modelOf(model), "polygon");
     expect(fill?.paint).toEqual({ "fill-color": "#abcdef", "fill-opacity": 0.5 });
     expect(outline?.paint).toEqual({ "line-color": "#1d4ed8", "line-width": 1 });
   });
 
   it("colours categories with match and an other colour", () => {
-    const [line] = modelToLayers(categorized("line"), "line");
+    const [line] = modelToLayers(modelOf(categorized("line")), "line");
     expect(paintOf(line)["line-color"]).toEqual([
       "match",
       ["to-string", ["get", "kind"]],
@@ -156,7 +159,7 @@ describe("modelToLayers", () => {
   });
 
   it("matches integer categories as numbers and others as text", () => {
-    const model: EditorModel = {
+    const model: Drawing = {
       ...categorized("point"),
       categorized: {
         attribute: "lanes",
@@ -168,7 +171,7 @@ describe("modelToLayers", () => {
         otherColor: "#999999",
       },
     };
-    const [circle] = modelToLayers(model, "point");
+    const [circle] = modelToLayers(modelOf(model), "point");
     expect(paintOf(circle)["circle-color"]).toEqual([
       "match",
       ["get", "lanes"],
@@ -178,7 +181,7 @@ describe("modelToLayers", () => {
       "#00ff00",
       "#999999",
     ]);
-    const mixed: EditorModel = {
+    const mixed: Drawing = {
       ...model,
       categorized: {
         attribute: "lanes",
@@ -189,7 +192,7 @@ describe("modelToLayers", () => {
         otherColor: "#999999",
       },
     };
-    const [mixedCircle] = modelToLayers(mixed, "point");
+    const [mixedCircle] = modelToLayers(modelOf(mixed), "point");
     expect(paintOf(mixedCircle)["circle-color"]).toEqual([
       "match",
       ["to-string", ["get", "lanes"]],
@@ -199,20 +202,20 @@ describe("modelToLayers", () => {
       "#00ff00",
       "#999999",
     ]);
-    expect(validate(modelToLayers(mixed, "point"))).toEqual([]);
+    expect(validate(modelToLayers(modelOf(mixed), "point"))).toEqual([]);
   });
 
   it("uses the other colour alone when there are no categories", () => {
-    const model: EditorModel = {
+    const model: Drawing = {
       ...categorized("polygon"),
       categorized: { attribute: "kind", categories: [], otherColor: "#999999" },
     };
-    const [fill] = modelToLayers(model, "polygon");
+    const [fill] = modelToLayers(modelOf(model), "polygon");
     expect(paintOf(fill)["fill-color"]).toBe("#999999");
   });
 
   it("colours classes with step over the breaks, and no value with the no-data colour", () => {
-    const [fill] = modelToLayers(graduated("polygon"), "polygon");
+    const [fill] = modelToLayers(modelOf(graduated("polygon")), "polygon");
     expect(paintOf(fill)["fill-color"]).toEqual([
       "case",
       ["==", ["get", "pop"], null],
@@ -223,16 +226,16 @@ describe("modelToLayers", () => {
 
   it("skips breaks that do not increase (a skewed quantile)", () => {
     const model = graduated("point");
-    const skewed: EditorModel = {
+    const skewed: Drawing = {
       ...model,
       graduated: {
-        ...(model.graduated as NonNullable<EditorModel["graduated"]>),
+        ...(model.graduated as NonNullable<Drawing["graduated"]>),
         classes: 4,
         breaks: [0, 0, 5],
         colors: ["#111111", "#222222", "#333333", "#444444"],
       },
     };
-    const layers = modelToLayers(skewed, "point");
+    const layers = modelToLayers(modelOf(skewed), "point");
     expect(paintOf(layers[0])["circle-color"]).toEqual([
       "case",
       ["==", ["get", "pop"], null],
@@ -243,7 +246,7 @@ describe("modelToLayers", () => {
   });
 
   it("adds a symbol layer for labels, placed along lines", () => {
-    const line = modelToLayers(labelled(defaultModel("line")), "line");
+    const line = modelToLayers(modelOf(labelled(defaultDrawing("line"))), "line");
     const label = line.at(-1);
     expect(label?.id).toBe("label");
     expect(label?.type).toBe("symbol");
@@ -258,16 +261,16 @@ describe("modelToLayers", () => {
       "text-halo-color": "#ffffff",
       "text-halo-width": 2,
     });
-    const polygon = modelToLayers(labelled(defaultModel("polygon")), "polygon").at(-1);
+    const polygon = modelToLayers(modelOf(labelled(defaultDrawing("polygon"))), "polygon").at(-1);
     expect(polygon?.layout).not.toHaveProperty("symbol-placement");
   });
 
   it("draws points with an icon from a sprite set in a simple style", () => {
-    const model: EditorModel = {
-      ...defaultModel("point"),
+    const model: Drawing = {
+      ...defaultDrawing("point"),
       icon: { set: "pois", name: "cafe", size: 1.5 },
     };
-    const layers = modelToLayers(model, "point");
+    const layers = modelToLayers(modelOf(model), "point");
     expect(layers).toHaveLength(1);
     expect(layers[0]).toMatchObject({
       id: "icon",
@@ -276,47 +279,51 @@ describe("modelToLayers", () => {
       paint: { "icon-color": model.color, "icon-opacity": model.opacity },
     });
     expect(validate(layers)).toEqual([]);
-    const geometry = modelToLayers(model, "geometry");
+    const geometry = modelToLayers(modelOf(model), "geometry");
     expect(geometry.at(-1)).toMatchObject({ id: "icon", type: "symbol" });
     expect(validate(geometry)).toEqual([]);
   });
 
   it("draws circles while no icon is chosen, or when colours vary", () => {
-    const noName: EditorModel = {
-      ...defaultModel("point"),
+    const noName: Drawing = {
+      ...defaultDrawing("point"),
       icon: { set: "pois", name: "", size: 1 },
     };
-    expect(modelToLayers(noName, "point")[0]?.type).toBe("circle");
-    const withCategories: EditorModel = {
+    expect(modelToLayers(modelOf(noName), "point")[0]?.type).toBe("circle");
+    const withCategories: Drawing = {
       ...categorized("point"),
       icon: { set: "pois", name: "cafe", size: 1 },
     };
-    expect(modelToLayers(withCategories, "point")[0]?.type).toBe("circle");
+    expect(modelToLayers(modelOf(withCategories), "point")[0]?.type).toBe("circle");
   });
 });
 
 describe("the stored model", () => {
   it("saves the model under karta:editor beside other metadata, and reads it back", () => {
     const model = labelled(categorized("polygon"));
-    const spec = modelToSpec(model, "polygon", { note: "kept" });
+    const spec = modelToSpec(modelOf(model), "polygon", { note: "kept" });
     expect(spec.metadata?.note).toBe("kept");
-    expect(spec.metadata?.[EDITOR_KEY]).toEqual(model);
-    expect(readModel(JSON.parse(JSON.stringify(spec)).metadata)).toEqual(model);
+    expect(spec.metadata?.[EDITOR_KEY]).toEqual(modelOf(model));
+    expect(readModel(JSON.parse(JSON.stringify(spec)).metadata)).toEqual(modelOf(model));
   });
 
   it("refuses a model it cannot read", () => {
     expect(readModel(undefined)).toBeNull();
     expect(readModel({ [EDITOR_KEY]: { version: 2 } })).toBeNull();
     expect(
-      readModel({ [EDITOR_KEY]: { ...defaultModel("line"), kind: "graduated", graduated: null } }),
+      readModel({
+        [EDITOR_KEY]: { ...defaultDrawing("line"), version: 1, kind: "graduated", graduated: null },
+      }),
     ).toBeNull();
-    expect(readModel({ [EDITOR_KEY]: { ...defaultModel("line"), color: "red" } })).toBeNull();
+    expect(
+      readModel({ [EDITOR_KEY]: { ...defaultDrawing("line"), version: 1, color: "red" } }),
+    ).toBeNull();
   });
 
   it("drops karta:editor for a JSON save", () => {
-    const spec = modelToSpec(defaultModel("line"), "line");
+    const spec = modelToSpec(modelOf(defaultDrawing("line")), "line");
     expect(withoutModel(spec)).toEqual({ layers: spec.layers });
-    const withOther = modelToSpec(defaultModel("line"), "line", { other: 1 });
+    const withOther = modelToSpec(modelOf(defaultDrawing("line")), "line", { other: 1 });
     expect(withoutModel(withOther).metadata).toEqual({ other: 1 });
   });
 });
@@ -325,24 +332,26 @@ describe("inferModel", () => {
   it.each(FAMILIES)("reads a simple model from the %s starting style", (family) => {
     const model = inferModel(STARTING[family], family);
     expect(model).not.toBeNull();
-    expect(model?.kind).toBe("simple");
-    expect(model?.color).toBe("#2563eb");
+    expect(model?.drawings).toHaveLength(1);
+    expect(model?.drawings[0]?.kind).toBe("simple");
+    expect(model?.drawings[0]?.color).toBe("#2563eb");
   });
 
   it("reads the starting styles' values", () => {
-    expect(inferModel(STARTING.point, "point")).toMatchObject({
+    const inferred = (family: GeometryFamily) => inferModel(STARTING[family], family)?.drawings[0];
+    expect(inferred("point")).toMatchObject({
       radius: 5,
       opacity: 0.85,
       strokeWidth: 1,
       strokeColor: "#ffffff",
     });
-    expect(inferModel(STARTING.line, "line")).toMatchObject({ lineWidth: 2, opacity: 1 });
-    expect(inferModel(STARTING.polygon, "polygon")).toMatchObject({
+    expect(inferred("line")).toMatchObject({ lineWidth: 2, opacity: 1 });
+    expect(inferred("polygon")).toMatchObject({
       opacity: 0.25,
       strokeColor: "#1d4ed8",
       strokeWidth: 1,
     });
-    expect(inferModel(STARTING.geometry, "geometry")).toMatchObject({
+    expect(inferred("geometry")).toMatchObject({
       opacity: 0.25,
       strokeColor: "#1d4ed8",
       lineWidth: 1.5,
@@ -361,7 +370,7 @@ describe("inferModel", () => {
         },
       ],
     };
-    expect(inferModel(spec, "line")).toMatchObject({ color: "#ff0000", lineWidth: 4 });
+    expect(inferModel(spec, "line")?.drawings).toMatchObject([{ color: "#ff0000", lineWidth: 4 }]);
   });
 
   it("leaves anything else JSON-only", () => {
@@ -375,12 +384,23 @@ describe("inferModel", () => {
       ],
     };
     expect(inferModel(expression, "line")).toBeNull();
-    const zoomed: StyleSpec = {
-      layers: [{ id: "line", type: "line", minzoom: 5, paint: { "line-color": "#ff0000" } }],
+    const filtered: StyleSpec = {
+      layers: [
+        {
+          id: "line",
+          type: "line",
+          filter: ["==", ["get", "kind"], "road"],
+          paint: { "line-color": "#ff0000" },
+        },
+      ],
     };
-    expect(inferModel(zoomed, "line")).toBeNull();
-    const extra: StyleSpec = { layers: [...STARTING.polygon.layers, { id: "x", type: "fill" }] };
+    expect(inferModel(filtered, "line")).toBeNull();
+    const extra: StyleSpec = { layers: [...STARTING.polygon.layers, { id: "x", type: "raster" }] };
     expect(inferModel(extra, "polygon")).toBeNull();
+    const sourced: StyleSpec = {
+      layers: [{ id: "line", type: "line", source: "other", paint: { "line-color": "#ff0000" } }],
+    };
+    expect(inferModel(sourced, "line")).toBeNull();
     // A starting style of another family does not fit.
     expect(inferModel(STARTING.polygon, "line")).toBeNull();
     expect(inferModel(STARTING.point, "geometry")).toBeNull();
@@ -388,9 +408,9 @@ describe("inferModel", () => {
 
   it("prefers the stored model and marks a broken one JSON-only", () => {
     const model = graduated("polygon");
-    expect(visualState(modelToSpec(model, "polygon"), "polygon")).toEqual({
+    expect(visualState(modelToSpec(modelOf(model), "polygon"), "polygon")).toEqual({
       kind: "model",
-      model,
+      model: modelOf(model),
       inferred: false,
     });
     expect(visualState(STARTING.polygon, "polygon")).toMatchObject({

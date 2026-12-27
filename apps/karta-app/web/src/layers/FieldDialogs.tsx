@@ -9,7 +9,7 @@ import useSWR from "swr";
 import { Link } from "wouter";
 import { isJobActive, JobProgress, JobStatusBadge } from "../activity/shared.tsx";
 import { ApiError } from "../api/client.ts";
-import type { FieldType, FieldUsage, Job, Layer } from "../api/types.ts";
+import type { FieldType, FieldUsage, Job, Layer, StyleUse } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { fieldLabel } from "../fields/layerFields.ts";
@@ -227,9 +227,22 @@ export function RemoveFieldDialog({
   );
 }
 
+const USE_TEXT: Record<StyleUse, string> = {
+  look: "every feature is drawn as if the value were empty",
+  label: "its labels are no longer shown",
+  filter: "what is filtered by it is no longer drawn",
+};
+
+/** What happens to a style without the field, by what it used it for, as one clause. */
+export function withoutField(uses: readonly StyleUse[]): string {
+  const texts = uses.map((use) => USE_TEXT[use]);
+  const last = texts.pop() ?? "";
+  return texts.length > 0 ? `${texts.join(", ")} and ${last}` : last;
+}
+
 function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
   const canAdminister = can(useCurrentUser(), "administer");
-  const { styles, maps, otherMaps, mapStyles, mapBlocks, rowRules } = usage;
+  const { styles, maps, otherMaps, mapStyles, mapStyleUses, mapBlocks, rowRules } = usage;
   const settings = usage.settings.filter((setting) => setting !== "featureId");
   const mapCount = maps.length + otherMaps;
   return (
@@ -284,8 +297,7 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
       {mapStyles > 0 && (
         <p className="mt-3">
           {count(mapStyles, "map has a style of its own", "maps have styles of their own")} that{" "}
-          {mapStyles === 1 ? "uses" : "use"} it, and would draw every feature as if the value were
-          empty.
+          {mapStyles === 1 ? "uses" : "use"} it. Without the field, {withoutField(mapStyleUses)}.
         </p>
       )}
       {mapBlocks > 0 && (
@@ -297,8 +309,8 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
       {styles.length > 0 && (
         <div className="mt-3">
           <p>
-            {styles.length === 1 ? "This style uses it" : "These styles use it"}, and{" "}
-            {styles.length === 1 ? "draws" : "draw"} every feature as if the value were empty:
+            {styles.length === 1 ? "This style uses it." : "These styles use it."} Without the
+            field:
           </p>
           <ul aria-label="Styles using this field" className="mt-1 list-disc pl-5">
             {styles.map((style) => (
@@ -309,6 +321,7 @@ function UsageNotice({ layer, usage }: { layer: Layer; usage: FieldUsage }) {
                 >
                   {style.name}
                 </Link>
+                : {withoutField(style.uses)}.
               </li>
             ))}
           </ul>

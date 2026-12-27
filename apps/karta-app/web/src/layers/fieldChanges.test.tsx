@@ -40,6 +40,7 @@ const NOTHING: FieldUsage = {
   maps: [],
   otherMaps: 0,
   mapStyles: 0,
+  mapStyleUses: [],
   mapBlocks: 0,
   rowRules: 0,
   settings: [],
@@ -353,7 +354,14 @@ describe("changing fields", () => {
         [`GET ${PATH}/fields/area/usage`]: {
           body: {
             ...NOTHING,
-            styles: [{ id: "s1", name: "By area" }],
+            styles: [
+              { id: "s1", name: "By area", uses: ["look"] },
+              { id: "s2", name: "Big ones", uses: ["filter"] },
+              { id: "s3", name: "Named", uses: ["label"] },
+              { id: "s4", name: "All of it", uses: ["look", "label", "filter"] },
+            ],
+            mapStyles: 2,
+            mapStyleUses: ["label", "filter"],
             settings: ["fields", "time"],
           },
         },
@@ -367,6 +375,21 @@ describe("changing fields", () => {
       `/layers/${base.id}/styles/s1`,
     );
     expect(dialog).toHaveTextContent("its label and how it is shown, the time attribute.");
+    // Each style by what it uses the field for, and nothing that is not so (D-229).
+    const styles = within(dialog).getByRole("list", { name: "Styles using this field" });
+    expect(
+      within(styles)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "By area: every feature is drawn as if the value were empty.",
+      "Big ones: what is filtered by it is no longer drawn.",
+      "Named: its labels are no longer shown.",
+      "All of it: every feature is drawn as if the value were empty, its labels are no longer shown and what is filtered by it is no longer drawn.",
+    ]);
+    expect(dialog).toHaveTextContent(
+      "2 maps have styles of their own that use it. Without the field, its labels are no longer shown and what is filtered by it is no longer drawn.",
+    );
     const remove = within(dialog).getByRole("button", { name: "Remove field" });
     await waitFor(() => expect(remove).toBeEnabled());
     await userEvent.click(remove);

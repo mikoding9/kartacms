@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Style, StyleSpec } from "../api/types.ts";
 import { changeLegend, LEGEND_KEY, withLegend } from "./legendSettings.ts";
-import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
+import { defaultDrawing, EDITOR_KEY, modelOf, modelToSpec } from "./model.ts";
 import { draftSpec, initialDraft, withDraftLegend } from "./StyleEditor.tsx";
 import { prettyJson } from "./spec.ts";
 
@@ -48,8 +48,8 @@ describe("the legend in a draft", () => {
     updatedAt: "",
   });
   const old = { title: "Old" };
-  const model = defaultModel("polygon");
-  const visual = style(modelToSpec(model, "polygon", { mine: 1, [LEGEND_KEY]: old }));
+  const model = defaultDrawing("polygon");
+  const visual = style(modelToSpec(modelOf(model), "polygon", { mine: 1, [LEGEND_KEY]: old }));
   const saved = (draft: ReturnType<typeof initialDraft>, of: Style) => {
     const result = draftSpec(draft, of, "polygon");
     if (!("spec" in result)) throw new Error(result.error);
@@ -65,27 +65,30 @@ describe("the legend in a draft", () => {
       expect(spec.metadata).toEqual({
         mine: 1,
         [LEGEND_KEY]: { title: "New" },
-        [EDITOR_KEY]: model,
+        [EDITOR_KEY]: modelOf(model),
       });
       // Removing it does not bring the stored one back.
       expect(saved(withDraftLegend(draft, null), visual).spec.metadata).toEqual({
         mine: 1,
-        [EDITOR_KEY]: model,
+        [EDITOR_KEY]: modelOf(model),
       });
     }
   });
+
+  // The form has no setting for a dash, so it can't read this back.
+  const DASHED = { id: "x", type: "line", paint: { "line-dasharray": [2, 2] } };
 
   it("stays with layers edited as JSON, which make the style JSON-only", () => {
     const start = initialDraft(visual, "polygon", "json");
     const edited = {
       ...start,
-      jsonText: prettyJson({ ...visual.spec, layers: [{ id: "x", type: "line" }] }),
+      jsonText: prettyJson({ ...visual.spec, layers: [DASHED] }),
       edited: true,
     };
     const { source, spec } = saved(withDraftLegend(edited, { title: "New" }), visual);
     expect(source).toBe("json");
     expect(spec).toEqual({
-      layers: [{ id: "x", type: "line" }],
+      layers: [DASHED],
       metadata: { mine: 1, [LEGEND_KEY]: { title: "New" } },
     });
   });

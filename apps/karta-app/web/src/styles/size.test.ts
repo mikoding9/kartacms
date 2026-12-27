@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import type { StyleLayer } from "../api/types.ts";
 import {
   circleRadius,
+  type Drawing,
+  defaultDrawing,
   defaultLabel,
-  defaultModel,
   type EditorModel,
   type GeometryFamily,
   lineWidth,
+  modelOf,
   modelToLayers,
   modelToSpec,
   readModel,
@@ -22,7 +24,7 @@ const FAMILIES: GeometryFamily[] = ["point", "line", "polygon", "geometry"];
 const SIZE: SizeSettings = { attribute: "mag", min: 4, max: 9, radius: [3, 16], width: [1, 8] };
 const ZOOM: ZoomSettings = { from: 6, to: 14, factor: 3 };
 
-const KINDS: Record<EditorModel["kind"], Partial<EditorModel>> = {
+const KINDS: Record<Drawing["kind"], Partial<Drawing>> = {
   simple: {},
   categorized: {
     kind: "categorized",
@@ -47,16 +49,16 @@ const KINDS: Record<EditorModel["kind"], Partial<EditorModel>> = {
 };
 
 /** Every colouring, with and without each control, a label and an icon. */
-function combinations(family: GeometryFamily): [string, EditorModel][] {
-  const all: [string, EditorModel][] = [];
+function combinations(family: GeometryFamily): [string, Drawing][] {
+  const all: [string, Drawing][] = [];
   for (const [kind, colour] of Object.entries(KINDS)) {
     for (const size of [null, SIZE]) {
       for (const zoom of [null, ZOOM]) {
         for (const extra of ["plain", "label", "icon"]) {
           if (extra === "icon" && (kind !== "simple" || family === "line" || family === "polygon"))
             continue;
-          const model: EditorModel = {
-            ...defaultModel(family),
+          const model: Drawing = {
+            ...defaultDrawing(family),
             ...colour,
             ...(size ? { size } : {}),
             ...(zoom ? { zoom } : {}),
@@ -102,19 +104,19 @@ const layoutOf = (layers: StyleLayer[], id: string) =>
 
 describe.each(FAMILIES)("every combination for %s", (family) => {
   it.each(combinations(family))("%s: MapLibre takes it, and the form reads it back", (_, model) => {
-    const spec = modelToSpec(model, family);
+    const spec = modelToSpec(modelOf(model), family);
     expect(validate(spec.layers)).toEqual([]);
     const stored = JSON.parse(JSON.stringify(spec));
-    expect(readModel(stored.metadata)).toEqual(model);
+    expect(readModel(stored.metadata)).toEqual(modelOf(model));
     const state = visualState(stored, family);
-    expect(state).toEqual({ kind: "model", model, inferred: false });
+    expect(state).toEqual({ kind: "model", model: modelOf(model), inferred: false });
     // The same model writes the same layers again.
     expect(modelToLayers(readModel(stored.metadata) as EditorModel, family)).toEqual(stored.layers);
   });
 });
 
 describe("size from a field", () => {
-  const model: EditorModel = { ...defaultModel("geometry"), size: SIZE };
+  const model: Drawing = { ...defaultDrawing("geometry"), size: SIZE };
 
   it("writes the radius by area and the width in proportion", () => {
     const value = ["to-number", ["coalesce", ["get", "mag"], 4], 4];
@@ -155,11 +157,11 @@ describe("size from a field", () => {
   });
 
   it("draws small circles over large ones, and only when the size varies", () => {
-    const layers = modelToLayers(model, "geometry");
+    const layers = modelToLayers(modelOf(model), "geometry");
     expect(layoutOf(layers, "circle")).toEqual({
       "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "mag"], 4], 4]],
     });
-    const plain = modelToLayers(defaultModel("point"), "point");
+    const plain = modelToLayers(modelOf(defaultDrawing("point")), "point");
     expect(plain[0]?.layout).toBeUndefined();
   });
 
@@ -169,7 +171,7 @@ describe("size from a field", () => {
       { ...SIZE, min: 5, max: 5 },
       { ...SIZE, min: 9, max: 4 },
     ]) {
-      const layers = modelToLayers({ ...defaultModel("geometry"), size }, "geometry");
+      const layers = modelToLayers(modelOf({ ...defaultDrawing("geometry"), size }), "geometry");
       expect(paintOf(layers, "circle")["circle-radius"]).toBe(5);
       expect(paintOf(layers, "line")["line-width"]).toBe(2);
       expect(layers.find((layer) => layer.id === "circle")?.layout).toBeUndefined();
@@ -178,7 +180,10 @@ describe("size from a field", () => {
 
   it("leaves an icon at its one size", () => {
     const icon = { set: "default", name: "pin", size: 1.5 };
-    const layers = modelToLayers({ ...defaultModel("point"), size: SIZE, icon }, "point");
+    const layers = modelToLayers(
+      modelOf({ ...defaultDrawing("point"), size: SIZE, icon }),
+      "point",
+    );
     const [layer] = layers;
     expect(layer?.type).toBe("symbol");
     expect(layoutOf(layers, "icon")["icon-size"]).toBe(1.5);
@@ -188,7 +193,7 @@ describe("size from a field", () => {
 describe("growing with zoom", () => {
   it("multiplies every size at the second zoom", () => {
     const layers = modelToLayers(
-      { ...defaultModel("geometry"), strokeWidth: 1.5, zoom: ZOOM },
+      modelOf({ ...defaultDrawing("geometry"), strokeWidth: 1.5, zoom: ZOOM }),
       "geometry",
     );
     const curve = (from: number, to: number) => [
@@ -205,12 +210,15 @@ describe("growing with zoom", () => {
     expect(paintOf(layers, "line")["line-width"]).toEqual(curve(2, 6));
     expect(paintOf(layers, "outline")["line-width"]).toEqual(curve(1.5, 4.5));
     const icon = { set: "default", name: "pin", size: 1 };
-    const symbols = modelToLayers({ ...defaultModel("point"), zoom: ZOOM, icon }, "point");
+    const symbols = modelToLayers(
+      modelOf({ ...defaultDrawing("point"), zoom: ZOOM, icon }),
+      "point",
+    );
     expect(layoutOf(symbols, "icon")["icon-size"]).toEqual(curve(1, 3));
   });
 
   it("holds the sizes below the first zoom and above the second", () => {
-    const radius = circleRadius({ ...defaultModel("point"), zoom: ZOOM });
+    const radius = circleRadius({ ...defaultDrawing("point"), zoom: ZOOM });
     expect(drawn(radius, 2, {})).toBe(5);
     expect(drawn(radius, 6, {})).toBe(5);
     expect(drawn(radius, 10, {})).toBe(10);
@@ -219,7 +227,7 @@ describe("growing with zoom", () => {
   });
 
   it("puts the zoom curve outside the size from a field", () => {
-    const model = { ...defaultModel("geometry"), size: SIZE, zoom: ZOOM };
+    const model = { ...defaultDrawing("geometry"), size: SIZE, zoom: ZOOM };
     const radius = circleRadius(model) as unknown[];
     expect(radius.slice(0, 3)).toEqual(["interpolate", ["linear"], ["zoom"]]);
     // No zoom anywhere deeper: MapLibre refuses it there.
@@ -242,20 +250,21 @@ describe("growing with zoom", () => {
       { from: 12, to: 8, factor: 3 },
       { from: 6, to: 14, factor: 1 },
     ]) {
-      expect(circleRadius({ ...defaultModel("point"), zoom })).toBe(5);
+      expect(circleRadius({ ...defaultDrawing("point"), zoom })).toBe(5);
     }
   });
 });
 
 describe("the stored settings", () => {
   it("reads a model from before these controls", () => {
-    const old = defaultModel("point");
-    expect(readModel({ "karta:editor": old })).toEqual(old);
-    expect(readModel({ "karta:editor": { ...old, size: null, zoom: null } })).toEqual(old);
+    const old = { ...defaultDrawing("point"), version: 1 };
+    const read = modelOf(defaultDrawing("point"));
+    expect(readModel({ "karta:editor": old })).toEqual(read);
+    expect(readModel({ "karta:editor": { ...old, size: null, zoom: null } })).toEqual(read);
   });
 
   it("refuses settings it cannot read, so the style stays JSON-only", () => {
-    const base = defaultModel("point");
+    const base = defaultDrawing("point");
     for (const broken of [
       { size: { ...SIZE, radius: [3] } },
       { size: { ...SIZE, min: "4" } },
@@ -264,8 +273,8 @@ describe("the stored settings", () => {
       { zoom: [6, 14, 3] },
     ]) {
       const spec = {
-        layers: modelToLayers(base, "point"),
-        metadata: { "karta:editor": { ...base, ...broken } },
+        layers: modelToLayers(modelOf(base), "point"),
+        metadata: { "karta:editor": { ...base, version: 1, ...broken } },
       };
       expect(readModel(spec.metadata)).toBeNull();
       expect(visualState(spec, "point")).toEqual({ kind: "json-only" });

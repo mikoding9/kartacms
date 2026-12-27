@@ -9,7 +9,7 @@ it("shows the top of what it turns to, as of a block's settings after a long lis
     </EditorDrawer>
   );
   const { rerender } = render(drawer(null, "All panels"));
-  const scrolled = screen.getByText("All panels").parentElement as HTMLElement;
+  const scrolled = screen.getByText("All panels").closest(".overflow-y-auto") as HTMLElement;
   scrolled.scrollTop = 240;
   expect(scrolled.scrollTop).toBe(240);
   // The same thing, changed: the author stays where they are.

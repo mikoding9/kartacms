@@ -22,6 +22,14 @@ import type {
   Stroke,
 } from "./types.ts";
 
+/**
+ * On a style layer's `metadata`, written by the style form (D-229): the name of
+ * the layer's drawing where a style has several, which names its row; and
+ * `false` where the drawing is left out of the legend.
+ */
+export const DRAWING_NAME_KEY = "karta:drawing";
+export const IN_LEGEND_KEY = "karta:in-legend";
+
 const MAX_ROWS = 200;
 const MAX_LAYERS = 500;
 /** Pictures in one row: a mixed layer's three shapes and one more. */
@@ -544,6 +552,8 @@ interface Stripe {
 /** One drawn shape: a style layer, with the outline or casing that belongs to it. */
 interface Shape {
   id: string;
+  /** What its row is called when the style gives it a name; else its id. */
+  name?: string;
   kind: "fill" | "line" | "circle" | "icon" | "heatmap" | "relief";
   /** Which features it draws, apart from their geometry type. */
   features: string;
@@ -625,8 +635,10 @@ function readShape(layer: StyleLayer, idPrefix: string, step: number): Shape | n
   const layout = isObject(layer.layout) ? layer.layout : {};
   const { type } = layer;
   const { geometry, rest } = splitFilter(layer.filter);
+  const name = isObject(layer.metadata) ? layer.metadata[DRAWING_NAME_KEY] : undefined;
   const base = {
     id: idPrefix && layer.id.startsWith(idPrefix) ? layer.id.slice(idPrefix.length) : layer.id,
+    ...(isText(name) && { name }),
     features: JSON.stringify([layer["source-layer"] ?? null, rest]),
     geometry,
     zooms: [
@@ -804,6 +816,8 @@ function joinShapes(parts: Shape[]): Shape[] {
     if (line) {
       line.strokes.push(stroke);
       line.id = part.id;
+      if (part.name === undefined) delete line.name;
+      else line.name = part.name;
     } else {
       shapes.push({
         ...part,
@@ -915,13 +929,23 @@ function build(input: LegendInput): Legend | null {
     .filter((layer) => isObject(layer) && typeof layer.id === "string");
   const isHidden = (layer: StyleLayer) =>
     isObject(layer.layout) && layer.layout.visibility === "none";
-  const drawn =
+  const leftOut = (layer: StyleLayer) =>
+    isObject(layer.metadata) && layer.metadata[IN_LEGEND_KEY] === false;
+  const shown =
     input.switchedOff && all.every(isHidden) ? all : all.filter((layer) => !isHidden(layer));
+  const drawn = shown.filter((layer) => !leftOut(layer));
   const parts = drawn.flatMap((layer) => readShape(layer, idPrefix, input.valueStep ?? 0) ?? []);
-  const groups = groupShapes(joinShapes(parts)).filter(
+  const joined = joinShapes(parts);
+  const groups = groupShapes(joined).filter(
     // One colour that is not seen is no row, and leaves another's title alone.
     ({ lead, shapes }) => "signature" in lead || symbolsAt(shapes, 0, opacity).length > 0,
   );
+  // A style of several drawings (D-229) is listed as its form lists them: the one
+  // on top first, each group where its top shape is. Other styles keep their order.
+  if (joined.some((shape) => shape.name !== undefined)) {
+    const top = (group: Group) => Math.max(...group.shapes.map((shape) => joined.indexOf(shape)));
+    groups.sort((a, b) => top(b) - top(a));
+  }
 
   const labels = settings?.labels ?? {};
   let left = MAX_ROWS;
@@ -987,6 +1011,8 @@ function build(input: LegendInput): Legend | null {
       }
     } else {
       const id = shapes[0]?.id ?? "";
+      // The top one names the row, as it is the one seen.
+      const name = shapes.at(-1)?.name ?? shapes[0]?.name ?? id;
       // What is drawn in graded sizes is shown by its size rows alone.
       const symbols = symbolsAt(
         shapes.filter((shape) => !shape.size),
@@ -996,7 +1022,7 @@ function build(input: LegendInput): Legend | null {
       const rows =
         groups.length === 1
           ? row("single", () => null, symbols)
-          : row(`layer:${id}`, () => id, symbols);
+          : row(`layer:${id}`, () => name, symbols);
       if (rows.length > 0) {
         if (plain) plain.push(...rows);
         else {

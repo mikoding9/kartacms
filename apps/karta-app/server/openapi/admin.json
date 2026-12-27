@@ -10001,11 +10001,24 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "uses": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "look",
+                                "label",
+                                "filter"
+                              ]
+                            },
+                            "description": "What the style uses the field for (D-229). Without the field, `look` (a colour, a size, an icon) is drawn as if the value were empty, a `label` is not shown, and what a `filter` picks is not drawn."
                           }
                         },
                         "required": [
                           "id",
-                          "name"
+                          "name",
+                          "uses"
                         ]
                       },
                       "description": "The layer's styles that name the field."
@@ -10048,6 +10061,18 @@
                       "maximum": 9007199254740991,
                       "description": "How many maps have a style of their own for the layer (D-205) that names it. They don't keep the field from being removed, as the layer's styles don't."
                     },
+                    "mapStyleUses": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "look",
+                          "label",
+                          "filter"
+                        ]
+                      },
+                      "description": "What those styles use it for, all together; as `uses` of a style."
+                    },
                     "rowRules": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -10074,6 +10099,7 @@
                     "otherMaps",
                     "mapBlocks",
                     "mapStyles",
+                    "mapStyleUses",
                     "rowRules",
                     "settings"
                   ]

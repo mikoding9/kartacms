@@ -453,6 +453,17 @@ No big feature. What removes a risk or a stumbling block:
 
 Then four weeks without features, and 1.0.0.
 
+## Milestone 47: maps made by hand
+
+A person makes most of the showcase maps in the style form, without the JSON editor:
+
+1. Several drawings in one style, each with its own filter, zooms and place in the legend (D-229).
+2. Labels: where they stand, capitals, a second line, and which label wins.
+3. Lines that are dashed, blurred or offset, and the order features are drawn in.
+4. Colours: class edges typed by hand, more categories, a smooth ramp, and a chart's own colours.
+5. Two new kinds of drawing: raised buildings and a heat map.
+6. Outside the style form: the colour behind the map, ids that can be seen and named, and a thumbnail of one's own.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

@@ -903,6 +903,1320 @@
       }
     },
     {
+      "name": "several drawings: every place a drawing names a field",
+      "columns": ["kind", "floors"],
+      "spec": {
+        "layers": [
+          {
+            "id": "fill",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "match",
+                ["to-string", ["get", "kind"]],
+                "a",
+                "#111111",
+                "b",
+                "#222222",
+                "#999999"
+              ],
+              "fill-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "kind"]], "string"],
+                ["in", ["get", "kind"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "outline",
+            "type": "line",
+            "paint": {
+              "line-color": "#1d4ed8",
+              "line-width": 1
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "kind"]], "string"],
+                ["in", ["get", "kind"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "line",
+            "type": "line",
+            "layout": {
+              "line-cap": "round",
+              "line-join": "round"
+            },
+            "paint": {
+              "line-color": [
+                "match",
+                ["to-string", ["get", "kind"]],
+                "a",
+                "#111111",
+                "b",
+                "#222222",
+                "#999999"
+              ],
+              "line-width": 2,
+              "line-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "kind"]], "string"],
+                ["in", ["get", "kind"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "circle",
+            "type": "circle",
+            "paint": {
+              "circle-radius": 5,
+              "circle-color": [
+                "match",
+                ["to-string", ["get", "kind"]],
+                "a",
+                "#111111",
+                "b",
+                "#222222",
+                "#999999"
+              ],
+              "circle-opacity": 0.25,
+              "circle-stroke-width": 1,
+              "circle-stroke-color": "#1d4ed8"
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "kind"]], "string"],
+                ["in", ["get", "kind"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "d3-fill",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "case",
+                ["==", ["get", "kind"], null],
+                "#cccccc",
+                ["step", ["to-number", ["get", "kind"]], "#eff6ff", 10, "#93c5fd", 100, "#1d4ed8"]
+              ],
+              "fill-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "kind"]], "string"],
+                  ["in", "x", ["downcase", ["get", "kind"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d3-outline",
+            "type": "line",
+            "paint": {
+              "line-color": "#1d4ed8",
+              "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3]
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "kind"]], "string"],
+                  ["in", "x", ["downcase", ["get", "kind"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d3-line",
+            "type": "line",
+            "layout": {
+              "line-cap": "round",
+              "line-join": "round"
+            },
+            "paint": {
+              "line-color": [
+                "case",
+                ["==", ["get", "kind"], null],
+                "#cccccc",
+                ["step", ["to-number", ["get", "kind"]], "#eff6ff", 10, "#93c5fd", 100, "#1d4ed8"]
+              ],
+              "line-width": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                6,
+                [
+                  "interpolate",
+                  ["linear"],
+                  ["to-number", ["coalesce", ["get", "kind"], 1], 1],
+                  1,
+                  1,
+                  9,
+                  8
+                ],
+                14,
+                [
+                  "interpolate",
+                  ["linear"],
+                  ["to-number", ["coalesce", ["get", "kind"], 1], 1],
+                  1,
+                  3,
+                  9,
+                  24
+                ]
+              ],
+              "line-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "kind"]], "string"],
+                  ["in", "x", ["downcase", ["get", "kind"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d3-circle",
+            "type": "circle",
+            "layout": {
+              "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "kind"], 1], 1]]
+            },
+            "paint": {
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                6,
+                [
+                  "interpolate",
+                  ["linear"],
+                  [
+                    "sqrt",
+                    [
+                      "max",
+                      0,
+                      [
+                        "/",
+                        ["-", ["to-number", ["coalesce", ["get", "kind"], 1], 1], 1],
+                        ["-", 9, 1]
+                      ]
+                    ]
+                  ],
+                  0,
+                  3,
+                  1,
+                  16
+                ],
+                14,
+                [
+                  "interpolate",
+                  ["linear"],
+                  [
+                    "sqrt",
+                    [
+                      "max",
+                      0,
+                      [
+                        "/",
+                        ["-", ["to-number", ["coalesce", ["get", "kind"], 1], 1], 1],
+                        ["-", 9, 1]
+                      ]
+                    ]
+                  ],
+                  0,
+                  9,
+                  1,
+                  48
+                ]
+              ],
+              "circle-color": [
+                "case",
+                ["==", ["get", "kind"], null],
+                "#cccccc",
+                ["step", ["to-number", ["get", "kind"]], "#eff6ff", 10, "#93c5fd", 100, "#1d4ed8"]
+              ],
+              "circle-opacity": 0.25,
+              "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3],
+              "circle-stroke-color": "#1d4ed8"
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "kind"]], "string"],
+                  ["in", "x", ["downcase", ["get", "kind"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d4-fill",
+            "type": "fill",
+            "paint": {
+              "fill-color": "#2563eb",
+              "fill-opacity": 0.25
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "d4-outline",
+            "type": "line",
+            "paint": {
+              "line-color": "#1d4ed8",
+              "line-width": 1
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "d4-line",
+            "type": "line",
+            "layout": {
+              "line-cap": "round",
+              "line-join": "round"
+            },
+            "paint": {
+              "line-color": "#2563eb",
+              "line-width": 2,
+              "line-opacity": 0.25
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "d4-icon",
+            "type": "symbol",
+            "layout": {
+              "icon-image": "karta-maki:star",
+              "icon-size": 1,
+              "icon-allow-overlap": true
+            },
+            "paint": {
+              "icon-color": "#2563eb",
+              "icon-opacity": 0.25
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "label",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["to-string", ["get", "kind"]],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 12
+            },
+            "paint": {
+              "text-color": "#1f2937",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5
+            },
+            "filter": [
+              "all",
+              ["==", ["typeof", ["get", "kind"]], "string"],
+              ["in", ["get", "kind"], ["literal", ["a"]]]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "d2-label",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["to-string", ["get", "kind"]],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 12
+            },
+            "paint": {
+              "text-color": "#1f2937",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5
+            },
+            "filter": [
+              "any",
+              [
+                "all",
+                ["==", ["typeof", ["get", "kind"]], "string"],
+                ["in", ["get", "kind"], ["literal", ["a", "b"]]]
+              ],
+              ["!", ["==", ["get", "kind"], null]]
+            ],
+            "minzoom": 7,
+            "metadata": {
+              "karta:drawing": "Names"
+            }
+          }
+        ],
+        "metadata": {
+          "karta:editor": {
+            "version": 2,
+            "drawings": [
+              {
+                "id": "d2",
+                "name": "Names",
+                "mark": "none",
+                "filter": {
+                  "any": [
+                    {
+                      "attr": "kind",
+                      "op": "in",
+                      "values": ["a", "b"]
+                    },
+                    {
+                      "not": {
+                        "attr": "kind",
+                        "op": "is_null"
+                      }
+                    }
+                  ]
+                },
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": {
+                  "attribute": "kind",
+                  "font": "Noto Sans Regular",
+                  "size": 12,
+                  "color": "#1f2937",
+                  "haloColor": "#ffffff",
+                  "haloWidth": 1.5
+                },
+                "icon": null,
+                "minZoom": 7
+              },
+              {
+                "id": "d4",
+                "name": "Icons",
+                "mark": "shape",
+                "filter": null,
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": null,
+                "icon": {
+                  "set": "maki",
+                  "name": "star",
+                  "size": 1
+                }
+              },
+              {
+                "id": "d3",
+                "name": "Classes",
+                "mark": "shape",
+                "filter": {
+                  "all": [
+                    {
+                      "attr": "kind",
+                      "op": "contains",
+                      "value": "x"
+                    },
+                    {
+                      "attr": "floors",
+                      "op": "gt",
+                      "value": 2
+                    }
+                  ]
+                },
+                "legend": false,
+                "kind": "graduated",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": {
+                  "attribute": "kind",
+                  "method": "quantile",
+                  "classes": 3,
+                  "ramp": "blues",
+                  "breaks": [10, 100],
+                  "colors": ["#eff6ff", "#93c5fd", "#1d4ed8"],
+                  "noDataColor": "#cccccc"
+                },
+                "label": null,
+                "icon": null,
+                "size": {
+                  "attribute": "kind",
+                  "min": 1,
+                  "max": 9,
+                  "radius": [3, 16],
+                  "width": [1, 8]
+                },
+                "zoom": {
+                  "from": 6,
+                  "to": 14,
+                  "factor": 3
+                },
+                "maxZoom": 12
+              },
+              {
+                "id": "main",
+                "name": "Drawing 1",
+                "mark": "shape",
+                "filter": {
+                  "attr": "kind",
+                  "op": "eq",
+                  "value": "a"
+                },
+                "legend": true,
+                "kind": "categorized",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": {
+                  "attribute": "kind",
+                  "categories": [
+                    {
+                      "value": "a",
+                      "color": "#111111"
+                    },
+                    {
+                      "value": "b",
+                      "color": "#222222"
+                    }
+                  ],
+                  "otherColor": "#999999"
+                },
+                "graduated": null,
+                "label": {
+                  "attribute": "kind",
+                  "font": "Noto Sans Regular",
+                  "size": 12,
+                  "color": "#1f2937",
+                  "haloColor": "#ffffff",
+                  "haloWidth": 1.5
+                },
+                "icon": null
+              }
+            ]
+          }
+        }
+      },
+      "renamed": {
+        "layers": [
+          {
+            "id": "fill",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "match",
+                ["to-string", ["get", "type of use"]],
+                "a",
+                "#111111",
+                "b",
+                "#222222",
+                "#999999"
+              ],
+              "fill-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "type of use"]], "string"],
+                ["in", ["get", "type of use"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "outline",
+            "type": "line",
+            "paint": {
+              "line-color": "#1d4ed8",
+              "line-width": 1
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "type of use"]], "string"],
+                ["in", ["get", "type of use"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "line",
+            "type": "line",
+            "layout": {
+              "line-cap": "round",
+              "line-join": "round"
+            },
+            "paint": {
+              "line-color": [
+                "match",
+                ["to-string", ["get", "type of use"]],
+                "a",
+                "#111111",
+                "b",
+                "#222222",
+                "#999999"
+              ],
+              "line-width": 2,
+              "line-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "type of use"]], "string"],
+                ["in", ["get", "type of use"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "circle",
+            "type": "circle",
+            "paint": {
+              "circle-radius": 5,
+              "circle-color": [
+                "match",
+                ["to-string", ["get", "type of use"]],
+                "a",
+                "#111111",
+                "b",
+                "#222222",
+                "#999999"
+              ],
+              "circle-opacity": 0.25,
+              "circle-stroke-width": 1,
+              "circle-stroke-color": "#1d4ed8"
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+              [
+                "all",
+                ["==", ["typeof", ["get", "type of use"]], "string"],
+                ["in", ["get", "type of use"], ["literal", ["a"]]]
+              ]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "d3-fill",
+            "type": "fill",
+            "paint": {
+              "fill-color": [
+                "case",
+                ["==", ["get", "type of use"], null],
+                "#cccccc",
+                [
+                  "step",
+                  ["to-number", ["get", "type of use"]],
+                  "#eff6ff",
+                  10,
+                  "#93c5fd",
+                  100,
+                  "#1d4ed8"
+                ]
+              ],
+              "fill-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "type of use"]], "string"],
+                  ["in", "x", ["downcase", ["get", "type of use"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d3-outline",
+            "type": "line",
+            "paint": {
+              "line-color": "#1d4ed8",
+              "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3]
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "type of use"]], "string"],
+                  ["in", "x", ["downcase", ["get", "type of use"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d3-line",
+            "type": "line",
+            "layout": {
+              "line-cap": "round",
+              "line-join": "round"
+            },
+            "paint": {
+              "line-color": [
+                "case",
+                ["==", ["get", "type of use"], null],
+                "#cccccc",
+                [
+                  "step",
+                  ["to-number", ["get", "type of use"]],
+                  "#eff6ff",
+                  10,
+                  "#93c5fd",
+                  100,
+                  "#1d4ed8"
+                ]
+              ],
+              "line-width": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                6,
+                [
+                  "interpolate",
+                  ["linear"],
+                  ["to-number", ["coalesce", ["get", "type of use"], 1], 1],
+                  1,
+                  1,
+                  9,
+                  8
+                ],
+                14,
+                [
+                  "interpolate",
+                  ["linear"],
+                  ["to-number", ["coalesce", ["get", "type of use"], 1], 1],
+                  1,
+                  3,
+                  9,
+                  24
+                ]
+              ],
+              "line-opacity": 0.25
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "type of use"]], "string"],
+                  ["in", "x", ["downcase", ["get", "type of use"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d3-circle",
+            "type": "circle",
+            "layout": {
+              "circle-sort-key": ["-", ["to-number", ["coalesce", ["get", "type of use"], 1], 1]]
+            },
+            "paint": {
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                6,
+                [
+                  "interpolate",
+                  ["linear"],
+                  [
+                    "sqrt",
+                    [
+                      "max",
+                      0,
+                      [
+                        "/",
+                        ["-", ["to-number", ["coalesce", ["get", "type of use"], 1], 1], 1],
+                        ["-", 9, 1]
+                      ]
+                    ]
+                  ],
+                  0,
+                  3,
+                  1,
+                  16
+                ],
+                14,
+                [
+                  "interpolate",
+                  ["linear"],
+                  [
+                    "sqrt",
+                    [
+                      "max",
+                      0,
+                      [
+                        "/",
+                        ["-", ["to-number", ["coalesce", ["get", "type of use"], 1], 1], 1],
+                        ["-", 9, 1]
+                      ]
+                    ]
+                  ],
+                  0,
+                  9,
+                  1,
+                  48
+                ]
+              ],
+              "circle-color": [
+                "case",
+                ["==", ["get", "type of use"], null],
+                "#cccccc",
+                [
+                  "step",
+                  ["to-number", ["get", "type of use"]],
+                  "#eff6ff",
+                  10,
+                  "#93c5fd",
+                  100,
+                  "#1d4ed8"
+                ]
+              ],
+              "circle-opacity": 0.25,
+              "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1, 14, 3],
+              "circle-stroke-color": "#1d4ed8"
+            },
+            "filter": [
+              "all",
+              ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+              [
+                "all",
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "type of use"]], "string"],
+                  ["in", "x", ["downcase", ["get", "type of use"]]]
+                ],
+                [
+                  "all",
+                  ["==", ["typeof", ["get", "floors"]], "number"],
+                  ["!", ["any", ["<", ["get", "floors"], 2], ["==", ["get", "floors"], 2]]]
+                ]
+              ]
+            ],
+            "maxzoom": 12,
+            "metadata": {
+              "karta:drawing": "Classes",
+              "karta:in-legend": false
+            }
+          },
+          {
+            "id": "d4-fill",
+            "type": "fill",
+            "paint": {
+              "fill-color": "#2563eb",
+              "fill-opacity": 0.25
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "d4-outline",
+            "type": "line",
+            "paint": {
+              "line-color": "#1d4ed8",
+              "line-width": 1
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "d4-line",
+            "type": "line",
+            "layout": {
+              "line-cap": "round",
+              "line-join": "round"
+            },
+            "paint": {
+              "line-color": "#2563eb",
+              "line-width": 2,
+              "line-opacity": 0.25
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["LineString", "MultiLineString"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "d4-icon",
+            "type": "symbol",
+            "layout": {
+              "icon-image": "karta-maki:star",
+              "icon-size": 1,
+              "icon-allow-overlap": true
+            },
+            "paint": {
+              "icon-color": "#2563eb",
+              "icon-opacity": 0.25
+            },
+            "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+            "metadata": {
+              "karta:drawing": "Icons"
+            }
+          },
+          {
+            "id": "label",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["to-string", ["get", "type of use"]],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 12
+            },
+            "paint": {
+              "text-color": "#1f2937",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5
+            },
+            "filter": [
+              "all",
+              ["==", ["typeof", ["get", "type of use"]], "string"],
+              ["in", ["get", "type of use"], ["literal", ["a"]]]
+            ],
+            "metadata": {
+              "karta:drawing": "Drawing 1"
+            }
+          },
+          {
+            "id": "d2-label",
+            "type": "symbol",
+            "layout": {
+              "text-field": ["to-string", ["get", "type of use"]],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 12
+            },
+            "paint": {
+              "text-color": "#1f2937",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5
+            },
+            "filter": [
+              "any",
+              [
+                "all",
+                ["==", ["typeof", ["get", "type of use"]], "string"],
+                ["in", ["get", "type of use"], ["literal", ["a", "b"]]]
+              ],
+              ["!", ["==", ["get", "type of use"], null]]
+            ],
+            "minzoom": 7,
+            "metadata": {
+              "karta:drawing": "Names"
+            }
+          }
+        ],
+        "metadata": {
+          "karta:editor": {
+            "version": 2,
+            "drawings": [
+              {
+                "id": "d2",
+                "name": "Names",
+                "mark": "none",
+                "filter": {
+                  "any": [
+                    {
+                      "attr": "type of use",
+                      "op": "in",
+                      "values": ["a", "b"]
+                    },
+                    {
+                      "not": {
+                        "attr": "type of use",
+                        "op": "is_null"
+                      }
+                    }
+                  ]
+                },
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": {
+                  "attribute": "type of use",
+                  "font": "Noto Sans Regular",
+                  "size": 12,
+                  "color": "#1f2937",
+                  "haloColor": "#ffffff",
+                  "haloWidth": 1.5
+                },
+                "icon": null,
+                "minZoom": 7
+              },
+              {
+                "id": "d4",
+                "name": "Icons",
+                "mark": "shape",
+                "filter": null,
+                "legend": true,
+                "kind": "simple",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": null,
+                "label": null,
+                "icon": {
+                  "set": "maki",
+                  "name": "star",
+                  "size": 1
+                }
+              },
+              {
+                "id": "d3",
+                "name": "Classes",
+                "mark": "shape",
+                "filter": {
+                  "all": [
+                    {
+                      "attr": "type of use",
+                      "op": "contains",
+                      "value": "x"
+                    },
+                    {
+                      "attr": "floors",
+                      "op": "gt",
+                      "value": 2
+                    }
+                  ]
+                },
+                "legend": false,
+                "kind": "graduated",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": null,
+                "graduated": {
+                  "attribute": "type of use",
+                  "method": "quantile",
+                  "classes": 3,
+                  "ramp": "blues",
+                  "breaks": [10, 100],
+                  "colors": ["#eff6ff", "#93c5fd", "#1d4ed8"],
+                  "noDataColor": "#cccccc"
+                },
+                "label": null,
+                "icon": null,
+                "size": {
+                  "attribute": "type of use",
+                  "min": 1,
+                  "max": 9,
+                  "radius": [3, 16],
+                  "width": [1, 8]
+                },
+                "zoom": {
+                  "from": 6,
+                  "to": 14,
+                  "factor": 3
+                },
+                "maxZoom": 12
+              },
+              {
+                "id": "main",
+                "name": "Drawing 1",
+                "mark": "shape",
+                "filter": {
+                  "attr": "type of use",
+                  "op": "eq",
+                  "value": "a"
+                },
+                "legend": true,
+                "kind": "categorized",
+                "color": "#2563eb",
+                "opacity": 0.25,
+                "strokeColor": "#1d4ed8",
+                "strokeWidth": 1,
+                "lineWidth": 2,
+                "radius": 5,
+                "categorized": {
+                  "attribute": "type of use",
+                  "categories": [
+                    {
+                      "value": "a",
+                      "color": "#111111"
+                    },
+                    {
+                      "value": "b",
+                      "color": "#222222"
+                    }
+                  ],
+                  "otherColor": "#999999"
+                },
+                "graduated": null,
+                "label": {
+                  "attribute": "type of use",
+                  "font": "Noto Sans Regular",
+                  "size": 12,
+                  "color": "#1f2937",
+                  "haloColor": "#ffffff",
+                  "haloWidth": 1.5
+                },
+                "icon": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a drawing's setting that ends in Attribute names a field; other keys don't",
+      "columns": ["kind"],
+      "spec": {
+        "metadata": {
+          "karta:editor": {
+            "version": 2,
+            "drawings": [
+              {
+                "id": "main",
+                "name": "kind",
+                "sortAttribute": "kind",
+                "label": {
+                  "attribute": "kind",
+                  "lines": [
+                    {
+                      "attribute": "kind"
+                    }
+                  ],
+                  "font": "kind"
+                },
+                "filter": {
+                  "not": {
+                    "attr": "kind",
+                    "op": "eq",
+                    "value": "kind"
+                  }
+                },
+                "attributes": ["kind"],
+                "attribution": "kind"
+              },
+              {
+                "id": "d2",
+                "name": "kind",
+                "heightAttribute": "kind",
+                "weightAttribute": ""
+              }
+            ]
+          }
+        },
+        "layers": []
+      },
+      "renamed": {
+        "metadata": {
+          "karta:editor": {
+            "version": 2,
+            "drawings": [
+              {
+                "id": "main",
+                "name": "kind",
+                "sortAttribute": "type of use",
+                "label": {
+                  "attribute": "type of use",
+                  "lines": [
+                    {
+                      "attribute": "type of use"
+                    }
+                  ],
+                  "font": "kind"
+                },
+                "filter": {
+                  "not": {
+                    "attr": "type of use",
+                    "op": "eq",
+                    "value": "kind"
+                  }
+                },
+                "attributes": ["kind"],
+                "attribution": "kind"
+              },
+              {
+                "id": "d2",
+                "name": "kind",
+                "heightAttribute": "type of use",
+                "weightAttribute": ""
+              }
+            ]
+          }
+        },
+        "layers": []
+      }
+    },
+    {
       "name": "not a style",
       "columns": [],
       "spec": {},

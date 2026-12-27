@@ -5,14 +5,16 @@
  * Which draft is saved:
  * - the visual model, unless the JSON was edited since it was last written from
  *   the model (or the style has no model at all);
- * - JSON edits win otherwise, and saving them drops `karta:editor` (D-062): the
- *   style becomes JSON-only. When the stored style was visual, a dialog says so
+ * - JSON edits win otherwise. Those of a style made in the form are read back
+ *   into a model and saved with it (D-229). Where the form can't read them, saving
+ *   drops `karta:editor` (D-062): the style becomes JSON-only, which a dialog says
  *   before saving. JSON that differs from the model's only in its legend (D-161)
- *   is not such an edit: the style stays visual.
+ *   keeps the model as it is.
  *
  * The metadata beside the model, the legend settings among it, is part of the
  * draft: in the JSON's text while that is edited, else in `metadata`.
  */
+import type { MapFilterLayer } from "@karta/job-types/map-filter";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
@@ -24,18 +26,20 @@ import { readLegendSettings } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
 import type { LegendSettings } from "../legend/types.ts";
 import { useMapImages } from "../map/useMapImages.ts";
+import { MapReadout } from "../maps/editor/MapReadout.tsx";
 import { Alert, Button, ConfirmDialog, Field, Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { EditorFrame } from "./EditorFrame.tsx";
+import { jsonOnlyReasons } from "./jsonOnly.ts";
 import { LegendSection } from "./LegendSection.tsx";
 import { LEGEND_KEY, legendMetadata, withLegend } from "./legendSettings.ts";
 import {
   BUNDLED_FONTS,
   defaultModel,
-  EDITOR_KEY,
   type EditorModel,
   type GeometryFamily,
+  modelToLayers,
   modelToSpec,
   readModel,
   visualState,
@@ -76,8 +80,10 @@ export function initialDraft(
   family: GeometryFamily,
   mode?: Mode,
   sourceLayers?: string[],
+  /** The layer the style draws: a drawing's filter is read back for its fields (D-229). */
+  layer?: MapFilterLayer | null,
 ): Draft {
-  const state = visualState(style.spec, family, sourceLayers);
+  const state = visualState(style.spec, family, sourceLayers, layer);
   const text = prettyJson(style.spec);
   const model = state.kind === "model" ? state.model : null;
   return {
@@ -98,8 +104,9 @@ function visualSpec(
   draft: Pick<Draft, "storedLayers">,
   family: GeometryFamily,
   metadata: StyleSpec["metadata"],
+  layer?: MapFilterLayer | null,
 ): StyleSpec {
-  if (!draft.storedLayers) return modelToSpec(model, family, metadata);
+  if (!draft.storedLayers) return modelToSpec(model, family, metadata, layer);
   return { layers: draft.storedLayers, ...(metadata && { metadata }) };
 }
 
@@ -115,10 +122,15 @@ export function draftSpec(
   style: Pick<Style, "spec">,
   family: GeometryFamily,
   sourceLayers?: string[],
+  /** What a drawing's filter needs to know of the layer (D-229). */
+  layer?: MapFilterLayer | null,
 ): { source: "visual" | "json"; spec: StyleSpec } | { source: "json"; error: string } {
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
   if (draft.model && !(draft.mode === "json" && jsonEdited)) {
-    return { source: "visual", spec: visualSpec(draft.model, draft, family, draft.metadata) };
+    return {
+      source: "visual",
+      spec: visualSpec(draft.model, draft, family, draft.metadata, layer),
+    };
   }
   const parsed = parseSpec(draft.jsonText, { sourceLayers });
   if (!parsed.ok) return { source: "json", error: parsed.error };
@@ -127,10 +139,18 @@ export function draftSpec(
   if (draft.model && onlyLegendEdited(draft, parsed.spec)) {
     return {
       source: "visual",
-      spec: visualSpec(draft.model, draft, family, otherMetadata(parsed.spec)),
+      spec: visualSpec(draft.model, draft, family, otherMetadata(parsed.spec), layer),
     };
   }
-  return { source: "json", spec: withoutModel(parsed.spec) };
+  const spec = withoutModel(parsed.spec);
+  // A style made in the form stays one while the form can read the edited JSON, as
+  // it does when the Visual tab is opened. One it only read keeps its layers as typed.
+  const visual = readModel(style.spec.metadata) !== null || (draft.model && !draft.storedLayers);
+  const state = visual ? visualState(spec, family, sourceLayers, layer) : null;
+  if (state?.kind === "model") {
+    return { source: "visual", spec: modelToSpec(state.model, family, spec.metadata, layer) };
+  }
+  return { source: "json", spec };
 }
 
 /** The draft with other legend settings; unchanged while its JSON does not parse. */
@@ -152,19 +172,27 @@ export function useStyleDraft({
   style,
   family,
   sourceLayers,
+  layer,
   onEdit,
 }: {
   /** The style as it is stored. */
   style: Pick<Style, "spec">;
   family: GeometryFamily;
   sourceLayers?: string[] | undefined;
+  /** The layer the style draws: a drawing's filter is written for its attributes (D-229). */
+  layer?: MapFilterLayer | undefined;
   onEdit?: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
-    initialDraft(style, family, undefined, sourceLayers),
+    initialDraft(style, family, undefined, sourceLayers, layer),
   );
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const result = draftSpec(draft, style, family, sourceLayers);
+  // The drawings hidden while working: for the preview only, never saved.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const result = useMemo(
+    () => draftSpec(draft, style, family, sourceLayers, layer),
+    [draft, style, family, sourceLayers, layer],
+  );
   const candidate = "spec" in result ? result.spec : null;
 
   // The preview: the draft's layers, or the last ones that parsed.
@@ -197,7 +225,7 @@ export function useStyleDraft({
     if (mode === "json") {
       if (draft.model) {
         // Write the JSON from the model, so it shows what the visual editor makes.
-        const text = prettyJson(visualSpec(draft.model, draft, family, draft.metadata));
+        const text = prettyJson(visualSpec(draft.model, draft, family, draft.metadata, layer));
         setDraft((current) => ({ ...current, mode, jsonText: text, jsonBaseline: text }));
       } else {
         setDraft((current) => ({ ...current, mode }));
@@ -218,9 +246,9 @@ export function useStyleDraft({
       return;
     }
     // Edited JSON: its karta:editor no longer describes the layers.
-    const state = visualState(withoutModel(parsed.spec), family, sourceLayers);
+    const state = visualState(withoutModel(parsed.spec), family, sourceLayers, layer);
     if (state.kind === "model") {
-      const text = prettyJson(modelToSpec(state.model, family, metadata));
+      const text = prettyJson(modelToSpec(state.model, family, metadata, layer));
       setDraft((current) => ({
         ...current,
         mode,
@@ -246,9 +274,10 @@ export function useStyleDraft({
     const model: EditorModel = sourceLayers
       ? { ...defaultModel(family), sourceLayer: sourceLayers[0] ?? null }
       : defaultModel(family);
+    setHidden(new Set());
     // The JSON's metadata, edited or not: starting over replaces the layers only.
     const metadata = otherMetadata(parsed.ok ? parsed.spec : style.spec);
-    const text = prettyJson(modelToSpec(model, family, metadata));
+    const text = prettyJson(modelToSpec(model, family, metadata, layer));
     update({
       model,
       inferred: false,
@@ -260,11 +289,33 @@ export function useStyleDraft({
     });
   }
 
+  // What the map shows: the preview, without the drawings hidden in the form.
+  const visual = draft.mode === "visual" ? draft.model : null;
+  const shownKey = visual && hidden.size > 0 ? [...hidden].sort().join(" ") : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the keys stand for the model's layers and the hidden drawings.
+  const mapLayers = useMemo(
+    () =>
+      visual && shownKey !== null ? modelToLayers(visual, family, { layer, hidden }) : preview,
+    [preview, shownKey, candidateKey],
+  );
+
   return {
     draft,
     result,
     candidate,
     preview,
+    /** The preview as the map draws it: without the drawings hidden while working. */
+    mapLayers,
+    hidden,
+    /** Hides a drawing on the preview, or shows it again. Nothing of it is saved. */
+    setDrawingHidden(id: string, hide: boolean) {
+      setHidden((current) => {
+        const next = new Set(current);
+        if (hide) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+    },
     parsed,
     legendSettings,
     switchError,
@@ -273,7 +324,7 @@ export function useStyleDraft({
     update,
     /** Starts over from a stored style, in the same mode. */
     load(next: Pick<Style, "spec">) {
-      setDraft(initialDraft(next, family, draft.mode, sourceLayers));
+      setDraft(initialDraft(next, family, draft.mode, sourceLayers, layer));
       setSwitchError(null);
     },
     changeModel(change: (model: EditorModel) => EditorModel) {
@@ -302,7 +353,10 @@ export function StyleControls({
   getImage,
   disabled,
   visual,
+  canHide = true,
 }: {
+  /** Whether the preview beside the form shows `editing.mapLayers`, so that a drawing can be hidden. */
+  canHide?: boolean;
   editing: ReturnType<typeof useStyleDraft>;
   layer: Layer;
   family: GeometryFamily;
@@ -334,12 +388,15 @@ export function StyleControls({
               model={draft.model}
               fonts={fonts}
               disabled={disabled}
+              hidden={editing.hidden}
+              onHide={canHide ? editing.setDrawingHidden : undefined}
               onChange={editing.changeModel}
             />
           </>
         ) : (
           <JsonOnlyNotice
             spec={candidate ?? { layers: editing.preview }}
+            reasons={jsonOnlyReasons(candidate ?? { layers: editing.preview }, family, layer)}
             canManage={!disabled}
             onStart={editing.startVisual}
           />
@@ -353,6 +410,12 @@ export function StyleControls({
           visual={draft.model !== null || visual}
           onChange={(jsonText) => editing.update({ jsonText })}
         />
+      )}
+      {draft.mode === "visual" && draft.model && draft.model.drawings.length > 1 && (
+        // Below here nothing is one drawing's.
+        <h3 className="border-t border-neutral-200 pt-4 text-sm font-semibold text-neutral-900">
+          The whole style
+        </h3>
       )}
       <LegendSection
         layers={editing.preview}
@@ -398,6 +461,7 @@ export function StyleEditor({
     style: saved,
     family,
     sourceLayers,
+    layer,
     onEdit: () => setSaveError(null),
   });
   const { draft, result, candidate } = editing;
@@ -463,7 +527,11 @@ export function StyleEditor({
 
   const fields = useMemo(() => fieldViews(layer), [layer]);
   const fontList = fonts && fonts.length > 0 ? fonts : BUNDLED_FONTS;
-  const willBeJsonOnly = result.source === "json" && (storedIsVisual || draft.model !== null);
+  const willBeJsonOnly =
+    result.source === "json" &&
+    "spec" in result &&
+    (storedIsVisual || draft.model !== null) &&
+    visualState(withoutModel(result.spec), family, sourceLayers, layer).kind === "json-only";
 
   return (
     <>
@@ -494,24 +562,28 @@ export function StyleEditor({
         }
         menu={menu}
         map={
-          <LayerMap
-            slug={layer.slug}
-            styleId={saved.id}
-            previewLayers={editing.preview}
-            fields={fields}
-            popupTitle={layer.popupTitle ?? null}
-            onMapReady={setMap}
-            onStyleLoad={(assembled) => {
-              const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
-                "karta:fonts"
-              ];
-              if (!Array.isArray(list)) return;
-              const next = list.filter((item): item is string => typeof item === "string");
-              setFonts((current) =>
-                current && current.join("\n") === next.join("\n") ? current : next,
-              );
-            }}
-          />
+          <div className="relative h-full">
+            <LayerMap
+              slug={layer.slug}
+              styleId={saved.id}
+              previewLayers={editing.mapLayers}
+              fields={fields}
+              popupTitle={layer.popupTitle ?? null}
+              onMapReady={setMap}
+              onStyleLoad={(assembled) => {
+                const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
+                  "karta:fonts"
+                ];
+                if (!Array.isArray(list)) return;
+                const next = list.filter((item): item is string => typeof item === "string");
+                setFonts((current) =>
+                  current && current.join("\n") === next.join("\n") ? current : next,
+                );
+              }}
+            />
+            {/* The zoom a drawing is drawn from is typed beside this map (D-229). */}
+            <MapReadout map={map} small />
+          </div>
         }
         mapNote="The preview shows unsaved changes; other clients see the saved style."
       >
@@ -543,9 +615,10 @@ export function StyleEditor({
         onConfirm={() => void save()}
       >
         <p>
-          This style was made in the visual editor. Saving your JSON edits removes its visual
-          settings: from then on it can only be edited as JSON, unless you start a new visual style,
-          which replaces the layers.
+          This style was made in the visual editor, which can't read your JSON edits.
+          {candidate && jsonOnlyReasons(candidate, family, layer).map((reason) => ` ${reason}`)}{" "}
+          Saving them removes its visual settings: from then on it can only be edited as JSON,
+          unless you start a new visual style, which replaces the layers.
         </p>
       </ConfirmDialog>
       {leaveDialog}
@@ -583,10 +656,13 @@ export function ModeSwitch({
 
 function JsonOnlyNotice({
   spec,
+  reasons,
   canManage,
   onStart,
 }: {
   spec: StyleSpec;
+  /** Why the form can't read it, a sentence each; empty where that isn't known. */
+  reasons: string[];
   canManage: boolean;
   onStart: () => void;
 }) {
@@ -594,7 +670,9 @@ function JsonOnlyNotice({
   return (
     <div className="space-y-3">
       <Alert tone="info" title="This style is JSON-only">
-        Its layers are more than the visual editor can show, so it is edited in the JSON mode.
+        {reasons.length > 0
+          ? `${reasons.join(" ")} So it is edited in the JSON mode.`
+          : "Its layers are more than the visual editor can show, so it is edited in the JSON mode."}
         {canManage && " You can also start a visual style, which replaces its layers."}
       </Alert>
       {canManage && (
@@ -651,9 +729,8 @@ export function JsonEditor({
     <div className="space-y-2">
       {visual && !disabled && (
         <Alert tone="info">
-          Editing the JSON makes this style JSON-only when you save: the visual settings in{" "}
-          <span className="font-mono text-xs">metadata["{EDITOR_KEY}"]</span> are removed. Changing
-          only the legend does not.
+          The visual editor keeps what it can read. If it can't read your change, the style becomes
+          JSON-only when you save.
         </Alert>
       )}
       <Field.Root invalid={Boolean(error)} className="space-y-2">
