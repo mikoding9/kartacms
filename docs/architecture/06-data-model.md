@@ -154,4 +154,4 @@ erDiagram
 ```
 
 
-Since Milestone 19, `layers` and `maps` have `keywords` (text array) and a thumbnail (`thumbnail_id`, `thumbnail_type`; the object is `thumbnails/<id>`, D-123), and `layers` has `contact` (D-122).
+Since Milestone 19, `layers` and `maps` have `keywords` (text array) and a thumbnail (`thumbnail_id`, `thumbnail_type`; the object is `thumbnails/<id>`, D-123), and `layers` has `contact` (D-122). `maps.thumbnail_chosen` says that someone chose the picture, which a save in the editor then keeps (D-230).

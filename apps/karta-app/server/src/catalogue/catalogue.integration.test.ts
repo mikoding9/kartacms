@@ -302,7 +302,7 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     ).toBe("404 layer_not_found");
 
     const [map] = (await maps.list()).filter((m) => m.slug === "town-map");
-    const mapThumb = await thumbnails.forMap(map?.id ?? "", "image/png", PNG, undefined);
+    const { url: mapThumb } = await thumbnails.forMap(map?.id ?? "", "image/png", PNG, undefined);
     const after = await maps.get(map?.id ?? "");
     expect(after.thumbnailUrl).toBe(mapThumb);
     expect(after.revision).toBe(map?.revision);
@@ -364,6 +364,60 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     const fresh = await maps.create({ title: "No picture yet" }, ownerId);
     expect(fresh.panelThumbnailUrl).toBeNull();
     expect(await thumbnails.ofMap(fresh.id, actor(ownerId))).toBeNull();
+  });
+
+  it("keeps a picture that someone chose when the editor sends its own (D-230)", async () => {
+    const thumbnails = createThumbnailService(db, storage, maps);
+    const { id } = await maps.create({ title: "Chosen picture" }, ownerId);
+    const who = actor(ownerId);
+    const idOf = (url: string | null | undefined) => url?.split("/").pop() ?? "";
+    const now = async () => {
+      const map = await maps.get(id, who);
+      return { id: idOf(map.thumbnailUrl), chosen: map.thumbnailChosen };
+    };
+    expect(await now()).toEqual({ id: "", chosen: false });
+
+    // The editor's own, one after the other: each replaces the one before.
+    const auto = { automatic: true };
+    const first = await thumbnails.forMap(id, "image/png", PNG, who, auto);
+    expect(first).toMatchObject({ chosen: false, kept: false });
+    const second = await thumbnails.forMap(id, "image/png", PNG, who, auto);
+    expect(await now()).toEqual({ id: idOf(second.url), chosen: false });
+    expect(objects.has(`thumbnails/${idOf(first.url)}`)).toBe(false);
+
+    // One that someone chose replaces it, and the editor's own no longer does.
+    const own = await thumbnails.forMap(id, "image/png", PNG, who);
+    expect(own).toMatchObject({ chosen: true, kept: false });
+    expect(objects.has(`thumbnails/${idOf(second.url)}`)).toBe(false);
+    const count = objects.size;
+    const later = await thumbnails.forMap(id, "image/png", PNG, who, auto);
+    expect(later).toEqual({ url: own.url, chosen: true, kept: true });
+    expect(await now()).toEqual({ id: idOf(own.url), chosen: true });
+    // What was sent is not left in the store.
+    expect(objects.size).toBe(count);
+    expect(objects.has(`thumbnails/${idOf(own.url)}`)).toBe(true);
+    // A save of the map changes nothing of it.
+    const { revision } = await maps.get(id, who);
+    await maps.update(id, { title: "Chosen picture, saved" }, who);
+    expect(await now()).toEqual({ id: idOf(own.url), chosen: true });
+    expect((await maps.get(id, who)).revision).toBe(revision + 1);
+
+    // Another choice replaces the first.
+    const other = await thumbnails.forMap(id, "image/png", PNG, who);
+    expect(await now()).toEqual({ id: idOf(other.url), chosen: true });
+    expect(objects.has(`thumbnails/${idOf(own.url)}`)).toBe(false);
+
+    // Taken off: the object goes, and the editor's own is stored again.
+    await thumbnails.removeFromMap(id, who);
+    expect(await now()).toEqual({ id: "", chosen: false });
+    expect(objects.has(`thumbnails/${idOf(other.url)}`)).toBe(false);
+    await thumbnails.removeFromMap(id, who);
+    const again = await thumbnails.forMap(id, "image/png", PNG, who, auto);
+    expect(again).toMatchObject({ chosen: false, kept: false });
+    expect(await now()).toEqual({ id: idOf(again.url), chosen: false });
+    // Not for someone who may not edit the map.
+    expect(await failure(thumbnails.removeFromMap(id, actor(otherId)))).toBe("404 map_not_found");
+    expect(await now()).toEqual({ id: idOf(again.url), chosen: false });
   });
 
   it("keeps a basemap's picture until its address changes (D-198)", async () => {

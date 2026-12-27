@@ -11,11 +11,13 @@ import {
   changeDesign,
   copyPanel,
   findBlock,
+  idProblem,
   newBlock,
   panelName,
   placeBlock,
   removeBlock,
   removePanel,
+  renameId,
   stepBlock,
   stepPanel,
   updateBlock,
@@ -153,5 +155,121 @@ describe("a map's design", () => {
     expect(DESIGN.panels.map(panelName)).toEqual(["Divider, Divider", "More"]);
     expect(panelName({ id: "p", place: "left", blocks: [] })).toBe("Empty panel");
     expect(blockHint({ id: "b", type: "picture", image: null })).toBe("None chosen yet");
+  });
+});
+
+describe("ids that the author names (D-230)", () => {
+  const filter = (id: string) => ({
+    id,
+    type: "filter" as const,
+    layer: "l1",
+    field: "kind",
+    form: "values" as const,
+  });
+  const link = (choices: object) => `/m/city#filter=${encodeURIComponent(JSON.stringify(choices))}`;
+  const design: PageDesign = {
+    version: 1,
+    css: '[data-id="b-kind"] { color: red } [data-id=b-kind]{} [data-id=\'v-1\'] {} [data-id="b-kind-2"] {}',
+    views: [
+      { id: "v-1", name: "Old town", center: [1, 2], zoom: 3 },
+      { id: "v-2", name: "Harbour", center: [1, 2], zoom: 3 },
+    ],
+    panels: [
+      {
+        id: "p-1",
+        place: "left",
+        blocks: [
+          filter("b-kind"),
+          filter("b-kind-2"),
+          { id: "b-go", type: "button", label: "Go", action: { type: "view", view: "v-1" } },
+          { id: "b-views", type: "views", only: ["v-2", "v-1"] },
+          {
+            id: "b-link",
+            type: "button",
+            label: "Parks",
+            action: {
+              type: "link",
+              href: link({ "b-kind": { in: ["park"] }, "b-kind-2": { on: true } }),
+            },
+          },
+          { id: "b-pic", type: "picture", image: null, href: link({ "b-kind": { in: ["a"] } }) },
+          {
+            id: "b-text",
+            type: "text",
+            text: `See [the parks](${link({ "b-kind": { in: ["park"] } })}) or [all](/m/city#filter=).`,
+          },
+        ],
+      },
+    ],
+  };
+
+  it("says why an id is refused", () => {
+    expect(idProblem(design, "b-kind", "b-kind")).toBeNull();
+    expect(idProblem(design, "kind-of-place", "b-kind")).toBeNull();
+    expect(idProblem(design, "", "b-kind")).toMatch(/needs an id/);
+    expect(idProblem(design, "Kind", "b-kind")).toMatch(/lower-case letters, digits and hyphens/);
+    expect(idProblem(design, "kind of", "b-kind")).toMatch(/lower-case/);
+    expect(idProblem(design, "-kind", "b-kind")).toMatch(/start with a letter or a digit/);
+    expect(idProblem(design, "a".repeat(41), "b-kind")).toMatch(/At most 40/);
+    // Unique among panels, blocks and saved views together.
+    for (const taken of ["p-1", "b-go", "v-2"]) {
+      expect(idProblem(design, taken, "b-kind")).toMatch(/Another panel, block or saved view/);
+    }
+  });
+
+  it("renames a block with the links and the CSS that name it", () => {
+    const next = renameId(design, "block", "b-kind", "kind");
+    expect(checkDesign(next)).toMatchObject({ ok: true });
+    const [panel] = next.panels;
+    expect(panel?.blocks.map((b) => b.id)).toEqual([
+      "kind",
+      "b-kind-2",
+      "b-go",
+      "b-views",
+      "b-link",
+      "b-pic",
+      "b-text",
+    ]);
+    const choices = (address: string) =>
+      JSON.parse(new URLSearchParams(address.slice(address.indexOf("#") + 1)).get("filter") ?? "");
+    const blocks = Object.fromEntries((panel?.blocks ?? []).map((b) => [b.id, b]));
+    const button = blocks["b-link"];
+    expect(
+      button?.type === "button" && button.action.type === "link" && button.action.href,
+    ).toMatch(/^\/m\/city#filter=/);
+    expect(
+      button?.type === "button" && button.action.type === "link" && choices(button.action.href),
+    ).toEqual({ kind: { in: ["park"] }, "b-kind-2": { on: true } });
+    const picture = blocks["b-pic"];
+    expect(picture?.type === "picture" && choices(picture.href ?? "")).toEqual({
+      kind: { in: ["a"] },
+    });
+    const text = blocks["b-text"];
+    const address = (text?.type === "text" && /\(([^)]*)\)/.exec(text.text ?? "")?.[1]) || "";
+    expect(choices(address)).toEqual({ kind: { in: ["park"] } });
+    expect(text?.type === "text" && text.text).toContain("or [all](/m/city#filter=).");
+    // Only the very id, however it was quoted.
+    expect(next.css).toBe(
+      '[data-id="kind"] { color: red } [data-id="kind"]{} [data-id=\'v-1\'] {} [data-id="b-kind-2"] {}',
+    );
+    // Nothing else changed.
+    expect(next.views).toEqual(design.views);
+  });
+
+  it("renames a saved view with the buttons and lists that lead to it", () => {
+    const next = renameId(design, "view", "v-1", "old-town");
+    expect(next.views?.map((v) => v.id)).toEqual(["old-town", "v-2"]);
+    const [panel] = next.panels;
+    expect(panel?.blocks[2]).toMatchObject({ action: { type: "view", view: "old-town" } });
+    expect(panel?.blocks[3]).toMatchObject({ only: ["v-2", "old-town"] });
+    expect(next.css).toContain('[data-id="old-town"]');
+    expect(panel?.blocks[4]).toEqual(design.panels[0]?.blocks[4]);
+  });
+
+  it("renames a panel", () => {
+    const next = renameId(design, "panel", "p-1", "story");
+    expect(next.panels.map((p) => p.id)).toEqual(["story"]);
+    expect(next.panels[0]?.blocks).toEqual(design.panels[0]?.blocks);
+    expect(renameId(design, "panel", "p-1", "p-1")).toBe(design);
   });
 });

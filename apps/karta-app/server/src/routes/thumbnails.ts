@@ -52,15 +52,25 @@ export function thumbnailRoutes(
 
   routes.put("/maps/:id/thumbnail", limit, async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());
-    const url = await service().forMap(
+    const { url, chosen, kept } = await service().forMap(
       c.req.param("id"),
       c.req.header("content-type"),
       bytes,
       actorOf(c.var.user),
+      { automatic: c.req.query("automatic") === "true" },
     );
-    // Who sent it decides whether they see it later (`mapPictureHiddenSql`).
-    c.set("audit", { details: { thumbnail: url.slice(url.lastIndexOf("/") + 1) } });
-    return c.json({ thumbnailUrl: url });
+    // Who sent it decides whether they see it later (`mapPictureHiddenSql`): never
+    // said of a picture that was kept, which someone else may have sent.
+    c.set("audit", {
+      details: kept ? { kept: true } : { thumbnail: url.slice(url.lastIndexOf("/") + 1) },
+    });
+    return c.json({ thumbnailUrl: url, chosen });
+  });
+
+  routes.delete("/maps/:id/thumbnail", async (c) => {
+    await service().removeFromMap(c.req.param("id"), actorOf(c.var.user));
+    c.set("audit", { details: { removed: true } });
+    return c.body(null, 204);
   });
 
   routes.get("/maps/:id/thumbnail", async (c) => {
@@ -160,6 +170,33 @@ const noBasemap: ErrorDoc = {
   when: "No such basemap.",
 };
 
+const MapThumbnailQuery = z.object({
+  automatic: z.enum(["true", "false"]).optional().meta({
+    description:
+      "`true`: a picture that nobody chose, as the editor takes of the map at each save (D-230). It is not stored while the map has a chosen one: the answer then names that one. Absent or `false`: the picture is the caller's choice.",
+  }),
+});
+
+const MapThumbnailAnswer = ThumbnailAnswer.extend({
+  chosen: z.boolean().meta({
+    description:
+      "Whether the map's picture is one that someone chose (D-230). True after `automatic=true` too when a chosen picture was kept: `thumbnailUrl` is then that picture's.",
+  }),
+});
+
+const notEditable: ErrorDoc[] = [
+  {
+    status: 403,
+    code: "admin_required",
+    when: "A non-admin and a map that is public, not their own, or has an active map key (D-113).",
+  },
+  {
+    status: 404,
+    code: "map_not_found",
+    when: "No such map, or a private map of another user (non-admins).",
+  },
+];
+
 export const thumbnailDocs: RouteDoc[] = [
   {
     method: "put",
@@ -221,25 +258,29 @@ export const thumbnailDocs: RouteDoc[] = [
     operationId: "setMapThumbnail",
     tag: "Maps",
     summary: "Set a map's thumbnail",
-    description: `The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. ${stored}`,
+    description: `The picture the catalogue and link previews show for the map. Whoever may edit the map may set it. A picture set here counts as chosen (D-230): the map's \`thumbnailChosen\` is true, and the editor keeps it at each save, until another is set or \`DELETE\` takes it off. The editor sends its own picture of the map at a save with \`automatic=true\`. ${stored}`,
     auth: "user",
     stability: "internal",
     params: { id: "The map's id." },
+    query: MapThumbnailQuery,
+    lenientQuery: true,
     rawBody,
-    responses: { 200: { description: "Stored.", schema: ThumbnailAnswer } },
-    errors: [
-      ...imageErrors,
-      {
-        status: 403,
-        code: "admin_required",
-        when: "A non-admin and a map that is public, not their own, or has an active map key (D-113).",
-      },
-      {
-        status: 404,
-        code: "map_not_found",
-        when: "No such map, or a private map of another user (non-admins).",
-      },
-    ],
+    responses: { 200: { description: "Stored, or kept.", schema: MapThumbnailAnswer } },
+    errors: [...imageErrors, ...notEditable],
+  },
+  {
+    method: "delete",
+    path: "/maps/:id/thumbnail",
+    operationId: "deleteMapThumbnail",
+    tag: "Maps",
+    summary: "Take a map's thumbnail off",
+    description:
+      "Deletes the map's picture, chosen or not (D-230), and `thumbnailChosen` is false again: the editor takes its own at the next save. Whoever may edit the map may do it. No revision is bumped. Nothing happens to a map without a picture.",
+    auth: "user",
+    stability: "internal",
+    params: { id: "The map's id." },
+    responses: { 204: { description: "Taken off." } },
+    errors: [...notEditable],
   },
   {
     method: "get",

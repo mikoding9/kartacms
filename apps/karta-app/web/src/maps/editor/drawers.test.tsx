@@ -4,7 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MapDraft } from "../draft.ts";
 import type { LayerInfo } from "../MapLayersPanel.tsx";
+import { BasemapDrawer } from "./BasemapDrawer.tsx";
+import { DetailsDrawer } from "./BasicDrawers.tsx";
 import { copyDesign, forLayers } from "./copyDesign.ts";
 import { changeDesign } from "./design.ts";
 import { InteractionDrawer } from "./InteractionDrawer.tsx";
@@ -128,6 +131,140 @@ describe("saved views and limits (D-206)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Let them go anywhere" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete Old town" }));
     expect(now.design).toBeNull();
+  });
+});
+
+describe("the colour behind the map (D-230)", () => {
+  it("sets it where the basemap is chosen, and takes it off again", async () => {
+    render(
+      <Holder
+        draw={(design, set) => (
+          <BasemapDrawer
+            draft={{ design, noBasemap: true, basemapId: null } as MapDraft}
+            basemaps={[]}
+            elevation={[]}
+            readOnly={false}
+            onBasemap={() => {}}
+            onChange={set}
+          />
+        )}
+      />,
+    );
+    const field = screen.getByRole("textbox", { name: "Colour behind the map (as it comes)" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "#101820");
+    expect(now.design).toEqual({ version: 1, scene: { background: "#101820" } });
+    // Beside the scene's other parts.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Globe" }));
+    expect(now.design?.scene).toEqual({ background: "#101820", globe: true });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Globe" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Colour behind the map: as it comes" }),
+    );
+    expect(now.design).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Colour behind the map (as it comes)" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the ids of saved views (D-230)", () => {
+  it("shows a view's id, copies it, renames it and says why a name is refused", async () => {
+    const user = userEvent.setup();
+    const view = { center: [1, 2] as [number, number], zoom: 3, bearing: 0, pitch: 0 };
+    render(
+      <Holder
+        draw={(design, set) => (
+          <ViewSettings
+            design={design}
+            onChange={set}
+            getView={() => view}
+            getArea={() => null}
+            onGo={() => {}}
+            visible={[]}
+          />
+        )}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Save the current view" }));
+    await user.click(screen.getByRole("button", { name: "Save the current view" }));
+    const [first, second] = now.design?.views ?? [];
+    const [field] = screen.getAllByRole("textbox", { name: "Id" });
+    if (!field || !first || !second) throw new Error("two views");
+    expect(field).toHaveValue(first.id);
+    await user.click(screen.getAllByRole("button", { name: "Copy the id" })[0] as HTMLElement);
+    expect(await navigator.clipboard.readText()).toBe(first.id);
+    expect(screen.getByText("Copied to the clipboard.")).toBeInTheDocument();
+
+    await user.clear(field);
+    await user.type(field, "Old Town");
+    expect(screen.getByText(/lower-case letters, digits and hyphens/)).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(now.design?.views?.[0]?.id).toBe(first.id);
+    await user.clear(field);
+    await user.type(field, second.id);
+    expect(screen.getByText(/Another panel, block or saved view/)).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, "old-town");
+    expect(screen.getByText(/Press Enter to rename/)).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(now.design?.views?.map((v) => v.id)).toEqual(["old-town", second.id]);
+    expect(screen.getAllByRole("textbox", { name: "Id" })[0]).toHaveValue("old-town");
+  });
+});
+
+describe("a thumbnail of one's own (D-230)", () => {
+  const draft = { title: "City", slug: "city", description: "", keywords: [] } as never;
+  const drawer = (props: Partial<Parameters<typeof DetailsDrawer>[0]>) => (
+    <DetailsDrawer
+      draft={draft}
+      savedSlug="city"
+      errors={{}}
+      slugTaken={null}
+      thumbnail={null}
+      readOnly={false}
+      onChange={() => {}}
+      {...props}
+    />
+  );
+
+  it("takes a picture, and says why one can't be used", async () => {
+    const use = vi.fn(async (file: File) => {
+      if (file.name === "bad.png") throw new Error("This file can't be read as a picture.");
+    });
+    render(drawer({ onUsePicture: use, onAutomaticPicture: async () => {} }));
+    expect(screen.getByText(/Taken from the map each time you save/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /automatic picture/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a picture" })).toBeInTheDocument();
+    const input = screen.getByLabelText("A picture for the thumbnail");
+    const file = new File(["x"], "mine.png", { type: "image/png" });
+    await userEvent.upload(input, file);
+    expect(use).toHaveBeenCalledWith(file);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.upload(input, new File(["x"], "bad.png", { type: "image/png" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't be read as a picture");
+  });
+
+  it("offers the automatic picture again for one that was chosen", async () => {
+    const automatic = vi.fn(async () => {});
+    render(
+      drawer({
+        thumbnail: "/api/maps/m1/thumbnail?v=t1",
+        thumbnailChosen: true,
+        onUsePicture: async () => {},
+        onAutomaticPicture: automatic,
+      }),
+    );
+    expect(screen.getByText(/Your own picture. Saving the map doesn't change it/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Use another picture" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
+    expect(automatic).toHaveBeenCalledTimes(1);
+  });
+
+  it("only shows the picture to someone who can't change the map", () => {
+    render(drawer({ thumbnail: "/x.webp", thumbnailChosen: true, readOnly: true }));
+    expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /picture/ })).not.toBeInTheDocument();
   });
 });
 

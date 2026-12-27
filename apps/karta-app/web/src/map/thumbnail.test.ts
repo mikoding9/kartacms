@@ -8,6 +8,8 @@ import {
   drawThumbnail,
   encodeThumbnail,
   MAX_THUMBNAIL_BYTES,
+  removeMapThumbnail,
+  uploadMapThumbnail,
   uploadThumbnail,
 } from "./thumbnail.ts";
 
@@ -89,6 +91,22 @@ describe("drawThumbnail", () => {
   });
 });
 
+describe("drawThumbnail with a colour behind the map (D-230)", () => {
+  it("paints the colour before the map, which is see-through where it draws nothing", () => {
+    const order: string[] = [];
+    const context = {
+      fillStyle: "",
+      fillRect: vi.fn(() => order.push(`fill ${context.fillStyle}`)),
+      drawImage: vi.fn(() => order.push("draw")),
+    };
+    const target = { width: 0, height: 0, getContext: () => context };
+    const source = fakeCanvas(640, 400);
+    drawThumbnail(source.canvas, () => target as unknown as HTMLCanvasElement, "#000000");
+    expect(order).toEqual(["fill #000000", "draw"]);
+    expect(context.fillRect).toHaveBeenCalledWith(0, 0, 640, 400);
+  });
+});
+
 describe("encodeThumbnail", () => {
   it("uses WebP where the browser encodes it", async () => {
     const { canvas } = fakeCanvas(640, 400, { "image/webp": 1000 });
@@ -165,5 +183,34 @@ describe("uploadThumbnail", () => {
     expect(init.method).toBe("PUT");
     expect(init.body).toBe(image);
     expect((init.headers as Record<string, string>)["content-type"]).toBe("image/webp");
+  });
+});
+
+describe("a map's picture, chosen or the editor's own (D-230)", () => {
+  it("says which of the two it sends, and what the server made of it", async () => {
+    const { calls } = stubFetch({
+      "PUT /api/maps/m1/thumbnail": (request) => ({
+        body: request.url.includes("automatic=true")
+          ? { thumbnailUrl: "/pub/thumbnails/theirs", chosen: true }
+          : { thumbnailUrl: "/pub/thumbnails/mine", chosen: true },
+      }),
+      "DELETE /api/maps/m1/thumbnail": { status: 204 },
+    });
+    const image = new Blob(["x"], { type: "image/png" });
+    expect(await uploadMapThumbnail("m1", image, false)).toEqual({
+      thumbnailUrl: "/pub/thumbnails/mine",
+      chosen: true,
+    });
+    // The editor's own was not stored: someone chose one.
+    expect(await uploadMapThumbnail("m1", image, true)).toEqual({
+      thumbnailUrl: "/pub/thumbnails/theirs",
+      chosen: true,
+    });
+    await removeMapThumbnail("m1");
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "PUT /api/maps/m1/thumbnail",
+      "PUT /api/maps/m1/thumbnail?automatic=true",
+      "DELETE /api/maps/m1/thumbnail",
+    ]);
   });
 });

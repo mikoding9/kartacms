@@ -18,6 +18,20 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - The legend lists a style's drawings in the order of the form's list, the top one first.
+### Upgrading from 0.9.0
+
+- The first start runs migration 0064. It adds one column to the maps, which says whether a map's thumbnail was chosen by someone. Every thumbnail that is there counts as taken by the editor, as it was. If a script of yours set a map's thumbnail, set it once more after the upgrade: from then on the editor keeps it.
+
+### Added
+
+- **A thumbnail of your own** (D-230). In the map editor's Details, **Use a picture** puts a picture of yours in place of the one the editor takes: PNG, JPEG or WebP, cut to the thumbnail's shape. Saving the map no longer replaces it. **Back to the automatic picture** takes it off again. In the API: a picture set with `PUT /api/maps/{id}/thumbnail` counts as chosen and is kept; a map says so in `thumbnailChosen`; `DELETE /api/maps/{id}/thumbnail` takes it off.
+- **See and name the ids of a page's parts** (D-230). A panel, a block and a saved view show their id in their settings, with a button to copy it: own CSS names it as `[data-id="…"]`, and a link filters the map by a filter's or a chart's id with `#filter=`. You can give one a name of your own, in lower-case letters, digits and hyphens. A rename changes what points to it in the same map: buttons and lists of saved views, links with a filter in buttons, pictures and texts, and the own CSS. Popup texts, the map's description and links on other pages are not changed; the form says so.
+- **The colour behind the map** (D-230). One colour in the Basemap drawer, for where nothing is drawn: with no basemap, around a globe, and while the map loads. It shows in the editor, on the map's page and in an embed, and the editor's thumbnail has it too. In the design it is `scene.background`. A map's own CSS that sets the page's background still wins.
+
+### Changed
+
+- **Saving a map in the editor keeps a thumbnail that someone chose** (D-230). Until now every save replaced the map's thumbnail with a picture of the editor's canvas, also one that a script had set through the API. Restoring an earlier version still takes the thumbnail off, a chosen one too.
+- The map editor's Details show a private map's thumbnail too, not only a public one's.
 
 ## [0.9.0] - 2026-12-27
 

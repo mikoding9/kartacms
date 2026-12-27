@@ -70,6 +70,8 @@ const createCanvas: CanvasFactory = (width, height) => {
 export function drawThumbnail(
   source: CanvasImageSource & { width: number; height: number },
   create: CanvasFactory = createCanvas,
+  /** What shows where the source draws nothing: the colour behind the map (D-230). */
+  background?: string,
 ): HTMLCanvasElement {
   const box = coverCrop(source.width, source.height);
   if (!box) throw new Error("The map has no size.");
@@ -78,6 +80,10 @@ export function drawThumbnail(
   if (!context) throw new Error("This browser cannot draw the thumbnail.");
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
+  if (background) {
+    context.fillStyle = background;
+    context.fillRect(0, 0, box.width, box.height);
+  }
   context.drawImage(source, box.sx, box.sy, box.sw, box.sh, 0, 0, box.width, box.height);
   return target;
 }
@@ -123,7 +129,7 @@ export interface CapturableMap {
  */
 export function captureMap(
   map: CapturableMap,
-  options: { timeoutMs?: number; create?: CanvasFactory } = {},
+  options: { timeoutMs?: number; create?: CanvasFactory; background?: string | undefined } = {},
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -138,7 +144,7 @@ export function captureMap(
       let copy: HTMLCanvasElement;
       try {
         // Inside the frame: the drawing buffer still holds this frame's picture.
-        copy = drawThumbnail(map.getCanvas(), options.create);
+        copy = drawThumbnail(map.getCanvas(), options.create, options.background);
       } catch (error) {
         reject(error);
         return;
@@ -157,6 +163,47 @@ export async function uploadThumbnail(
   const path = `/api/${item.kind}s/${encodeURIComponent(item.id)}/thumbnail`;
   const result = await api<ThumbnailResponse>(path, { method: "PUT", body: image });
   return result?.thumbnailUrl ?? null;
+}
+
+/**
+ * A map's picture (D-230). `automatic`: the editor's own, which the server doesn't
+ * store while the map has one that someone chose; the answer then says `chosen`
+ * and names that one.
+ */
+export async function uploadMapThumbnail(
+  mapId: string,
+  image: Blob,
+  automatic: boolean,
+): Promise<{ thumbnailUrl: string | null; chosen: boolean }> {
+  const path = `/api/maps/${encodeURIComponent(mapId)}/thumbnail${automatic ? "?automatic=true" : ""}`;
+  const result = await api<ThumbnailResponse>(path, { method: "PUT", body: image });
+  return { thumbnailUrl: result?.thumbnailUrl ?? null, chosen: result?.chosen ?? !automatic };
+}
+
+/** Takes a map's picture off, so that the editor takes its own again (D-230). */
+export const removeMapThumbnail = (mapId: string): Promise<void> =>
+  api<void>(`/api/maps/${encodeURIComponent(mapId)}/thumbnail`, { method: "DELETE" });
+
+/** What the author can choose as a map's picture. */
+export const THUMBNAIL_ACCEPT = "image/png,image/jpeg,image/webp";
+
+/**
+ * A picture of the author's own as a thumbnail (D-230): cropped and made smaller
+ * as the editor's own are, which also leaves out what a camera wrote into the file.
+ */
+export async function thumbnailFromFile(file: Blob): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode().catch(() => {
+      throw new Error("This file can't be read as a picture. Use PNG, JPEG or WebP.");
+    });
+    const size = { width: image.naturalWidth, height: image.naturalHeight };
+    return await encodeThumbnail(drawThumbnail(Object.assign(image, size)));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** An object URL to show the image just taken; null where the browser cannot make one. */

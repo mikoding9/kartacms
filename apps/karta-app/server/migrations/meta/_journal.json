@@ -449,6 +449,13 @@
       "when": 1798275916316,
       "tag": "0063_user_name_length",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798334022956,
+      "tag": "0064_map_thumbnail_chosen",
+      "breakpoints": true
     }
   ]
 }

@@ -16734,6 +16734,10 @@
                               "null"
                             ]
                           },
+                          "thumbnailChosen": {
+                            "type": "boolean",
+                            "description": "Whether someone chose the picture, in the panel or with `PUT /maps/{id}/thumbnail` (D-230): the editor then keeps it at each save. False for a picture the editor took, and for none."
+                          },
                           "panelThumbnailUrl": {
                             "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
                             "type": [
@@ -16877,6 +16881,7 @@
                           "description",
                           "keywords",
                           "thumbnailUrl",
+                          "thumbnailChosen",
                           "panelThumbnailUrl",
                           "basemapId",
                           "noBasemap",
@@ -20336,9 +20341,14 @@
                             "additionalProperties": false
                           },
                           "scene": {
-                            "description": "Globe, sky, light and 3D terrain (D-205).",
+                            "description": "Globe, sky, light and 3D terrain (D-205), and the colour behind the map.",
                             "type": "object",
                             "properties": {
+                              "background": {
+                                "description": "The colour behind the map (D-230): where no basemap covers it, around a globe, and while tiles load. Absent: the page's own.",
+                                "type": "string",
+                                "pattern": "^#[0-9a-f]{6}$"
+                              },
                               "globe": {
                                 "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
                                 "type": "boolean"
@@ -26552,9 +26562,14 @@
                                               }
                                             },
                                             "scene": {
-                                              "description": "Globe, sky, light and 3D terrain (D-205).",
+                                              "description": "Globe, sky, light and 3D terrain (D-205), and the colour behind the map.",
                                               "type": "object",
                                               "properties": {
+                                                "background": {
+                                                  "description": "The colour behind the map (D-230): where no basemap covers it, around a globe, and while tiles load. Absent: the page's own.",
+                                                  "type": "string",
+                                                  "pattern": "^#[0-9a-f]{6}$"
+                                                },
                                                 "globe": {
                                                   "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
                                                   "type": "boolean"
@@ -30015,9 +30030,14 @@
                                     "additionalProperties": false
                                   },
                                   "scene": {
-                                    "description": "Globe, sky, light and 3D terrain (D-205).",
+                                    "description": "Globe, sky, light and 3D terrain (D-205), and the colour behind the map.",
                                     "type": "object",
                                     "properties": {
+                                      "background": {
+                                        "description": "The colour behind the map (D-230): where no basemap covers it, around a globe, and while tiles load. Absent: the page's own.",
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      },
                                       "globe": {
                                         "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
                                         "type": "boolean"
@@ -31435,7 +31455,7 @@
           "Maps"
         ],
         "summary": "Set a map's thumbnail",
-        "description": "The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "description": "The picture the catalogue and link previews show for the map. Whoever may edit the map may set it. A picture set here counts as chosen (D-230): the map's `thumbnailChosen` is true, and the editor keeps it at each save, until another is set or `DELETE` takes it off. The editor sends its own picture of the map at a save with `automatic=true`. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
         "x-stability-level": "internal",
         "parameters": [
           {
@@ -31445,6 +31465,19 @@
             "description": "The map's id.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "automatic",
+            "in": "query",
+            "required": false,
+            "description": "`true`: a picture that nobody chose, as the editor takes of the map at each save (D-230). It is not stored while the map has a chosen one: the answer then names that one. Absent or `false`: the picture is the caller's choice.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -31462,7 +31495,7 @@
         },
         "responses": {
           "200": {
-            "description": "Stored.",
+            "description": "Stored, or kept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31471,10 +31504,15 @@
                     "thumbnailUrl": {
                       "type": "string",
                       "description": "`/pub/thumbnails/<new id>`, relative to the app's URL. It answers only while the item is public."
+                    },
+                    "chosen": {
+                      "type": "boolean",
+                      "description": "Whether the map's picture is one that someone chose (D-230). True after `automatic=true` too when a chosen picture was kept: `thumbnailUrl` is then that picture's."
                     }
                   },
                   "required": [
-                    "thumbnailUrl"
+                    "thumbnailUrl",
+                    "chosen"
                   ]
                 }
               }
@@ -31522,6 +31560,76 @@
           },
           "413": {
             "description": "`file_too_large`: The image is over 512 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteMapThumbnail",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Take a map's thumbnail off",
+        "description": "Deletes the map's picture, chosen or not (D-230), and `thumbnailChosen` is false again: the editor takes its own at the next save. Whoever may edit the map may do it. No revision is bumped. Nothing happens to a map without a picture.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-stability-level": "internal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taken off."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin and a map that is public, not their own, or has an active map key (D-113).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
             "content": {
               "application/json": {
                 "schema": {
@@ -43012,6 +43120,10 @@
               "null"
             ]
           },
+          "thumbnailChosen": {
+            "type": "boolean",
+            "description": "Whether someone chose the picture, in the panel or with `PUT /maps/{id}/thumbnail` (D-230): the editor then keeps it at each save. False for a picture the editor took, and for none."
+          },
           "panelThumbnailUrl": {
             "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",
             "type": [
@@ -45915,9 +46027,14 @@
                     }
                   },
                   "scene": {
-                    "description": "Globe, sky, light and 3D terrain (D-205).",
+                    "description": "Globe, sky, light and 3D terrain (D-205), and the colour behind the map.",
                     "type": "object",
                     "properties": {
+                      "background": {
+                        "description": "The colour behind the map (D-230): where no basemap covers it, around a globe, and while tiles load. Absent: the page's own.",
+                        "type": "string",
+                        "pattern": "^#[0-9a-f]{6}$"
+                      },
                       "globe": {
                         "description": "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
                         "type": "boolean"
@@ -46114,6 +46231,7 @@
           "description",
           "keywords",
           "thumbnailUrl",
+          "thumbnailChosen",
           "panelThumbnailUrl",
           "basemapId",
           "noBasemap",

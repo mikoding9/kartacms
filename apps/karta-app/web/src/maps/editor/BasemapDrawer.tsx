@@ -87,6 +87,13 @@ export function BasemapDrawer({
         ]}
         onChange={(event) => onBasemap(event.target.value)}
       />
+      <BehindRow
+        value={draft.design?.scene?.background}
+        disabled={readOnly}
+        onChange={(background) =>
+          onChange({ scene: changed(draft.design?.scene, { background }) }, "scene:background")
+        }
+      />
       {own?.type === "vector_style" && (
         <Part
           title="Its colours"
@@ -151,6 +158,47 @@ function Part({ title, note, children }: { title: string; note?: string; childre
       {note && <p className="text-xs text-neutral-500">{note}</p>}
       {children}
     </section>
+  );
+}
+
+/** What the page has behind the map before a colour is chosen. */
+const USUAL_BEHIND = "#f1e9da";
+
+/** The colour behind the map (D-230): empty leaves the page's own. */
+function BehindRow({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string | undefined;
+  disabled: boolean;
+  onChange: (value: string | undefined) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-end gap-1">
+        <ColorField
+          className={`flex-1 ${value ? "" : "opacity-70"}`}
+          label={value ? "Colour behind the map" : "Colour behind the map (as it comes)"}
+          value={value ?? USUAL_BEHIND}
+          disabled={disabled}
+          onChange={onChange}
+        />
+        {value && (
+          <IconButton
+            label="Colour behind the map: as it comes"
+            disabled={disabled}
+            onClick={() => onChange(undefined)}
+          >
+            <LuRotateCcw className="size-4" aria-hidden />
+          </IconButton>
+        )}
+      </div>
+      <p className="text-xs text-neutral-500">
+        Seen where the basemap doesn't cover: with no basemap, around a globe, and while the map
+        loads.
+      </p>
+    </div>
   );
 }
 

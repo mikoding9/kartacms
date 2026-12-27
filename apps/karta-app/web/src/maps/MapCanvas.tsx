@@ -155,6 +155,9 @@ export function MapCanvas({
 }) {
   const latest = useRef({ onMapReady, onStartingStyle, onBasemapLayers, inspect });
   latest.current = { onMapReady, onStartingStyle, onBasemapLayers, inspect };
+  /** The colour behind the map, which a thumbnail has where the canvas is empty (D-230). */
+  const behindRef = useRef(scene?.background);
+  behindRef.current = scene?.background;
   const { token, error: tokenError } = useTileToken();
   const [started, setStarted] = useState(false);
   useEffect(() => {
@@ -385,7 +388,9 @@ export function MapCanvas({
         fitExtent: (extent) =>
           map.fitBounds(extent as unknown as LngLatBoundsLike, { padding: 40, maxZoom: 14 }),
         captureThumbnail: () =>
-          state.styleLoaded ? captureMap(map) : Promise.reject(new Error("The map is not ready.")),
+          state.styleLoaded
+            ? captureMap(map, { background: behindRef.current })
+            : Promise.reject(new Error("The map is not ready.")),
         captureSettled: (signal) =>
           new Promise<Blob>((resolve, reject) => {
             if (signal.aborted) {
@@ -401,7 +406,7 @@ export function MapCanvas({
               // With new access on its way, the tiles that were refused come again.
               if (!state.styleLoaded || !drawnRef.current || state.tileRefreshing) return;
               stop();
-              captureMap(map).then(resolve, reject);
+              captureMap(map, { background: behindRef.current }).then(resolve, reject);
             };
             const abort = () => {
               stop();
@@ -542,7 +547,7 @@ export function MapCanvas({
   return (
     <section
       aria-label={`Map: ${title}`}
-      className="map-editor-canvas relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
+      className="map-editor-canvas relative h-full min-h-48 w-full overflow-hidden"
     >
       <div className="absolute inset-0">
         <div ref={containerRef} className="h-full w-full" />

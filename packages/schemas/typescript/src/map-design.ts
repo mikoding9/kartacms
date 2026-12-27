@@ -422,6 +422,10 @@ const BasemapLook = z.strictObject({
 });
 
 const Scene = z.strictObject({
+  background: Colour.optional().meta({
+    description:
+      "The colour behind the map (D-230): where no basemap covers it, around a globe, and while tiles load. Absent: the page's own.",
+  }),
   globe: z.boolean().optional().meta({
     description:
       "A globe when zoomed out, instead of a flat map. Not together with terrain, which keeps it flat.",
@@ -477,7 +481,9 @@ export const MapDesignSchema = z
     basemap: BasemapLook.partial().optional().meta({
       description: "Changes the map's own basemap (D-205), not one that a visitor chooses instead.",
     }),
-    scene: Scene.optional().meta({ description: "Globe, sky, light and 3D terrain (D-205)." }),
+    scene: Scene.optional().meta({
+      description: "Globe, sky, light and 3D terrain (D-205), and the colour behind the map.",
+    }),
     views: z.array(SavedView).max(DESIGN_LIMITS.views).optional(),
     flight: z.boolean().optional().meta({
       description: "The map opens with a flight, though not for those who ask for less motion.",

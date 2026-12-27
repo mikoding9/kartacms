@@ -24,6 +24,7 @@ import {
 import { DataSettings } from "./DataSettings.tsx";
 import type { DataSource } from "./dataSource.ts";
 import { panelName } from "./design.ts";
+import { IdField } from "./IdField.tsx";
 import { LookFields } from "./LookFields.tsx";
 import { Labelled, OwnLook, ShowOn } from "./PanelSettings.tsx";
 
@@ -43,6 +44,9 @@ export interface BlockSettingsProps {
   error: string | undefined;
   onChange: Change;
   onMoveTo: (panelId: string) => void;
+  /** Why the block can't have an id; null when it can (D-230). */
+  idProblem: (id: string) => string | null;
+  onRename: (id: string) => void;
 }
 
 export function BlockSettings(props: BlockSettingsProps) {
@@ -63,6 +67,7 @@ export function BlockSettings(props: BlockSettingsProps) {
       {block.type !== "closed" && (
         <>
           <ShowOn show={block.show} onChange={(show) => onChange({ show })} />
+          <IdField id={block.id} problem={props.idProblem} onRename={props.onRename} />
           <OwnLook>
             <LookFields
               kind="block"

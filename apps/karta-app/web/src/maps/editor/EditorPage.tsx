@@ -25,6 +25,7 @@ export function EditorPage({
   framed,
   phone,
   drawerOpen,
+  behind,
   editing,
   children,
 }: {
@@ -35,12 +36,14 @@ export function EditorPage({
   framed: boolean;
   phone: boolean;
   drawerOpen: boolean;
+  /** The colour behind the map, also when it has no page of its own (D-230). */
+  behind?: string | undefined;
   /** What lies over the page while it is arranged. */
   editing?: ReactNode;
   /** The map. */
   children: ReactNode;
 }) {
-  const look = usePageLook(page?.design ?? null, loadFont, page?.picture);
+  const look = usePageLook(page?.design ?? null, loadFont, page?.picture, behind);
   const slot = (content: ReactNode) =>
     page && (
       <div inert className="contents">
@@ -75,7 +78,7 @@ export function EditorPage({
             ref={rootRef}
             style={look}
             data-screen={phone ? "phone" : "desktop"}
-            className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
+            className="karta-page relative flex h-full w-full flex-col overflow-hidden"
           >
             {slot(<PageDock side="dock-top" />)}
             <div className="flex min-h-0 flex-1">

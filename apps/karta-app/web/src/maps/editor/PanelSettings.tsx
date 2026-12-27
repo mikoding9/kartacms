@@ -6,6 +6,7 @@ import { LuChevronRight } from "react-icons/lu";
 import { DEFAULT_OFFSET, DEFAULT_WIDTH } from "../../page/parts.tsx";
 import { Checkbox, NumberField, SelectField, TextField } from "../../ui/index.tsx";
 import { type PanelChange, PLACE_NAMES } from "./design.ts";
+import { IdField } from "./IdField.tsx";
 import { LookFields } from "./LookFields.tsx";
 
 const PLACES = (Object.keys(PLACE_NAMES) as PanelPlace[]).map((value) => ({
@@ -17,10 +18,15 @@ export function PanelSettings({
   panel,
   pageLook,
   onChange,
+  idProblem,
+  onRename,
 }: {
   panel: PagePanel;
   pageLook: PageLook | undefined;
   onChange: (change: PanelChange) => void;
+  /** Why the panel can't have an id; null when it can (D-230). */
+  idProblem: (id: string) => string | null;
+  onRename: (id: string) => void;
 }) {
   const docked = isDocked(panel.place);
   const [x, y] = panel.offset ?? DEFAULT_OFFSET;
@@ -161,6 +167,7 @@ export function PanelSettings({
         value={panel.name ?? ""}
         onChange={(event) => onChange({ name: event.target.value || undefined })}
       />
+      <IdField id={panel.id} problem={idProblem} onRename={onRename} />
       <OwnLook>
         <LookFields
           kind="panel"

@@ -36,6 +36,11 @@ const canvas = vi.hoisted(() => ({
   capture: undefined as undefined | (() => Promise<Blob>),
   settled: undefined as undefined | ((signal: AbortSignal) => Promise<Blob>),
 }));
+// jsdom decodes no pictures: the author's own goes as it is.
+vi.mock("../map/thumbnail.ts", async (original) => ({
+  ...(await original<typeof import("../map/thumbnail.ts")>()),
+  thumbnailFromFile: async (file: Blob) => file,
+}));
 vi.mock("./MapCanvas.tsx", () => ({
   MapCanvas: (props: {
     styleUrl: string;
@@ -224,6 +229,10 @@ async function openDrawer(name: "Layers" | "Basemap" | "Layout" | "View" | "Deta
   const button = await screen.findByRole("button", { name });
   if (button.getAttribute("aria-expanded") !== "true") await userEvent.click(button);
 }
+
+/** The page's own title is there beside the editor's: its parts load when first needed. */
+const pageShown = () =>
+  waitFor(() => expect(screen.getAllByRole("heading", { level: 1, name: "City" })).toHaveLength(2));
 
 /** Shows a layer's settings. */
 async function openLayer(name: string) {
@@ -593,6 +602,77 @@ describe("MapEditorPage", () => {
     expect(fit).toHaveBeenCalledWith([0, 0, 20, 20]);
   });
 
+  it("sets the colour behind the map, with and without a page of its own (D-230)", async () => {
+    let body: MapSaveBody | undefined;
+    const { container } = renderEditor({
+      "PUT /api/maps/m1": (request) => {
+        body = request.body as MapSaveBody;
+        return { body: { map: makeMap({ revision: 4, design: body.design }) } };
+      },
+    });
+    await ready();
+    await openDrawer("Basemap");
+    const page = () => container.querySelector<HTMLElement>(".karta-page");
+    expect(page()?.style.getPropertyValue("--karta-behind")).toBe("");
+    const field = screen.getByRole("textbox", { name: "Colour behind the map (as it comes)" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "#101820");
+    expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
+    await openDrawer("Layout");
+    await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
+    await pageShown();
+    expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
+    await userEvent.click(saveButton());
+    await findToast("Saved.");
+    expect(body?.design?.scene).toEqual({ background: "#101820" });
+  });
+
+  it("shows a block's and a panel's id in the Layout drawer, and renames them (D-230)", async () => {
+    const design = {
+      version: 1 as const,
+      css: '[data-id="b-1"] { color: red }',
+      panels: [
+        {
+          id: "p-1",
+          place: "top-left" as const,
+          blocks: [{ id: "b-1", type: "text" as const, text: "Hello" }],
+        },
+      ],
+    };
+    let body: MapSaveBody | undefined;
+    const { container } = renderEditor(
+      {
+        "PUT /api/maps/m1": (request) => {
+          body = request.body as MapSaveBody;
+          return { body: { map: makeMap({ revision: 4, design: body.design }) } };
+        },
+      },
+      makeMap({ design }),
+    );
+    await ready();
+    await openDrawer("Layout");
+    const panels = screen.getByRole("list", { name: "Panels" });
+    await userEvent.click(within(panels).getByRole("button", { name: /Hello$/ }));
+    const id = await screen.findByRole("textbox", { name: "Id" });
+    expect(id).toHaveValue("b-1");
+    await userEvent.clear(id);
+    await userEvent.type(id, "p-1");
+    expect(screen.getByText(/Another panel, block or saved view/)).toBeInTheDocument();
+    await userEvent.clear(id);
+    await userEvent.type(id, "intro{Enter}");
+    // The block stays chosen under its new name, and the page and the CSS have it.
+    expect(await screen.findByRole("textbox", { name: "Id" })).toHaveValue("intro");
+    await waitFor(() => expect(container.querySelector('[data-id="intro"]')).not.toBeNull());
+    expect(container.querySelector('[data-id="b-1"]')).toBeNull();
+    await userEvent.click(saveButton());
+    await findToast("Saved.");
+    expect(body?.design).toEqual({
+      version: 1,
+      css: '[data-id="intro"] { color: red }',
+      panels: [{ ...design.panels[0], blocks: [{ id: "intro", type: "text", text: "Hello" }] }],
+    });
+  });
+
   it("designs the map's page in the Layout drawer (D-203)", async () => {
     let body: MapSaveBody | undefined;
     renderEditor({
@@ -605,7 +685,7 @@ describe("MapEditorPage", () => {
     await openDrawer("Layout");
     await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
     // The page shows around the same map.
-    expect(await screen.findByRole("heading", { level: 1, name: "City" })).toBeInTheDocument();
+    await pageShown();
     const panels = screen.getByRole("list", { name: "Panels" });
     expect(within(panels).getAllByRole("button", { name: /^Move .* up$/ })).toHaveLength(7);
 
@@ -746,6 +826,96 @@ describe("MapEditorPage", () => {
       "src",
       "blob:thumb-1",
     );
+  });
+
+  it("keeps a picture the author chose at each save, until they ask for the automatic one (D-230)", async () => {
+    const shot = new Blob(["webp"], { type: "image/webp" });
+    canvas.capture = vi.fn(async () => shot);
+    canvas.settled = vi.fn(async () => shot);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:own");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const { calls } = renderEditor({
+      "PUT /api/maps/m1": (request) => ({
+        body: {
+          map: makeMap({
+            revision: 4,
+            title: (request.body as MapSaveBody).title,
+            thumbnailChosen: true,
+            thumbnailUrl: "/pub/thumbnails/t-own",
+            panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t-own",
+          }),
+        },
+      }),
+      "PUT /api/maps/m1/thumbnail": (request) => ({
+        body: request.url.includes("automatic=true")
+          ? { thumbnailUrl: "/pub/thumbnails/t-auto", chosen: false }
+          : { thumbnailUrl: "/pub/thumbnails/t-own", chosen: true },
+      }),
+      "DELETE /api/maps/m1/thumbnail": { status: 204 },
+      "GET /api/maps": { body: { maps: [] } },
+    });
+    const pictures = () =>
+      calls.filter((c) => c.path.endsWith("/thumbnail")).map((c) => `${c.method} ${c.url}`);
+    await ready();
+    await openDrawer("Details");
+    const file = new File(["mine"], "mine.png", { type: "image/png" });
+    await userEvent.upload(screen.getByLabelText("A picture for the thumbnail"), file);
+    expect(await screen.findByText(/Your own picture/)).toBeInTheDocument();
+    expect(pictures()).toEqual(["PUT /api/maps/m1/thumbnail"]);
+    expect(calls.find((c) => c.path.endsWith("/thumbnail"))?.body).toBe(file);
+    expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toHaveAttribute(
+      "src",
+      "blob:own",
+    );
+
+    // A save sends no picture of the canvas, and takes none.
+    await userEvent.type(screen.getByLabelText("Title"), "!");
+    await userEvent.click(saveButton());
+    await findToast("Saved.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(canvas.capture).not.toHaveBeenCalled();
+    expect(pictures()).toEqual(["PUT /api/maps/m1/thumbnail"]);
+
+    // Back to the automatic one: the chosen picture goes, and the canvas is taken.
+    await userEvent.click(screen.getByRole("button", { name: "Back to the automatic picture" }));
+    await waitFor(() =>
+      expect(pictures()).toEqual([
+        "PUT /api/maps/m1/thumbnail",
+        "DELETE /api/maps/m1/thumbnail",
+        "PUT /api/maps/m1/thumbnail?automatic=true",
+      ]),
+    );
+    expect(await screen.findByText(/Taken from the map each time you save/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a picture" })).toBeInTheDocument();
+  });
+
+  it("takes no picture of a map that came with a chosen one, and shows that one (D-230)", async () => {
+    canvas.capture = vi.fn(async () => new Blob(["webp"], { type: "image/webp" }));
+    const chosen = {
+      thumbnailChosen: true,
+      thumbnailUrl: "/pub/thumbnails/t-script",
+      panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t-script",
+    };
+    const { calls } = renderEditor(
+      {
+        "PUT /api/maps/m1": { body: { map: makeMap({ revision: 4, title: "City!", ...chosen }) } },
+        "GET /api/maps": { body: { maps: [] } },
+      },
+      makeMap(chosen),
+    );
+    await ready();
+    await openDrawer("Details");
+    // A private map's picture too.
+    expect(screen.getByRole("img", { name: "Thumbnail of the map" })).toHaveAttribute(
+      "src",
+      "/api/maps/m1/thumbnail?v=t-script",
+    );
+    await userEvent.type(screen.getByLabelText("Title"), "!");
+    await userEvent.click(saveButton());
+    await findToast("Saved.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(canvas.capture).not.toHaveBeenCalled();
+    expect(calls.some((call) => call.path.endsWith("/thumbnail"))).toBe(false);
   });
 
   it("saves the map even when the thumbnail cannot be taken or sent", async () => {

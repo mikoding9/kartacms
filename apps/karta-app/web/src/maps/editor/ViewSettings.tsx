@@ -4,7 +4,8 @@ import { LuArrowUp, LuCrosshair, LuNavigation, LuTrash2 } from "react-icons/lu";
 import type { MapView } from "../../api/types.ts";
 import { Button, Checkbox, IconButton, NumberField, TextField } from "../../ui/index.tsx";
 import type { Extent } from "../draft.ts";
-import { type DesignChange, newId } from "./design.ts";
+import { type DesignChange, idProblem, newId, renameId } from "./design.ts";
+import { IdField } from "./IdField.tsx";
 import { Labelled } from "./PanelSettings.tsx";
 
 const MAX_VIEWS = 50;
@@ -103,6 +104,15 @@ export function ViewSettings({
                       item !== view ? item : on ? { ...rest, layers: [...visible] } : rest,
                     ),
                   );
+                }}
+              />
+              <IdField
+                id={view.id}
+                problem={(id) => (design ? idProblem(design, id, view.id) : null)}
+                onRename={(id) => {
+                  if (!design) return;
+                  const next = renameId(design, "view", view.id, id);
+                  onChange({ views: next.views, panels: next.panels, css: next.css });
                 }}
               />
             </li>

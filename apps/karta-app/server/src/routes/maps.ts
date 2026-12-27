@@ -482,6 +482,10 @@ const mapSummaryFields = {
     description:
       "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the map is public (D-123).",
   }),
+  thumbnailChosen: z.boolean().meta({
+    description:
+      "Whether someone chose the picture, in the panel or with `PUT /maps/{id}/thumbnail` (D-230): the editor then keeps it at each save. False for a picture the editor took, and for none.",
+  }),
   panelThumbnailUrl: z.string().nullable().meta({
     description:
       "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none, and for a caller who doesn't read every layer of the map whole.",

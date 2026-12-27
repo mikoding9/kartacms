@@ -974,7 +974,7 @@ export function ViewerMap({
       <div className="karta-frame h-full w-full">
         <div
           ref={rootRef}
-          className="karta-page relative flex h-full w-full flex-col overflow-hidden bg-neutral-100"
+          className="karta-page relative flex h-full w-full flex-col overflow-hidden"
           data-screen={phone ? "phone" : "desktop"}
           data-embed={embed || undefined}
           style={look}

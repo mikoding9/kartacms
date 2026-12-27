@@ -10,6 +10,8 @@ export function usePageLook(
   loadFont: (id: string) => Promise<ArrayBuffer>,
   /** Where the page's pictures are, which its CSS may show too. */
   picture: PageData["picture"] | undefined,
+  /** The colour behind the map (D-230); the design's own unless the caller holds another. */
+  behind: string | undefined = design?.scene?.background,
 ): CSSProperties {
   useFonts(design, loadFont);
   const css = design?.css?.trim() ? design.css : null;
@@ -32,5 +34,8 @@ export function usePageLook(
       off();
     };
   }, [css, pictures]);
-  return useMemo(() => lookStyle(design?.look), [design?.look]);
+  return useMemo(
+    () => ({ ...lookStyle(design?.look), ...(behind ? { "--karta-behind": behind } : {}) }),
+    [design?.look, behind],
+  );
 }

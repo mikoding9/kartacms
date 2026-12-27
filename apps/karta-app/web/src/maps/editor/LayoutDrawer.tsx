@@ -39,6 +39,7 @@ import {
   copyPanel,
   findBlock,
   findPanel,
+  idProblem,
   MAX_BLOCKS,
   MAX_PANELS,
   newBlock,
@@ -47,6 +48,7 @@ import {
   placeBlock,
   removeBlock,
   removePanel,
+  renameId,
   stepBlock,
   stepPanel,
   updateBlock,
@@ -167,6 +169,11 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
             const target = findPanel(design, id);
             if (target) onChange(placeBlock(design, block, id, target.blocks.length));
           }}
+          idProblem={(id) => idProblem(design, id, block.id)}
+          onRename={(id) => {
+            onChange(renameId(design, "block", block.id, id));
+            onSelect(id);
+          }}
         />
       </Deeper>
     );
@@ -211,6 +218,11 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           onChange={(change) =>
             onChange(updatePanel(design, panel.id, change), `${panel.id}:${Object.keys(change)}`)
           }
+          idProblem={(id) => idProblem(design, id, panel.id)}
+          onRename={(id) => {
+            onChange(renameId(design, "panel", panel.id, id));
+            onSelect(id);
+          }}
         />
       </Deeper>
     );

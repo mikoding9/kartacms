@@ -197,6 +197,11 @@ export interface MapSummaryJson {
    * and where it may show what they can't read (D-170, D-223).
    */
   panelThumbnailUrl: string | null;
+  /**
+   * Someone chose the picture, in the panel or through the API, so the editor keeps
+   * it at each save (D-230); false for one the editor took, and for none.
+   */
+  thumbnailChosen: boolean;
   basemapId: string | null;
   noBasemap: boolean;
   visibility: MapVisibility;
@@ -505,13 +510,19 @@ export interface MapService {
   /**
    * Points the map at a stored thumbnail (D-123), checked as `update`. Not part
    * of the editor's draft: no revision bump, no catalog change. Resolves to the id of
-   * the one before.
+   * the one before. One that nobody chose (`chosen: false`, the editor's own at a
+   * save) leaves a chosen one where it is (D-230), and resolves to `kept`, its id.
    */
   setThumbnail(
     id: string,
-    thumbnail: { id: string; type: string },
+    thumbnail: { id: string; type: string; chosen: boolean },
     actor?: MapActor,
-  ): Promise<string | null>;
+  ): Promise<{ before: string | null } | { kept: string }>;
+  /**
+   * Takes the map's thumbnail off, chosen or not, checked as `update`; resolves to
+   * its id, for the caller to delete the object.
+   */
+  clearThumbnail(id: string, actor?: MapActor): Promise<string | null>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -702,6 +713,7 @@ export function createMapService(
         description: schema.maps.description,
         keywords: schema.maps.keywords,
         thumbnailId: schema.maps.thumbnailId,
+        thumbnailChosen: schema.maps.thumbnailChosen,
         basemapId: schema.maps.basemapId,
         noBasemap: schema.maps.noBasemap,
         visibility: schema.maps.visibility,
@@ -756,6 +768,8 @@ export function createMapService(
     const thumbnailId = pictureHidden ? null : stored;
     return {
       ...rest,
+      // Of the picture they can see: nothing is said of one that is kept from them.
+      thumbnailChosen: thumbnailId !== null && rest.thumbnailChosen,
       thumbnailUrl: thumbnailId ? `/pub/thumbnails/${thumbnailId}` : null,
       panelThumbnailUrl: thumbnailId ? `/api/maps/${rest.id}/thumbnail?v=${thumbnailId}` : null,
       owner: ownerId && ownerName !== null ? { id: ownerId, name: ownerName } : null,
@@ -1769,9 +1783,11 @@ export function createMapService(
             design: doc.design ?? null,
             openedLayerIds,
             // Who may see the picture is judged by the layers the map has now, and it
-            // shows those it had before (`mapPictureHiddenSql`).
+            // shows those it had before (`mapPictureHiddenSql`). A chosen one goes too
+            // (D-230): that it was chosen is only what its sender said.
             thumbnailId: null,
             thumbnailType: null,
+            thumbnailChosen: false,
             revision: sql`${schema.maps.revision} + 1`,
             updatedAt: new Date(),
           })
@@ -2012,9 +2028,28 @@ export function createMapService(
       return transact(db, async (tx) => {
         const { row, by } = await lockFor(tx, id, actor);
         await checkEditable(tx, row, by);
+        if (!thumbnail.chosen && row.thumbnailChosen && row.thumbnailId) {
+          return { kept: row.thumbnailId };
+        }
         await tx
           .update(schema.maps)
-          .set({ thumbnailId: thumbnail.id, thumbnailType: thumbnail.type })
+          .set({
+            thumbnailId: thumbnail.id,
+            thumbnailType: thumbnail.type,
+            thumbnailChosen: thumbnail.chosen,
+          })
+          .where(eq(schema.maps.id, id));
+        return { before: row.thumbnailId };
+      });
+    },
+
+    async clearThumbnail(id, actor) {
+      return transact(db, async (tx) => {
+        const { row, by } = await lockFor(tx, id, actor);
+        await checkEditable(tx, row, by);
+        await tx
+          .update(schema.maps)
+          .set({ thumbnailId: null, thumbnailType: null, thumbnailChosen: false })
           .where(eq(schema.maps.id, id));
         return row.thumbnailId;
       });

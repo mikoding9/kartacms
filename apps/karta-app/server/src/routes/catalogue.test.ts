@@ -431,11 +431,19 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
       stored.push({ what: "layer", id, type, size: bytes.byteLength });
       return `/pub/thumbnails/new-${stored.length}`;
     },
-    async forMap(id, type, bytes, actor) {
+    async forMap(id, type, bytes, actor, { automatic = false } = {}) {
       checkThumbnail(type, bytes);
       if (!actor?.isAdmin && id !== "mine") throw new ApiError(403, "admin_required", "Not yours.");
-      stored.push({ what: "map", id, type, size: bytes.byteLength });
-      return `/pub/thumbnails/new-${stored.length}`;
+      // "chosen" has a picture that someone chose (D-230).
+      if (automatic && id === "chosen") {
+        return { url: "/pub/thumbnails/theirs", chosen: true, kept: true };
+      }
+      stored.push({ what: automatic ? "map, automatic" : "map", id, type, size: bytes.byteLength });
+      return { url: `/pub/thumbnails/new-${stored.length}`, chosen: !automatic, kept: false };
+    },
+    async removeFromMap(id, actor) {
+      if (!actor?.isAdmin && id !== "mine") throw new ApiError(403, "admin_required", "Not yours.");
+      stored.push({ what: "map, removed", id, type: undefined, size: 0 });
     },
     async ofMap(id, actor) {
       if (!actor?.isAdmin && id === "theirs")
@@ -473,13 +481,34 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
     expect(res.status).toBe(200);
     const body = await json(res);
     expectDocumented("setMapThumbnail", 200, body);
-    expect(body).toEqual({ thumbnailUrl: "/pub/thumbnails/new-1" });
+    expect(body).toEqual({ thumbnailUrl: "/pub/thumbnails/new-1", chosen: true });
     const layer = await put(app(), "/api/layers/l1/thumbnail", PNG);
     expect(await json(layer)).toEqual({ thumbnailUrl: "/pub/thumbnails/new-2" });
     expect(stored.map((s) => `${s.what} ${s.id} ${s.type} ${s.size}`)).toEqual([
       "map m1 image/png 11",
       "layer l1 image/png 11",
     ]);
+  });
+
+  it("takes the editor's own picture as one that nobody chose, and keeps a chosen one (D-230)", async () => {
+    const taken = await put(app(), "/api/maps/m1/thumbnail?automatic=true", PNG);
+    const body = await json(taken);
+    expectDocumented("setMapThumbnail", 200, body);
+    expect(body).toEqual({ thumbnailUrl: "/pub/thumbnails/new-1", chosen: false });
+    const kept = await put(app(), "/api/maps/chosen/thumbnail?automatic=true", PNG);
+    expect(await json(kept)).toEqual({ thumbnailUrl: "/pub/thumbnails/theirs", chosen: true });
+    // Any other value is the caller's choice, as none.
+    const own = await put(app(), "/api/maps/chosen/thumbnail?automatic=1", PNG);
+    expect(await json(own)).toEqual({ thumbnailUrl: "/pub/thumbnails/new-2", chosen: true });
+    expect(stored.map((s) => `${s.what} ${s.id}`)).toEqual(["map, automatic m1", "map chosen"]);
+  });
+
+  it("takes a map's picture off for whoever may edit it (D-230)", async () => {
+    const res = await app().request("/api/maps/m1/thumbnail", { method: "DELETE" });
+    expect(res.status).toBe(204);
+    expect(stored.map((s) => `${s.what} ${s.id}`)).toEqual(["map, removed m1"]);
+    const refused = await app(false).request("/api/maps/theirs/thumbnail", { method: "DELETE" });
+    expect(refused.status).toBe(403);
   });
 
   it("refuses another type, other bytes and more than 512 KiB", async () => {
