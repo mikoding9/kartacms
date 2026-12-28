@@ -1,15 +1,27 @@
 /** Saved views, the opening flight and how far visitors can go (D-206), in the View drawer. */
 import type { MapDesign, SavedView } from "@karta/job-types/map-page";
 import { useEffect, useRef } from "react";
-import { LuArrowDown, LuArrowUp, LuCrosshair, LuNavigation, LuTrash2 } from "react-icons/lu";
+import {
+  LuArrowDown,
+  LuArrowUp,
+  LuCrosshair,
+  LuGlobe,
+  LuNavigation,
+  LuSquareDashed,
+  LuTrash2,
+} from "react-icons/lu";
 import type { MapView } from "../../api/types.ts";
+import { cx } from "../../layers/shared.tsx";
 import {
   Button,
   Checkbox,
   Collapsible,
   IconButton,
   NumberField,
+  SEGMENTS,
   TextField,
+  Toggle,
+  ToggleGroup,
 } from "../../ui/index.tsx";
 import type { Extent } from "../draft.ts";
 import { type DesignChange, idProblem, newId, renameId } from "./design.ts";
@@ -54,6 +66,11 @@ export function ViewSettings({
   const setLimits = (change: { [K in keyof typeof limits]?: (typeof limits)[K] | undefined }) => {
     const left = Object.entries({ ...limits, ...change }).filter(([, v]) => v !== undefined);
     onChange({ limits: left.length > 0 ? Object.fromEntries(left) : undefined }, "limits");
+  };
+  /** Keeps visitors in what the map shows now. */
+  const keepArea = () => {
+    const area = getArea();
+    if (area) setLimits({ area });
   };
   return (
     <>
@@ -191,24 +208,40 @@ export function ViewSettings({
             </Labelled>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={() => {
-              const area = getArea();
-              if (area) setLimits({ area });
+        <div className="space-y-2">
+          <p id="map-area-label" className="text-sm font-medium text-neutral-800">
+            Visitors can go
+          </p>
+          <ToggleGroup
+            aria-labelledby="map-area-label"
+            className={cx(SEGMENTS, "flex w-full")}
+            value={[limits.area ? "area" : "anywhere"]}
+            onValueChange={([next]) => {
+              if (next === "anywhere") setLimits({ area: undefined });
+              else if (next === "area") keepArea();
             }}
           >
-            Keep visitors in this area
-          </Button>
+            <Toggle value="anywhere" className="flex-1 justify-center">
+              <LuGlobe className="size-4" aria-hidden />
+              Anywhere
+            </Toggle>
+            <Toggle value="area" className="flex-1 justify-center">
+              <LuSquareDashed className="size-4" aria-hidden />
+              In one area
+            </Toggle>
+          </ToggleGroup>
+          <p className="text-xs text-neutral-500">
+            {limits.area
+              ? "Visitors can't leave the area that was on the map when you chose this. The editor has no limits."
+              : "To keep them in one area, zoom and move here until the map shows it, then choose “In one area”."}
+          </p>
           {limits.area && (
-            <Button onClick={() => setLimits({ area: undefined })}>Let them go anywhere</Button>
+            <Button onClick={keepArea}>
+              <LuCrosshair className="size-4" aria-hidden />
+              Use the area shown now
+            </Button>
           )}
         </div>
-        <p className="text-xs text-neutral-500">
-          {limits.area
-            ? "Visitors can't leave the area you chose. The editor has no limits."
-            : "Zoom and move here to the area visitors should stay in, then keep it."}
-        </p>
       </section>
     </>
   );

@@ -4,7 +4,7 @@ import {
   type PagePanel,
   showsOn,
 } from "@karta/job-types/map-page";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { SWRConfig } from "swr";
@@ -222,6 +222,7 @@ describe("the order of saved views (D-206)", () => {
 describe("saved views and limits (D-206)", () => {
   it("saves, names and deletes views, and keeps visitors in an area", async () => {
     const go = vi.fn();
+    let area: [number, number, number, number] = [0, 0, 1, 1];
     const view = { center: [1, 2] as [number, number], zoom: 3, bearing: 0, pitch: 0 };
     render(
       <Holder
@@ -230,7 +231,7 @@ describe("saved views and limits (D-206)", () => {
             design={design}
             onChange={set}
             getView={() => view}
-            getArea={() => [0, 0, 1, 1]}
+            getArea={() => area}
             onGo={go}
             visible={["l1"]}
           />
@@ -247,9 +248,17 @@ describe("saved views and limits (D-206)", () => {
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Go to Old town" }));
     expect(go).toHaveBeenCalledWith(expect.objectContaining({ name: "Old town" }));
-    await userEvent.click(screen.getByRole("button", { name: "Keep visitors in this area" }));
+    const where = within(screen.getByRole("group", { name: "Visitors can go" }));
+    expect(where.getByRole("button", { name: "Anywhere", pressed: true })).toBeInTheDocument();
+    await userEvent.click(where.getByRole("button", { name: "In one area" }));
+    expect(now.design?.limits).toEqual({ area });
+    // A click on what is chosen changes nothing; the map may have moved meanwhile.
+    area = [2, 2, 3, 3];
+    await userEvent.click(where.getByRole("button", { name: "In one area", pressed: true }));
     expect(now.design?.limits).toEqual({ area: [0, 0, 1, 1] });
-    await userEvent.click(screen.getByRole("button", { name: "Let them go anywhere" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use the area shown now" }));
+    expect(now.design?.limits).toEqual({ area });
+    await userEvent.click(where.getByRole("button", { name: "Anywhere" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete Old town" }));
     expect(now.design).toBeNull();
   });
