@@ -6,6 +6,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-28
+
 What three people new to Karta stumbled over: an installation, a map by hand and a map with the API.
 
 ### Upgrading from 0.10.1
@@ -674,7 +676,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/mikoding9/kartacms/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/mikoding9/kartacms/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/mikoding9/kartacms/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mikoding9/kartacms/compare/v0.8.2...v0.9.0

@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.10.2
+
+28 December 2026. What three people new to Karta stumbled over.
+
+- **The worker starts again after the machine restarts.** Before, it stayed off, and uploads and publishing waited. The fix is in the new files, so unpack them too.
+- **A warning for a field that isn't there.** When a style or a map reads a field that the layer doesn't have, Karta saves it and says so.
+- **The exact area of a layer** for tables up to 64 MB. A point in the wrong place no longer keeps the map zoomed out after you delete it and refresh the layer.
+- **Unsaved details are not lost.** Karta asks before you leave a layer's page.
+- **An easier first start.** The step that makes Hatchet's token waits until Hatchet is ready.
+
 ## 0.10.1
 
 28 December 2026. For larger installations, and a quieter restart for all.
