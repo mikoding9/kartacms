@@ -6,8 +6,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-28
+
+For installations with several replicas of `karta-app`, and a quieter restart for all others. No migration, no new setting and no change to the API.
+
 ### Upgrading from 0.10.0
 
+- **Back up first** (`scripts/backup.sh`), and set `KARTA_VERSION` to this version for `karta-app` and the worker together.
 - With the bundled Caddy, restart it after unpacking the files, because its `Caddyfile` changed: `docker compose restart caddy`. If you changed that file yourself, put your changes in again.
 
 ### Added
@@ -646,7 +651,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/mikoding9/kartacms/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/mikoding9/kartacms/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mikoding9/kartacms/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/mikoding9/kartacms/compare/v0.8.1...v0.8.2

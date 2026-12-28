@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.10.1
+
+28 December 2026. For larger installations, and a quieter restart for all.
+
+- **Two copies of the app share the work.** With the bundled Caddy, one of them got nearly every request before. If one stops, the other takes over.
+- **A quick restart is no longer seen.** Caddy holds requests for up to 5 seconds instead of answering with an error.
+- **Metrics for busy maps.** They say how long public requests wait for the database, and why some are turned away.
+
+After unpacking the new files, restart Caddy once: `docker compose restart caddy`.
+
 ## 0.10.0
 
 28 December 2026. Maps made by hand: what a map needed JSON for can now be set in the forms.
