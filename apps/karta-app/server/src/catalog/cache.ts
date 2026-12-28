@@ -52,6 +52,8 @@ export type CachedLayer = Omit<
    * secret: its ciphertext is in `CatalogSnapshot.remoteSecrets` (D-093).
    */
   remote?: CachedRemote | undefined;
+  /** PostgreSQL's estimate of the table's rows, for thinning (D-241); absent when it has none. */
+  estimatedRows?: number | undefined;
 };
 
 /** A remote layer's source as the tile path and the styles need it (D-091, D-092). */
@@ -301,6 +303,18 @@ export function permissionsByTeam(
   return byTeam;
 }
 
+/** The rows of each layer's table as last analysed; a view, or a table never analysed, has none. */
+async function estimatedRows(db: Db): Promise<Map<string, number>> {
+  const { rows } = await db.execute<{ id: string; rows: number }>(sql`
+    select l.id, c.reltuples::float8 as rows
+    from karta.layers l
+    join pg_namespace n on n.nspname = l.source_schema
+    join pg_class c on c.relnamespace = n.oid and c.relname = l.source_table
+    where l.kind = 'vector' and c.reltuples > 0
+  `);
+  return new Map(rows.map((r) => [r.id, r.rows]));
+}
+
 /** Reads the whole catalog. It is small: one row per layer, team and map. */
 export async function loadCatalog(
   db: Db,
@@ -356,6 +370,7 @@ export async function loadCatalog(
   const remoteSecrets = new Map<string, Buffer>();
   // Fail closed: karta-app never reads what isn't a plain table with its rights (D-223).
   const notPlain = await layersNotPlain(db, dataSchema);
+  const estimates = await estimatedRows(db);
   const rows: CachedLayer[] = layerRows.flatMap((l): CachedLayer[] => {
     const reason = notPlain.get(l.id);
     if (reason !== undefined) {
@@ -389,7 +404,14 @@ export async function loadCatalog(
       log(`Raster layer ${l.id} has no usable build; it is not served.`);
       return [];
     }
-    return [build ? { ...l, build } : l];
+    const estimate = estimates.get(l.id);
+    return [
+      {
+        ...l,
+        ...(build ? { build } : {}),
+        ...(estimate !== undefined ? { estimatedRows: estimate } : {}),
+      },
+    ];
   });
   const servedIds = new Set(rows.map((l) => l.id));
   const styles = await db

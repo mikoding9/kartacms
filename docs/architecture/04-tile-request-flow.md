@@ -83,6 +83,7 @@ OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Query
    - A row rule (D-084) is compiled into the same statement (`src/permissions/compile.ts`): attribute names quoted as identifiers, values bound as parameters with a fixed cast per type family, a polygon transformed once into the table's SRID. A tile narrowed by a rule is never stored in the tile cache and is `private, no-cache`.
    - The bounding-box filter runs in the table's own SRID, so its GiST index is used. For other SRIDs the envelope is densified before it is transformed; at zoom 0 there is no filter.
    - Geometries are clipped to the buffered tile in the source SRID before the transform to Web Mercator, so data reaching the poles does not break the transform.
+   - Polygons under a pixel are thinned in a layer of more than about 100,000 rows, below zoom 12 (D-241).
 2. PostGIS runs `ST_AsMVT` on the user table. The MVT layer name is the layer slug. An integer primary key becomes the feature id (and is not repeated as a property). Other key types are properties. json and jsonb columns are sent as JSON text. Timestamps are rendered in UTC.
 3. The client gets the tile with an ETag that is a hash of the tile bytes. Edits made outside kartaCMS therefore never hide behind an old ETag (D-042).
 

@@ -2650,3 +2650,16 @@ Reason: a small server should not run out of memory because of work that can wai
 - **The Compose blocks are called `compose.<part>.yaml`,** and the oldest uv allowed is the one Dependabot has: it finds only files with `compose` in the name, and had proposed no updates for PostgreSQL, Caddy, RustFS, Hatchet or Python for weeks.
 
 Reason: the review measured what an installation costs at rest, and most of the waste was on the disk.
+
+<a id="d-241"></a>
+**D-241. A large layer of polygons is thinned when seen from far.**
+
+- **What:** below zoom 12, live and cached tiles leave out most polygons smaller than a pixel. One is drawn when it holds a point of a grid of one pixel, as that pixel's square. Neighbours fill what the others leave, so an area looks as it did.
+- **Which layers:** polygons only, above 100,000 rows as PostgreSQL last estimated them. The estimate comes with the catalog cache, so a tile costs no extra query. A view, or a table that was never analysed, has no estimate and is not thinned.
+- **Never** at the layer's last zoom, whose tiles are also drawn closer up, and never for a team with a row rule: what the rule leaves may be few shapes.
+- **The grid is in the layer's own units,** measured at the layer's centre, so every tile of a zoom makes the same choice and the table's index still serves the query.
+- **Measured on a laptop:** 2.5 million parcels at zoom 5 take 0.8 seconds and 2 MB. They took over 13 seconds and 64 MB, and a visitor saw an empty map after the 15 second limit. 291,000 fields at zoom 5 take 0.2 seconds instead of 0.6, and 238 KB instead of 1,892.
+- **Tried and left out:** cells of two pixels. They are faster still, but show as a grid between two zooms.
+- **The price:** such tiles don't hold every feature, so a lone small shape may be missing from far. A map's filter works on what is left, and other software that reads the tiles sees the same. Published tiles did this already. OGC API Features and exports always give all.
+
+Reason: a large file is what a first user tries, and it opened as an empty map.

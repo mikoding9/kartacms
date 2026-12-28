@@ -33,11 +33,12 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - Row rules work on live layers only, and cannot refer to the person who is looking.
 - A row rule does not close public maps that show the layer. Karta names them and offers to make them private. If you leave them public, they show every row.
 - Live tiles are database queries. For many visitors at once, use cached or published mode.
-- A large live layer, from about a million features, can stay empty when seen whole. Karta says so and offers to publish the layer.
+- A large live layer of points or lines, from about a million features, can stay empty when seen whole. Karta says so and offers to publish the layer.
 - Each edit of a published layer builds the whole file again.
 - Remote and raster layers have no cached mode.
 - The tile cache has no size limit. It empties by age.
 - In large published layers of points, tiles far out show only some of the points.
+- In live and cached layers of more than about 100,000 polygons, tiles far out leave out many of those smaller than a pixel. A map's filter works on what is left. Zoom in to see them all.
 - The OGC API is read only, and cannot sort.
 - Without internet access, maps have no background until you add a basemap of your own.
 
