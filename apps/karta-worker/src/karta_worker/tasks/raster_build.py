@@ -258,7 +258,7 @@ class _Build:
         self._check_disk(tmp, source.size)
         self.check_stop()
 
-        info = self._gdalinfo(source, stats=True)
+        info = self._gdalinfo(source, stats="approx")
         inspection = raster.inspect(info, driver=source.driver, limits=self.deps.limits)
         proposed = raster.propose(inspection, source.name)
         given = (
@@ -453,7 +453,9 @@ class _Build:
         extra = {"CPL_TMPDIR": str(tmp)} if tmp is not None else None
         return gdal.tool_environment(config, extra, base=self.deps.environ)
 
-    def _gdalinfo(self, source: Source, *, stats: bool, hist: bool = False) -> dict[str, Any]:
+    def _gdalinfo(
+        self, source: Source, *, stats: raster.Stats = None, hist: bool = False
+    ) -> dict[str, Any]:
         result = self.tool(
             raster.gdalinfo_args(source.path, source.driver, source.config, stats=stats, hist=hist),
             env=self._env(source.config),
@@ -527,16 +529,23 @@ class _Build:
     def _stretch(
         self, source: Source, inspection: dict[str, Any], settings: dict[str, Any]
     ) -> list[tuple[float, float]]:
-        bands = inspection["bands"]
         if settings["stretch"] == "minmax":
+            # The inspection's own are of a part of the pixels.
+            exact = raster.inspect(
+                self._gdalinfo(source, stats="exact"),
+                driver=source.driver,
+                limits=self.deps.limits,
+            )
+            # What the panel shows is then exact too.
+            inspection["bands"] = exact["bands"]
             out = []
             for b in settings["bands"]:
-                band = bands[b - 1]
+                band = exact["bands"][b - 1]
                 if band["min"] is None or band["max"] is None:
                     raise RasterError(f"Band {b} has no values to stretch.")
                 out.append((band["min"], band["max"]))
             return out
-        info = self._gdalinfo(source, stats=False, hist=True)
+        info = self._gdalinfo(source, hist=True)
         by_index = {int(b.get("band") or i + 1): b for i, b in enumerate(info.get("bands") or [])}
         return [raster.percentiles(by_index[b]) for b in settings["bands"]]
 

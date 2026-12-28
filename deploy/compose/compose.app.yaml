@@ -117,4 +117,8 @@ services:
     init: true
     # The most memory the container may use, e.g. 1g; 0 is no limit (D-210).
     mem_limit: ${KARTA_APP_MEMORY:-0}
+    # Docker's own default keeps logs without a limit (D-240).
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
     restart: unless-stopped

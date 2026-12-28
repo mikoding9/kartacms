@@ -22,6 +22,9 @@ services:
       SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: localhost:7077
       # Hatchet's own default is true: whoever reaches the dashboard makes an account (D-223).
       SERVER_ALLOW_SIGNUP: ${HATCHET_ALLOW_SIGNUP:-false}
+      # How long it keeps finished runs (D-240): some 80 tables a day, 30 days by its own
+      # default. A job waits at most 72 hours, and Karta keeps its own list of jobs.
+      SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
       ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
     volumes:
@@ -33,6 +36,10 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway
     # Restarts until its database answers.
+    # Docker's own default keeps logs without a limit (D-240).
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
     restart: unless-stopped
 
 volumes:

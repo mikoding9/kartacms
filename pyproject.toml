@@ -1,6 +1,7 @@
 # uv workspace root (virtual: it is not a package itself).
 [tool.uv]
-required-version = ">=0.14"
+# Not above what Dependabot has, or its updates fail (0.13.7 in December 2026).
+required-version = ">=0.13"
 
 [tool.uv.workspace]
 members = ["apps/karta-worker", "packages/schemas/python"]

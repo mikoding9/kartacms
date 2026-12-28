@@ -30,7 +30,7 @@ import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 from karta_worker import gdal
 from karta_worker.brand import APP_NAME
@@ -192,12 +192,16 @@ LOCAL_CONFIG = {
 # --- Inspection ----------------------------------------------------------------------
 
 
+Stats = Literal["approx", "exact"] | None
+
+
 def gdalinfo_args(
-    source: str, driver: str, config: Mapping[str, str], *, stats: bool = True, hist: bool = False
+    source: str, driver: str, config: Mapping[str, str], *, stats: Stats = None, hist: bool = False
 ) -> list[str]:
+    """``approx`` looks at a part of the pixels, ``exact`` reads the whole file."""
     args = ["gdalinfo", *gdal.config_args(config), "-if", driver, "-json", "-nomd"]
-    if stats:
-        args.append("-stats")
+    if stats is not None:
+        args.append("-stats" if stats == "exact" else "-approx_stats")
     if hist:
         args.append("-hist")
     args.append(source)
@@ -244,7 +248,7 @@ def _nodata(value: Any) -> float | str | None:
 
 
 def inspect(info: Mapping[str, Any], *, driver: str, limits: RasterLimits) -> dict[str, Any]:
-    """Check a ``gdalinfo -json -stats`` report (D-106) and make ``layers.raster.inspection``."""
+    """Check ``gdalinfo -json`` with statistics (D-106); makes ``layers.raster.inspection``."""
     reported = str(info.get("driverShortName") or "")
     if reported not in ALLOWED_DRIVERS or (reported != driver and driver != "GTiff"):
         raise RasterError(f"The file is not a {FORMAT_NAMES.get(driver, driver)} file.")

@@ -4,5 +4,5 @@
 name: kartacms
 
 include:
-  - path: compose/worker.yaml
+  - path: compose/compose.worker.yaml
     project_directory: ..

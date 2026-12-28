@@ -12,17 +12,17 @@
 name: kartacms
 
 include:
-  - path: compose/postgres.yaml
+  - path: compose/compose.postgres.yaml
     project_directory: ..
-  - path: compose/storage.yaml
+  - path: compose/compose.storage.yaml
     project_directory: ..
-  - path: compose/hatchet.yaml
+  - path: compose/compose.hatchet.yaml
     project_directory: ..
-  - path: compose/worker.yaml
+  - path: compose/compose.worker.yaml
     project_directory: ..
-  - path: compose/app.yaml
+  - path: compose/compose.app.yaml
     project_directory: ..
-  - path: compose/caddy.yaml
+  - path: compose/compose.caddy.yaml
     project_directory: ..
 
 # Start-up order inside this preset.

@@ -16,6 +16,10 @@ What a review of the whole code found.
 - Lists of jobs, uploads and builds are no longer asked for twice when they open.
 - **The panel says when the worker has stopped,** on the Dashboard and in the bell. Before, jobs stayed queued without a word (D-239).
 - **The worker builds map tiles or images for two layers at a time,** and small jobs still start at once. Before, publishing ten layers started ten builds together (D-239). All workers of one installation need the same `KARTA_WORKER_SLOTS`.
+- **Uploads load faster:** a layer's spatial index is made after its rows, which took a third off a load of 600,000 polygons, and a raster is read in full once less. The smallest and largest value the panel shows for a raster's bands are now close, not exact (D-240).
+- **Less disk:** the images are smaller, each container keeps at most 50 MB of logs, and Hatchet keeps finished runs for 7 days instead of 30. If you collect logs from Docker's JSON files, set `logging` in a Compose file of your own (D-240).
+- **When a server runs out of memory, the worker's programs are stopped before PostgreSQL's** (D-240).
+- The parts of the Compose set-up are called `deploy/compose/compose.<part>.yaml`. The presets in `deploy/` keep their names, so `COMPOSE_FILE` stays as it is.
 - **Live tiles take about half the time.** PostgreSQL cut and transformed every feature of a tile twice; now it does so once. The tiles are the same.
 - The first tile after a quiet minute comes sooner, and totals over large tables too: connections stay open for a minute instead of 10 seconds, and PostgreSQL no longer compiles queries first (JIT is off on `karta-app`'s connections).
 - Lists of maps no longer read every map's page design from the database, and a change reloads the catalog in memory once instead of twice.

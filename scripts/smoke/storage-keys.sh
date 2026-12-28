@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The limited storage keys of karta-app, karta-worker and the backup (D-221), against a
-# throwaway RustFS of the version in deploy/compose/storage.yaml: each key does its own
+# throwaway RustFS of the version in deploy/compose/compose.storage.yaml: each key does its own
 # work, and everything else is refused. Two instances share one bucket under two prefixes,
 # and neither reaches the other. Then Caddy's storage site in front of it: the bucket, and
 # nothing else of RustFS. Needs docker only, and never reads this checkout's .env.
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 
 name="karta-keys-$$"
 trap 'docker rm -f -v "$name-caddy" "$name" >/dev/null 2>&1 || true' EXIT
-image_of() { sed -n "s#^    image: \($1:.*\)\$#\1#p" "deploy/compose/$2.yaml"; }
+image_of() { sed -n "s#^    image: \($1:.*\)\$#\1#p" "deploy/compose/compose.$2.yaml"; }
 aws_image="$(image_of amazon/aws-cli storage)"
 
 secret() { openssl rand -hex 16; }

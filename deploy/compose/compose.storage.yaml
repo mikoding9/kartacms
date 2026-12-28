@@ -28,6 +28,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # Docker's own default keeps logs without a limit (D-240).
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
     restart: unless-stopped
 
   rustfs-init:

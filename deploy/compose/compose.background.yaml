@@ -10,7 +10,7 @@
 services:
   karta-background:
     extends:
-      file: deploy/compose/app.yaml
+      file: deploy/compose/compose.app.yaml
       service: karta-app
     environment:
       # Not from .env, where KARTA_SERVER_ROLE is karta-app's.

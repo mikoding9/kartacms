@@ -2636,3 +2636,17 @@ Reason: on a slow phone, a visitor looked at an empty page for 3.4 seconds.
 - **The replica that does the background work also looks for a `karta-worker`** when it asks Hatchet about itself, once a minute, and writes down when it saw one. After five minutes without, admins see "The worker has stopped" on the Dashboard and in the bell. Before, jobs stayed "Queued" for a day, and nothing said why.
 
 Reason: a small server should not run out of memory because of work that can wait, and a job that waits should say what for.
+
+<a id="d-240"></a>
+**D-240. Less on a small server: smaller images, shorter logs and history, and quicker loads. Extends [D-222](#d-222) and [D-223](#d-223).**
+
+- **The images leave out what nothing uses:** uv, its cache and debug symbols in the worker's (521 MB unpacked instead of 711), and Vue with TypeScript's compiler in the app's (373 instead of 425).
+- **Containers' logs are kept to five files of 10 MB,** with Docker's `local` driver. Docker's default has no limit. An operator who collects logs another way sets `logging` in a Compose file of their own.
+- **Hatchet keeps finished runs for 7 days,** not 30: it makes some 80 tables a day. The setting drops the old tables of an existing installation too (tried). Karta's own record is `jobs`.
+- **When the machine runs out of memory, the worker's programs go first** (`oom_score_adj`). PostgreSQL closes every connection when one of its processes is stopped.
+- **A layer's spatial index is made after its rows.** Before, each row changed it. 600,000 polygons took 2.0 and 2.4 seconds instead of 3.8 and 3.1, with a fifth less written to PostgreSQL's log.
+- **A raster is read in full once less:** its first look takes statistics from a part of the pixels, so the smallest and largest values that the panel shows are close, not exact. A stretch from the smallest to the largest value still reads them all.
+- **Tried and left out:** `synchronous_commit=off` for Hatchet's database. It saved 6 of 36 disk writes in 20 seconds at rest, and a crash could lose runs.
+- **The Compose blocks are called `compose.<part>.yaml`,** and the oldest uv allowed is the one Dependabot has: it finds only files with `compose` in the name, and had proposed no updates for PostgreSQL, Caddy, RustFS, Hatchet or Python for weeks.
+
+Reason: the review measured what an installation costs at rest, and most of the waste was on the disk.
