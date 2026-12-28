@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.
