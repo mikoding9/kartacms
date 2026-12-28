@@ -20,6 +20,8 @@ import { APP_NAME } from "../brand.js";
 import { VERSION } from "../version.js";
 import { DEFAULT_LIMIT, DEFAULT_MAX_LIMIT, FILTER_LANGS } from "./items-query.js";
 
+const BUILT_CACHE =
+  "`no-cache` (public or private): revalidate with `If-None-Match`. A tile address in a style may name the layer's build (`build`); such a tile never changes, and a public one may be kept.";
 const MVT = "application/vnd.mapbox-vector-tile";
 const GEOJSON = "application/geo+json";
 const SCHEMA_JSON = "application/schema+json";
@@ -253,7 +255,10 @@ export function openApiDocument(
                   description: "A hash of the tile bytes.",
                   schema: { type: "string" },
                 },
-                "Cache-Control": { schema: { type: "string" } },
+                "Cache-Control": {
+                  description: BUILT_CACHE,
+                  schema: { type: "string" },
+                },
               },
               content: { [MVT]: { schema: { type: "string", format: "binary" } } },
             },
@@ -341,7 +346,10 @@ export function openApiDocument(
                   description: "A weak tag of the build and the tile.",
                   schema: { type: "string" },
                 },
-                "Cache-Control": { schema: { type: "string" } },
+                "Cache-Control": {
+                  description: BUILT_CACHE,
+                  schema: { type: "string" },
+                },
               },
               // WebP for photographic imagery, PNG for palette imagery (D-102).
               content: {

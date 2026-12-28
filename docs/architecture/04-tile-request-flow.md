@@ -111,7 +111,7 @@ Through `karta-app`:
 1. The tile engine takes the layer's current build from the catalog cache.
 2. It finds the tile's byte range in the PMTiles directory, which it holds in memory (an LRU per build, bounded by `KARTA_PMTILES_CACHE_BYTES`).
 3. It does a range read of just that tile from object storage.
-4. The client gets the tile with a weak ETag derived from the build and the tile, and `no-cache`, so a republish reaches it at the next revalidation. Tiles are sent gzip-compressed as built, and decompressed only for clients that do not accept gzip (D-079).
+4. The client gets the tile with a weak ETag derived from the build and the tile, and `no-cache`, so a republish reaches it at the next revalidation. Styles name the build in the tile addresses (`?build=<id>`); a tile that everybody may read, asked for under the build that answers, may stay in the browser for a week (D-242). Tiles are sent gzip-compressed as built, and decompressed only for clients that do not accept gzip (D-079).
 
 Above the build's maximum zoom the route answers 404; TileJSON and styles give the build's zoom range, so clients overzoom. Styles keep `/ogc` tile URLs for published layers, as for the other modes.
 

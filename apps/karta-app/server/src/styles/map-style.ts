@@ -16,7 +16,7 @@ import { metadataView } from "../ogc/tileset.js";
 import { fieldViews, popupTitleOf } from "../registry/fields.js";
 import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
 import type { LayerEntrySchema } from "../routes/pub.js";
-import { layerAccess, mapHasLayer } from "../tiles/access.js";
+import { BUILD_PARAM, layerAccess, mapHasLayer } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 import { assembleStyle, ourLayerId } from "./assemble.js";
 import { styleAssets } from "./assets.js";
@@ -189,6 +189,11 @@ export function createMapStyles(deps: MapStyleDeps) {
     layer: CachedLayer,
     query: string,
   ): Pick<StyledLayer, "layer" | "tilesUrl" | "source"> {
+    // A browser may keep the tiles of a build that the address names (D-242).
+    if (layer.build) {
+      const build = `${BUILD_PARAM}=${layer.build.id}`;
+      query = query ? `${query}&${build}` : `?${build}`;
+    }
     const raster = rasterTilesUrl(layer, { ogcBaseUrl: deps.ogcBaseUrl, pubBaseUrl }, query);
     const source = raster ? rasterSource(layer, raster) : undefined;
     if (raster && source) return { layer, tilesUrl: raster, source };

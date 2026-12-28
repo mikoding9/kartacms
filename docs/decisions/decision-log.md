@@ -2663,3 +2663,13 @@ Reason: the review measured what an installation costs at rest, and most of the 
 - **The price:** such tiles don't hold every feature, so a lone small shape may be missing from far. A map's filter works on what is left, and other software that reads the tiles sees the same. Published tiles did this already. OGC API Features and exports always give all.
 
 Reason: a large file is what a first user tries, and it opened as an empty map.
+
+<a id="d-242"></a>
+**D-242. A visitor's browser keeps published tiles, and a map's page asks for the first ones early. Refines [D-074](#d-074) and [D-079](#d-079); builds on [D-238](#d-238).**
+
+- **Styles name the build in the tile addresses** (`?build=<id>`). A build never changes, so a tile asked for under the build that answers it is kept for a week without asking again. A new build has a new address, and the style is always asked for again, so a rebuild shows at once as before.
+- **Only what everybody may read, and only in the browser** (`private`). A CDN must not go on giving out a layer that was made private. A visitor who saw a tile may see it again for a week, which they had already.
+- **Everything else stays `no-cache`:** live and cached tiles, private reads, and an address with another build or none (TileJSON names none).
+- **The page asks for the first view's tiles as soon as the style is there,** while MapLibre still loads. Twelve lines in the page's inline script work out which ones; MapLibre asks for the same and finds them kept. A tilted, turned or round map, a raster, and more than twelve tiles are left to MapLibre.
+
+Reason: on a slow phone the data waited for MapLibre to load before it was even asked for, and every visit asked again for tiles that had not changed.

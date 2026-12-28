@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CachedApiKey, CachedLayer, CachedMap, CachedPermission } from "../catalog/cache.js";
 import {
   type AccessCatalog,
+  builtTileCacheControl,
   canReadLayer,
   canReadMap,
   isPublicRead,
@@ -417,5 +418,21 @@ describe("tileCacheControl", () => {
     expect(tileCacheControl(PRIVATE, CITY)).toBe("private, no-cache");
     expect(tileCacheControl(LONE, OPEN)).toBe("private, no-cache");
     expect(tileCacheControl(PUBLIC, CITY)).toBe("public, no-cache");
+  });
+});
+
+describe("builtTileCacheControl (D-242)", () => {
+  const kept = "private, max-age=604800, immutable";
+
+  it("lets a browser keep a public tile whose address names the build that answered", () => {
+    expect(builtTileCacheControl(PUBLIC, undefined, "b1", "b1")).toBe(kept);
+    expect(builtTileCacheControl(PRIVATE, OPEN, "b1", "b1")).toBe(kept);
+  });
+
+  it("asks again after another build, without a build, and for what not everybody reads", () => {
+    expect(builtTileCacheControl(PUBLIC, undefined, "b2", "b1")).toBe("public, no-cache");
+    expect(builtTileCacheControl(PUBLIC, undefined, "b1", undefined)).toBe("public, no-cache");
+    expect(builtTileCacheControl(PUBLIC, undefined, undefined, undefined)).toBe("public, no-cache");
+    expect(builtTileCacheControl(PRIVATE, CITY, "b1", "b1")).toBe("private, no-cache");
   });
 });

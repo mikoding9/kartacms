@@ -49,6 +49,8 @@ import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import { mapTilesUrl, rasterSource } from "../styles/raster.js";
 import {
+  BUILD_PARAM,
+  builtTileCacheControl,
   isListedFor,
   isPublicRead,
   layerAccess,
@@ -621,9 +623,9 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       deps.countTile?.(layer.mode, tile.cache);
       const headers: Record<string, string> = {
         ETag: tile.etag,
-        // Cached and published tiles revalidate too, so a refresh or a
-        // rebuild is never hidden (D-074, D-079).
-        "Cache-Control": tileCacheControl(layer, via),
+        // Cached and published tiles revalidate too, so a refresh or a rebuild is never
+        // hidden (D-074, D-079), unless the address names the build (D-242).
+        "Cache-Control": builtTileCacheControl(layer, via, tile.build, c.req.query(BUILD_PARAM)),
       };
       // Sent gzipped or not by the request's Accept-Encoding (D-079, D-218).
       headers.Vary = [
@@ -715,7 +717,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       // A tile the build does not hold is 404 (D-079).
       if (!tile) return exception(c, 404, "NotFound", "The tileset has no such tile.");
       deps.countTile?.("raster");
-      const answer = rasterTileAnswer(tile, layer, via);
+      const answer = rasterTileAnswer(tile, layer, via, c.req.query(BUILD_PARAM));
       if (answer.body === null) return c.body(null, 304, answer.headers);
       return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);
     },
