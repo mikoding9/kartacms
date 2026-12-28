@@ -251,8 +251,8 @@ export function ViewSettings({
             {kept > 0 && limits.area ? "Area set" : ""}
           </p>
           {limits.area && (
-            // One width for both texts, so that nothing jumps.
-            <Button className="min-w-56" onClick={keepArea}>
+            // As wide as the choice above, which it belongs to, whatever it says.
+            <Button className="w-full" onClick={keepArea}>
               {kept > 0 ? (
                 <LuCheck className="size-4 text-green-600" aria-hidden />
               ) : (
