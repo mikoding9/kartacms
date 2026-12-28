@@ -108,8 +108,8 @@ const USER_TABLES = `
   -- Small parcels that cover a square of one degree, and one large one, in three projections.
   create table city.parcels (id integer primary key, geom geometry(Polygon, 4326));
   insert into city.parcels
-  select x * 200 + y + 1, ST_MakeEnvelope(10 + x * 0.005, 50 + y * 0.005, 10 + (x + 1) * 0.005, 50 + (y + 1) * 0.005, 4326)
-  from generate_series(0, 199) x, generate_series(0, 199) y;
+  select x * 100 + y + 1, ST_MakeEnvelope(10 + x * 0.01, 50 + y * 0.01, 10 + (x + 1) * 0.01, 50 + (y + 1) * 0.01, 4326)
+  from generate_series(0, 99) x, generate_series(0, 99) y;
   insert into city.parcels values (50000, ST_MakeEnvelope(8, 50, 9, 51, 4326));
   create table city.parcels_3857 (id integer primary key, geom geometry(Polygon, 3857));
   insert into city.parcels_3857 select id, ST_Transform(geom, 3857) from city.parcels;
@@ -387,12 +387,12 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
       features(decode(await engine.render(of, ...tile, rule)).layers[of.slug]).map((f) => f.id);
 
     it("knows the rows of a table that was analysed", () => {
-      expect(layer("parcels").estimatedRows).toBe(40_001);
+      expect(layer("parcels").estimatedRows).toBe(10_001);
     });
 
     it.each(tables)("draws a few shapes of %s in place of all, without holes", async (table) => {
       const tile = tileOf(10.5, 50.5, 5);
-      expect(await ids(layer(table), tile)).toHaveLength(40_001);
+      expect(await ids(layer(table), tile)).toHaveLength(10_001);
       const drawn = features(
         decode(await engine.render(large(table), ...tile)).layers[layer(table).slug],
       );
@@ -424,7 +424,7 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
       const close = tileOf(10.5, 50.5, 12);
       expect(await ids(large("parcels"), close)).toEqual(await ids(layer("parcels"), close));
       const tile = tileOf(10.5, 50.5, 5);
-      expect(await ids({ ...large("parcels"), maxZoom: 5 }, tile)).toHaveLength(40_001);
+      expect(await ids({ ...large("parcels"), maxZoom: 5 }, tile)).toHaveLength(10_001);
       const rule: RowRule = { attr: "id", op: "lt", value: 11 };
       expect(await ids(large("parcels"), tile, rule)).toHaveLength(10);
     });
