@@ -789,9 +789,9 @@ function MapEditor({
       problem:
         errors.groups !== undefined || Object.keys({ ...filterErrors, ...styleErrors }).length > 0,
     },
-    { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
     { id: "basemap", label: "Basemap", icon: LuGlobe },
     { id: "view", label: "View", icon: GrOverview },
+    { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
     { id: "look", label: "Look", icon: LuPalette },
     {

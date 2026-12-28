@@ -374,7 +374,7 @@ describe("MapEditorPage", () => {
     renderEditor();
     await ready();
     const region = (name: string) => screen.queryByRole("region", { name });
-    await userEvent.keyboard("3");
+    await userEvent.keyboard("2");
     expect(region("Basemap")).toBeInTheDocument();
     expect(region("Layers")).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
