@@ -30,6 +30,8 @@ These blocks work with the rows of a layer on the map. Layers of pictures and re
 
 Numbers and charts follow what is in view as visitors move the map. Choose **The whole layer** under **Counts** if they should not. A click on a bar or a slice filters the map too, unless you turn that off. The address in the browser keeps the filters, so visitors can send the map as they see it.
 
+A chart takes the colours that its values have on the map. You can give each value another one under **Colours by value**.
+
 The ready-made page **Dashboard** starts with one of each.
 
 ![A map of earthquakes with a panel beside it: the number in view, bars for the depth, a histogram of the strength and a line by year.](../../../../assets/screens/screen-map-charts.webp)
@@ -87,11 +89,17 @@ Under **Interaction**, for each layer:
 - the text can be your own, in [Markdown](/docs/guides/public-catalogue/#descriptions), with values such as `{name}`;
 - a label or a highlight can show under the pointer.
 
+## Link to a filtered map
+
+A button can open the map with a filter already on. Set a filter on the map's page, copy the address from the browser, and use it for the button. It works on the same map and on another one.
+
+The address names the filter by its id, which stands in the block's settings. You can give it a name of your own there. Buttons, texts and CSS of this map follow the new name, but links on other pages do not.
+
 ## Take visitors to a place
 
-Under **View** you can save views and give them names. Show them with a block, or let a button go to one. The map can open with a flight; visitors who ask their device for less motion do not get it.
+Under **View**, choose **Save the current view** and give the view a name. Show your views with a block, or let a button go to one. The map can open with a flight; visitors who ask their device for less motion do not get it.
 
-You can also limit how far visitors zoom and move.
+You can also limit how far visitors zoom, and keep them **In one area**: the part of the map you see when you choose it.
 
 :::note
 Limits guide visitors. They do not protect data: someone can still read what lies outside them.

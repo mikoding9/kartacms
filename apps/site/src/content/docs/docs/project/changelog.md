@@ -5,6 +5,20 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.10.0
+
+28 December 2026. Maps made by hand: what a map needed JSON for can now be set in the forms.
+
+- **Several drawings in one style.** A glow under a line, a white edge around a shape, names from a certain zoom. Each drawing has its own features, zooms and place in the legend.
+- **Better labels and lines.** Labels have a place, a second line and an order for when there is no room for all. Lines can be dashed, dotted, soft or beside their own place.
+- **Raised buildings and heat maps,** without JSON.
+- **Colours as you want them.** Type the edges of classes, change any colour by hand, let colours run smoothly, and give up to 50 values a colour. Charts can have colours of their own.
+- **A neater map editor.** The drawers stand in the order you work in, and choices that belong together look like it. The arrow keys move a panel on the page.
+- **Your own picture for a map.** Saving the map no longer replaces it.
+- In Safari, a map's page with panels at the side and a globe is no longer drawn stretched.
+
+Styles and maps from earlier versions stay as they are.
+
 ## 0.9.0
 
 27 December 2026. Quality before 1.0: an API you can build on, safer defaults, and fewer traps.
