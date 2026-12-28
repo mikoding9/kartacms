@@ -30833,7 +30833,7 @@
           "Maps"
         ],
         "summary": "Send a picture for a map's page",
-        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -30889,7 +30889,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "description": "`unauthenticated`: No valid session.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30899,7 +30899,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`map_not_editable`: The caller may not change the map.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller may not change the map.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30952,9 +30952,6 @@
         "security": [
           {
             "sessionCookie": []
-          },
-          {
-            "apiKeyBearer": []
           }
         ]
       }

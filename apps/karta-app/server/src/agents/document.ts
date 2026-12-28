@@ -27,7 +27,6 @@ export const AGENT_OPERATIONS: ReadonlySet<string> = new Set([
   "getMap",
   "saveMap",
   "deleteMap",
-  "addMapImage",
   "setMapThumbnail",
   "getMapBlockData",
 ]);

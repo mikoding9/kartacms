@@ -177,8 +177,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/maps/:id/draft", user],
   ["PUT", "/maps/:id/draft", user],
   ["GET", "/maps/:id/images/:name", user, "read"],
-  // Pictures for a map's page: a key that writes the page sends them too (D-244).
-  ["POST", "/maps/:id/images", user, "write"],
+  ["POST", "/maps/:id/images", user],
   ["GET", "/map-drafts/:id/style.json", user],
   ["GET", "/map-drafts/:id/data/:block", user],
   ["GET", "/map-drafts/:id/events", user],
