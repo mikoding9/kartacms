@@ -36,7 +36,7 @@ After another program changed the data, choose **Refresh** on the layer to show 
 ## Published
 
 1. Choose **Published**.
-2. Choose the maximum zoom. 14 is enough for most layers. Maps can zoom in further and enlarge the last tiles.
+2. Set **Build tiles up to zoom**. 14 is enough for most layers. Maps can zoom in further and enlarge the last tiles.
 3. Choose **Publish**. The layer changes only when the build is done.
 
 To show later changes made by other programs, choose **Rebuild**, or set a [schedule](/docs/guides/keep-a-layer-up-to-date/). The old file keeps working until the new one is ready.

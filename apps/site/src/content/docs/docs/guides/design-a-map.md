@@ -12,13 +12,13 @@ Visitors see a map on Karta's standard page until you design your own. Everythin
 3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools, numbers, charts, filters and more.
 4. Click a part on the page to change it, or drag it to another place. After a click, the arrow keys move its panel by one pixel, and by ten with Shift. You can also move everything with the buttons in the list.
 
-![The Layout drawer with the ready-made page Story: the list of panels and blocks, and the page beside it.](../../../../assets/screens/screen-map-layout.webp)
+![The Layout drawer with the list of panels and blocks, and the page beside it. The page has a bar at the top and a column with a number, a chart and a filter.](../../../../assets/screens/screen-map-layout.webp)
 
 A panel stands in a corner, at the middle of a side, or fills a whole edge. For each panel and block you choose if it shows on wide screens, on phones, and where the map is part of another web page. On phones the panels become one sheet from below.
 
 This is the same page as visitors see it:
 
-![The map as visitors see it, with a wide column of text and the legend beside the map.](../../../../assets/screens/screen-map-page.webp)
+![The map as visitors see it: a globe with earthquakes, and beside it a column with text, the number of earthquakes in view, a chart and a filter.](../../../../assets/screens/screen-map-page.webp)
 
 ## Add numbers, charts and filters
 
@@ -29,6 +29,8 @@ These blocks work with the rows of a layer on the map. Layers of pictures and re
 - **Filter** lets visitors choose values, a range of numbers or dates, or switch to the rows where a field is yes. One filter can work on several layers.
 
 Numbers and charts follow what is in view as visitors move the map. Choose **The whole layer** under **Counts** if they should not. A click on a bar or a slice filters the map too, unless you turn that off. The address in the browser keeps the filters, so visitors can send the map as they see it.
+
+A chart takes the colours that its values have on the map. You can give each value another one under **Colours by value**.
 
 The ready-made page **Dashboard** starts with one of each.
 
@@ -87,11 +89,17 @@ Under **Interaction**, for each layer:
 - the text can be your own, in [Markdown](/docs/guides/public-catalogue/#descriptions), with values such as `{name}`;
 - a label or a highlight can show under the pointer.
 
+## Link to a filtered map
+
+A button can open the map with a filter already on. Set a filter on the map's page, copy the address from the browser, and use it for the button. It works on the same map and on another one.
+
+The address names the filter by its id, which stands in the block's settings. You can give it a name of your own there. Buttons, texts and CSS of this map follow the new name, but links on other pages do not.
+
 ## Take visitors to a place
 
-Under **View** you can save views and give them names. Show them with a block, or let a button go to one. The map can open with a flight; visitors who ask their device for less motion do not get it.
+Under **View**, choose **Save the current view** and give the view a name. Show your views with a block, or let a button go to one. The map can open with a flight; visitors who ask their device for less motion do not get it.
 
-You can also limit how far visitors zoom and move.
+You can also limit how far visitors zoom, and keep them **In one area**: the part of the map you see when you choose it.
 
 :::note
 Limits guide visitors. They do not protect data: someone can still read what lies outside them.

@@ -33,7 +33,7 @@ When the job is done, it links to the new layer. The layer is private: only you,
 ## 3. Give it a style
 
 1. On the layer, open **Styles**.
-2. Colour the points by category, with the attribute `kind`. Cafes and bakeries get a colour each.
+2. Colour the points by category, with the field `kind`. Cafes and bakeries get a colour each.
 3. Turn on the labels and choose `name`.
 4. Save. The preview shows the result before you do.
 

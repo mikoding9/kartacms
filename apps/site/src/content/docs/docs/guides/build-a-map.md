@@ -14,7 +14,7 @@ Put layers together over a background and save the result. Everyone who can sign
 
 ## Set up each layer
 
-![The map editor with the Layers drawer open. The layer Earthquakes since 2000 shows its style, opacity, filter and legend.](../../../../assets/screens/screen-map-editor.webp)
+![The map editor with the Layers drawer open. The layer Earthquakes shows its style, opacity, place, filter and legend.](../../../../assets/screens/screen-map-editor.webp)
 
 For each layer on the map you can choose:
 
@@ -46,6 +46,10 @@ A key in the address of a basemap reaches every visitor's browser. Limit that ke
 
 For a basemap drawn from vector data you can give land, water, roads, buildings, borders and names a colour each, or hide them. For a basemap of pictures you can set brightness, contrast and colour strength. This changes this map only.
 
+### Colour behind the map
+
+**Colour behind the map** shows where nothing is drawn: without a basemap, around a globe, and while the map loads.
+
 ### Globe, sky and 3D terrain
 
 Under **Scene**:
@@ -62,6 +66,10 @@ Under **Scene**:
 ## Title, address and description
 
 Under **About** you can change the map's title and description, and its **slug**: the last part of its address. The description can use [Markdown](/docs/guides/public-catalogue/#descriptions). When you change the slug, old links stop working.
+
+## Picture of the map
+
+Lists of maps and the catalogue show a small picture of the map. Karta takes it each time you save. To choose one yourself, open **About** and choose **Use a picture**: a PNG, JPEG or WebP file of at least 320 by 200 pixels. Karta keeps it when you save the map. **Back to the automatic picture** removes it.
 
 ## Unsaved changes
 

@@ -49,6 +49,10 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - Uploaded fonts do not work on top of a vector basemap. The basemaps that come with Karta are vector basemaps.
 - Chinese, Japanese and Korean, and scripts such as Devanagari and Khmer, are drawn in a font of the reader's device, whatever font the style names.
 - A map has a globe or 3D terrain, not both.
+- The style form cannot choose an icon by a field.
+- Nobody can click a heat map or read a popup from it.
+- Flat drawings lie under raised shapes, and labels stand at the height of the ground.
+- A line with a large offset can be cut where two map tiles meet.
 - Numbers and charts are added up from the table at each new view. On layers of many millions of rows, the larger charts can take too long and are refused.
 - Numbers and charts of a published layer come from its table, which can be newer than the map.
 - There is no time slider, and no chart of two fields against each other.

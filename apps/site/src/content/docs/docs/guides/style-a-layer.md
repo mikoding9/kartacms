@@ -1,6 +1,6 @@
 ---
 title: Style a layer
-description: "Edit a layer's MapLibre styles in the browser, with your own icons and fonts."
+description: "Set colours, labels, lines, raised shapes and heat maps for a layer in the browser, with your own icons and fonts."
 ---
 
 Choose the colours, labels and icons of a layer, on its **Styles** tab. Admins can change styles, and publishers whose team manages the layer. Everyone who can see the layer can look at them.
@@ -16,12 +16,58 @@ You can add, duplicate, rename and delete styles. A style that maps use can be d
 Choose how the features get their colour:
 
 - **One colour** for everything. Points can have an icon instead of a circle.
-- **Categories:** a colour for each value, such as cafe and bakery. Up to 12 values get their own colour, and the rest share one.
-- **Classes:** a numeric field cut into 2 to 10 steps with a colour ramp. The steps are equally wide, or hold about the same number of features.
+- **Categories:** a colour for each value, such as cafe and bakery. Up to 50 values get their own colour, and the rest share one. **Change the order** sets the order in the legend.
+- **Classes:** a numeric field cut into 2 to 10 steps with a colour ramp. The steps are equally wide, hold about the same number of features, or have edges that you type. Turn on **Smooth** to let the colour run evenly instead of in steps.
 
-Then set the line width and the outline, and turn on labels if you want them. The preview shows the change at once, but nothing is saved until you choose **Save**.
+You can change any colour by hand. It stays with its class when you choose another ramp. **All colours from the ramp** takes your changes back.
 
-![The Styles tab of a layer. On the left, colours for three kinds of city. On the right, a map with the cities in those colours.](../../../../assets/screens/screen-styles.webp)
+Then set the line width and the outline. The preview shows the change at once, but nothing is saved until you choose **Save style**.
+
+![The Styles tab of a layer. On the left, one colour for capitals and one for other cities. On the right, a map with the cities in those colours, each with a soft glow.](../../../../assets/screens/screen-styles.webp)
+
+## Several drawings
+
+A style can draw the same features more than once. This is how you make a glow under a line, a white edge around a shape, or a ring around a circle.
+
+1. Choose **Add a drawing**. A list shows the drawings; the top one lies on top.
+2. Give each one its own colours and sizes.
+3. If you want, limit it: **Only some…** chooses which features it draws, and **From zoom** and **Until zoom** when it shows.
+
+A drawing can also hold **Only labels**. With two of them, capitals can have names from zoom 3 and towns from zoom 7. **This drawing in the legend** leaves out a drawing that is only decoration.
+
+A style has 8 drawings at most. The filter of a drawing is for display, like a filter on a map: it does not keep rows from people.
+
+## Labels
+
+Turn on **Show labels** and choose a field. Then set the font, size and colour, and where the label stands: above, below, beside or in the middle.
+
+Under **More for labels**:
+
+- **Second line** adds another field in smaller letters.
+- **Which label wins** decides where there is no room for all, for example the city with the most people.
+- **May overlap others** draws every label, also where they cover each other.
+
+## Lines and outlines
+
+Lines and the outlines of polygons can be solid, dashed or dotted, or have lengths that you type. You can also choose:
+
+- **Ends** and **Corners:** flat, round or square ends, and sharp, round or bevelled corners;
+- **Blur:** soft edges, for a glow;
+- **Offset:** draws a line beside its own place, for example two bus lines in one street.
+
+Under **Draw order** you choose which features lie on top: those with small or with large values of a field.
+
+## Raised shapes
+
+For polygons, **What it draws** offers **Raised shapes**, such as buildings. The height is the same for all, or comes from a field. When the field counts storeys, multiply it, for example by 3.
+
+Heights show only on a tilted map. Tilt the preview to check them. On the map, tilt it and choose **Use current view**, so that visitors see them too.
+
+## Heat maps
+
+For points, **What it draws** offers **Heat map**. It shows where points are many. Set the radius, the strength and the colours. A field can give each point a weight, such as the strength of an earthquake.
+
+Nobody can click one point in a heat map. Under **Close by**, **Show circles from zoom** ends the heat map at that zoom and draws the points themselves from there.
 
 ## Size from a field
 
@@ -51,7 +97,7 @@ When size comes from a field, the legend shows three circles or lines from small
 
 Karta stores styles in the format of [MapLibre](https://maplibre.org/maplibre-style-spec/). In **JSON** mode you can write anything that format allows for the layer.
 
-A style you change by hand can no longer be opened in the visual editor. Karta says so before it saves.
+After a change by hand, the visual editor opens the style again if it can read it: several drawings of one colour each, with their names, filters and zooms. It cannot read back colours or sizes that come from a field. Then the style can only be edited as JSON. Karta says so, with the reason, before it saves.
 
 ## Icons and fonts
 
