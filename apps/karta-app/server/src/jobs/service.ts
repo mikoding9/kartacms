@@ -24,6 +24,7 @@ import {
   getTableColumns,
   inArray,
   isNotNull,
+  lt,
   ne,
   notInArray,
   or,
@@ -110,6 +111,9 @@ export const MAINTENANCE_JOB_TYPES: readonly JobType[] = [
   "attachment_process",
   "attachment_import_read",
 ];
+/** Those that come by themselves, every hour or with a change, and say nothing later (D-247). */
+const HOUSEKEEPING_JOB_TYPES: readonly JobType[] = ["cleanup", "tile_cache_purge"];
+const HOUSEKEEPING_DAYS = 30;
 export const JOB_STATUSES = schema.jobStatus.enumValues;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -262,6 +266,11 @@ export interface JobService {
    */
   failLost(options: { olderThanMs: number; signal?: AbortSignal | undefined }): Promise<number>;
   /**
+   * Deletes the records of cleanups and purges that succeeded over 30 days ago (D-247),
+   * some thousands at a time. Resolves to how many.
+   */
+  deleteOld(): Promise<number>;
+  /**
    * The job's layers that are still there and that the person reads: its own, then
    * those it made. In one query, so that the panel can name them without asking for each.
    */
@@ -271,12 +280,11 @@ export interface JobService {
 /** Why a job of this type is never retried, whatever its status; null when it can be. */
 function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   const payload = job.payload as { layer_id?: unknown } | null;
-  // A sweep run has no layer: the next scheduled sweep does its work (D-076).
-  if (job.type === "tile_cache_purge" && !payload?.layer_id) {
-    return "The next sweep runs on schedule.";
+  // Cleanup runs only on the worker's schedule (D-081). A purge without a layer is from
+  // before it purged the tiles of all layers too (D-247).
+  if (job.type === "cleanup" || (job.type === "tile_cache_purge" && !payload?.layer_id)) {
+    return "The next cleanup runs on schedule.";
   }
-  // Cleanup runs only on the worker's schedule (D-081).
-  if (job.type === "cleanup") return "The next cleanup runs on schedule.";
   // An export carries the rules resolved when it was made (D-099): a new
   // export checks the requester's rights again.
   if (job.type === "export") return "Start a new export instead.";
@@ -460,8 +468,25 @@ export function createJobService(
     return failed;
   }
 
+  async function deleteOld(): Promise<number> {
+    const old = db
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(
+        and(
+          inArray(schema.jobs.type, [...HOUSEKEEPING_JOB_TYPES]),
+          eq(schema.jobs.status, "succeeded"),
+          lt(schema.jobs.finishedAt, sql`now() - make_interval(days => ${HOUSEKEEPING_DAYS})`),
+        ),
+      )
+      .limit(5000);
+    const { rowCount } = await db.delete(schema.jobs).where(inArray(schema.jobs.id, old));
+    return rowCount ?? 0;
+  }
+
   return {
     record,
+    deleteOld,
     refuseMoreLoads: (tx, userId) => refuseMoreLoads(tx, userId, maxLoads),
     enqueue,
 

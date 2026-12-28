@@ -121,6 +121,7 @@ function make(
         retry: unused,
         cancel: unused,
         failLost: unused,
+        deleteOld: unused,
         layersOf: unused,
       },
       authHandler: async () => new Response("auth", { status: 200 }),

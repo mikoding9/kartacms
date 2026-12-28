@@ -85,7 +85,7 @@ class FakeDb:
 
 
 def test_the_tasks_are_found() -> None:
-    assert {"noop", "vector_ingest", "raster_build", "cleanup", "tile_cache_sweep"} <= set(TASKS)
+    assert {"noop", "vector_ingest", "raster_build", "cleanup", "tile_cache_purge"} <= set(TASKS)
 
 
 @pytest.mark.parametrize("name", sorted(set(TASKS) - WITHOUT_JOB_ROW))

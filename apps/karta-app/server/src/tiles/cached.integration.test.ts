@@ -756,7 +756,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       await runPurges("points");
     });
 
-    it("hides maintenance jobs from the jobs list unless asked, and refuses to retry a sweep run", async () => {
+    it("hides maintenance jobs from the jobs list unless asked, and refuses to retry an old sweep run", async () => {
       const req = api();
       await jobs.start({ type: "noop", payload: {} });
       const { rows: sweepRows } = await testDb.query(
@@ -785,7 +785,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect(retry.status).toBe(409);
       expect(await json(retry)).toEqual({
         error: "job_not_retryable",
-        message: "The next sweep runs on schedule.",
+        message: "The next cleanup runs on schedule.",
       });
 
       // A layer's purge can be retried like any job.

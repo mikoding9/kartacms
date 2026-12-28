@@ -6,6 +6,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **Less housekeeping.** The hourly cleanup now also deletes expired tiles of the tile cache, so the sweep every 15 minutes is gone, with its setting `KARTA_TILE_CACHE_SWEEP_CRON`. Expired tiles are still never served; they stay on the disk up to 45 minutes longer. With `KARTA_CLEANUP_CRON=off`, or a rare cleanup, they stay longer. The records of cleanups and tile purges that went well are deleted after 30 days (D-247).
+- A file that can't be deleted no longer holds up the rest of a cleanup.
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

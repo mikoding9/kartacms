@@ -546,6 +546,7 @@ async function main(): Promise<void> {
         lock: advisoryLock(config.listenDatabaseUrl, CLEANUP_LOCK_KEY),
         tasks: {
           ...uploadCleanup(uploads),
+          "old job records": () => jobs.deleteOld(),
           "old map drafts": () => mapDrafts.deleteOld(),
           "old map versions": () => mapVersions.deleteOld(),
           // After them: a draft or a version may be what still names one.
