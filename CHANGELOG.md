@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **A job that starts a second time isn't disturbed by its first run.** When a worker is silent for 30 seconds, its jobs start again elsewhere. If the first worker was only slow, it could end the new run's job, or delete its table or its export file. Now it changes nothing any more (D-246).
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

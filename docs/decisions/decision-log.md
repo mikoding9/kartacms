@@ -2682,3 +2682,15 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 - **Not in Karta:** `karta-app` and `karta-worker` have no analytics, and the Content Security Policy ([D-182](#d-182)) blocks a script that a proxy adds.
 
 Reason: the owner wants to know if people find the website, and which pages they read.
+
+<a id="d-246"></a>
+**D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
+
+- **What went wrong:** Hatchet gives a run to another worker after 30 seconds without a sign of life. Both runs have the same id, so the first one, when it woke up, still passed for the job's owner. It could fail or complete the job, mark the upload failed, drop the new table and delete the new export file.
+- **The attempt's number decides.** `attempts` is counted at each start, and each update of the job names it. The photo import did this already.
+- **An attempt deletes only what it made itself.** A loaded table's name and an export's key now hold the attempt's number, so a retried load gets a table with another name. The export's row gets the key when the export completes. No migration is needed.
+- **A table that an old attempt still holds** is left to the cleanup, as a replaced one is. The new attempt doesn't wait for it.
+- **One life-cycle in the worker** (`job_run.py`) instead of seven copies.
+- **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
+
+Reason: a job that a slow machine takes back could lose data that was already loaded.

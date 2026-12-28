@@ -40,6 +40,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from attempts import overtaken
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
@@ -608,7 +609,7 @@ def test_retry_drops_what_an_earlier_attempt_left(env: Env) -> None:
     assert (job["status"], job["attempts"]) == ("succeeded", 2)
 
 
-def test_same_job_gets_the_same_table_name(env: Env) -> None:
+def test_a_retry_gets_a_table_name_of_its_own(env: Env) -> None:
     upload_id, job_id = env.upload("districts.fgb")
     # First attempt: Hatchet stops the run (its timeout) while the row is running.
     first = env.ingest(upload_id, job_id, stop=lambda: True)
@@ -622,7 +623,7 @@ def test_same_job_gets_the_same_table_name(env: Env) -> None:
     )
     env.q("UPDATE karta.uploads SET status = 'uploaded', error = NULL WHERE id = %s", upload_id)
     second = env.ingest(upload_id, job_id)
-    assert second["tables"] == [vector_ingest.table_name("districts", job_id, 0)]
+    assert second["tables"] == [vector_ingest.table_name("districts", f"{job_id}#2", 0)]
     assert re.fullmatch(r"districts_[0-9a-f]{12}", second["tables"][0])
 
 
@@ -684,6 +685,46 @@ def test_a_second_run_of_the_job_changes_nothing(env: Env) -> None:
     assert env.tables_of(upload_id) == result["tables"]
 
 
+@pytest.mark.parametrize("ended", [True, False], ids=["after", "during"])
+def test_an_old_attempt_leaves_the_new_ones_data(
+    env: Env, monkeypatch: pytest.MonkeyPatch, ended: bool
+) -> None:
+    # Hatchet gave the run to another worker, and the first one was only asleep.
+    upload_id, job_id = env.upload("points.geojson")
+    old, new = overtaken(
+        monkeypatch,
+        vector_ingest._Ingest,
+        "_complete",
+        lambda: env.ingest(upload_id, job_id, run_id="run-1"),
+        ended=ended,
+    )
+    assert old == {"status": "cancelled"}
+    job = env.job(job_id)
+    assert (job["status"], job["attempts"], job["error"]) == ("succeeded", 2, None)
+    assert env.upload_row(upload_id)["status"] == "done"
+    assert env.tables_of(upload_id) == new["tables"]
+    assert [str(r["id"]) for r in layer_rows(env, upload_id)] == new["layer_ids"]
+
+
+def test_a_table_an_old_attempt_still_writes_to_is_left_to_the_cleanup(env: Env) -> None:
+    upload_id, job_id = env.upload("points.geojson")
+    leftover = f"leftover_{secrets.token_hex(3)}"
+    env.tables.add(leftover)
+    ident = sql.Identifier(env.schema, leftover)
+    with env.db.connect() as conn:
+        conn.execute(sql.SQL("CREATE TABLE {} (id int)").format(ident))
+        comment = sql.Literal(vector_ingest.table_comment(upload_id, job_id))
+        conn.execute(sql.SQL("COMMENT ON TABLE {} IS {}").format(ident, comment))
+    with env.db.transaction() as writing:
+        writing.execute(sql.SQL("INSERT INTO {} VALUES (1)").format(ident))
+        result = env.ingest(upload_id, job_id)
+    assert env.job(job_id)["status"] == "succeeded"
+    assert leftover not in result["tables"]
+    retired = env.q("SELECT job_id FROM karta.retired_tables WHERE table_name = %s", leftover)
+    env.q("DELETE FROM karta.retired_tables WHERE table_name = %s", leftover)
+    assert [str(r["job_id"]) for r in retired] == [job_id]
+
+
 def losing_run(env: Env, upload_id: str, job_id: str, table: str) -> Any:
     """A run of the same job that has created the same table, about to clean up."""
     payload = VectorIngestJob(job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id))
@@ -695,11 +736,11 @@ def losing_run(env: Env, upload_id: str, job_id: str, table: str) -> Any:
 def test_cleaning_up_keeps_a_table_a_layer_points_at(env: Env) -> None:
     upload_id, job_id = env.upload("points.geojson")
     [table] = env.ingest(upload_id, job_id)["tables"]
-    losing_run(env, upload_id, job_id, table)._cleanup()
+    losing_run(env, upload_id, job_id, table).discard()
     assert env.table_exists(table)
     # Without the layer it is only a leftover.
     env.q("DELETE FROM karta.layers WHERE upload_id = %s", upload_id)
-    losing_run(env, upload_id, job_id, table)._cleanup()
+    losing_run(env, upload_id, job_id, table).discard()
     assert not env.table_exists(table)
 
 
@@ -722,7 +763,7 @@ def test_cleaning_up_waits_for_a_run_that_is_registering_the_table(env: Env) -> 
                 "%s::jsonb, %s)",
                 (env.schema, table, json.dumps(load_starting_styles()), upload_id),
             )
-            cleaning = pool.submit(loser._cleanup)  # sees no layer yet: not committed
+            cleaning = pool.submit(loser.discard)  # sees no layer yet: not committed
             deadline = time.monotonic() + 5
             while env.one(waiting, name) is None:
                 assert time.monotonic() < deadline, "the cleanup did not wait for the table"

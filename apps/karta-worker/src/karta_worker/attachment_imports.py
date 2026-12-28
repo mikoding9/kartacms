@@ -160,7 +160,6 @@ class ImportRun:
         self.stop = stop
         self.last_try = last_try
         self.job = JobRecord(job_id, lambda: db.connect())
-        self.attempt = 0
         self.layer_id: str | None = None
         self.upload_id: str | None = None
         self.zip_key: str | None = None
@@ -174,11 +173,9 @@ class ImportRun:
         return {}
 
     def run(self) -> dict[str, Any]:
-        job = self.job.start(self.run_id)
-        if job is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
-        self.attempt = int(job["attempts"])
         try:
             self._load()
             return self.work()
@@ -217,7 +214,7 @@ class ImportRun:
         held = conn.execute(HOLD_IMPORT_SQL, (self.id, self.status)).fetchone()
         if layer is None or held is None:
             raise Over
-        if conn.execute(HOLD_JOB_SQL, (self.job_id, self.attempt)).fetchone() is None:
+        if conn.execute(HOLD_JOB_SQL, (self.job_id, self.job.attempt)).fetchone() is None:
             raise JobNotRunning(self.job_id)
         return layer, held
 
@@ -270,7 +267,7 @@ class ImportRun:
         result = {"skipped": True}
         try:
             with self.db.transaction() as conn:
-                if conn.execute(HOLD_JOB_SQL, (self.job_id, self.attempt)).fetchone() is None:
+                if conn.execute(HOLD_JOB_SQL, (self.job_id, self.job.attempt)).fetchone() is None:
                     raise JobNotRunning(self.job_id)
                 layer = conn.execute(
                     "SELECT id FROM karta.layers WHERE id = %s", (self.layer_id,)
@@ -282,20 +279,8 @@ class ImportRun:
         log.info("job %s: import %s no longer waits for it", self.job_id, self.id)
         return result
 
-    def _is_mine(self) -> bool:
-        """The job still runs, and no later attempt has begun."""
-        with self.db.connect() as conn:
-            return (
-                conn.execute(
-                    "SELECT 1 FROM karta.jobs WHERE id = %s AND status = 'running' "
-                    "AND attempts = %s",
-                    (self.job_id, self.attempt),
-                ).fetchone()
-                is not None
-            )
-
     def _stopped(self, why: Exception) -> dict[str, Any]:
-        if self._is_mine():
+        if self.job.is_running():
             # Out of time, or the worker shuts down: a person's stop ends the job first.
             if not self.last_try:
                 raise Interrupted(self.job_id) from why
@@ -308,7 +293,7 @@ class ImportRun:
     def _failed(self, e: Exception) -> dict[str, Any]:
         log.error("import %s failed in job %s", self.id, self.job_id, exc_info=e)
         try:
-            if not self._is_mine():
+            if not self.job.is_running():
                 self._free(self.fault)
                 return {"status": "cancelled"}
             if isinstance(e, _AWAY) and not self.last_try:
@@ -330,7 +315,7 @@ class ImportRun:
 
         def fail(conn: psycopg.Connection[Any]) -> None:
             conn.execute(FAIL_SQL, {"id": self.id, "status": self.status, "error": error})
-            held = conn.execute(HOLD_JOB_SQL, (self.job_id, self.attempt)).fetchone()
+            held = conn.execute(HOLD_JOB_SQL, (self.job_id, self.job.attempt)).fetchone()
             if held is None or not self.job.fail(message, conn):
                 raise JobNotRunning(self.job_id)
 
