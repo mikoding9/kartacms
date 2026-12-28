@@ -4,7 +4,7 @@ karta_app reads and changes the tables that the worker makes, with its own
 rights. A view, a trigger or a default can run code whenever somebody does, so
 only a table without any of that becomes a layer. karta-app asks the same
 before it uses one: ``apps/karta-app/server/src/data/plain-tables.ts``. Change
-both.
+both; ``tests/test_plain_tables_text.py`` compares them.
 """
 
 from __future__ import annotations

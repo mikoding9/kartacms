@@ -53,8 +53,8 @@ if [[ "$AWS_DEFAULT_REGION" != us-east-1 ]]; then
 fi
 
 # The same AWS CLI image as rustfs-init.
-image="$(sed -n 's/^    image: \(amazon\/aws-cli:.*\)$/\1/p' deploy/compose/storage.yaml)"
-[[ -n "$image" ]] || die "no aws-cli image in deploy/compose/storage.yaml"
+image="$(sed -n 's/^    image: \(amazon\/aws-cli:.*\)$/\1/p' deploy/compose/compose.storage.yaml)"
+[[ -n "$image" ]] || die "no aws-cli image in deploy/compose/compose.storage.yaml"
 
 keys=()
 if [[ "$RUSTFS_KEYS" == true ]]; then

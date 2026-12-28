@@ -684,7 +684,7 @@ def ogr2ogr_args(
         "-lco",
         "GEOMETRY_NAME=geom",
         "-lco",
-        "SPATIAL_INDEX=GIST",
+        "SPATIAL_INDEX=NONE",  # made after the rows, in one go (_load)
         "-lco",
         f"DESCRIPTION={comment}",
         "-gt",
@@ -1307,6 +1307,11 @@ class _Ingest:
                     self._drop_rows_without_geometry(conn, plan)
                     if generic_geometry(plan.geometry_type):
                         self._narrow_geometry(conn, plan)
+                conn.execute(
+                    sql.SQL("CREATE INDEX ON {} USING gist (geom)").format(
+                        sql.Identifier(self.schema, plan.table)
+                    )
+                )
                 conn.execute(sql.SQL("ANALYZE {}").format(sql.Identifier(self.schema, plan.table)))
             done += weight
             self.job.progress(PROBE_DONE + (LOAD_DONE - PROBE_DONE) * done / total)

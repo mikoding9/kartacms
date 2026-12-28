@@ -185,6 +185,7 @@ From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading fro
 
    `karta-app` applies the database migrations at start, under a lock, before it serves. Watch it with `docker compose logs -f karta-app`.
 6. Check: `curl -s https://<app>/api/health` reports the new version, and the panel's Jobs page shows the worker picking up work. `scripts/prod-smoke.sh <app-url> <storage-url>` checks the whole stack; it creates and deletes its own test data.
+7. When you are sure you won't go back, remove the old version's images, up to 1.8 GB: `docker image rm ghcr.io/mikoding9/kartacms/karta-app:<old version> ghcr.io/mikoding9/kartacms/karta-worker:<old version>`.
 
 **A new PostgreSQL major version** (the changelog says so when the PostgreSQL image moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), take the new version's files, and restore.
 

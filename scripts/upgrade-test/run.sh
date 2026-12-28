@@ -55,7 +55,7 @@ mkdir -p "$WORK"
 trap finish EXIT
 
 # --- 1. The old installation's database ------------------------------------------
-image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
+image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/compose.postgres.yaml)"
 secret() { python3 -I -c 'import secrets; print(secrets.token_hex(16))'; }
 super="$(secret)" owner_pw="$(secret)" app_pw="$(secret)"
 docker run -d --init --name "$NAME" -p "127.0.0.1:$PG_PORT:5432" -e POSTGRES_PASSWORD="$super" "$image" >/dev/null

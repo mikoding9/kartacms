@@ -10,8 +10,7 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
-  # Dependabot's uv may lag the version pyproject.toml requires; its uv jobs
-  # fail until it catches up, and Python security alerts still arrive.
+  # Dependabot's uv lags behind: required-version in pyproject.toml must not be above it.
   - package-ecosystem: uv
     directory: /
     schedule: { interval: weekly, day: monday }
@@ -32,7 +31,8 @@ updates:
     schedule: { interval: weekly, day: monday }
 
   # The pinned images of the Compose blocks (D-144, D-147); karta-app and
-  # karta-worker are this repository's, named through variables.
+  # karta-worker are this repository's, named through variables. It reads only files
+  # with "compose" in their names.
   - package-ecosystem: docker-compose
     directories: [/deploy/compose]
     schedule: { interval: weekly, day: monday }

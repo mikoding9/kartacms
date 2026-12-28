@@ -6,11 +6,11 @@
 name: kartacms
 
 include:
-  - path: compose/worker.yaml
+  - path: compose/compose.worker.yaml
     project_directory: ..
-  - path: compose/app.yaml
+  - path: compose/compose.app.yaml
     project_directory: ..
-  - path: compose/caddy.yaml
+  - path: compose/compose.caddy.yaml
     project_directory: ..
 
 # Start-up order inside this preset.

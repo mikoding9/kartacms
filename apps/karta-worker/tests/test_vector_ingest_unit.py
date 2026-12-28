@@ -241,7 +241,7 @@ def test_ogr2ogr_args() -> None:
         "FID=karta_fid",
         "FID64=YES",
         "GEOMETRY_NAME=geom",
-        "SPATIAL_INDEX=GIST",
+        "SPATIAL_INDEX=NONE",
         "DESCRIPTION=kartaCMS: test",
     ):
         assert option in args

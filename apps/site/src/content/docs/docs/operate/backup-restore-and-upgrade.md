@@ -81,6 +81,11 @@ There is no way back to an older version except a restore, so make a backup firs
 
    Karta updates its database when it starts. Follow it with `docker compose logs -f karta-app`.
 6. Check that `https://<your Karta>/api/health` shows the new version, and that a job still runs.
+7. Remove the old version's images. Docker keeps them, and they take up to 1.8 GB. Put the old version's number in place of `<old>`:
+
+   ```sh
+   docker image rm ghcr.io/mikoding9/kartacms/karta-app:<old> ghcr.io/mikoding9/kartacms/karta-worker:<old>
+   ```
 
 When a release moves to a new major version of PostgreSQL, the old data cannot be opened directly. The changelog says so. Back up with the old version, and restore with the new one.
 

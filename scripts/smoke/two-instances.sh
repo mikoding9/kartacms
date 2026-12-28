@@ -41,7 +41,7 @@ refuse() {
 
 super="$(openssl rand -hex 16)"
 provider="$(openssl rand -hex 16)"
-image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
+image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/compose.postgres.yaml)"
 docker run -d --init --name "$name" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$super" "$image" -c fsync=off >/dev/null
 port="$(docker port "$name" 5432/tcp | sed 's/.*://')"
 for _ in $(seq 1 60); do
@@ -66,7 +66,7 @@ setup() {
   mkdir -p "$dir/scripts" "$dir/deploy/postgres" "$dir/deploy/compose"
   cp "$root/scripts/db-setup.sh" "$dir/scripts/"
   cp "$root/deploy/postgres/setup.sql" "$dir/deploy/postgres/"
-  cp "$root/deploy/compose/postgres.yaml" "$dir/deploy/compose/"
+  cp "$root/deploy/compose/compose.postgres.yaml" "$dir/deploy/compose/"
   [[ -f "$dir/.env" ]] || for role in OWNER APP WORKER; do
     echo "KARTA_${role}_DB_PASSWORD=$(openssl rand -hex 16)"
   done >"$dir/.env"

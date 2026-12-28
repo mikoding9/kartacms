@@ -8,5 +8,5 @@
 name: kartacms
 
 include:
-  - path: compose/background.yaml
+  - path: compose/compose.background.yaml
     project_directory: ..

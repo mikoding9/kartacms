@@ -5,5 +5,5 @@
 name: kartacms
 
 include:
-  - path: compose/storage.yaml
+  - path: compose/compose.storage.yaml
     project_directory: ..

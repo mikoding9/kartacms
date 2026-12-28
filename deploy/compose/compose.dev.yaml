@@ -11,7 +11,7 @@ services:
   karta-worker-dev:
     # The worker block's settings, so the two cannot drift.
     extends:
-      file: deploy/compose/worker.yaml
+      file: deploy/compose/compose.worker.yaml
       service: karta-worker
     build:
       context: .

@@ -24,6 +24,8 @@ RUN git init -q /src \
  && git -C /src checkout -q FETCH_HEAD \
  && make -C /src -j"$(nproc)" \
  && make -C /src install PREFIX=/opt/tools
+# Without its debug symbols: 62 of 65 MB.
+RUN strip /opt/tools/bin/*
 
 FROM build-base AS rust-tools
 ARG RUSTUP_VERSION=1.29.4
@@ -55,13 +57,13 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
 COPY --from=tippecanoe /opt/tools/bin/ /usr/local/bin/
 COPY --from=rust-tools /opt/tools/bin/spreet /opt/tools/bin/build_pbf_glyphs /usr/local/bin/
-COPY --from=uv /uv /usr/local/bin/uv
 # The image's own Python (3.14) runs the worker; uv never downloads one.
 ENV UV_PYTHON_DOWNLOADS=never \
     UV_PYTHON=/usr/bin/python3 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
+    UV_NO_CACHE=1 \
     PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1
 RUN useradd --system --uid 10010 --create-home karta
@@ -80,6 +82,7 @@ COPY deploy/fonts/fonts.json deploy/fonts/fonts.json
 ENV KARTA_FONTS_FILE=/app/deploy/fonts/fonts.json
 
 FROM runtime-base AS dev
+COPY --from=uv /uv /usr/local/bin/uv
 RUN uv sync --locked --package karta-worker --no-install-workspace
 COPY apps/karta-worker/src apps/karta-worker/src
 COPY packages/schemas/python/src packages/schemas/python/src
@@ -89,9 +92,12 @@ USER karta
 CMD ["watchfiles", "--filter", "python", "python -m karta_worker", "/app/apps/karta-worker/src", "/app/packages/schemas/python/src"]
 
 FROM runtime-base AS prod
-RUN uv sync --locked --package karta-worker --no-dev --no-install-workspace
+# uv is there for these two steps only, not in the image.
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    uv sync --locked --package karta-worker --no-dev --no-install-workspace
 COPY apps/karta-worker/src apps/karta-worker/src
 COPY packages/schemas/python/src packages/schemas/python/src
-RUN uv sync --locked --package karta-worker --no-dev --no-editable
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    uv sync --locked --package karta-worker --no-dev --no-editable
 USER karta
 CMD ["python", "-m", "karta_worker"]

@@ -5,7 +5,7 @@
 name: kartacms
 
 include:
-  - path: compose/postgres.yaml
+  - path: compose/compose.postgres.yaml
     project_directory: ..
-  - path: compose/storage.yaml
+  - path: compose/compose.storage.yaml
     project_directory: ..
