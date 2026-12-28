@@ -32,6 +32,7 @@ import {
   LuMinus,
   LuMousePointerClick,
   LuPlus,
+  LuRotateCcw,
   LuRuler,
   LuSearch,
   LuText,
@@ -46,6 +47,7 @@ import {
   ActionsMenu,
   Alert,
   Button,
+  Collapsible,
   ConfirmDialog,
   IconButton,
   MenuButton,
@@ -314,8 +316,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
               onSelect: () => setJson(true),
             },
             {
-              label: "Remove layout",
-              icon: <LuTrash2 className="size-4" aria-hidden />,
+              label: "Back to the standard page",
+              icon: <LuRotateCcw className="size-4" aria-hidden />,
               danger: true,
               onSelect: () => setRemoving(true),
             },
@@ -328,8 +330,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title="Remove the layout?"
-        confirmLabel="Remove"
+        title="Back to the standard page?"
+        confirmLabel="Remove my panels"
         tone="danger"
         onConfirm={() => {
           setRemoving(false);
@@ -338,8 +340,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
         }}
       >
         <p>
-          The map goes back to Karta's standard page, in the look you gave it. Undo brings your
-          panels back.
+          Visitors see the map on Karta's standard page again, in the look you gave it, once you
+          save. This removes your panels; Undo brings them back.
         </p>
       </ConfirmDialog>
     </div>
@@ -371,28 +373,40 @@ function ReadyLayouts({
   first?: boolean;
   onChoose: (layout: ReadyLayout) => void;
 }) {
+  const cards = (
+    <ul className="grid grid-cols-2 gap-2">
+      {LAYOUTS.map(({ name, hint, hintAtFirst = hint, make }) => (
+        // The last, Empty, stands alone in its row.
+        <li key={name} className="odd:last:col-span-2">
+          <StartCard
+            name={name}
+            hint={first ? hintAtFirst : hint}
+            onClick={() => onChoose(make(sources))}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+  if (!first) {
+    return (
+      <Collapsible
+        summary="Start again from another page"
+        className="border-t border-neutral-200 pt-3"
+        triggerClassName="text-sm font-semibold text-neutral-900"
+      >
+        <p className="mb-2 text-xs text-neutral-500">
+          It takes the place of the panels you have. Undo brings them back.
+        </p>
+        {cards}
+      </Collapsible>
+    );
+  }
   return (
     <section aria-labelledby="ready-layouts" className="space-y-1.5">
       <h3 id="ready-layouts" className="text-sm font-semibold text-neutral-900">
-        {first ? "Start with a page" : "Start again from another page"}
+        Start with a page
       </h3>
-      <ul className="grid grid-cols-2 gap-2">
-        {LAYOUTS.map(({ name, hint, hintAtFirst = hint, make }) => (
-          // The last, Empty, stands alone in its row.
-          <li key={name} className="odd:last:col-span-2">
-            <StartCard
-              name={name}
-              hint={first ? hintAtFirst : hint}
-              onClick={() => onChoose(make(sources))}
-            />
-          </li>
-        ))}
-      </ul>
-      {!first && (
-        <p className="text-xs text-neutral-500">
-          It takes the place of the panels you have. Undo brings them back.
-        </p>
-      )}
+      {cards}
     </section>
   );
 }

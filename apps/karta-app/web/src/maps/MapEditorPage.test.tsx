@@ -707,6 +707,14 @@ describe("MapEditorPage", () => {
     expect(within(screens).getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
     await userEvent.click(within(screens).getByRole("button", { name: "Desktop" }));
 
+    // Back to the standard page and on with it again; the pages are folded away meanwhile.
+    expect(screen.queryByRole("button", { name: /^Standard/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More for this layout" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Back to the standard page" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Remove my panels" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Standard/ }));
     await userEvent.click(screen.getByRole("button", { name: "Add panel" }));
     await userEvent.click(screen.getByRole("button", { name: "Add a block" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Button" }));
