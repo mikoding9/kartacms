@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   LuArrowDown,
   LuArrowUp,
+  LuBookmark,
   LuCheck,
   LuCrosshair,
   LuGlobe,
@@ -192,6 +193,7 @@ export function ViewSettings({
             }
           }}
         >
+          <LuBookmark className="size-4" aria-hidden />
           Save the current view
         </Button>
       </section>
