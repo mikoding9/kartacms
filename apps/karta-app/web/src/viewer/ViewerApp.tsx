@@ -63,7 +63,14 @@ import { LayerSwitcher, SectionButton } from "../page/LayerSwitcher.tsx";
 import { usePageLook } from "../page/usePageLook.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
 import { clickable, followPointer, HOVER_LAYERS, HOVER_SOURCE, hitAt } from "./interaction.ts";
-import { choicesFromHash, hashWithChoices, isKey, parseViewerLocation } from "./location.ts";
+import {
+  choicesFromHash,
+  hashWithChoices,
+  hashWithKey,
+  isKey,
+  keyFromHash,
+  parseViewerLocation,
+} from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
 import { featureAttachments, featureProperties, hitTarget, type SearchHit } from "./search.ts";
 import {
@@ -806,6 +813,21 @@ export function ViewerMap({
     const { pathname, search } = window.location;
     window.history.replaceState(window.history.state, "", `${pathname}${search}${hash}`);
   }, [chosen, rowsAt]);
+  // A link to this same map with other filters, or the way back from it: the page stays.
+  useEffect(() => {
+    if (rowsAt) return;
+    const onHash = (event: HashChangeEvent) => {
+      const { pathname, search, hash } = window.location;
+      // Such a link knows no key, and a reload still needs it.
+      const kept = hashWithKey(hash, keyFromHash(new URL(event.oldURL).hash));
+      if (kept !== hash) {
+        window.history.replaceState(window.history.state, "", `${pathname}${search}${kept}`);
+      }
+      setChoices(choicesFromHash(kept));
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [rowsAt]);
   const wasFiltered = useRef(false);
   useEffect(() => {
     const map = mapRef.current;

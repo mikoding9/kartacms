@@ -14,6 +14,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - Long titles stay on one line in the lists of maps and in the catalogue too. On a card, the title runs to its end and back while you point at the card.
 - The button that shows the visitor's page comes first in the map editor's bar. While the page shows, a switch beside the bar turns between **Desktop** and **Phone**.
 
+### Fixed
+
+- On a map's page, a link to the same map with other filters (`#filter=`) filters it at once. It changed the address only. The browser's Back button takes the filters off again.
+
 ## [0.10.0-rc.1] - 2026-12-27
 
 A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, so the `latest` and `0.10` image tags don't move to it; name `0.10.0-rc.1`.
