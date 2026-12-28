@@ -263,6 +263,10 @@ export function HistoryDrawer({
             This saves the map as it was on {timeOf(restoring)}. Sharing and the address stay as
             they are.
           </p>
+          <p>
+            Layers keep the data and the styles they have now: a colour that was changed in a
+            layer's own style doesn't come back.
+          </p>
           {opening && (
             <div ref={question} tabIndex={-1} className="outline-none">
               <p className="font-medium text-neutral-900">

@@ -90,6 +90,7 @@ import {
 } from "../ui/index.tsx";
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
+import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { UploadDeleteError } from "../uploads/uploadInUse.tsx";
 import { inUseText, KEY_REPEATS, type KeyCheck, layerMessage, layerRefusal } from "./messages.ts";
 import {
@@ -896,6 +897,10 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
   if (optional(form.contact) !== (layer.contact ?? null)) changes.contact = optional(form.contact);
   if (!sameKeywords(keywords, layer.keywords ?? [])) changes.keywords = keywords;
   const dirty = Object.keys(changes).length > 0;
+  const guard = useUnsavedChangesGuard(
+    dirty && !busy,
+    "The layer's details have unsaved changes. They are lost if you leave.",
+  );
 
   const set = (field: keyof typeof form) => (event: { target: { value: string } }) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -996,6 +1001,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
           </div>
         )}
       </form>
+      {guard.dialog}
     </Card>
   );
 }

@@ -3,7 +3,7 @@ title: Quick start
 description: "Run Karta on your own machine and sign in."
 ---
 
-Run Karta on your own computer and sign in. You need Docker with Compose, and nothing else.
+Run Karta on your own computer and sign in. You need Docker with Compose, and nothing else. The first start downloads about 1.1 GB, which takes about 5 GB on your disk.
 
 This setup is for trying Karta. It uses plain HTTP and addresses that work only on your machine. For a server that other people reach, follow [Install with Docker Compose](/docs/operate/docker-compose/).
 
@@ -50,10 +50,17 @@ deploy/hatchet/create-token.sh
 docker compose up -d
 ```
 
-The second command starts the job queue, Hatchet, with its database. The third gives Karta an access token for it, and you run it only once. If it fails, Hatchet is still starting: wait a few seconds and run it again. The last command starts the rest.
+The first command downloads Karta, and takes a few minutes. The second starts the job queue, Hatchet, with its database. The third waits until Hatchet is ready and gives Karta an access token for it. You run it only once. The last command starts the rest.
 
-:::note
-Karta uses ports 80 and 443. If another program holds one of them, stop that program first.
+:::note[If a port is already in use]
+Docker then says `port is already allocated`. Karta itself uses ports 80 and 443: stop the other program that holds one of them. The services behind it use more ports, which only your own computer reaches. **If you already have PostgreSQL, it probably holds port 5432.** Give Karta's another one in `.env`, and run the command again:
+
+| Port | Setting in `.env` | Used by |
+|---|---|---|
+| 5432 | `KARTA_POSTGRES_PORT` | PostgreSQL |
+| 9000 and 9001 | `KARTA_RUSTFS_PORT` and `KARTA_RUSTFS_CONSOLE_PORT` | Storage |
+| 8888 and 7077 | `KARTA_HATCHET_PORT` and `KARTA_HATCHET_GRPC_PORT` | Hatchet |
+| 3000 | `KARTA_APP_PORT` | Karta without the web server in front |
 :::
 
 ## 4. Sign in
@@ -72,6 +79,12 @@ docker compose logs karta-app
 - [Make your first map](/docs/your-first-map/).
 - [Learn the words Karta uses](/docs/concepts/).
 
-## Stop or remove it
+## Stop, start or remove it
 
-`docker compose stop` stops Karta and keeps everything. `docker compose down --volumes` removes it **with all its data**.
+Run these in the folder with your `.env`.
+
+- `docker compose stop` stops Karta and keeps everything.
+- `docker compose up -d` starts it again. After your computer restarts, Karta starts by itself with Docker, unless you had stopped it.
+- `docker compose down --volumes` removes Karta **with all its data, without asking**. Add `--rmi all` to delete the downloaded images too. The folder stays, with your passwords in `.env`: delete it yourself.
+
+To keep your data safe before that, [make a backup](/docs/operate/backup-restore-and-upgrade/).

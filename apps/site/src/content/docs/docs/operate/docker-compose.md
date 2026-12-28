@@ -73,7 +73,7 @@ deploy/hatchet/create-token.sh
 docker compose up -d
 ```
 
-The job queue, Hatchet, starts first, because Karta needs an access token for it. `create-token.sh` writes the token to `.env`, and you run it only once. If it fails, wait a few seconds and run it again.
+The job queue, Hatchet, starts first, because Karta needs an access token for it. `create-token.sh` waits until Hatchet is ready and writes the token to `.env`. You run it only once.
 
 Caddy, the included web server, gets the HTTPS certificates by itself. It also tells browsers to use only HTTPS for your two host names, for a year. `KARTA_HSTS_SECONDS=0` in `.env` turns that off. Then check:
 

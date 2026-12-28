@@ -9,7 +9,7 @@ What you need before you install Karta. On one machine, Docker is enough: the Co
 
 - **Docker with Compose.** Karta is published as container images. You do not need the source code.
 - **A 64-bit Intel or AMD processor, or an ARM one.** The images are built for `linux/amd64` and `linux/arm64`.
-- **Free disk space** for your data and the files made from it. Processing a raster needs temporary space of about three times the size of the upload.
+- **Free disk space:** about 5 GB for Karta's images, and room for your data and the files made from it. Processing a raster needs temporary space of about three times the size of the upload.
 
 ## Memory
 

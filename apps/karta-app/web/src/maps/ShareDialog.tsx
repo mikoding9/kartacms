@@ -493,8 +493,8 @@ function LinkSection({
     <Section title="Link">
       <CopyField
         label="Viewer link"
-        // Shows where a key goes; the viewer takes an empty one for none.
-        value={keyLink(origin, map.slug, "")}
+        // A private map's link shows where a key goes; the viewer takes an empty one for none.
+        value={map.visibility === "public" ? url : keyLink(origin, map.slug, "")}
         description={
           map.visibility === "public"
             ? "Anyone with this link can open the map. It needs no key."

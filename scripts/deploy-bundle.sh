@@ -68,8 +68,8 @@ source. Run every command from this directory.
    \`KARTA_STORAGE_CORS_ORIGINS\` (an \`https://\` address gets a certificate
    from Caddy). The \`*.localhost\` values work as they are, on this machine.
 2. \`docker compose pull\`, then \`docker compose up -d hatchet-lite\`.
-3. \`deploy/hatchet/create-token.sh\`, once: Karta needs this token to start. If
-   it fails, Hatchet is still starting: wait a few seconds and run it again.
+3. \`deploy/hatchet/create-token.sh\`, once: Karta needs this token to start. It
+   waits until Hatchet is ready.
 4. \`docker compose up -d\` starts the rest.
 
 With Hatchet elsewhere, leave out \`hatchet-lite\` and step 3, and set

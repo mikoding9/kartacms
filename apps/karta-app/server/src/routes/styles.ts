@@ -67,8 +67,8 @@ export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono
   routes.post("/layers/:id/styles", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const style = await styles.create(c.req.param("id"), body.data, c.var.user);
-    return c.json({ style }, 201);
+    const { warnings, ...style } = await styles.create(c.req.param("id"), body.data, c.var.user);
+    return c.json({ style, warnings }, 201);
   });
 
   routes.get("/layers/:id/styles/:styleId", async (c) =>
@@ -78,13 +78,13 @@ export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono
   routes.patch("/layers/:id/styles/:styleId", async (c) => {
     const body = UpdateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const style = await styles.update(
+    const { warnings, ...style } = await styles.update(
       c.req.param("id"),
       c.req.param("styleId"),
       body.data,
       c.var.user,
     );
-    return c.json({ style });
+    return c.json({ style, warnings });
   });
 
   routes.delete("/layers/:id/styles/:styleId", async (c) => {
@@ -116,6 +116,12 @@ export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
 const StyleBody = z.strictObject({ style: StyleSchema });
+const SavedStyle = StyleBody.extend({
+  warnings: z.array(z.string()).meta({
+    description:
+      "What was saved but can't work: fields the style reads that the layer doesn't have (D-237). Empty when all is well, and always for a remote layer, whose fields nobody knows.",
+  }),
+});
 const STYLE_PARAMS = { id: "The layer's id.", styleId: "The style's id." };
 const styleNotFound = {
   status: 404,
@@ -171,7 +177,7 @@ export const styleDocs: RouteDoc[] = [
     stability: "stable",
     params: { id: "The layer's id." },
     body: CreateBody,
-    responses: { 201: { description: "The new style.", schema: StyleBody } },
+    responses: { 201: { description: "The new style.", schema: SavedStyle } },
     errors: [
       { status: 400, code: "invalid_body", when: "Both `spec` and `copyFrom` are given." },
       layerNotFound,
@@ -204,7 +210,7 @@ export const styleDocs: RouteDoc[] = [
     stability: "stable",
     params: STYLE_PARAMS,
     body: UpdateBody,
-    responses: { 200: { description: "The changed style.", schema: StyleBody } },
+    responses: { 200: { description: "The changed style.", schema: SavedStyle } },
     errors: [
       layerNotFound,
       styleNotFound,

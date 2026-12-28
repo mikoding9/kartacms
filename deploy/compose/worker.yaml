@@ -82,7 +82,9 @@ services:
     # The most memory the container may use (D-210, D-223); 0 is no limit. A tool
     # that needs more is stopped, and only its job fails.
     mem_limit: ${KARTA_WORKER_MEMORY:-3g}
-    restart: on-failure:5
+    # Not on-failure: Docker doesn't start such a container again after a restart of the
+    # machine, as it stopped without an error, and every job would wait (D-237).
+    restart: unless-stopped
 
 volumes:
   worker-tmp:

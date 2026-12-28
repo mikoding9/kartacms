@@ -373,7 +373,7 @@ jobs:
       - name: Start Hatchet Lite and create the worker's token
         run: |
           docker compose up -d --wait hatchet-lite
-          for _ in $(seq 1 30); do deploy/hatchet/create-token.sh && break; sleep 2; done
+          deploy/hatchet/create-token.sh
           grep -qE '^HATCHET_CLIENT_TOKEN=.+' .env
       # Remote layers (M10): the smoke test starts a stub tile server on the
       # runner, which karta-app reaches through the Compose network's gateway.
@@ -477,7 +477,7 @@ jobs:
           export HATCHET_DATABASE_URL="postgresql://hatchet:$HATCHET_DB_PASSWORD@host.docker.internal:5432/hatchet?sslmode=disable"
           docker compose up -d --wait hatchet-lite rustfs
           docker compose up rustfs-init
-          for _ in $(seq 1 30); do deploy/hatchet/create-token.sh --force && break; sleep 2; done
+          deploy/hatchet/create-token.sh --force
       - name: Split stack, part 2 - Karta (compose.full.yaml), joined by addresses only
         run: |
           set -a && . ./.env && set +a

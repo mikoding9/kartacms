@@ -233,6 +233,17 @@ describe("LayerDetailPage", () => {
     ]);
   });
 
+  it("asks before a tab drops what was typed", async () => {
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    const details = within(section("Details"));
+    await userEvent.type(details.getByLabelText("Attribution"), "© Survey");
+    await userEvent.click(screen.getByRole("link", { name: "Data" }));
+    const question = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+    expect(details.getByLabelText("Attribution")).toHaveValue("© Survey");
+  });
+
   it("saves keywords and the contact (D-122)", async () => {
     const { calls } = renderDetail({ [`PATCH ${PATH}`]: patched({}) });
     await screen.findByRole("heading", { name: "Country borders" });

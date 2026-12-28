@@ -142,6 +142,11 @@ A key that may change things, of someone who manages the layer, can send a zip o
 
 `GET …/{importId}` tells how many of `toAdd` were `added`. The same zip can be sent again: what is there already is skipped. `POST …/{importId}/undo` takes the import back for 30 days.
 
+## Save a style or a map
+
+- **Look at `warnings`** in the answer to `POST` and `PATCH` of a style and to `PUT /api/maps/{id}`: a sentence for each layer that lacks a field which the style, chart, number or filter reads. It is saved all the same, but draws or counts nothing by that field. An empty list means that all is well.
+- **A public map** can be saved only by someone who could make it public (D-170). When a person makes the script's map public, its next save is refused with `403 make_public_required`, until an admin ticks **Can make public** for the team of the script's user. Replacing the data of its layers goes on as before.
+
 ## When something is refused
 
 Answers are JSON with a stable `error` code.
@@ -151,6 +156,7 @@ Answers are JSON with a stable `error` code.
 | 401 | `invalid_api_key` | The key is unknown, revoked or expired, or its user is disabled. |
 | 403 | `key_read_only` | A read key was used to change something. |
 | 403 | `key_not_allowed` | No key may do this: sign in. |
+| 403 | `make_public_required` | The map is public, and the key's user could not make it so. See [above](#save-a-style-or-a-map). |
 | 400 | `api_key_in_url` | The key was in the address. |
 | 413 | `body_too_large` | The body is over the limit: 4 MB, or 64 MB for a feature. |
 | 429 | `rate_limited` | Too many bad keys from this address. Wait for `Retry-After`. |

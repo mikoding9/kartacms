@@ -229,6 +229,26 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     expect(await failure(styles.list("not-a-uuid"))).toBe("404 layer_not_found");
   });
 
+  it("saves a style that reads a field the layer lacks, and says so (D-237)", async () => {
+    const reading = (field: string) => ({
+      layers: [{ id: "dot", type: "circle", paint: { "circle-radius": ["get", field] } }],
+    });
+    const wrong = await styles.create(parks.id, { name: "Typo", spec: reading("Id") }, null);
+    expect(wrong.warnings).toEqual([expect.stringMatching(/^The layer has no field “Id”\./)]);
+    // A new name alone says it too: the style is as wrong as before.
+    const renamed = await styles.update(parks.id, wrong.id, { name: "Typo 2" }, null);
+    expect(renamed.warnings).toHaveLength(1);
+    const [column] = (await registry.get(parks.id)).attributes;
+    const right = await styles.update(
+      parks.id,
+      wrong.id,
+      { spec: reading(column?.name ?? "") },
+      null,
+    );
+    expect(right.warnings).toEqual([]);
+    await styles.remove(parks.id, wrong.id, null);
+  });
+
   it("keeps the legend settings through saves and copies (D-161)", async () => {
     const before = await revision();
     const legend = { title: "Kind", labels: { "value:garden": "Gardens", other: "Other" } };

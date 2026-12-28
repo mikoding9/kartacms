@@ -6,6 +6,29 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+What three people new to Karta stumbled over: an installation, a map by hand and a map with the API.
+
+### Upgrading from 0.10.1
+
+- **Back up first** (`scripts/backup.sh`), and set `KARTA_VERSION` to this version for `karta-app` and the worker together. Unpack the new files too: the fix for the worker below is in them. One migration runs at the start.
+
+### Added
+
+- **A warning when a style or a map reads a field that the layer doesn't have,** for example after a spelling mistake in the style's JSON. The answers to `POST` and `PATCH` of a style and to `PUT /api/maps/{id}` have it in `warnings`; the style editor shows it. It is saved all the same (D-237).
+
+### Changed
+
+- **The extent of a layer is exact** when its table is up to 64 MB. Before, a point in the wrong place kept the layer zoomed out after it was deleted and the layer refreshed.
+- `deploy/hatchet/create-token.sh` waits for Hatchet to start instead of failing with a message about cookies.
+- The link of a public map no longer ends in `#key=`.
+- Restoring an earlier version of a map says that the layers keep their own styles.
+- Saving a public map without the right to make maps public is refused with a message that says so.
+
+### Fixed
+
+- **The worker starts again after the machine or Docker restarts.** Before, it stayed off, and uploads, publishing and schedules waited without a word (D-237).
+- Leaving a layer's Overview with unsaved details asks first.
+
 ## [0.10.1] - 2026-12-28
 
 For installations with several replicas of `karta-app`, and a quieter restart for all others. No migration, no new setting and no change to the API.

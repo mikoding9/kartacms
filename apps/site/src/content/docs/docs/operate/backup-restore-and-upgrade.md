@@ -18,10 +18,10 @@ Stored secrets can only be read with the `KARTA_SECRETS_KEY` they were made with
 ## Back up
 
 ```sh
-scripts/backup.sh --out /mnt/backups
+scripts/backup.sh
 ```
 
-This makes a new folder with all three. Karta keeps running meanwhile. For every night, add a line to cron:
+This makes a new folder with all three, in the folder `backups` beside your `.env`. Karta keeps running meanwhile. `--out` chooses another place, which must exist or be one you may make. For every night, add a line to cron:
 
 ```text
 15 2 * * * cd /srv/kartacms && scripts/backup.sh --out /mnt/backups >>/var/log/karta-backup.log 2>&1

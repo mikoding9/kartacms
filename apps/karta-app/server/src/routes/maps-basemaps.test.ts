@@ -34,6 +34,7 @@ function make(over: { get?: object } = {}) {
     get: record("get", over.get ?? { id: "m", teams: [] }) as unknown as MapService["get"],
     create: record("create", { id: "m", teams: [] }) as unknown as MapService["create"],
     replace: record("replace", { id: "m", teams: [] }) as unknown as MapService["replace"],
+    fieldWarnings: async () => [],
     update: record("update", { id: "m", teams: [] }) as unknown as MapService["update"],
     duplicate: record("duplicate", { id: "m2", teams: [] }) as unknown as MapService["duplicate"],
     restore: record("restore", {}) as unknown as MapService["restore"],
@@ -161,6 +162,7 @@ describe("map routes", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       map: { id: "m", teams: [], canEdit: true, canEditWithoutClosed: false, canMakePublic: true },
+      warnings: [],
     });
     expect(calls).toEqual([
       {

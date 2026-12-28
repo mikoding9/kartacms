@@ -542,6 +542,8 @@ export function StyleEditor({
       setSaved(response.style);
       editing.load(response.style);
       toast.success("Saved. Maps using this style pick it up within a minute.");
+      // A mistyped field in the JSON draws nothing by it, and says nothing (D-237).
+      for (const warning of response.warnings ?? []) toast.warning(warning);
       onSaved(response.style);
     } catch (error) {
       if (stored.refuse(error)) return;
