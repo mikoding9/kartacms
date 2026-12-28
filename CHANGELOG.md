@@ -6,27 +6,9 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
-### Changed
+## [0.10.0] - 2026-12-28
 
-- The map editor's buttons stand in the order one works in: Layers, Basemap, View, Interaction, Layout, Look, About (it was **Details**) and History. The keys 1 to 8 follow.
-- In the map editor, the zoom, the scale and the pointer's place are beside the map's name, so that the visitor's page reaches the bottom.
-- A long title stays on one line in the map editor's bar. Pointing at it shows the whole title.
-- In the map editor's View, where visitors can go is one choice: **Anywhere** or **In one area**. **Use the area shown now** sets the area anew.
-- A map's own page starts with one choice in the Layout drawer, **Start with a page**. The usual page is now called **Standard** there, and **Empty** is one of the pages.
-- In the Layout drawer, **Copy from another map**, **Edit as JSON** and **Back to the standard page** (it was **Remove layout**) are in a **⋯** menu beside **Add panel**. The pages to start again from are folded away.
-- In the Look drawer, **Names of the parts** folds away. A click on a name writes a rule for it in your own CSS, or goes to the one you have.
-- In the map editor, the arrow keys move the panel you clicked on the page: by one pixel, and by ten with Shift.
-- **Add a block** is a button as wide as the drawer. Its menu shows the blocks in groups, each with an icon.
-- Long titles stay on one line in the lists of maps and in the catalogue too. On a card, the title runs to its end and back while you point at the card.
-- The button that shows the visitor's page comes first in the map editor's bar. While the page shows, a switch beside the bar turns between **Desktop** and **Phone**.
-
-### Fixed
-
-- On a map's page, a link to the same map with other filters (`#filter=`) filters it at once. It changed the address only. The browser's Back button takes the filters off again.
-
-## [0.10.0-rc.1] - 2026-12-27
-
-A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, so the `latest` and `0.10` image tags don't move to it; name `0.10.0-rc.1`.
+Maps made by hand: what a map needed its styles or its page written as JSON for can now be set in the panel's forms. Its release candidate was 0.10.0-rc.1. Since then: neater drawers in the map editor, arrow keys that move a panel, and a fix for links that filter the map they are on.
 
 ### Upgrading from 0.9.0
 
@@ -49,7 +31,7 @@ A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, s
 - **A smooth colour** (D-233). The switch **Smooth** in the classes makes the colour run evenly with the number, instead of in steps. The legend shows it as a gradient, and spaces the colours evenly with their values below where the values are very uneven.
 - **50 categories** instead of 12 (D-233), with a search in a long list, and colours that can be told apart as well as so many can. A value can be put back to the "other values", stays there when the values are loaded again, and can be added again. **Reload values** keeps the colours you chose, and the form says how many features have a value without a colour of its own.
 - **A chart's own colours** (D-233). In the map editor, a chart can have a colour for each value, and bars, a histogram or a single line one colour for the whole chart. What you don't choose stays as it was: the map's colour, or Karta's own. In the design they are `colors` and `color` of a chart. A drawing that is only there to name colours for a chart is no longer needed.
-- **A thumbnail of your own** (D-230). In the map editor's Details, **Use a picture** puts a picture of yours in place of the one the editor takes: PNG, JPEG or WebP of at least 320 by 200 pixels, cut to the thumbnail's shape. Saving the map no longer replaces it. **Back to the automatic picture** brings the editor's own back: at once, or at your next save when you have unsaved changes; the chosen picture stays until then, and **Keep this picture** takes the request back. In the API, a picture sent with `PUT /api/maps/{id}/thumbnail` without `automatic=true` counts as chosen and is kept; a map says so in `thumbnailChosen`; `DELETE /api/maps/{id}/thumbnail` takes it off. **An API key that writes can now set a map's thumbnail** (D-235), so a script no longer signs in for it; taking one off still needs a session.
+- **A thumbnail of your own** (D-230). In the map editor's About, **Use a picture** puts a picture of yours in place of the one the editor takes: PNG, JPEG or WebP of at least 320 by 200 pixels, cut to the thumbnail's shape. Saving the map no longer replaces it. **Back to the automatic picture** brings the editor's own back: at once, or at your next save when you have unsaved changes; the chosen picture stays until then, and **Keep this picture** takes the request back. In the API, a picture sent with `PUT /api/maps/{id}/thumbnail` without `automatic=true` counts as chosen and is kept; a map says so in `thumbnailChosen`; `DELETE /api/maps/{id}/thumbnail` takes it off. **An API key that writes can now set a map's thumbnail** (D-235), so a script no longer signs in for it; taking one off still needs a session.
 - **See and name the ids of a page's parts** (D-230). A panel, a block and a saved view show their id in their settings, with a button to copy it. Own CSS names it as `[data-id="…"]`; a link filters the map by a filter's or a chart's id with `#filter=`; a button that goes to a saved view points to the view's id. You can give one a name of your own, in lower-case letters, digits and hyphens, with Enter or **Rename**. A rename changes what points to it in the same map: buttons and lists of saved views, links with a filter in buttons, pictures and texts, and the own CSS. Popup texts, the map's description and links on other pages are not changed; the form says so.
 - **The colour behind the map** (D-230). One colour in the Basemap drawer, for where nothing is drawn: with no basemap, around a globe, and while the map loads. It shows in the editor, on the map's page and in an embed, and the editor's thumbnail has it too. In the design it is `scene.background`. A map's own CSS that sets the page's background still wins.
 - **Categories in the order you want** (D-233): **Sort by value**, or **Change the order** with arrows, the keyboard or by dragging. The legend follows, and **Reload values** keeps the order.
@@ -58,12 +40,23 @@ A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, s
 
 ### Changed
 
+- The map editor's buttons stand in the order one works in: Layers, Basemap, View, Interaction, Layout, Look, About (it was **Details**) and History. The keys 1 to 8 follow.
+- In the map editor, the zoom, the scale and the pointer's place are beside the map's name, so that the visitor's page reaches the bottom.
+- A long title stays on one line in the map editor's bar. Pointing at it shows the whole title.
+- In the map editor's View, where visitors can go is one choice: **Anywhere** or **In one area**. **Use the area shown now** sets the area anew.
+- A map's own page starts with one choice in the Layout drawer, **Start with a page**. The usual page is now called **Standard** there, and **Empty** is one of the pages.
+- In the Layout drawer, **Copy from another map**, **Edit as JSON** and **Back to the standard page** (it was **Remove layout**) are in a **⋯** menu beside **Add panel**. The pages to start again from are folded away.
+- In the Look drawer, **Names of the parts** folds away. A click on a name writes a rule for it in your own CSS, or goes to the one you have.
+- In the map editor, the arrow keys move the panel you clicked on the page: by one pixel, and by ten with Shift.
+- **Add a block** is a button as wide as the drawer. Its menu shows the blocks in groups, each with an icon.
+- Long titles stay on one line in the lists of maps and in the catalogue too. On a card, the title runs to its end and back while you point at the card.
+- The button that shows the visitor's page comes first in the map editor's bar. While the page shows, a switch beside the bar turns between **Desktop** and **Phone**.
 - The legends and shapes of pie, ring and stacked charts have a thin outline, so that pale colours are seen (D-233).
 - A gradient in a legend whose values are very uneven spaces its colours evenly (D-233). It was one solid colour with the others squeezed at one end.
 - The legend lists a style's drawings in the order of the form's list, the top one first.
 - **Show labels** starts on a field that is a name where there is one, and always in Noto Sans Regular (D-231). It started on an upload's internal id, which draws nothing, and in Regular or Bold depending on what had loaded. A new label on points stands a little nearer to its circle, one on lines above the line, and one in a layer of mixed geometry below its point.
 - **Saving a map in the editor keeps a thumbnail that someone chose** (D-230). Until now every save replaced the map's thumbnail with a picture of the editor's canvas, also one that a script had set through the API. Restoring an earlier version still takes the thumbnail off, a chosen one too, and the dialog now says so.
-- The map editor's Details show a private map's thumbnail too, not only a public one's.
+- The map editor's About shows a private map's thumbnail too, not only a public one's.
 - The sample map takes its dark colour behind the map from the new setting, not from own CSS, so the control changes it. A sample map made before keeps its CSS line.
 - A heat map no longer answers a click or the pointer on a map: the popup was that of any one of the points nearby. This holds for heat maps written as JSON too. On the layer's page a click takes the nearest point.
 - On a layer's Data tab, the selected feature of a raised layer is lit as high as it is drawn.
@@ -78,6 +71,7 @@ A release candidate: what 0.10.0 will be, for trying out. It is a pre-release, s
 
 ### Fixed
 
+- On a map's page, a link to the same map with other filters (`#filter=`) filters it at once. It changed the address only. The browser's Back button takes the filters off again.
 - In Safari's engine (WebKit), a map's page with side panels and a globe was often drawn stretched, and stayed so.
 - **Download PNG** has the colour behind the map in the picture.
 - On a phone: the map editor's **Save** is no longer cut off, a page's row of tabs shows the current one, and Files, a layer's overview and the catalogue's settings can't be pushed sideways any more.
@@ -638,8 +632,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.0-rc.1...HEAD
-[0.10.0-rc.1]: https://github.com/mikoding9/kartacms/compare/v0.9.0...v0.10.0-rc.1
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mikoding9/kartacms/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mikoding9/kartacms/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/mikoding9/kartacms/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/mikoding9/kartacms/compare/v0.8.0...v0.8.1
