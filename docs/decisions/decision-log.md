@@ -2673,3 +2673,12 @@ Reason: a large file is what a first user tries, and it opened as an empty map.
 - **The page asks for the first view's tiles as soon as the style is there,** while MapLibre still loads. Twelve lines in the page's inline script work out which ones; MapLibre asks for the same and finds them kept. A tilted, turned or round map, a raster, and more than twelve tiles are left to MapLibre.
 
 Reason: on a slow phone the data waited for MapLibre to load before it was even asked for, and every visit asked again for tiles that had not changed.
+
+<a id="d-243"></a>
+**D-243. The website counts its visitors with Ahrefs Web Analytics. The product does not.**
+
+- **What:** the script of Ahrefs is on every page of kartacms.com, in the built site only. The owner approved it on 28 December 2026. Any other tracking script, cookie banner or third-party embed still needs approval.
+- **Visitors are told:** "Privacy" in both footers leads to "Visitor statistics", which says what Ahrefs collects, according to its documentation. Ahrefs says that it uses no cookies, so there is no cookie banner.
+- **Not in Karta:** `karta-app` and `karta-worker` have no analytics, and the Content Security Policy ([D-182](#d-182)) blocks a script that a proxy adds.
+
+Reason: the owner wants to know if people find the website, and which pages they read.

@@ -7,6 +7,7 @@ import "../styles/theme.css";
 import "../styles/starlight.css";
 import "../styles/site.css";
 import ThemeProvider from "@astrojs/starlight/components/ThemeProvider.astro";
+import Analytics from "../components/Analytics.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import { preview } from "../preview";
@@ -44,6 +45,7 @@ const url = new URL(Astro.url.pathname, Astro.site);
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <ThemeProvider />
+    <Analytics />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>

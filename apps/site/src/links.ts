@@ -49,5 +49,6 @@ export const links = {
   modes: "/docs/concepts/#three-ways-to-serve-a-layer",
   licence: "/docs/project/licence-and-brand/",
   textLicence: "/docs/project/licence-and-brand/#this-website",
+  statistics: "/docs/project/licence-and-brand/#visitor-statistics",
   security: "/docs/project/security/",
 };
