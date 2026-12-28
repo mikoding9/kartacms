@@ -1,0 +1,39 @@
+.running-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  /* For cqw below: how wide the title may be. */
+  container-type: inline-size;
+}
+
+.running-title > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group:hover .running-title > span,
+.group:has(:focus-visible) .running-title > span {
+  width: max-content;
+  overflow: visible;
+  animation: running-title var(--run) 0.15s linear infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group:hover .running-title > span,
+  .group:has(:focus-visible) .running-title > span {
+    animation-timing-function: steps(2, jump-none);
+  }
+}
+
+/* A title that fits stays where it is. */
+@keyframes running-title {
+  0%,
+  4% {
+    transform: none;
+  }
+  90%,
+  100% {
+    transform: translateX(min(0px, 100cqw - 100%));
+  }
+}
