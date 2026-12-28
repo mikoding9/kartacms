@@ -56,6 +56,9 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // Changes nothing in the catalog (D-044); "View as" is refused to non-admins there.
   ["POST", "/tile-tokens", user, "read"],
 
+  // The tools of the MCP server call the other routes, each with its own row here (D-245).
+  ["POST", "/mcp", user, "read"],
+
   // API keys: one's own; the service checks whose it is. Map keys are for admins.
   ["GET", "/api-keys", user],
   ["POST", "/api-keys", user],

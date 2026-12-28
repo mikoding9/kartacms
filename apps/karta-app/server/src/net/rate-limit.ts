@@ -110,6 +110,8 @@ export interface RateLimits {
   signInGuessed: RateLimiter;
   /** Bad API keys on /api, per client address (D-172): their own, so they never use up sign-in. */
   badKeys: RateLimiter;
+  /** MCP tools that change something, per API key (D-245): for an agent that goes round in circles. */
+  mcpWrites: RateLimiter;
   /** `POST /api/invitations/{token}`, per client address (D-223). */
   invitations: RateLimiter;
   /** Every other `POST /api/auth/*`, per client address. */
@@ -135,6 +137,7 @@ export function createRateLimits(now?: () => number): RateLimits {
     }),
     signInGuessed: fixedWindowLimiter({ limit: 3, windowMs: 5 * MINUTE, now }),
     badKeys: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
+    mcpWrites: fixedWindowLimiter({ limit: 60, windowMs: MINUTE, now }),
     invitations: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
     auth: fixedWindowLimiter({ limit: 60, windowMs: MINUTE, now }),
     resetsByAddress: fixedWindowLimiter({ limit: 10, windowMs: HOUR, now }),

@@ -49,6 +49,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Row rules are compiled into the tile and data SQL, in live mode (D-043, D-084). Before a rule is stored, the panel names the public maps that show the layer whole and offers to make them private (D-225).
 - Publishers upload into their teams and manage those layers without being admins (D-169 to D-171).
 - Personal API keys read, or read and write, with their person's rights ([`automation.md`](automation.md), D-172, D-173). Map keys open one map.
+- AI agents work with a personal API key over MCP at `/api/mcp`: they read layers, write styles, upload, and make and check private maps. They delete nothing, open nothing and change nothing that is public (D-245). Sign-in is with a key in a header only, so ChatGPT's app can't connect yet.
 - Sign-in with email and password, and with one provider: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194). Invitations and reset links, by email when SMTP is set (D-120).
 - A storage limit per person, and deleting a person with their data (D-196, D-197).
 - An audit log for admins.

@@ -169,6 +169,7 @@ export default defineConfig({
           items: [
             "docs/guides/use-layers-in-other-software",
             "docs/guides/load-data-from-a-script",
+            "docs/guides/connect-an-agent",
             "docs/guides/webhooks",
           ],
         },

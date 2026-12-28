@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { matchedRoutes } from "hono/route";
 import type { AuthEnv } from "../auth/guard.js";
+import type { McpBindings } from "../mcp/call.js";
 import { reason } from "../reason.js";
 import type { AuditService } from "./service.js";
 
@@ -260,7 +261,12 @@ export function auditTrail(audit: AuditService, log: (message: string) => void) 
       const parent = described.parent
         ? { type: described.parent.entityType, id: params[described.parent.idParam] ?? null }
         : null;
-      const details = { ...(parent ? { parent } : {}), ...(note?.details ?? {}) };
+      const via = (c.env as McpBindings | undefined)?.karta_via;
+      const details = {
+        ...(parent ? { parent } : {}),
+        ...(via ? { via } : {}),
+        ...(note?.details ?? {}),
+      };
       await audit.record({
         actorId: user.id,
         actorLabel: user.email,
