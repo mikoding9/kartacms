@@ -69,7 +69,7 @@ cp .env.example .env              # set the two public URLs and KARTA_STORAGE_CO
 scripts/fill-secrets.sh           # a random value for every change-me value
 docker compose pull
 docker compose up -d hatchet-lite # first: karta-app doesn't start without a token
-deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env; if it fails, wait a few seconds and repeat
+deploy/hatchet/create-token.sh    # once: waits for Hatchet, writes HATCHET_CLIENT_TOKEN to .env
 docker compose up -d              # the rest
 ```
 

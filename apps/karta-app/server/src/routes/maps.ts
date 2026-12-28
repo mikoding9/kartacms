@@ -361,7 +361,7 @@ export function mapRoutes(
       },
       actorOf(user),
     );
-    return c.json({ map: forCaller(map, user) });
+    return c.json({ map: forCaller(map, user), warnings: await maps.fieldWarnings(map) });
   });
 
   routes.patch("/maps/:id", async (c) => {
@@ -633,6 +633,11 @@ const NamedLayer = z.strictObject({
 
 const OneMap = z.strictObject({ map: MapSchema });
 
+const UnknownFields = z.array(z.string()).meta({
+  description:
+    "What was saved but can't work: fields that a style of the map alone, or a chart, number or filter on its page, reads and the layer doesn't have (D-237). One sentence for each layer; empty when all is well.",
+});
+
 const mapNotFound: ErrorDoc = {
   status: 404,
   code: "map_not_found",
@@ -753,7 +758,12 @@ export const mapDocs: RouteDoc[] = [
       "With an API key: `visibility` that isn't the map's own, `grantLayers`, a layer added to a map that has a map key, or an added layer that others would read through the map, public or shared. A key's save opens nothing: what a public map opens stays as it was, less the layers taken off.",
     params: { id: "The map's id." },
     body: ReplaceBody,
-    responses: { 200: { description: "The saved map.", schema: OneMap } },
+    responses: {
+      200: {
+        description: "The saved map.",
+        schema: OneMap.extend({ warnings: UnknownFields }),
+      },
+    },
     errors: [
       {
         status: 400,

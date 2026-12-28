@@ -57,7 +57,7 @@ case "${1:-}" in
     rm "$DIR/ci-env.log"
     chmod 600 .env
     docker compose up -d --wait hatchet-lite
-    for _ in $(seq 1 30); do deploy/hatchet/create-token.sh && break; sleep 2; done
+    deploy/hatchet/create-token.sh
     grep -qE '^HATCHET_CLIENT_TOKEN=.+' .env
     # Without Caddy: the tests talk to karta-app itself.
     docker compose up -d --wait karta-app karta-worker

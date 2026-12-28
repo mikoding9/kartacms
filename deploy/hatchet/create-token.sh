@@ -55,9 +55,28 @@ if [[ -x scripts/fill-secrets.sh ]] && ! scripts/fill-secrets.sh --check && [[ $
   exit 1
 fi
 
-token=$(docker compose exec -T hatchet-lite /hatchet-admin token create \
-  --config /config --tenant-id "$TENANT_ID" --name kartacms --expiresIn "$((days * 24))h" | tail -n 1 | tr -d '\r')
-[[ $token == ey* ]] || { echo "hatchet-admin made no token; see docker compose logs hatchet-lite" >&2; exit 1; }
+# Just after its first start Hatchet writes its settings and fills its database, and refuses
+# until then. So this tries again for two minutes, and shows only what the last try said.
+said=$(mktemp)
+trap 'rm -f "$said"' EXIT
+token=""
+end=$((SECONDS + 120))
+while true; do
+  token=$(docker compose exec -T hatchet-lite /hatchet-admin token create \
+    --config /config --tenant-id "$TENANT_ID" --name kartacms --expiresIn "$((days * 24))h" \
+    2>"$said" </dev/null | tail -n 1 | tr -d '\r') || true
+  [[ $token == ey* ]] && break
+  # Not even started, or stopped again: nothing to wait two minutes for.
+  if grep -q "is not running" "$said" && ((SECONDS >= 15)); then end=0; fi
+  if ((SECONDS >= end)); then
+    cat "$said" >&2
+    echo "Hatchet made no token. See: docker compose logs hatchet-lite" >&2
+    exit 1
+  fi
+  [[ -n ${waiting:-} ]] || echo "Waiting for Hatchet to start…" >&2
+  waiting=true
+  sleep 2
+done
 
 tmp=$(mktemp)
 grep -vE '^HATCHET_CLIENT_TOKEN=' "$ENV_FILE" > "$tmp" || true

@@ -121,6 +121,12 @@ echo "replaced: $layer"
 
 Run steps 2 to 4 on a schedule with cron or your own tool. Keep the layer's id, and leave out the first upload.
 
+## If the script also saves a map
+
+A map that is public can only be changed by someone who could make it public. If your script saves a map with its key, and someone then makes the map public, the next save is refused with `make_public_required`. An admin can allow it: open the team of the script's user and tick **Can make public**. Replacing a layer's data is not affected.
+
+When you save a style or a map, look at `warnings` in the answer. It names fields that the layer doesn't have, for example after a spelling mistake. The style or map is saved all the same, but draws or counts nothing by them.
+
 ## When something is refused
 
 Answers are JSON with a fixed `error` code:
@@ -130,6 +136,7 @@ Answers are JSON with a fixed `error` code:
 | 401 | `invalid_api_key` | The key is unknown, revoked or too old, or its user is disabled |
 | 403 | `key_read_only` | The key can only read |
 | 403 | `key_not_allowed` | No key may do this. Someone must sign in |
+| 403 | `make_public_required` | The map is public, and the key's user may not make maps public. See above |
 | 400 | `api_key_in_url` | Send the key in the header, not in the address |
 | 409 | `attachments_lost` | The layer has photos or PDFs that the new data would remove. Add `dropAttachments: true` to go ahead |
 | 429 | `rate_limited` | Too many wrong keys. Wait as long as `Retry-After` says |

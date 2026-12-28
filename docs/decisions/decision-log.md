@@ -2599,3 +2599,14 @@ Reason: scripts make maps with a key, and had to sign in with a password for the
 - **Rate limits stay in each replica's memory** ([D-121](#d-121)). Counting them in PostgreSQL would need a table, a clean-up, and an answer for when it is slow, for a limit that two replicas only double.
 
 Reason: the guide for replicas said that Caddy finds them, and it used only one.
+
+## Decisions after the first tests with newcomers (2026-12-28)
+
+<a id="d-237"></a>
+**D-237. What three newcomers stumbled over: the worker after a restart, unknown fields, and a layer's extent. Extends [D-117](#d-117) and [D-223](#d-223).**
+
+- **The worker's container has `unless-stopped`,** as the others do. With `on-failure`, Docker doesn't start it again after the machine restarts, because it stopped without an error. A worker that can't start is tried again without end, with Docker's growing pauses; its log says why.
+- **A field the layer doesn't have is a warning, not a refusal.** A style, a chart, a number or a filter may be saved before the column comes, and a replace may take one away (D-117). `warnings` are sentences, as for remote layers: a script needs to know only whether there are any. Nothing is said about remote layers, whose fields Karta doesn't know, nor about a layer hidden from the map's owner (D-170).
+- **The extent is read from the rows of a table up to 64 MB,** when a layer is made, replaced or refreshed. PostgreSQL's estimate keeps the place of a deleted row until a `VACUUM`, even after an `ANALYZE`, because it asks the spatial index. Above that size the estimate stays, as reading the table takes long. A delete alone doesn't measure again: Refresh does.
+
+Reason: each of these looked like Karta being broken or like missing data, and nothing on the screen said what to do.

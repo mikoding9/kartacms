@@ -14794,10 +14794,18 @@
                   "properties": {
                     "style": {
                       "$ref": "#/components/schemas/Style"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "What was saved but can't work: fields the style reads that the layer doesn't have (D-237). Empty when all is well, and always for a remote layer, whose fields nobody knows."
                     }
                   },
                   "required": [
-                    "style"
+                    "style",
+                    "warnings"
                   ]
                 }
               }
@@ -15044,10 +15052,18 @@
                   "properties": {
                     "style": {
                       "$ref": "#/components/schemas/Style"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "What was saved but can't work: fields the style reads that the layer doesn't have (D-237). Empty when all is well, and always for a remote layer, whose fields nobody knows."
                     }
                   },
                   "required": [
-                    "style"
+                    "style",
+                    "warnings"
                   ]
                 }
               }
@@ -20621,10 +20637,18 @@
                   "properties": {
                     "map": {
                       "$ref": "#/components/schemas/Map"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "What was saved but can't work: fields that a style of the map alone, or a chart, number or filter on its page, reads and the layer doesn't have (D-237). One sentence for each layer; empty when all is well."
                     }
                   },
                   "required": [
-                    "map"
+                    "map",
+                    "warnings"
                   ]
                 }
               }

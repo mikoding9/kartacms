@@ -375,6 +375,24 @@ export function styleWarnings(
   });
 }
 
+/**
+ * What to tell whoever saves something that reads fields a layer lacks (D-237):
+ * nothing is drawn or counted by them, which is easily taken for missing data.
+ */
+export function unknownFieldWarnings(
+  read: Iterable<string>,
+  attributes: readonly ColumnAttribute[],
+  layer: string,
+): string[] {
+  const names = new Set(attributes.map((a) => a.name));
+  const unknown = [...new Set(read)].filter((n) => !names.has(n)).sort();
+  if (unknown.length === 0) return [];
+  const listed = unknown.map((n) => `“${n}”`).join(", ");
+  return [
+    `${layer} has no ${unknown.length === 1 ? "field" : "fields"} ${listed}. It was saved, but what reads ${unknown.length === 1 ? "it" : "them"} finds no values. Check the spelling, capitals too.`,
+  ];
+}
+
 /** Column names added and removed, each in its table's order. */
 export function columnChanges(
   before: readonly ColumnAttribute[],

@@ -322,6 +322,26 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
     );
   });
 
+  it("saves a page and a style that read fields the layer lacks, and names them (D-237)", async () => {
+    const { id: layerId } = await addUploadLayer(testDb);
+    await givePermission(testDb, team.id, layerId, ["read"]);
+    const map = await newMap();
+    const style = { layers: [{ id: "own", type: "fill", filter: ["has", "colour"] }] };
+    const layer = { layerId, styleId: null, visible: true, opacity: 1, style };
+    const block = { id: "c", type: "chart", layer: layerId, form: "bars", field: "canton" };
+    const design = { version: 1, panels: [{ id: "p", place: "left", blocks: [block] }] };
+    const saved = await save(map, { layers: [layer], noBasemap: true, design });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.warnings).toEqual([
+      expect.stringMatching(/^“.+” has no fields “canton”, “colour”\./),
+    ]);
+    const plain = await save(saved.body.map, {
+      layers: [{ ...layer, style: null }],
+      design: null,
+    });
+    expect(plain.body.warnings).toEqual([]);
+  });
+
   it("takes 100 layers with a style of their own, and says when a map is too large", async () => {
     const map = await newMap();
     const layers = [];

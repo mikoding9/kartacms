@@ -200,11 +200,13 @@ export const mayOpenLayerSql = (layerId: SQL | PgColumn, userId: string): SQL<bo
       where orp.layer_id = ${outer(layerId)} and orp.row_filter is not null)))`;
 
 /** The codes of manage.ts for a layer, said of a map. */
-export const mapNotManaged = () =>
+export const mapNotManaged = ({ isPublic }: { isPublic: boolean }) =>
   new ApiError(
     403,
     "make_public_required",
-    "To make a map public, be in a team that may make layers public. Each of its layers must be public already, or managed by such a team of yours.",
+    isPublic
+      ? "This map is public, so only someone who could make it public may change it: a member of a team with “Can make public”, which an admin sets. Each of its layers must be public already, or managed by such a team of yours."
+      : "To make a map public, be in a team that may make layers public. Each of its layers must be public already, or managed by such a team of yours.",
   );
 
 export const mapTakenDown = () =>

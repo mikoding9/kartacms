@@ -159,7 +159,7 @@ By design. The reason is at the end of each item.
 - In PMTiles builds only non-negative integer keys become feature ids, and ids above 2^53 lose precision. *The vector tile format's limit.* [`worker/tasks/vector_tile_build.py`]
 - Whole numbers beyond what a browser holds exactly: a map filter can't compare beyond ±(2^52 − 1), and on columns with values below −2^52 "less than" and "more than" can pick wrong rows; a choice's label, an address template and a page filter don't work beyond ±(2^53 − 1). *JavaScript's numbers (D-175, D-180, D-188, D-213).*
 - A map filter with "contains" can miss text holding the Turkish "İ". In published layers it also misses rows whose number is NaN or infinite. *The browser and the database fold case differently; the build leaves such values out (D-175).*
-- A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale. *It is only used to zoom to the layer, and an exact one reads the whole table.*
+- The extent of a layer whose table is over 64 MB comes from PostgreSQL statistics, so it is approximate and can go stale. Any layer's is measured when it is loaded, replaced or refreshed, and only grows with edits in between. *It is only used to zoom to the layer, and an exact one reads the whole table (D-237).*
 - Remote and raster layers have no cached mode, and remote layers cannot be exported. *Their data is not in PostgreSQL (D-074, D-097).*
 - KML exports: readers skip placemarks without geometry. Timestamps in exports are written as UTC text. *What the formats hold.* [`worker/tasks/export.py`]
 - MapLibre's hillshade has no notion of nodata, so it draws a false cliff along nodata edges. *MapLibre's (D-107).*

@@ -420,6 +420,13 @@ describe("ShareDialog", () => {
     expect(within(dialog()).getByText("Copied to the clipboard.")).toBeInTheDocument();
   });
 
+  it("gives a public map's address without a place for a key", () => {
+    renderDialog({}, { initial: makeMap({ visibility: "public" }) });
+    expect(within(dialog()).getByRole("textbox", { name: "Viewer link" })).toHaveValue(
+      `${ORIGIN}/m/city`,
+    );
+  });
+
   it("sends an owner who can't make keys to an admin, not to their own keys", async () => {
     renderDialog({}, { canAdminister: false });
     expect(dialog()).toHaveTextContent(/an admin can make one. Never use a personal API key/);

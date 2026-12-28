@@ -73,6 +73,8 @@ pnpm install && uv sync
 pnpm dev                          # karta-app dev servers on the host
 ```
 
+An installation from a release's files has the same Compose project name, `kartacms`. Don't start one on this machine without `COMPOSE_PROJECT_NAME=karta-try` in its `.env`: it would share the containers and volumes of your development stack, and `docker compose down --volumes` would delete them.
+
 | Service | Address |
 |---|---|
 | Admin SPA (Vite) | http://localhost:5173 |

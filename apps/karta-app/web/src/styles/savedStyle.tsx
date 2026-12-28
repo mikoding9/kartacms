@@ -69,10 +69,13 @@ export function useSavedStyle({
     loading,
     load: () => void load(),
     save: (spec: StyleSpec) =>
-      api<{ style: Style }>(`/api/layers/${saved.layerId}/styles/${saved.id}`, {
-        method: "PATCH",
-        body: { spec, updatedAt: saved.updatedAt },
-      }),
+      api<{ style: Style; warnings?: string[] }>(
+        `/api/layers/${saved.layerId}/styles/${saved.id}`,
+        {
+          method: "PATCH",
+          body: { spec, updatedAt: saved.updatedAt },
+        },
+      ),
     /** Takes a `style_changed`; false for any other error. */
     refuse: (error: unknown): boolean => {
       if (!(error instanceof ApiError) || error.code !== "style_changed") return false;

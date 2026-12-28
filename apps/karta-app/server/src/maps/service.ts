@@ -43,7 +43,7 @@
  *   its layers. A change that names its author needs the person's row anyway,
  *   and deleting a person updates their maps.
  */
-import { CLOSED, designForReader, fillClosed } from "@karta/job-types/map-data";
+import { blockFields, CLOSED, designForReader, fillClosed } from "@karta/job-types/map-data";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { Below } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
@@ -88,6 +88,7 @@ import {
   notOpenedSql,
   notPublic,
 } from "../permissions/managed.js";
+import { styleColumns, unknownFieldWarnings } from "../registry/columns.js";
 import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 import { checkSpec } from "../styles/check.js";
@@ -433,6 +434,8 @@ export interface MapService {
     steps?: WholeMapSteps,
   ): Promise<MapJson>;
   replace(id: string, doc: MapDocument, actor?: MapActor): Promise<MapJson>;
+  /** What its own styles and its page read that its layers don't have (D-237), in words. */
+  fieldWarnings(map: Pick<MapJson, "layers" | "design">): Promise<string[]>;
   update(id: string, changes: MapChanges, actor?: MapActor): Promise<MapJson>;
   /**
    * Saves the map as an earlier version has it (D-217), checked against the
@@ -846,19 +849,20 @@ export function createMapService(
   /**
    * Refuses unless the map's layers let the actor make it public (D-170): 403
    * make_public_required, or row_rule_admin_only when only a row rule is in the way.
+   * Whoever changes a public map is asked the same; the message says which it is.
    */
   async function checkPublishable(
     tx: Tx,
     mapId: string,
     actor: MapActor,
-    scope: MapLayerScope = {},
+    { making = false, ...scope }: MapLayerScope & { making?: boolean } = {},
   ): Promise<void> {
     const id = sql`${mapId}::uuid`;
     const { rows } = await tx.execute<{ managed: boolean; ruled: boolean }>(
       sql`select ${mapManagedSql(id, actor.id, scope)} as managed, ${mapHasRowRuleSql(id, scope)} as ruled`,
     );
     if (rows[0]?.managed !== true) {
-      throw mapNotManaged();
+      throw mapNotManaged({ isPublic: !making });
     }
     if (rows[0].ruled) throw mapRowRuleAdminOnly();
   }
@@ -1705,6 +1709,32 @@ export function createMapService(
       }
     },
 
+    async fieldWarnings(map) {
+      // A hidden layer has no title here, and its owner learns nothing of it (D-170).
+      const seen = map.layers.filter((l) => l.layer.title !== null && l.layer.kind === "vector");
+      if (seen.length === 0) return [];
+      const rows = await db
+        .select({ id: schema.layers.id, attributes: schema.layers.attributes })
+        .from(schema.layers)
+        .where(
+          and(
+            inArray(
+              schema.layers.id,
+              seen.map((l) => l.layerId),
+            ),
+            // Nobody knows the fields of a remote layer.
+            ne(schema.layers.sourceType, "remote"),
+          ),
+        );
+      const attributes = new Map(rows.map((r) => [r.id, r.attributes]));
+      return seen.flatMap(({ layerId, layer, style }) => {
+        const known = attributes.get(layerId);
+        if (!known) return [];
+        const read = new Set([...styleColumns(style), ...blockFields(map.design, layerId)]);
+        return unknownFieldWarnings(read, known, `“${layer.title}”`);
+      });
+    },
+
     async update(id, changes, actor) {
       try {
         return await transact(db, async (tx) => {
@@ -1969,7 +1999,7 @@ export function createMapService(
         const isAdmin = !by || by.isAdmin;
         if (opens && !isAdmin) {
           if (row.takenDown) throw mapTakenDown();
-          await checkPublishable(tx, id, by);
+          await checkPublishable(tx, id, by, { making: true });
         }
         const changed = visibility !== row.visibility;
         await tx

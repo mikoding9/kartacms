@@ -13,6 +13,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import { lockForChange, type Manager } from "../permissions/manage.js";
+import { styleColumns, unknownFieldWarnings } from "../registry/columns.js";
 import type { Layer } from "../registry/layers.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
 import { checkSpec, rasterBuildOf, sourceLayersOf } from "./check.js";
@@ -32,6 +33,17 @@ export interface StyleJson {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface SavedStyleJson extends StyleJson {
+  /** The fields it reads that the layer lacks, in words (D-237); never refused (D-117). */
+  warnings: string[];
+}
+
+/** A remote layer's fields are not known, so nothing is said of them. */
+const warningsOf = (layer: Layer, spec: unknown): string[] =>
+  layer.sourceType === "remote"
+    ? []
+    : unknownFieldWarnings(styleColumns(spec), layer.attributes, "The layer");
 
 export interface NewStyle {
   name: string;
@@ -76,13 +88,13 @@ export interface StyleService {
    */
   listFor(layers: readonly LayerDefault[]): Promise<Map<string, StyleJson[]>>;
   get(layerId: string, styleId: string): Promise<StyleJson>;
-  create(layerId: string, input: NewStyle, actor: Manager | null): Promise<StyleJson>;
+  create(layerId: string, input: NewStyle, actor: Manager | null): Promise<SavedStyleJson>;
   update(
     layerId: string,
     styleId: string,
     changes: StyleChanges,
     actor: Manager | null,
-  ): Promise<StyleJson>;
+  ): Promise<SavedStyleJson>;
   remove(layerId: string, styleId: string, actor: Manager | null): Promise<void>;
   setDefault(layerId: string, styleId: string, actor: Manager | null): Promise<Layer>;
   attributeStats(layerId: string, attribute: string, classes: number): Promise<AttributeStats>;
@@ -293,7 +305,10 @@ export function createStyleService(
           .returning();
         if (!row) throw new Error("Inserting the style returned no row.");
         await notifyCatalog(tx, { entity: "style", id: row.id, action: "insert" });
-        return styleToJson(row, locked.defaultStyleId, 0);
+        return {
+          ...styleToJson(row, locked.defaultStyleId, 0),
+          warnings: warningsOf(locked, row.spec),
+        };
       });
     },
 
@@ -327,7 +342,10 @@ export function createStyleService(
         if (!row) throw styleNotFound(styleId);
         await notifyCatalog(tx, { entity: "style", id: row.id, action: "update" });
         const used = await usage(tx, layerId, styleId);
-        return styleToJson(row, locked.defaultStyleId, used.get(styleId) ?? 0);
+        return {
+          ...styleToJson(row, locked.defaultStyleId, used.get(styleId) ?? 0),
+          warnings: warningsOf(locked, row.spec),
+        };
       });
     },
 

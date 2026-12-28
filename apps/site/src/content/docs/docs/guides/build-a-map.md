@@ -80,7 +80,7 @@ Karta keeps your unsaved changes while you work. If you close the page, the edit
 Karta keeps what the map was after each save. **History** lists these versions, newest first, for everyone who may edit the map.
 
 - **View** opens a version as visitors would see it, in a new tab.
-- **Restore** saves the map as it was then. Sharing and the address stay as they are. Karta asks first if a private layer would become visible to others.
+- **Restore** saves the map as it was then. Sharing and the address stay as they are. Karta asks first if a private layer would become visible to others. Layers keep the data and the styles they have now: a colour you changed in a layer's own style does not come back. Before a large change to a style, choose **Duplicate** in its menu, and you have the old one to go back to.
 - **Name** gives a version a name. A version with a name is kept until you remove the name.
 - **Delete this version** removes a version for good. Use it when a text or a picture was saved by mistake. It cannot be undone. The map itself stays as it is.
 

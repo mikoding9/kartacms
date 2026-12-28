@@ -141,17 +141,9 @@ if ! bundled hatchet-lite; then
 fi
 say "starting Hatchet and creating the worker's token"
 docker compose up -d --wait hatchet-lite >/dev/null 2>&1
-# A fresh Hatchet answers healthy before hatchet-admin can use its config, and the
-# token from the backup is still in .env, so success is checked, not the file.
-token_made=false
-for _ in $(seq 1 60); do
-  if deploy/hatchet/create-token.sh --force >/dev/null 2>&1; then
-    token_made=true
-    break
-  fi
-  sleep 2
-done
-[[ "$token_made" == true ]] ||
+# It waits until Hatchet is ready. The token from the backup is still in .env, so its
+# success is checked, not the file.
+deploy/hatchet/create-token.sh --force >/dev/null ||
   die "could not create a Hatchet token; run deploy/hatchet/create-token.sh --force, then start the stack"
 
 say "restored. Start the stack: docker compose up -d"
