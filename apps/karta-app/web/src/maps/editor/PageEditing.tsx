@@ -4,16 +4,28 @@
  * to know nothing of it. For the keyboard, the Layout drawer does the same.
  *
  * A press on a block drags the block, on a panel's edge or its handle the panel. A
- * panel with a single block moves as a whole.
+ * panel with a single block moves as a whole. After a click on the page, the arrow
+ * keys move the panel too, until something else has the keyboard.
  */
 import type { PageDesign } from "@karta/job-types/map-page";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { LuGripVertical } from "react-icons/lu";
+import { DEFAULT_OFFSET } from "../../page/parts.tsx";
 import { BLOCK_NAMES, findBlock, findPanel, panelName } from "./design.ts";
-import { type Box, type Landing, landing } from "./dropPlace.ts";
+import { type Box, type Landing, landing, nudge } from "./dropPlace.ts";
 
 /** Where a dragged block goes: into a panel, or onto the map as a panel of its own. */
 export type BlockTarget = { panel: string; index: number } | Landing;
+
+/** What an arrow key moves a panel by, in pixels, and with Shift. */
+const STEP = 1;
+const BIG_STEP = 10;
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 /** The pointer has to go this far before a press is a drag. */
 const SLACK = 4;
@@ -62,7 +74,8 @@ export function PageEditing({
   phone: boolean;
   selected: string | null;
   onSelect: (id: string | null) => void;
-  onMovePanel: (id: string, to: Landing) => void;
+  /** `nudged`: with an arrow key, one of many small steps. */
+  onMovePanel: (id: string, to: Landing, nudged?: boolean) => void;
   onMoveBlock: (id: string, to: BlockTarget) => void;
 }) {
   const latest = useRef({ design, phone, selected, onSelect, onMovePanel, onMoveBlock });
@@ -155,6 +168,8 @@ export function PageEditing({
       if (!panel) return;
       event.preventDefault();
       event.stopPropagation();
+      // The arrow keys are the page's now, not the map's or a field's.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const block = under(panel, "block", event.clientX, event.clientY);
       const whole = !block || panel.querySelectorAll("[data-block]").length === 1;
       const element = whole ? panel : block;
@@ -232,14 +247,7 @@ export function PageEditing({
         return;
       }
       const to = landing(box, map(), pointer);
-      // Beside others at one place, the distance is that to its neighbour.
-      const shared = latest.current.design.panels.some(
-        (panel) => panel.id !== now.id && panel.place === to.place,
-      );
-      latest.current.onMovePanel(
-        now.id,
-        shared && to.offset ? { ...to, offset: [to.offset[0], 10] } : to,
-      );
+      latest.current.onMovePanel(now.id, beside(latest.current.design, now.id, to));
     };
 
     const cancel = (event: KeyboardEvent) => {
@@ -249,6 +257,25 @@ export function PageEditing({
       drag.current = null;
       setMark(null);
       Object.assign(element.style, { translate: "", opacity: "", zIndex: "" });
+    };
+
+    /** Only where nothing else has the keyboard: the map, a field and a menu have their own arrows. */
+    const arrow = (event: KeyboardEvent) => {
+      const way = ARROWS[event.key];
+      const { selected, design, phone } = latest.current;
+      if (!way || !selected || phone || drag.current) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const panel = findPanel(design, selected) ?? findBlock(design, selected)?.panel;
+      const element = panel && root.querySelector(`[data-panel="${panel.id}"]`);
+      if (!panel || !element) return;
+      const step = event.shiftKey ? BIG_STEP : STEP;
+      const { place, offset = DEFAULT_OFFSET } = panel;
+      const by = { x: way[0] * step, y: way[1] * step };
+      const to = nudge({ place, offset }, by, boxOf(element), map());
+      if (!to) return;
+      event.preventDefault();
+      latest.current.onMovePanel(panel.id, to, true);
     };
 
     /** The map would take them for its own. */
@@ -283,6 +310,7 @@ export function PageEditing({
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
     window.addEventListener("keydown", cancel, true);
+    window.addEventListener("keydown", arrow);
     return () => {
       root.style.cursor = "";
       root.removeEventListener("wheel", wheel, true);
@@ -292,6 +320,7 @@ export function PageEditing({
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", cancel, true);
+      window.removeEventListener("keydown", arrow);
     };
   }, [rootRef]);
 
@@ -332,6 +361,12 @@ export function PageEditing({
       {mark && <div className="absolute rounded bg-map-draw/60" style={rect(mark)} />}
     </div>
   );
+}
+
+/** Dropped beside others at one place, its distance down is that to its neighbour. */
+function beside(design: PageDesign, id: string, to: Landing): Landing {
+  const shared = design.panels.some((other) => other.id !== id && other.place === to.place);
+  return shared && to.offset ? { ...to, offset: [to.offset[0], 10] } : to;
 }
 
 /** Measured from the page's corner. */

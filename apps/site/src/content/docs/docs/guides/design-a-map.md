@@ -3,14 +3,14 @@ title: Design a map's page
 description: "Arrange what visitors see around a map, give it your own look, and choose what a click does."
 ---
 
-Visitors see a map on Karta's usual page until you design your own. Everything here belongs to one map, and shows to visitors when you choose **Save**.
+Visitors see a map on Karta's standard page until you design your own. Everything here belongs to one map, and shows to visitors when you choose **Save**.
 
 ## Arrange the page
 
 1. Open the map and choose **Layout**.
-2. Start from the usual page, from a ready-made one, or empty. **Copy from another map** brings the design and pictures of a map you can edit.
+2. Under **Start with a page**, choose one: **Standard** is the page visitors see now, and **Empty** has only the map. **From another map** brings the design and pictures of a map you can edit.
 3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools, numbers, charts, filters and more.
-4. Click a part on the page to change it, or drag it to another place. You can also move everything with the buttons in the list.
+4. Click a part on the page to change it, or drag it to another place. After a click, the arrow keys move its panel by one pixel, and by ten with Shift. You can also move everything with the buttons in the list.
 
 ![The Layout drawer with the ready-made page Story: the list of panels and blocks, and the page beside it.](../../../../assets/screens/screen-map-layout.webp)
 
@@ -46,7 +46,7 @@ Karta adds up the rows at each new view. If that takes more than 3 seconds, the 
 
 ### Your own CSS
 
-If you know CSS, write it under **Own CSS**. It reaches this map's page only. These names stay the same between versions as far as we can keep them:
+If you know CSS, write it under **Own CSS**. It reaches this map's page only. Under **Names of the parts**, click a name to write a rule for it. These names stay the same between versions as far as we can keep them:
 
 | Name | What it is |
 | --- | --- |
@@ -70,7 +70,7 @@ If you know CSS, write it under **Own CSS**. It reaches this map's page only. Th
 
 Karta leaves out what your CSS may not do, and lists it below the text box:
 
-- **Addresses.** Your CSS can use `data:` addresses and pictures of this page, nothing from other sites and no other address. A picture of this page is one that a picture block shows. Name it by its file name, which **Edit as JSON** shows as `image`, for example `background: url("1b9d6bcd-….png")`.
+- **Addresses.** Your CSS can use `data:` addresses and pictures of this page, nothing from other sites and no other address. A picture of this page is one that a picture block shows. Name it by its file name, which **Edit as JSON** in the **⋯** menu shows as `image`, for example `background: url("1b9d6bcd-….png")`.
 - **`@import`, `@font-face` and `@property`.** For a font of your own, an admin uploads it under **Assets**, and you choose it in **Look**.
 
 A line with an address that is left out goes as a whole, so write a background colour on a line of its own. Visitors with a browser that doesn't know `@scope` (Chrome before 118, Safari before 17.4, Firefox before 146) see the page without your CSS.

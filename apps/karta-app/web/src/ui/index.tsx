@@ -14,7 +14,14 @@ import { Menu } from "@base-ui/react/menu";
 import { Progress } from "@base-ui/react/progress";
 import type { ComponentProps, ReactNode, TextareaHTMLAttributes } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import { LuCheck, LuChevronRight, LuCopy, LuEllipsis, LuLoaderCircle } from "react-icons/lu";
+import {
+  LuCheck,
+  LuChevronDown,
+  LuChevronRight,
+  LuCopy,
+  LuEllipsis,
+  LuLoaderCircle,
+} from "react-icons/lu";
 import { Link } from "wouter";
 import { CONTROL } from "./controls.tsx";
 
@@ -492,6 +499,57 @@ export function ActionsMenu({
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+export interface MenuGroup {
+  label: string;
+  items: PageMenuItem[];
+}
+
+/** A button as wide as its place, whose menu offers much, in columns of named groups. */
+export function MenuButton({ columns, children }: { columns: MenuGroup[][]; children: ReactNode }) {
+  return (
+    // Open, the menu puts more beside the button, which would get the margins around it.
+    <div>
+      <Menu.Root>
+        <Menu.Trigger render={<Button className="group w-full" />}>
+          {children}
+          <LuChevronDown
+            className="size-4 text-neutral-500 group-data-popup-open:rotate-180"
+            aria-hidden
+          />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner sideOffset={6} className="z-50 outline-none">
+            <Menu.Popup className="flex max-h-(--available-height) w-(--anchor-width) items-start overflow-y-auto rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
+              {columns.map((groups) => (
+                <div key={groups[0]?.label} className="min-w-0 flex-1">
+                  {groups.map((group) => (
+                    <Menu.Group key={group.label} className="pb-1.5">
+                      <Menu.GroupLabel className="px-3 pt-1.5 pb-1 text-xs text-neutral-500">
+                        {group.label}
+                      </Menu.GroupLabel>
+                      {group.items.map((item) => (
+                        <Menu.Item
+                          key={item.key ?? item.label}
+                          disabled={item.disabled}
+                          onClick={item.onSelect}
+                          className={cx(PAGE_MENU_ITEM, "text-neutral-900")}
+                        >
+                          {item.icon}
+                          {item.label}
+                        </Menu.Item>
+                      ))}
+                    </Menu.Group>
+                  ))}
+                </div>
+              ))}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
   );
 }
 

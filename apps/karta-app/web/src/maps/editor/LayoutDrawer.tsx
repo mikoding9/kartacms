@@ -12,21 +12,46 @@ import {
   type PanelPlace,
 } from "@karta/job-types/map-page";
 import { useEffect, useRef, useState } from "react";
+import type { IconType } from "react-icons";
 import {
   LuArrowDown,
   LuArrowLeft,
   LuArrowUp,
+  LuBookmark,
   LuBraces,
+  LuChartColumn,
   LuCopy,
+  LuFilter,
+  LuGlobe,
   LuGripVertical,
+  LuHash,
+  LuHeading,
+  LuImage,
+  LuLayers,
+  LuList,
+  LuMinus,
+  LuMousePointerClick,
   LuPlus,
+  LuRotateCcw,
+  LuRuler,
+  LuSearch,
+  LuText,
   LuTrash2,
+  LuWrench,
 } from "react-icons/lu";
 import type { Basemap } from "../../api/types.ts";
 import { cx } from "../../layers/shared.tsx";
 import { PageContext, type PageData } from "../../page/context.ts";
 import { insideLook } from "../../page/look.ts";
-import { ActionsMenu, Alert, Button, ConfirmDialog, IconButton } from "../../ui/index.tsx";
+import {
+  ActionsMenu,
+  Alert,
+  Button,
+  Collapsible,
+  ConfirmDialog,
+  IconButton,
+  MenuButton,
+} from "../../ui/index.tsx";
 import { useReorderRows } from "../../ui/useReorder.ts";
 import { BlockSettings } from "./BlockSettings.tsx";
 import { CopyDesignDialog } from "./CopyDesignDialog.tsx";
@@ -139,26 +164,29 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
   };
   if (!design) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-6">
         <p className="text-sm text-neutral-700">
-          Visitors see this map on Karta's usual page. Design your own: move, add and take away
-          whatever you like. They see it once you save.
+          Visitors see this map on Karta's standard page. Make one of its own: choose where to
+          start, then move, add and take away whatever you like. They see it once you save.
         </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => start({ panels: usualDesign().panels })}>
-            Start from the usual page
-          </Button>
-          <Button onClick={() => start({ panels: [] })}>Start empty</Button>
-          <Button onClick={() => setCopying(true)}>
-            <LuCopy className="size-4" aria-hidden />
-            Copy from another map
-          </Button>
-          <Button onClick={() => setJson(true)}>
-            <LuBraces className="size-4" aria-hidden />
-            Paste JSON
-          </Button>
-        </div>
-        <ReadyLayouts sources={props.sources} onChoose={start} />
+        <ReadyLayouts sources={props.sources} onChoose={start} first />
+        <section aria-labelledby="bring-layout" className="space-y-2">
+          <h3 id="bring-layout" className="text-sm font-semibold text-neutral-900">
+            Or bring one
+          </h3>
+          <div className="grid grid-cols-2 gap-2">
+            <StartCard
+              name="From another map"
+              hint="Copy its design and pictures"
+              onClick={() => setCopying(true)}
+            />
+            <StartCard
+              name="From JSON"
+              hint="Paste a design you have as text"
+              onClick={() => setJson(true)}
+            />
+          </div>
+        </section>
         {jsonDialog}
         {copyDialog}
       </div>
@@ -261,8 +289,9 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
       </p>
       {errors && <Alert tone="error">A block leads to an address that can't be used.</Alert>}
       <BlockList {...props} design={design} panelIds={design.panels.map((item) => item.id)} heads />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2">
         <Button
+          className="flex-1"
           disabled={design.panels.length >= MAX_PANELS}
           onClick={() => {
             const next = addPanel(design, freePlace(design));
@@ -273,18 +302,27 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           <LuPlus className="size-4" aria-hidden />
           Add panel
         </Button>
-        <Button onClick={() => setJson(true)}>
-          <LuBraces className="size-4" aria-hidden />
-          Edit as JSON
-        </Button>
-        <Button onClick={() => setCopying(true)}>
-          <LuCopy className="size-4" aria-hidden />
-          Copy from another map
-        </Button>
-        <Button onClick={() => setRemoving(true)}>
-          <LuTrash2 className="size-4" aria-hidden />
-          Remove layout
-        </Button>
+        <ActionsMenu
+          label="More for this layout"
+          items={[
+            {
+              label: "Copy from another map",
+              icon: <LuCopy className="size-4" aria-hidden />,
+              onSelect: () => setCopying(true),
+            },
+            {
+              label: "Edit as JSON",
+              icon: <LuBraces className="size-4" aria-hidden />,
+              onSelect: () => setJson(true),
+            },
+            {
+              label: "Back to the standard page",
+              icon: <LuRotateCcw className="size-4" aria-hidden />,
+              danger: true,
+              onSelect: () => setRemoving(true),
+            },
+          ]}
+        />
       </div>
       <ReadyLayouts sources={props.sources} onChoose={start} />
       {jsonDialog}
@@ -292,8 +330,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title="Remove the layout?"
-        confirmLabel="Remove"
+        title="Back to the standard page?"
+        confirmLabel="Remove my panels"
         tone="danger"
         onConfirm={() => {
           setRemoving(false);
@@ -302,42 +340,73 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
         }}
       >
         <p>
-          The map goes back to Karta's usual page, in the look you gave it. Undo brings your panels
-          back.
+          Visitors see the map on Karta's standard page again, in the look you gave it, once you
+          save. This removes your panels; Undo brings them back.
         </p>
       </ConfirmDialog>
     </div>
   );
 }
 
+/** One way to start a page. */
+function StartCard({ name, hint, onClick }: { name: string; hint: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-full w-full flex-col rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+    >
+      <span className="text-sm font-medium text-neutral-900">{name}</span>
+      <span className="text-xs text-neutral-500">{hint}</span>
+    </button>
+  );
+}
+
 /** Undo brings back what a layout replaces, so it asks nothing. */
 function ReadyLayouts({
   sources,
+  first = false,
   onChoose,
 }: {
   sources: readonly DataSource[];
+  /** The map has no page of its own yet. */
+  first?: boolean;
   onChoose: (layout: ReadyLayout) => void;
 }) {
+  const cards = (
+    <ul className="grid grid-cols-2 gap-2">
+      {LAYOUTS.map(({ name, hint, hintAtFirst = hint, make }) => (
+        // The last, Empty, stands alone in its row.
+        <li key={name} className="odd:last:col-span-2">
+          <StartCard
+            name={name}
+            hint={first ? hintAtFirst : hint}
+            onClick={() => onChoose(make(sources))}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+  if (!first) {
+    return (
+      <Collapsible
+        summary="Start again from another page"
+        className="border-t border-neutral-200 pt-3"
+        triggerClassName="text-sm font-semibold text-neutral-900"
+      >
+        <p className="mb-2 text-xs text-neutral-500">
+          It takes the place of the panels you have. Undo brings them back.
+        </p>
+        {cards}
+      </Collapsible>
+    );
+  }
   return (
     <section aria-labelledby="ready-layouts" className="space-y-1.5">
       <h3 id="ready-layouts" className="text-sm font-semibold text-neutral-900">
-        Ready-made pages
+        Start with a page
       </h3>
-      <ul className="grid grid-cols-2 gap-2">
-        {LAYOUTS.map(({ name, hint, make }) => (
-          <li key={name}>
-            <button
-              type="button"
-              onClick={() => onChoose(make(sources))}
-              className="h-full w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
-            >
-              <span className="block text-sm font-medium text-neutral-900">{name}</span>
-              <span className="block text-xs text-neutral-500">{hint}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="text-xs text-neutral-500">One takes the place of what is here. Undo works.</p>
+      {cards}
     </section>
   );
 }
@@ -393,6 +462,40 @@ function Deeper({
   );
 }
 
+/** All but the hidden one, which only the server makes. */
+type Offered = Exclude<BlockType, "closed">;
+const BLOCK_ICONS: Record<Offered, IconType> = {
+  title: LuHeading,
+  text: LuText,
+  picture: LuImage,
+  button: LuMousePointerClick,
+  layers: LuLayers,
+  legend: LuList,
+  search: LuSearch,
+  basemaps: LuGlobe,
+  views: LuBookmark,
+  number: LuHash,
+  chart: LuChartColumn,
+  filter: LuFilter,
+  tools: LuWrench,
+  scale: LuRuler,
+  divider: LuMinus,
+};
+
+/** The blocks as the menu offers them, in two columns; a test sees that none is missing. */
+export const BLOCK_GROUPS: { label: string; types: Offered[] }[][] = [
+  [
+    { label: "Words and pictures", types: ["title", "text", "picture", "button", "divider"] },
+    { label: "Data", types: ["number", "chart", "filter"] },
+  ],
+  [
+    {
+      label: "Map",
+      types: ["layers", "legend", "search", "basemaps", "views", "tools", "scale"],
+    },
+  ],
+];
+
 function AddBlock({
   full,
   offers,
@@ -405,21 +508,31 @@ function AddBlock({
 }) {
   if (full) return <p className="text-xs text-neutral-500">This panel is full.</p>;
   return (
-    <div className="flex items-center gap-2">
-      <ActionsMenu
-        label="Add a block"
-        items={(Object.keys(BLOCK_NAMES) as BlockType[]).filter(offers).map((type) => ({
-          label: BLOCK_NAMES[type],
-          onSelect: () => onAdd(type),
-        }))}
-      />
-      <span className="text-sm text-neutral-700" aria-hidden>
+    <div className="space-y-1.5">
+      <MenuButton
+        columns={BLOCK_GROUPS.map((groups) =>
+          groups
+            .map(({ label, types }) => ({
+              label,
+              items: types.filter(offers).map((type) => {
+                const Icon = BLOCK_ICONS[type];
+                return {
+                  label: BLOCK_NAMES[type],
+                  icon: <Icon className="size-4 shrink-0 text-neutral-500" aria-hidden />,
+                  onSelect: () => onAdd(type),
+                };
+              }),
+            }))
+            .filter((group) => group.items.length > 0),
+        )}
+      >
+        <LuPlus className="size-4" aria-hidden />
         Add a block
-      </span>
+      </MenuButton>
       {!offers("number") && (
-        <span className="text-xs text-neutral-500">
+        <p className="text-xs text-neutral-500">
           Numbers, charts and filters need a layer with rows, not a picture or a remote one.
-        </span>
+        </p>
       )}
     </div>
   );

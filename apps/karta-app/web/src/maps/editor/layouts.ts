@@ -37,11 +37,14 @@ function numbers(sources: readonly DataSource[]): PageBlock[] {
 export const LAYOUTS: readonly {
   name: string;
   hint: string;
+  /** Instead, while the map has no page of its own. */
+  hintAtFirst?: string;
   make: (sources?: readonly DataSource[]) => ReadyLayout;
 }[] = [
   {
-    name: "Usual",
+    name: "Standard",
     hint: "One panel at the top left, tools at the right",
+    hintAtFirst: "What visitors see now, ready to change",
     make: () => ({ panels: usualDesign().panels }),
   },
   {
@@ -146,5 +149,10 @@ export const LAYOUTS: readonly {
         corner(tools()),
       ],
     }),
+  },
+  {
+    name: "Empty",
+    hint: "Only the map: add every panel yourself",
+    make: () => ({ panels: [] }),
   },
 ];

@@ -374,7 +374,7 @@ describe("MapEditorPage", () => {
     renderEditor();
     await ready();
     const region = (name: string) => screen.queryByRole("region", { name });
-    await userEvent.keyboard("3");
+    await userEvent.keyboard("2");
     expect(region("Basemap")).toBeInTheDocument();
     expect(region("Layers")).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
@@ -618,7 +618,7 @@ describe("MapEditorPage", () => {
     await userEvent.type(field, "#101820");
     expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
     await openDrawer("Layout");
-    await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Standard/ }));
     await pageShown();
     expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
     await userEvent.click(saveButton());
@@ -691,7 +691,7 @@ describe("MapEditorPage", () => {
     });
     await ready();
     await openDrawer("Layout");
-    await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Standard/ }));
     // The page shows around the same map.
     await pageShown();
     const panels = screen.getByRole("list", { name: "Panels" });
@@ -707,6 +707,14 @@ describe("MapEditorPage", () => {
     expect(within(screens).getByRole("button", { name: "Phone", pressed: true })).toBeVisible();
     await userEvent.click(within(screens).getByRole("button", { name: "Desktop" }));
 
+    // Back to the standard page and on with it again; the pages are folded away meanwhile.
+    expect(screen.queryByRole("button", { name: /^Standard/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More for this layout" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Back to the standard page" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Remove my panels" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Standard/ }));
     await userEvent.click(screen.getByRole("button", { name: "Add panel" }));
     await userEvent.click(screen.getByRole("button", { name: "Add a block" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Button" }));

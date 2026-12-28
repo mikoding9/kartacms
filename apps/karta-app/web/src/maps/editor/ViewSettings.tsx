@@ -1,15 +1,30 @@
 /** Saved views, the opening flight and how far visitors can go (D-206), in the View drawer. */
 import type { MapDesign, SavedView } from "@karta/job-types/map-page";
-import { useEffect, useRef } from "react";
-import { LuArrowDown, LuArrowUp, LuCrosshair, LuNavigation, LuTrash2 } from "react-icons/lu";
+import { useEffect, useRef, useState } from "react";
+import {
+  LuArrowDown,
+  LuArrowUp,
+  LuBookmark,
+  LuCheck,
+  LuCrosshair,
+  LuGlobe,
+  LuGlobeLock,
+  LuNavigation,
+  LuTrash2,
+} from "react-icons/lu";
+import { TbLockSquare } from "react-icons/tb";
 import type { MapView } from "../../api/types.ts";
+import { cx } from "../../layers/shared.tsx";
 import {
   Button,
   Checkbox,
   Collapsible,
   IconButton,
   NumberField,
+  SEGMENTS,
   TextField,
+  Toggle,
+  ToggleGroup,
 } from "../../ui/index.tsx";
 import type { Extent } from "../draft.ts";
 import { type DesignChange, idProblem, newId, renameId } from "./design.ts";
@@ -17,6 +32,8 @@ import { IdField } from "./IdField.tsx";
 import { Labelled } from "./PanelSettings.tsx";
 
 const MAX_VIEWS = 50;
+/** How long the button says that the area is set. */
+const KEPT_MS = 2000;
 
 export interface ViewSettingsProps {
   design: MapDesign | null;
@@ -50,10 +67,24 @@ export function ViewSettings({
   useEffect(() => {
     renamed.current = null;
   });
+  /** Counts the times an area was kept; the button says so for a moment, then it is 0 again. */
+  const [kept, setKept] = useState(0);
+  useEffect(() => {
+    if (kept === 0) return;
+    const timer = setTimeout(() => setKept(0), KEPT_MS);
+    return () => clearTimeout(timer);
+  }, [kept]);
   const limits = design?.limits ?? {};
   const setLimits = (change: { [K in keyof typeof limits]?: (typeof limits)[K] | undefined }) => {
     const left = Object.entries({ ...limits, ...change }).filter(([, v]) => v !== undefined);
     onChange({ limits: left.length > 0 ? Object.fromEntries(left) : undefined }, "limits");
+  };
+  /** Keeps visitors in what the map shows now. */
+  const keepArea = () => {
+    const area = getArea();
+    if (!area) return;
+    setLimits({ area });
+    setKept((times) => times + 1);
   };
   return (
     <>
@@ -153,6 +184,7 @@ export function ViewSettings({
           ))}
         </ul>
         <Button
+          className="w-full"
           disabled={views.length >= MAX_VIEWS}
           onClick={() => {
             const now = getView();
@@ -161,6 +193,7 @@ export function ViewSettings({
             }
           }}
         >
+          <LuBookmark className="size-4" aria-hidden />
           Save the current view
         </Button>
       </section>
@@ -191,24 +224,48 @@ export function ViewSettings({
             </Labelled>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={() => {
-              const area = getArea();
-              if (area) setLimits({ area });
+        <div className="space-y-2">
+          <p id="map-area-label" className="text-sm font-medium text-neutral-800">
+            Visitors can go
+          </p>
+          <ToggleGroup
+            aria-labelledby="map-area-label"
+            className={cx(SEGMENTS, "flex w-full")}
+            value={[limits.area ? "area" : "anywhere"]}
+            onValueChange={([next]) => {
+              if (next === "anywhere") setLimits({ area: undefined });
+              else if (next === "area") keepArea();
             }}
           >
-            Keep visitors in this area
-          </Button>
+            <Toggle value="anywhere" className="flex-1 justify-center">
+              <LuGlobe className="size-4" aria-hidden />
+              Anywhere
+            </Toggle>
+            <Toggle value="area" className="flex-1 justify-center">
+              <LuGlobeLock className="size-4" aria-hidden />
+              In one area
+            </Toggle>
+          </ToggleGroup>
+          <p className="text-xs text-neutral-500">
+            {limits.area
+              ? "Visitors can't leave the area that was on the map when you chose this. The editor has no limits."
+              : "To keep them in one area, zoom and move here until the map shows it, then choose “In one area”."}
+          </p>
+          <p role="status" className="sr-only">
+            {kept > 0 && limits.area ? "Area set" : ""}
+          </p>
           {limits.area && (
-            <Button onClick={() => setLimits({ area: undefined })}>Let them go anywhere</Button>
+            // As wide as the choice above, which it belongs to, whatever it says.
+            <Button className="w-full" onClick={keepArea}>
+              {kept > 0 ? (
+                <LuCheck className="size-4 text-green-600" aria-hidden />
+              ) : (
+                <TbLockSquare className="size-4" aria-hidden />
+              )}
+              {kept > 0 ? "Area set" : "Use the area shown now"}
+            </Button>
           )}
         </div>
-        <p className="text-xs text-neutral-500">
-          {limits.area
-            ? "Visitors can't leave the area you chose. The editor has no limits."
-            : "Zoom and move here to the area visitors should stay in, then keep it."}
-        </p>
       </section>
     </>
   );

@@ -4,7 +4,7 @@ import {
   type PagePanel,
   showsOn,
 } from "@karta/job-types/map-page";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { SWRConfig } from "swr";
@@ -17,7 +17,7 @@ import { AboutDrawer } from "./BasicDrawers.tsx";
 import { copyDesign, forLayers } from "./copyDesign.ts";
 import { changeDesign } from "./design.ts";
 import { InteractionDrawer } from "./InteractionDrawer.tsx";
-import { LookDrawer } from "./LookDrawer.tsx";
+import { insideRule, LookDrawer } from "./LookDrawer.tsx";
 import { ShowOn } from "./PanelSettings.tsx";
 import { ViewSettings } from "./ViewSettings.tsx";
 
@@ -80,6 +80,30 @@ describe("the Look drawer (D-204)", () => {
     expect(now.design?.look).not.toHaveProperty("text");
     await userEvent.click(screen.getByRole("button", { name: "Karta" }));
     expect(now.design).toBeNull();
+  });
+
+  it("writes a rule for a part, once, with the cursor inside", async () => {
+    render(<Holder draw={(design, set) => <LookDrawer design={design} onChange={set} />} />);
+    await userEvent.click(screen.getByRole("button", { name: "Names of the parts" }));
+    await userEvent.click(screen.getByRole("button", { name: ".karta-panel" }));
+    await userEvent.keyboard("color: red;");
+    const panel = ".karta-panel {\n  color: red;\n}\n";
+    expect(now.design?.css).toBe(panel);
+    await userEvent.click(screen.getByRole("button", { name: ".karta-tool" }));
+    expect(now.design?.css).toBe(`${panel}\n.karta-tool {\n  \n}\n`);
+    // It has one: the cursor goes there.
+    await userEvent.click(screen.getByRole("button", { name: ".karta-panel" }));
+    await userEvent.keyboard("top: 0; ");
+    expect(now.design?.css).toBe(
+      `${panel.replace("color", "top: 0; color")}\n.karta-tool {\n  \n}\n`,
+    );
+  });
+
+  it("finds the rule for exactly that part", () => {
+    const css =
+      ".karta-panel-plain { a: b }\n.karta-page .karta-panel {}\n/* x */ .karta-panel{c: d}";
+    expect(css.slice(insideRule(css, ".karta-panel"))).toBe("c: d}");
+    expect(insideRule(css, ".karta-block")).toBe(-1);
   });
 });
 
@@ -222,6 +246,7 @@ describe("the order of saved views (D-206)", () => {
 describe("saved views and limits (D-206)", () => {
   it("saves, names and deletes views, and keeps visitors in an area", async () => {
     const go = vi.fn();
+    let area: [number, number, number, number] = [0, 0, 1, 1];
     const view = { center: [1, 2] as [number, number], zoom: 3, bearing: 0, pitch: 0 };
     render(
       <Holder
@@ -230,7 +255,7 @@ describe("saved views and limits (D-206)", () => {
             design={design}
             onChange={set}
             getView={() => view}
-            getArea={() => [0, 0, 1, 1]}
+            getArea={() => area}
             onGo={go}
             visible={["l1"]}
           />
@@ -247,9 +272,22 @@ describe("saved views and limits (D-206)", () => {
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Go to Old town" }));
     expect(go).toHaveBeenCalledWith(expect.objectContaining({ name: "Old town" }));
-    await userEvent.click(screen.getByRole("button", { name: "Keep visitors in this area" }));
+    const where = within(screen.getByRole("group", { name: "Visitors can go" }));
+    expect(where.getByRole("button", { name: "Anywhere", pressed: true })).toBeInTheDocument();
+    await userEvent.click(where.getByRole("button", { name: "In one area" }));
+    expect(now.design?.limits).toEqual({ area });
+    // A click on what is chosen changes nothing; the map may have moved meanwhile.
+    area = [2, 2, 3, 3];
+    await userEvent.click(where.getByRole("button", { name: "In one area", pressed: true }));
     expect(now.design?.limits).toEqual({ area: [0, 0, 1, 1] });
-    await userEvent.click(screen.getByRole("button", { name: "Let them go anywhere" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use the area shown now" }, { timeout: 3000 }),
+    );
+    expect(now.design?.limits).toEqual({ area });
+    // It says for a moment that it did something.
+    expect(screen.getByRole("button", { name: "Area set" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Area set");
+    await userEvent.click(where.getByRole("button", { name: "Anywhere" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete Old town" }));
     expect(now.design).toBeNull();
   });
