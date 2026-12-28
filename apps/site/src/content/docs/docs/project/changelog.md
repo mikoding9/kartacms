@@ -5,6 +5,19 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.10.3
+
+28 December 2026. Faster maps, and less work for the server.
+
+- **Maps show something at once.** The title comes first, then the panels, then the data. On a slow phone, the data comes more than a second sooner.
+- **Large layers open from far.** In live and cached layers of more than about 100,000 polygons, those smaller than a pixel are thinned out. Zoom in to see them all.
+- **Published layers load less.** A visitor's browser keeps their tiles for a week. A rebuild still shows at once.
+- **The panel opens with a third less to download,** and says when the worker has stopped.
+- **Uploads load faster,** and publishing many layers no longer starts all the work together.
+- **Less disk space.** The images are smaller, and logs and old job records are limited.
+
+After the upgrade, you can remove the images of the old version. [Upgrade Karta](/docs/operate/backup-restore-and-upgrade/) says how.
+
 ## 0.10.2
 
 28 December 2026. What three people new to Karta stumbled over.
