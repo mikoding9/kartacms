@@ -87,6 +87,12 @@ const USER_TABLES = `
   create table city.edges_4326 (id integer primary key, geom geometry(Point, 4326));
   insert into city.edges_4326 select id, ST_Transform(geom, 4326) from city.edges_3857;
 
+  -- Boxes that touch tiles which the shapes themselves don't reach, and a row without a shape.
+  create table city.around (id integer primary key, geom geometry(Geometry, 4326));
+  insert into city.around values
+    (1, 'SRID=4326;LINESTRING(1 1, 1 60, 80 60)'),
+    (2, null);
+
   -- Enough rows for the planner to prefer the index.
   create table city.many (id integer primary key, geom geometry(Point, 4326));
   insert into city.many
@@ -148,6 +154,7 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
       "edges_4326",
       "many",
       "many_3035",
+      "around",
     ]) {
       await registry.registerTable({ schema: "city", table });
     }
@@ -310,6 +317,28 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
       expect(east.find((f) => f.id === 1)?.loadGeometry()[0]?.[0]?.x).toBe(0);
     });
   }
+
+  it("draws nothing, not an empty layer, where no shape reaches the tile", async () => {
+    // Tile 3/5/3 lies inside the line's box, away from the line.
+    const tile = await engine.render(layer("around"), 3, 5, 3);
+    expect(tile).toHaveLength(0);
+    // The line is there where it runs, and the row without a shape does no harm.
+    expect((await render("around", tileOf(1.5, 59.9, 3))).map((f) => f.id)).toEqual([1]);
+  });
+
+  it("clips and transforms each row once", async () => {
+    const dialect = new PgDialect();
+    for (const table of ["places", "europe", "edges_3857"]) {
+      const query = dialect.sqlToQuery(liveTileSql(layer(table), 3, 4, 2));
+      const { rows } = await testDb.query(
+        "superuser",
+        `explain (verbose, format json) ${query.sql}`,
+        query.params,
+      );
+      const plan = JSON.stringify(rows[0]["QUERY PLAN"]).toLowerCase();
+      expect(plan.split("st_asmvtgeom(").length - 1, table).toBe(1);
+    }
+  });
 
   it("uses the GiST index of a large table at high zoom", async () => {
     const dialect = new PgDialect();

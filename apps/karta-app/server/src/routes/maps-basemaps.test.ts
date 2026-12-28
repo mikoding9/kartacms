@@ -31,6 +31,7 @@ let checkResult: Awaited<ReturnType<BasemapService["check"]>> = { ok: true, name
 function make(over: { get?: object } = {}) {
   const maps: MapService = {
     list: record("list", []),
+    count: async () => 0,
     get: record("get", over.get ?? { id: "m", teams: [] }) as unknown as MapService["get"],
     create: record("create", { id: "m", teams: [] }) as unknown as MapService["create"],
     replace: record("replace", { id: "m", teams: [] }) as unknown as MapService["replace"],

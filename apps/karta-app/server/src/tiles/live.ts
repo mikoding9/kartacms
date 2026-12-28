@@ -146,6 +146,8 @@ export function liveTileSql(
   const idColumn = featureIdColumn(layer);
   const where = [filter, rowFilter].filter((f): f is SQL => f !== undefined);
 
+  // No "geometry is not null" at the end: PostgreSQL folds `features` into the outer query and
+  // would clip and transform every row twice, once for the condition. ST_AsMVT skips the nulls.
   return sql`
     with tile as (
       select ST_TileEnvelope(${z}::integer, ${x}::integer, ${y}::integer) as env,
@@ -164,7 +166,6 @@ export function liveTileSql(
       idColumn ? sql`, ${idColumn}::text` : sql``
     }), ''::bytea) as tile
     from features
-    where ${sql.identifier(GEOM)} is not null
   `;
 }
 

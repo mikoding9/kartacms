@@ -628,6 +628,8 @@ export interface CatalogCacheOptions {
   now?: () => number;
 }
 
+const REFRESH_DELAY_MS = 50;
+
 /**
  * In-memory catalog for the tile path (D-044): no database round trip per
  * request for layer configuration. A NOTIFY on `karta_catalog` invalidates it;
@@ -643,6 +645,7 @@ export class CatalogCache {
   private inflight: Promise<CatalogSnapshot> | undefined;
   private listener: pg.Client | undefined;
   private reconnectTimer: NodeJS.Timeout | undefined;
+  private refreshTimer: NodeJS.Timeout | undefined;
   private reconnectDelayMs = 500;
   private stopped = false;
   private readonly now: () => number;
@@ -662,6 +665,7 @@ export class CatalogCache {
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.refreshTimer);
     const listener = this.listener;
     this.listener = undefined;
     await listener?.end().catch(() => {});
@@ -677,10 +681,18 @@ export class CatalogCache {
     return this.snapshot && this.now() - this.loadedAt;
   }
 
-  /** Marks the snapshot stale and reloads it in the background. */
+  /**
+   * Marks the snapshot stale at once, and reloads it in the background a moment later: a
+   * change comes twice, from the route and as a NOTIFY, and often several come together.
+   * Whoever reads in between loads it then, and leaves nothing for the timer to do.
+   */
   invalidate(): void {
     this.generation++;
-    this.reload().catch((e: unknown) => this.log(`Catalog reload failed: ${reason(e)}`));
+    if (this.refreshTimer || this.stopped) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = undefined;
+      this.current().catch((e: unknown) => this.log(`Catalog reload failed: ${reason(e)}`));
+    }, REFRESH_DELAY_MS);
   }
 
   async layerBySlug(slug: string): Promise<CachedLayer | undefined> {

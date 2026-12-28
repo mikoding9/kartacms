@@ -454,16 +454,6 @@ export function createAttachmentImportService(
   }
 
   /**
-   * One of the matching's statements, not compiled first: PostgreSQL expects far more rows
-   * than there are, and would take a third of a second for each statement to compile it.
-   */
-  const read = <T extends Record<string, unknown>>(query: SQL) =>
-    db.transaction(async (tx) => {
-      await tx.execute(sql`set local jit = off`);
-      return tx.execute<T>(query);
-    });
-
-  /**
    * The field, and the way, by which the most files find one feature. Null when
    * no field can be tried. Karta's own row number is never suggested: a photo
    * called 12.jpg would always find a feature by it, and say nothing of it.
@@ -483,7 +473,7 @@ export function createAttachmentImportService(
     const attempt = async (tried: typeof fields): Promise<void> => {
       if (tried.length === 0 || Date.now() - started > SUGGEST_MS) return;
       try {
-        const { rows } = await read<{ i: number } & Record<Way, number>>(
+        const { rows } = await db.execute<{ i: number } & Record<Way, number>>(
           suggestSql(importId, table, tried),
         );
         for (const row of rows.sort((x, y) => x.i - y.i)) {
@@ -517,7 +507,7 @@ export function createAttachmentImportService(
     id: { column: string; kind: FeatureIdKind },
     title: string | null,
   ) {
-    const { rows } = await read<{
+    const { rows } = await db.execute<{
       counts: PreviewCounts;
       result: string;
       sent: [n: number, featureId: string, added: boolean][];

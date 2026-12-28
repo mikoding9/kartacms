@@ -44,7 +44,7 @@ function deps(overrides: Partial<StatsDeps> = {}): StatsDeps {
     permissions: {
       access: async () => new Map([["l2", {} as never]]),
     },
-    maps: { list: async (actor) => (actor ? [{}] : [{}, {}, {}]) as never },
+    maps: { count: async (actor) => (actor ? 1 : 3) },
     unreadable: async () => [],
     stats,
     ...overrides,
