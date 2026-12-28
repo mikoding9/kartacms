@@ -11,7 +11,7 @@
 
 [Website](https://kartacms.com) · [Documentation](https://kartacms.com/docs/) · [Demo](https://demo.kartacms.com/login) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
 
-![The style editor: cities coloured by kind on the left, and a live map of Europe with those colours on the right.](apps/site/src/assets/screens/screen-landing.webp)
+![The style editor: two drawings of the layer Cities on the left, and a live map of Europe with them on the right.](apps/site/src/assets/screens/screen-landing.webp)
 
 **Status:** version 0.10.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 

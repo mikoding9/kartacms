@@ -14,7 +14,7 @@ Put layers together over a background and save the result. Everyone who can sign
 
 ## Set up each layer
 
-![The map editor with the Layers drawer open. The layer Earthquakes since 2000 shows its style, opacity, filter and legend.](../../../../assets/screens/screen-map-editor.webp)
+![The map editor with the Layers drawer open. The layer Earthquakes shows its style, opacity, place, filter and legend.](../../../../assets/screens/screen-map-editor.webp)
 
 For each layer on the map you can choose:
 

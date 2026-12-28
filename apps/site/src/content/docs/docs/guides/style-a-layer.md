@@ -23,7 +23,7 @@ You can change any colour by hand. It stays with its class when you choose anoth
 
 Then set the line width and the outline. The preview shows the change at once, but nothing is saved until you choose **Save**.
 
-![The Styles tab of a layer. On the left, colours for three kinds of city. On the right, a map with the cities in those colours.](../../../../assets/screens/screen-styles.webp)
+![The Styles tab of a layer. On the left, one colour for capitals and one for other cities. On the right, a map with the cities in those colours, each with a soft glow.](../../../../assets/screens/screen-styles.webp)
 
 ## Several drawings
 
@@ -44,7 +44,7 @@ Turn on **Show labels** and choose a field. Then set the font, size and colour, 
 Under **More for labels**:
 
 - **Second line** adds another field in smaller letters.
-- **Order of labels** says which label wins where there is no room for all, for example the city with the most people.
+- **Which label wins** decides where there is no room for all, for example the city with the most people.
 - **May overlap others** draws every label, also where they cover each other.
 
 ## Lines and outlines
