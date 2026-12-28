@@ -56,7 +56,7 @@ export function EditorPage({
         "absolute flex items-center justify-center",
         framed
           ? cx(
-              "inset-x-2 top-28 bottom-16 md:top-16 md:bottom-9 md:left-3",
+              "inset-x-2 top-28 bottom-16 md:top-16 md:bottom-3 md:left-3",
               drawerOpen ? "md:right-[30rem]" : "md:right-[4.5rem]",
             )
           : "inset-0",

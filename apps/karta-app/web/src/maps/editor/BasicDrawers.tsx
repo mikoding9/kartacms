@@ -1,4 +1,4 @@
-/** What the map editor's View and Details drawers hold. */
+/** What the map editor's View and About drawers hold. */
 import { type ReactNode, useId, useRef, useState } from "react";
 import { LuCrosshair, LuMaximize, LuRotateCcw, LuUpload } from "react-icons/lu";
 import { ApiError } from "../../api/client.ts";
@@ -53,7 +53,7 @@ export function ViewDrawer({
   );
 }
 
-export function DetailsDrawer({
+export function AboutDrawer({
   draft,
   savedSlug,
   errors,

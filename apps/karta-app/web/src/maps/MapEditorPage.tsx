@@ -11,22 +11,33 @@
 import { hasPage, type MapDesign } from "@karta/job-types/map-page";
 import { type BasemapLayer, basemapColors } from "@karta/job-types/map-scene";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { IconType } from "react-icons";
+import { GrOverview } from "react-icons/gr";
+import { LiaInfoSolid } from "react-icons/lia";
 import {
   LuGlobe,
   LuHistory,
-  LuInfo,
   LuLayers,
   LuMonitor,
   LuMousePointerClick,
   LuPalette,
   LuPanelsTopLeft,
   LuRedo2,
-  LuScanEye,
   LuSmartphone,
-  LuTelescope,
   LuUndo2,
 } from "react-icons/lu";
+import { PiTelevision } from "react-icons/pi";
+import { TbLiveView } from "react-icons/tb";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -64,6 +75,9 @@ import {
   Fieldset,
   IconButton,
   Spinner,
+  Toggle,
+  ToggleGroup,
+  Tooltip,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
@@ -81,7 +95,7 @@ import {
   withBasemapValue,
 } from "./draft.ts";
 import { BasemapDrawer } from "./editor/BasemapDrawer.tsx";
-import { DetailsDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
+import { AboutDrawer, ViewDrawer } from "./editor/BasicDrawers.tsx";
 import { dataSource } from "./editor/dataSource.ts";
 import {
   addPanel,
@@ -775,15 +789,15 @@ function MapEditor({
       problem:
         errors.groups !== undefined || Object.keys({ ...filterErrors, ...styleErrors }).length > 0,
     },
+    { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
     { id: "basemap", label: "Basemap", icon: LuGlobe },
+    { id: "view", label: "View", icon: GrOverview },
     { id: "layout", label: "Layout", icon: LuPanelsTopLeft, problem: errors.blocks !== undefined },
     { id: "look", label: "Look", icon: LuPalette },
-    { id: "interaction", label: "Interaction", icon: LuMousePointerClick },
-    { id: "view", label: "View", icon: LuTelescope },
     {
       id: "details",
-      label: "Details",
-      icon: LuInfo,
+      label: "About",
+      icon: AboutIcon,
       problem: Boolean(errors.title || errors.slug || errors.description || slugTaken),
     },
     ...(readOnly ? [] : [{ id: "history" as const, label: "History", icon: LuHistory }]),
@@ -909,88 +923,114 @@ function MapEditor({
           </Suspense>
         </div>
       </EditorPage>
-      <MapReadout map={canvasMap} />
-
       <header className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2">
-        <div
-          className={cx(
-            GLASS,
-            "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1 md:max-w-md",
-          )}
-        >
-          <div className="flex min-h-8.5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <Breadcrumbs className="mb-0! shrink-0" items={[{ label: "Maps", href: "/maps" }]} />
-            <span className="text-neutral-400" aria-hidden>
-              /
-            </span>
-            <h1
-              className="min-w-0 truncate text-sm font-semibold text-neutral-900"
-              title={draft.title}
-            >
-              {draft.title || "Untitled map"}
-            </h1>
-            {saved.visibility === "public" && <Badge tone="green">Public</Badge>}
-            {dirty && (
-              <Badge
-                tone={kept.state === "failed" ? "red" : "amber"}
-                title={
-                  kept.state === "failed"
-                    ? "They could not be kept on the server. It is tried again; don't close this tab."
-                    : "Kept for you. Visitors see them once you save."
-                }
-              >
-                {kept.state === "failed" ? "Changes not kept" : "Unsaved changes"}
-              </Badge>
+        {/* A container: what the readout has room for depends on the buttons beside it. */}
+        <div className="@container flex min-w-48 flex-1 items-start gap-2 md:min-w-64">
+          <div
+            className={cx(
+              GLASS,
+              "pointer-events-auto min-w-0 max-w-full rounded-lg px-3 py-1 md:max-w-xl",
             )}
-          </div>
-          {readOnly && (
-            <div className="mt-1 space-y-2 pb-1 text-sm text-neutral-600">
-              <p>
-                {ownMap
-                  ? `Your map ${lockedReason(saved) ?? "is locked"}, so only admins can change it.${withdrawable ? " You can still make it private, or delete it in Maps." : ""}`
-                  : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
-              </p>
-              {withdrawable && (
-                <div className="flex gap-2">
-                  <Button busy={withdrawing} onClick={() => void makePrivate()}>
-                    Make private
-                  </Button>
-                  <Button disabled={withdrawing} onClick={() => setSharing(true)}>
-                    Share
-                  </Button>
-                </div>
+          >
+            {/* One line always: a long title is cut, and whole in its tooltip. */}
+            <div className="flex min-h-8.5 min-w-0 items-center gap-x-2 whitespace-nowrap">
+              <Breadcrumbs className="mb-0! shrink-0" items={[{ label: "Maps", href: "/maps" }]} />
+              <span className="text-neutral-400" aria-hidden>
+                /
+              </span>
+              <h1
+                className="min-w-0 truncate text-sm font-semibold text-neutral-900"
+                title={draft.title}
+              >
+                {draft.title || "Untitled map"}
+              </h1>
+              {saved.visibility === "public" && (
+                <span className={cx("shrink-0", dirty && "@max-xs:hidden")}>
+                  <Badge tone="green">Public</Badge>
+                </span>
+              )}
+              {dirty && (
+                <span className="shrink-0">
+                  <Badge
+                    tone={kept.state === "failed" ? "red" : "amber"}
+                    title={
+                      kept.state === "failed"
+                        ? "They could not be kept on the server. It is tried again; don't close this tab."
+                        : "Kept for you. Visitors see them once you save."
+                    }
+                  >
+                    {kept.state === "failed" ? "Changes not kept" : "Unsaved changes"}
+                  </Badge>
+                </span>
               )}
             </div>
-          )}
-          {toRemove.length > 0 && (
-            <div className="my-1">
-              <Alert tone="warning">
-                Visitors no longer see {layerNames(toRemove)}; remove{" "}
-                {toRemove.length === 1 ? "it" : "them"} to save.
-              </Alert>
-            </div>
-          )}
-          {kept.state === "elsewhere" && (
-            <div className="my-1">
-              <Alert tone="warning">
-                You changed this map in another tab or browser. Changes made here are not kept until
-                you decide.{" "}
-                <button
-                  type="button"
-                  className="font-medium text-link underline"
-                  onClick={kept.takeOver}
-                >
-                  Go on here
-                </button>
-              </Alert>
-            </div>
-          )}
-          {!valid && dirty && (
-            <p className="pb-1 text-xs text-red-600">
-              Fix what is marked in {problemsIn(drawers)} to save.
-            </p>
-          )}
+            {readOnly && (
+              <div className="mt-1 space-y-2 pb-1 text-sm text-neutral-600">
+                <p>
+                  {ownMap
+                    ? `Your map ${lockedReason(saved) ?? "is locked"}, so only admins can change it.${withdrawable ? " You can still make it private, or delete it in Maps." : ""}`
+                    : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
+                </p>
+                {withdrawable && (
+                  <div className="flex gap-2">
+                    <Button busy={withdrawing} onClick={() => void makePrivate()}>
+                      Make private
+                    </Button>
+                    <Button disabled={withdrawing} onClick={() => setSharing(true)}>
+                      Share
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+            {toRemove.length > 0 && (
+              <div className="my-1">
+                <Alert tone="warning">
+                  Visitors no longer see {layerNames(toRemove)}; remove{" "}
+                  {toRemove.length === 1 ? "it" : "them"} to save.
+                </Alert>
+              </div>
+            )}
+            {kept.state === "elsewhere" && (
+              <div className="my-1">
+                <Alert tone="warning">
+                  You changed this map in another tab or browser. Changes made here are not kept
+                  until you decide.{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-link underline"
+                    onClick={kept.takeOver}
+                  >
+                    Go on here
+                  </button>
+                </Alert>
+              </div>
+            )}
+            {!valid && dirty && (
+              <p className="pb-1 text-xs text-red-600">
+                Fix what is marked in {problemsIn(drawers)} to save.
+              </p>
+            )}
+          </div>
+          <MapReadout map={canvasMap} />
         </div>
+        {!readOnly && paged && framed && (
+          <div className={cx(GLASS, "pointer-events-auto shrink-0 rounded-lg p-1")}>
+            <ToggleGroup
+              aria-label="Show the page as on"
+              value={[phone ? "phone" : "desktop"]}
+              onValueChange={([next]) => next && setPhone(next === "phone")}
+              className="flex gap-1"
+            >
+              <ScreenToggle value="desktop" label="Desktop">
+                <LuMonitor className="size-4" aria-hidden />
+              </ScreenToggle>
+              <ScreenToggle value="phone" label="Phone">
+                <LuSmartphone className="size-4" aria-hidden />
+              </ScreenToggle>
+            </ToggleGroup>
+          </div>
+        )}
         {!readOnly && (
           <div
             className={cx(
@@ -1001,6 +1041,23 @@ function MapEditor({
             )}
           >
             {/* What changes the view or a step is an icon; what acts on the map is a word. */}
+            {paged && (
+              <>
+                <IconButton
+                  label="Show the visitor's page"
+                  tooltipSide="bottom"
+                  aria-pressed={framed}
+                  className={framed ? "bg-primary-50 text-primary-700" : undefined}
+                  onClick={() => {
+                    if (framed && (drawer === "layout" || drawer === "look")) setDrawer(null);
+                    setPageOpen(!framed);
+                  }}
+                >
+                  <PiTelevision className="size-4" aria-hidden />
+                </IconButton>
+                <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
+              </>
+            )}
             <IconButton
               label="Undo"
               tooltipSide="bottom"
@@ -1017,35 +1074,6 @@ function MapEditor({
             >
               <LuRedo2 className="size-4" aria-hidden />
             </IconButton>
-            {paged && (
-              <>
-                <IconButton
-                  label="Show the visitor's page"
-                  tooltipSide="bottom"
-                  aria-pressed={framed}
-                  className={framed ? "bg-primary-50 text-primary-700" : undefined}
-                  onClick={() => {
-                    if (framed && (drawer === "layout" || drawer === "look")) setDrawer(null);
-                    setPageOpen(!framed);
-                  }}
-                >
-                  <LuPanelsTopLeft className="size-4" aria-hidden />
-                </IconButton>
-                {framed && (
-                  <IconButton
-                    label={phone ? "As on a wide screen" : "As on a phone"}
-                    tooltipSide="bottom"
-                    onClick={() => setPhone(!phone)}
-                  >
-                    {phone ? (
-                      <LuMonitor className="size-4" aria-hidden />
-                    ) : (
-                      <LuSmartphone className="size-4" aria-hidden />
-                    )}
-                  </IconButton>
-                )}
-              </>
-            )}
             {kept.id && (
               <IconButton
                 label="Preview follows my view"
@@ -1054,10 +1082,10 @@ function MapEditor({
                 className={following ? "bg-primary-50 text-primary-700" : undefined}
                 onClick={() => setFollowing((value) => !value)}
               >
-                <LuScanEye className="size-4" aria-hidden />
+                <TbLiveView className="size-4" aria-hidden />
               </IconButton>
             )}
-            <span className="mx-1 h-5 w-px bg-neutral-300" aria-hidden />
+            <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
             <Button
               className={ON_GLASS}
               disabled={!dirty || saving}
@@ -1217,7 +1245,7 @@ function MapEditor({
               </ViewDrawer>
             )}
             {drawer === "details" && (
-              <DetailsDrawer
+              <AboutDrawer
                 draft={draft}
                 savedSlug={saved.slug}
                 errors={errors}
@@ -1357,7 +1385,29 @@ function MapEditor({
 /** A button on frosted glass lets some of it through. */
 const ON_GLASS = "border-neutral-300/70! bg-surface/45! hover:bg-surface/80!";
 
-/** "Layers", or "Layers and Details": the drawers with something to fix. */
+/** Drawn smaller in its box than the other drawers' icons, so it gets a larger one. */
+const AboutIcon: IconType = (props) => <LiaInfoSolid {...props} className="size-[1.375rem]" />;
+
+/** One screen that the visitor's page can be shown as on, beside the editor's buttons. */
+function ScreenToggle({
+  value,
+  label,
+  children,
+}: {
+  value: string;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip label={label} side="bottom">
+      <Toggle value={value} aria-label={label} className="size-8 justify-center p-0!">
+        {children}
+      </Toggle>
+    </Tooltip>
+  );
+}
+
+/** "Layers", or "Layers and About": the drawers with something to fix. */
 const problemsIn = (drawers: readonly DrawerDef<string>[]) =>
   drawers
     .filter((item) => item.problem)
