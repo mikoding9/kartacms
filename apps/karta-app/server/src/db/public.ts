@@ -10,7 +10,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { asker } from "../net/asker.js";
-import { FairQueue } from "../net/fair-queue.js";
+import { FairQueue, type FairQueueObserver } from "../net/fair-queue.js";
 import { type Db, poolSettings } from "./client.js";
 import * as schema from "./schema.js";
 
@@ -25,6 +25,7 @@ export interface PublicDbOptions {
   timeoutMs: number;
   /** KARTA_DB_STATEMENT_TIMEOUT, when that is shorter. */
   statementTimeout: string;
+  queueObserver?: FairQueueObserver | undefined;
 }
 
 const UNITS: Record<string, number> = { ms: 1, s: 1000, min: 60_000 };
@@ -69,8 +70,8 @@ function queueFor(pool: pg.Pool, queue: FairQueue): void {
 }
 
 export function createPublicDb(url: string, options: PublicDbOptions): Db {
-  const { max, timeoutMs, statementTimeout } = options;
-  const queue = new FairQueue({ slots: max, maxWaitMs: timeoutMs });
+  const { max, timeoutMs, statementTimeout, queueObserver } = options;
+  const queue = new FairQueue({ slots: max, maxWaitMs: timeoutMs, observer: queueObserver });
   const timeout = `${Math.min(timeoutMs, toMs(statementTimeout))}ms`;
   const pool = new pg.Pool(poolSettings(url, timeout, max));
   queueFor(pool, queue);

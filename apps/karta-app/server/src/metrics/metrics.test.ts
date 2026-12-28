@@ -3,8 +3,10 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { parseServerRoles } from "../config.js";
 import type { Db } from "../db/client.js";
+import { ClientGoneError, FairQueue, TooBusyError } from "../net/fair-queue.js";
 import { createSourceReader } from "./database.js";
-import { createMetrics } from "./metrics.js";
+import { createMetrics, type MetricsOptions } from "./metrics.js";
+import { createPublicQueueMetrics } from "./public-queue.js";
 import { createRequestMetrics, routePattern } from "./requests.js";
 import { metricsText } from "./text.js";
 
@@ -20,10 +22,21 @@ function fakeDb(rows: () => Record<string, unknown>[]): Db {
   } as unknown as Db;
 }
 
-function make(role = "all", db = fakeDb(() => [])) {
+function make(
+  role = "all",
+  db = fakeDb(() => []),
+  publicMetrics?: Pick<MetricsOptions, "publicDb" | "publicQueueMetrics">,
+) {
   const log = vi.fn();
   const catalog = { ageMs: () => 1500, listening: true };
-  const metrics = createMetrics({ token: TOKEN, role: parseServerRoles(role), db, catalog, log });
+  const metrics = createMetrics({
+    token: TOKEN,
+    role: parseServerRoles(role),
+    db,
+    catalog,
+    log,
+    ...publicMetrics,
+  });
   const app = new Hono();
   app.use("*", metrics.middleware);
   app.get("/api/metrics", metrics.handler);
@@ -151,6 +164,61 @@ describe("GET /api/metrics", () => {
     ]);
   });
 
+  it("reports only queued admissions as waits and distinguishes each queue rejection", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const observer = createPublicQueueMetrics();
+      const queue = new FairQueue({
+        slots: 1,
+        waiting: 2,
+        waitingEach: 1,
+        maxWaitMs: 500,
+        observer,
+      });
+      const publicDb = fakeDb(() => []);
+      Object.defineProperty(publicDb.$client, "waitingCount", { get: () => queue.waiting });
+      const { app } = make(
+        "tiles",
+        fakeDb(() => []),
+        { publicDb, publicQueueMetrics: observer },
+      );
+
+      const leave = await queue.enter("active");
+      const next = queue.enter("client-a");
+      await expect(queue.enter("client-a")).rejects.toBeInstanceOf(TooBusyError);
+      const exiting = new AbortController();
+      const cancelled = queue.enter("client-b", exiting.signal);
+      await expect(queue.enter("client-c")).rejects.toBeInstanceOf(TooBusyError);
+      expect(await scrape(app)).toContain("karta_public_db_queue_waiting 2");
+      expect(await scrape(app)).toContain("karta_public_db_queue_wait_seconds_count 0");
+
+      const cancelledCheck = expect(cancelled).rejects.toBeInstanceOf(ClientGoneError);
+      exiting.abort();
+      await cancelledCheck;
+      const expired = expect(queue.enter("client-c")).rejects.toBeInstanceOf(TooBusyError);
+      vi.advanceTimersByTime(125);
+      leave();
+      const leaveNext = await next;
+      vi.advanceTimersByTime(375);
+      await expired;
+      leaveNext();
+
+      const text = await scrape(app);
+      expect(text).toContain("karta_public_db_queue_waiting 0");
+      expect(text).toContain('karta_public_db_queue_wait_seconds_bucket{le="0.1"} 0');
+      expect(text).toContain('karta_public_db_queue_wait_seconds_bucket{le="0.25"} 1');
+      expect(text).toContain('karta_public_db_queue_wait_seconds_bucket{le="+Inf"} 1');
+      expect(text).toContain("karta_public_db_queue_wait_seconds_sum 0.125");
+      expect(text).toContain("karta_public_db_queue_wait_seconds_count 1");
+      for (const reason of ["full", "client_limit", "timeout", "cancelled"]) {
+        expect(text).toContain(`karta_public_db_queue_rejected_total{reason="${reason}"} 1`);
+      }
+      expect(text).not.toContain("client-a");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("has only what the role knows", async () => {
     const tiles = await scrape(make("tiles").app);
     expect(tiles).toContain("karta_catalog_age_seconds");
@@ -160,6 +228,7 @@ describe("GET /api/metrics", () => {
     const api = await scrape(make("api").app);
     expect(api).toContain("karta_metrics_source_up");
     expect(api).not.toContain("karta_catalog");
+    expect(api).not.toContain("karta_public_db_queue");
   });
 });
 

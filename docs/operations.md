@@ -47,6 +47,40 @@ The list of contents leaves out what is compiled in without a trace: tippecanoe,
 
 **Known vulnerabilities:** a weekly scan of `main`, of the latest release and of the images in the Compose files keeps its result in [one issue](https://github.com/mikoding9/kartacms/issues?q=label%3Avulnerability-scan). `docker compose pull` alone brings no fix, since every version is fixed: upgrade to the next release.
 
+## Run two app replicas with Compose
+
+One `karta-app` is enough for most. A second one keeps maps and the panel up while the other restarts, and shares the work of cached and published tiles. It does little for heavy live tiles: there PostgreSQL does the work. The database, the storage and Hatchet still run once.
+
+1. Beside `.env`, make a file `compose.replicas.yaml`. An upgrade leaves it alone.
+
+   ```yaml
+   services:
+     karta-app:
+       scale: 2
+       ports: !reset []   # only Caddy reaches them, so they don't ask for the same port
+   ```
+
+2. In `.env`, let a container of its own do the background work, and add the file:
+
+   ```dotenv
+   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml:compose.replicas.yaml
+   KARTA_SERVER_ROLE=api,tiles
+   ```
+
+3. Start `karta-app` first, because it migrates the database, then the rest:
+
+   ```sh
+   docker compose up -d --wait karta-app
+   docker compose up -d
+   ```
+
+`docker compose ps` now shows two healthy `karta-app`. Caddy finds them by itself and takes turns.
+
+- **Connections:** each replica opens up to `KARTA_DB_POOL_MAX` of its own, so two of them may use twice as many. See [what PostgreSQL allows](architecture/05-deployment.md).
+- **Limits on sign-in and password reset** count in each replica, so with two a client gets each limit twice (D-121).
+- **Metrics:** let Prometheus read [each replica by its own address](#monitor).
+- **Slow live tiles:** serve the layer as cached or published instead. See [layer modes](architecture/04-tile-request-flow.md).
+
 ## What holds state
 
 | What | Where | Back it up? |
@@ -315,6 +349,9 @@ What it reports:
 | `karta_http_request_duration_seconds{route,method}` | Histogram of the time to the start of the answer; a download or a stream goes on after it |
 | `karta_tiles_total{source,cache}` | Tiles answered. `source`: `live`, `cached`, `published`, `raster` (an uploaded raster) or `remote` (the proxy). `cache`: `hit`, `miss` or `stale` for cached layers, else `none` |
 | `karta_db_pool_connections{state}`, `karta_db_pool_max_connections`, `karta_db_pool_waiting` | The replica's database pool, and queries waiting for a connection |
+| `karta_public_db_queue_waiting` | Queries waiting in this replica's public database queue |
+| `karta_public_db_queue_wait_seconds` | Histogram of queue time for queries that waited and were then admitted |
+| `karta_public_db_queue_rejected_total{reason}` | Public queries turned away because of the total queue cap (`full`), the per-address cap (`client_limit`), or the wait deadline (`timeout`), and queued queries dropped when the client disconnected (`cancelled`) |
 | `karta_catalog_age_seconds`, `karta_catalog_listening` | How old the catalogue in memory is, and whether changes to it arrive at once. Without requests the age grows, which is harmless. Only on replicas with the role `tiles` or `all` |
 | `karta_jobs{type,state}` | Jobs on record. The worker is seen through these |
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
@@ -359,6 +396,16 @@ groups:
         expr: karta_catalog_listening == 0
         for: 10m
 ```
+
+### When public requests queue
+
+What visitors ask of the database has its own part of the connections, with a queue in front (D-223). Each replica has its own.
+
+- **How long they wait:** `histogram_quantile(0.95, sum by (le) (rate(karta_public_db_queue_wait_seconds_bucket[5m])))`. It counts only queries that had to wait and got their turn.
+- **Why some are turned away:** `sum by (reason) (rate(karta_public_db_queue_rejected_total[5m]))`. Many `cancelled` are no trouble: people move the map on before a tile is there.
+- **What clients see:** `503` with `Retry-After`, as `server_busy` when the queue had no room or no turn in time, and as `query_timed_out` when PostgreSQL took too long. A `429` is a rate limit, and has nothing to do with this queue.
+
+If PostgreSQL's processor is busy, more connections don't help: serve the heavy layers as cached or published. If it is not, raise `KARTA_DB_POOL_MAX`; seven in ten are for the public queries. `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` is both the longest wait and the longest a query may run.
 
 ### When background work stands still
 

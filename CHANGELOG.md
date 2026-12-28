@@ -6,6 +6,20 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.10.0
+
+- With the bundled Caddy, restart it after unpacking the files, because its `Caddyfile` changed: `docker compose restart caddy`. If you changed that file yourself, put your changes in again.
+
+### Added
+
+- **How long public queries wait for the database, and why some are turned away,** in `GET /api/metrics`: `karta_public_db_queue_waiting`, `karta_public_db_queue_wait_seconds` and `karta_public_db_queue_rejected_total`. [Operations](docs/operations.md#when-public-requests-queue) says how to read them.
+- A guide for [two replicas of `karta-app`](docs/operations.md#run-two-app-replicas-with-compose) with Compose, and a speed test with work in the panel going on meanwhile.
+
+### Fixed
+
+- With several replicas of `karta-app`, the bundled Caddy sent nearly everything to one of them. It now takes turns, and a request that can't reach a replica that has just stopped goes to another (D-236).
+- While a single `karta-app` restarts, Caddy holds requests for up to 5 seconds before it answers with an error, so a quick restart is not seen.
+
 ## [0.10.0] - 2026-12-28
 
 Maps made by hand: what a map needed its styles or its page written as JSON for can now be set in the panel's forms. Its release candidate was 0.10.0-rc.1. Since then: neater drawers in the map editor, arrow keys that move a panel, and a fix for links that filter the map they are on.

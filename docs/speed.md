@@ -115,6 +115,17 @@ node scripts/speed-test/tiles.mjs /tmp/parcels.geojson 15 live 800,2500
 SPEED_ONE_ADDRESS=true node scripts/speed-test/tiles.mjs /tmp/parcels.geojson 15 live 50,200,800
 ```
 
+## Two replicas, and work in the panel at the same time
+
+The same tiles through Caddy, from one address, while an admin saves a map, publishes a layer and signs in. It fails when one of those does, or when a tile answers anything but 200, 204 or a 503 with `Retry-After`. The log says which replica served how many.
+
+```sh
+SPEED_REPLICAS=2 scripts/speed-test/stack.sh up
+SPEED_MIXED_REPLICAS=2 node scripts/speed-test/tiles.mjs /tmp/parcels.geojson 15 live,cached,published 50,200
+```
+
+With `1` in both places it measures one replica, for comparing. In one short run on a laptop, a second replica changed the overview's live tiles little (95% within 9.95 s instead of 10.87 s, with 50 at once): PostgreSQL was the limit.
+
 ## The panel with 500 layers and 200 maps
 
 505 layers (500 of them registered tables of 200 points) and 203 maps of 1 to 5 layers, as an admin in Chromium on a desktop, without throttling. The time is from asking for the page until its list shows; for the search palette, from the last letter typed until the layer is among the results.

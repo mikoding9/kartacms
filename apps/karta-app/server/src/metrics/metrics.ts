@@ -12,6 +12,7 @@ import { errorJson } from "../errors.js";
 import { VERSION } from "../version.js";
 import { createSourceReader, databaseSources } from "./database.js";
 import { createProcessMetrics } from "./process.js";
+import type { createPublicQueueMetrics } from "./public-queue.js";
 import { type CountTile, createRequestMetrics } from "./requests.js";
 import { type Family, METRICS_TYPE, metricsText } from "./text.js";
 
@@ -29,6 +30,7 @@ export interface MetricsOptions {
   db: Db;
   /** The connections for public queries (D-223): counted with the others. */
   publicDb?: Db | undefined;
+  publicQueueMetrics?: ReturnType<typeof createPublicQueueMetrics> | undefined;
   catalog: Pick<CatalogCache, "ageMs" | "listening">;
   log: (message: string) => void;
 }
@@ -87,6 +89,9 @@ export function createMetrics(options: MetricsOptions): Metrics {
         samples: [{ value: sum((p) => p.waitingCount) }],
       },
     ];
+    if (options.publicDb && options.publicQueueMetrics) {
+      families.push(...options.publicQueueMetrics.families(options.publicDb.$client.waitingCount));
+    }
     // Without tiles a replica keeps no catalogue: it loads one when asked, so its age says nothing.
     if (role.tiles) {
       const age = catalog.ageMs();

@@ -19,6 +19,13 @@ export class ClientGoneError extends Error {
   }
 }
 
+export type QueueRejection = "full" | "client_limit" | "timeout" | "cancelled";
+
+export interface FairQueueObserver {
+  waited(seconds: number): void;
+  rejected(reason: QueueRejection): void;
+}
+
 export interface FairQueueOptions {
   slots: number;
   /** Slots one address may hold; all but one by default, where there are two or more. */
@@ -28,6 +35,7 @@ export interface FairQueueOptions {
   waitingEach?: number | undefined;
   /** The longest anyone waits. */
   maxWaitMs: number;
+  observer?: FairQueueObserver | undefined;
 }
 
 interface Waiter {
@@ -47,6 +55,7 @@ export class FairQueue {
   private readonly most: number;
   private readonly mostEach: number;
   private readonly maxWaitMs: number;
+  private readonly observer: FairQueueObserver | undefined;
   private running = 0;
   private queued = 0;
 
@@ -56,6 +65,7 @@ export class FairQueue {
     this.most = options.waiting ?? 2000;
     this.mostEach = options.waitingEach ?? 500;
     this.maxWaitMs = options.maxWaitMs;
+    this.observer = options.observer;
   }
 
   /** Those that wait, for metrics. */
@@ -73,9 +83,13 @@ export class FairQueue {
     if (this.running < this.slots && lane.running < this.slotsEach) {
       return Promise.resolve(this.take(address, lane));
     }
-    if (this.queued >= this.most || lane.waiting.length >= this.mostEach) {
+    const full = this.queued >= this.most;
+    if (full || lane.waiting.length >= this.mostEach) {
+      this.observer?.rejected(full ? "full" : "client_limit");
       return Promise.reject(new TooBusyError());
     }
+    const observer = this.observer;
+    const queuedAt = observer ? performance.now() : 0;
     this.lanes.set(address, lane);
     return new Promise((resolve, reject) => {
       const stop = () => {
@@ -83,20 +97,22 @@ export class FairQueue {
         signal?.removeEventListener("abort", gone);
         this.queued--;
       };
-      const giveUp = (why: Error) => {
+      const giveUp = (why: Error, reason: QueueRejection) => {
         stop();
         lane.waiting.splice(lane.waiting.indexOf(waiter), 1);
         this.forget(address, lane);
+        observer?.rejected(reason);
         reject(why);
       };
       const waiter: Waiter = {
         start: () => {
           stop();
+          observer?.waited((performance.now() - queuedAt) / 1000);
           resolve(this.take(address, lane));
         },
       };
-      const gone = () => giveUp(new ClientGoneError());
-      const timer = setTimeout(() => giveUp(new TooBusyError()), this.maxWaitMs);
+      const gone = () => giveUp(new ClientGoneError(), "cancelled");
+      const timer = setTimeout(() => giveUp(new TooBusyError(), "timeout"), this.maxWaitMs);
       signal?.addEventListener("abort", gone, { once: true });
       lane.waiting.push(waiter);
       this.queued++;
