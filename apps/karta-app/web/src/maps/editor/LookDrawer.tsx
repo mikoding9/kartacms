@@ -3,7 +3,7 @@ import { type MapDesign, picturesOf } from "@karta/job-types/map-page";
 import { useEffect, useState } from "react";
 import { lookColors } from "../../page/look.ts";
 import type { OwnCss as OwnCssRead } from "../../page/ownCss.ts";
-import { Button, TextArea } from "../../ui/index.tsx";
+import { Collapsible, TextArea } from "../../ui/index.tsx";
 import type { DesignChange } from "./design.ts";
 import { LookFields } from "./LookFields.tsx";
 import { LOOKS } from "./looks.ts";
@@ -95,7 +95,6 @@ function OwnCss({
   pictures: string;
   onChange: (css: string | undefined) => void;
 }) {
-  const [names, setNames] = useState(false);
   const read = useRead(css, pictures);
   return (
     <section aria-labelledby="look-css" className="space-y-2">
@@ -138,19 +137,29 @@ function OwnCss({
           )}
         </div>
       )}
-      <Button aria-expanded={names} onClick={() => setNames(!names)}>
-        {names ? "Hide the names" : "Names of the parts"}
-      </Button>
-      {names && (
-        <dl className="space-y-1.5 text-xs">
-          {NAMES.map(([name, what]) => (
-            <div key={name}>
-              <dt className="font-mono text-neutral-900">{name}</dt>
+      <Collapsible
+        summary="Names of the parts"
+        className="border-t border-neutral-200 pt-3"
+        triggerClassName="text-sm font-semibold text-neutral-900"
+      >
+        <dl className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-surface text-xs">
+          {NAMES.map(([names, what]) => (
+            <div key={names} className="space-y-1 px-2.5 py-2">
+              <dt className="flex flex-wrap gap-1">
+                {names.split(", ").map((name) => (
+                  <code
+                    key={name}
+                    className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-neutral-900"
+                  >
+                    {name}
+                  </code>
+                ))}
+              </dt>
               <dd className="text-neutral-600">{what}</dd>
             </div>
           ))}
         </dl>
-      )}
+      </Collapsible>
     </section>
   );
 }
