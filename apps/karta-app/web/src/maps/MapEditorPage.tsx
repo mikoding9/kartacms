@@ -880,8 +880,11 @@ function MapEditor({
               phone={phone}
               selected={part}
               onSelect={setPart}
-              onMovePanel={(id, { place, offset }) =>
-                setDesign(updatePanel(design, id, { place, offset }))
+              onMovePanel={(id, { place, offset }, nudged) =>
+                setDesign(
+                  updatePanel(design, id, { place, offset }),
+                  nudged ? `${id}:nudge` : undefined,
+                )
               }
               onMoveBlock={(id, to) => {
                 const found = findBlock(design, id);

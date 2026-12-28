@@ -74,6 +74,9 @@ export function PanelSettings({
               />
             )}
           </Labelled>
+          <p className="col-span-2 text-xs text-neutral-500">
+            Or click the panel on the page and press the arrow keys, with Shift for bigger steps.
+          </p>
         </div>
       )}
       {!bar && (
