@@ -6,7 +6,7 @@
 
 services:
   hatchet-lite:
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.0@sha256:2ce45e1676e5ebc14cebd8408fff86f3a3933d316a93e9c30f53f6026586c335
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.7@sha256:c1346693766391c1c6ea61c6b450813a888d3ffa2343ed26e87cd5341396d01a
     environment:
       DATABASE_URL: ${HATCHET_DATABASE_URL:-postgresql://hatchet:${HATCHET_DB_PASSWORD}@postgres:5432/hatchet?sslmode=disable}
       SERVER_MSGQUEUE_KIND: postgres
