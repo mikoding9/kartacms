@@ -33,7 +33,7 @@ export function ViewDrawer({
           {describeView(draft.view)}
         </p>
         {changed && <p className="text-xs text-neutral-500">Saved: {describeView(saved.view)}</p>}
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <Button onClick={onUseCurrent}>
             <LuCrosshair className="size-4" aria-hidden />
             Use current view

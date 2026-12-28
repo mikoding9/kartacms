@@ -183,6 +183,7 @@ export function ViewSettings({
           ))}
         </ul>
         <Button
+          className="w-full"
           disabled={views.length >= MAX_VIEWS}
           onClick={() => {
             const now = getView();
