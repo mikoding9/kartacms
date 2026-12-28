@@ -109,6 +109,8 @@ COPY --from=build /app/apps/karta-app/server/migrations migrations
 COPY --from=build /app/apps/karta-app/server/seed seed
 # "Try it with sample data" (D-219): the file and its map.
 COPY --from=build /app/apps/karta-app/server/sample sample
+# What an AI agent reads to make maps (D-244).
+COPY --from=build /app/apps/karta-app/server/guide guide
 COPY --from=build /app/packages/schemas/styles /app/packages/schemas/styles
 # @karta/job-types is a workspace link to this folder (see above).
 COPY --from=build /app/packages/schemas/typescript/package.json /app/packages/schemas/typescript/package.json
