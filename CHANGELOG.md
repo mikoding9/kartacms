@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+What a review of the whole code found.
+
+### Changed
+
+- **Live tiles take about half the time.** PostgreSQL cut and transformed every feature of a tile twice; now it does so once. The tiles are the same.
+- The first tile after a quiet minute comes sooner, and totals over large tables too: connections stay open for a minute instead of 10 seconds, and PostgreSQL no longer compiles queries first (JIT is off on `karta-app`'s connections).
+- Lists of maps no longer read every map's page design from the database, and a change reloads the catalog in memory once instead of twice.
+
 ## [0.10.2] - 2026-12-28
 
 What three people new to Karta stumbled over: an installation, a map by hand and a map with the API.

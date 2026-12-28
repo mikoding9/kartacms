@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type CachedLayer,
   CatalogCache,
@@ -104,12 +104,33 @@ describe("CatalogCache (D-044)", () => {
     const h = harness();
     await h.cache.start();
     const release = h.hold();
-    h.cache.invalidate(); // Load 2 starts and reads the old catalog...
+    h.cache.invalidate();
+    const early = h.cache.current(); // Load 2 starts and reads the old catalog...
     h.setCatalog(snapshotWith("a", "late")); // ...then a write commits and notifies.
     h.cache.invalidate();
     release();
     expect(await h.cache.layerBySlug("late")).toBeDefined();
     expect(h.loads()).toBe(3);
+    await early;
+  });
+
+  it("loads once in the background for signals that come together", async () => {
+    const h = harness();
+    await h.cache.start();
+    h.cache.invalidate();
+    h.cache.invalidate();
+    await vi.waitFor(() => expect(h.loads()).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(h.loads()).toBe(2);
+  });
+
+  it("leaves nothing for the background when someone has read since", async () => {
+    const h = harness();
+    await h.cache.start();
+    h.cache.invalidate();
+    await h.cache.current();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(h.loads()).toBe(2);
   });
 });
 

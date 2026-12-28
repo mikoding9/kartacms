@@ -416,6 +416,8 @@ export type TeamUnreadable = (teamId: string, layerIds: readonly string[]) => Pr
 
 export interface MapService {
   list(actor?: MapActor): Promise<MapListItem[]>;
+  /** How many maps `list` would give. */
+  count(actor?: MapActor): Promise<number>;
   get(id: string, actor?: MapActor): Promise<MapJson>;
   /**
    * The map's stored thumbnail, checked as `get` (D-152); null when it has none,
@@ -708,7 +710,14 @@ export function createMapService(
     }
   }
 
-  async function summary(tx: Db | Tx, where: SQL | undefined, actor: MapActor | undefined) {
+  /** `page` reads the groups and the design too: they can be large, and a list has no use for them. */
+  async function summary(
+    tx: Db | Tx,
+    where: SQL | undefined,
+    actor: MapActor | undefined,
+    { page = false } = {},
+  ) {
+    const ofPage = <T>(column: T): T => (page ? column : (sql`null` as T));
     return tx
       .select({
         id: schema.maps.id,
@@ -725,8 +734,8 @@ export function createMapService(
         takenDown: schema.maps.takenDown,
         activeKeyCount: activeKeys(schema.maps.id),
         view: schema.maps.view,
-        groups: schema.maps.groups,
-        design: schema.maps.design,
+        groups: ofPage(schema.maps.groups),
+        design: ofPage(schema.maps.design),
         revision: schema.maps.revision,
         ownerId: schema.users.id,
         ownerName: schema.users.name,
@@ -1032,7 +1041,9 @@ export function createMapService(
 
   async function getIn(tx: Db | Tx, id: string, actor?: MapActor): Promise<MapJson> {
     if (!UUID.test(id)) throw mapNotFound(id);
-    const [row] = await summary(tx, and(eq(schema.maps.id, id), readableBy(actor)), actor);
+    const [row] = await summary(tx, and(eq(schema.maps.id, id), readableBy(actor)), actor, {
+      page: true,
+    });
     if (!row) throw mapNotFound(id);
     const layers = await layersOf(tx, id, actor);
     return {
@@ -1553,6 +1564,10 @@ export function createMapService(
   }
 
   return {
+    async count(actor) {
+      return db.$count(schema.maps, readableBy(actor));
+    },
+
     async list(actor) {
       const rows = await summary(db, readableBy(actor), actor);
       const counts = await db

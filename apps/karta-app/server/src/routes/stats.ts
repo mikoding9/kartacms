@@ -14,7 +14,7 @@ export interface StatsDeps {
   registry: Pick<LayerRegistry, "list">;
   /** Without it a non-admin reads no layer, as on /api/layers. */
   permissions?: Pick<PermissionService, "access"> | undefined;
-  maps: Pick<MapService, "list">;
+  maps: Pick<MapService, "count">;
   unreadable: UnreadableLayers;
   /** Without it, styles count 0, and the admin figures and first steps are null. */
   stats?: StatsService | undefined;
@@ -90,7 +90,7 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
   routes.get("/stats", async (c) => {
     const user = c.var.user;
     const actor = user.isAdmin ? undefined : mapActor(user, deps.unreadable);
-    const [layerIds, maps] = await Promise.all([readableLayerIds(user), deps.maps.list(actor)]);
+    const [layerIds, maps] = await Promise.all([readableLayerIds(user), deps.maps.count(actor)]);
     const [styles, admin, firstSteps] = await Promise.all([
       deps.stats ? deps.stats.styleCount(layerIds) : 0,
       user.isAdmin && deps.stats ? deps.stats.admin() : undefined,
@@ -98,7 +98,7 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
     ]);
     return c.json({
       layers: layerIds.length,
-      maps: maps.length,
+      maps,
       styles,
       users: admin?.users ?? null,
       storageBytes: admin?.storageBytes ?? null,

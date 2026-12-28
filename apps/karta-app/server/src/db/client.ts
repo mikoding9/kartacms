@@ -24,10 +24,14 @@ export function poolSettings(url: string, statementTimeout: string, max: number)
     connectionString: url,
     // UTC: timestamps rendered as text (tile properties) must not depend on the server's zone.
     // ISO dates too: a map's display filter compares them as text (D-175).
-    options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC -c DateStyle=ISO`,
+    // No JIT: compiling a tile or a total took longer than it saved, most on a new connection.
+    options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC -c DateStyle=ISO -c jit=off`,
     application_name: "karta-app",
     max,
     // Waiting for a free one ends in an error, not in a standstill.
     connectionTimeoutMillis: 30_000,
+    // Longer than pg's 10 s, so that someone who looks around a map meets warm connections: the
+    // first tile on a new one takes about 16 ms more. Not longer, because each holds some MB.
+    idleTimeoutMillis: 60_000,
   };
 }

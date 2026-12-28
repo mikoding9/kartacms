@@ -54,21 +54,25 @@ export async function createTestDatabase(
     await db.query("create extension postgis");
     await db.end();
   }
+  const pools = new Map<TestRole, pg.Pool>();
+  const poolOf = (role: TestRole) => {
+    let pool = pools.get(role);
+    if (!pool) {
+      pool = new pg.Pool({
+        connectionString: urlFor(role === "superuser" ? undefined : role, name),
+        max: 4,
+      });
+      pool.on("error", () => {});
+      pools.set(role, pool);
+    }
+    return pool;
+  };
   return {
     name,
     urlFor: (role) => urlFor(role === "superuser" ? undefined : role, name),
-    async query(role, sql, params) {
-      const client = new pg.Client({
-        connectionString: urlFor(role === "superuser" ? undefined : role, name),
-      });
-      await client.connect();
-      try {
-        return await client.query(sql, params);
-      } finally {
-        await client.end();
-      }
-    },
+    query: (role, sql, params) => poolOf(role).query(sql, params),
     async drop() {
+      await Promise.all([...pools.values()].map((pool) => pool.end()));
       const client = new pg.Client({ connectionString: adminUrl });
       await client.connect();
       await client.query(`drop database if exists ${name} with (force)`);
