@@ -13,6 +13,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - A long title stays on one line in the map editor's bar. Pointing at it shows the whole title.
 - In the map editor's View, where visitors can go is one choice: **Anywhere** or **In one area**. **Use the area shown now** sets the area anew.
 - A map's own page starts with one choice in the Layout drawer, **Start with a page**. The usual page is now called **Standard** there, and **Empty** is one of the pages.
+- In the Layout drawer, **Copy from another map**, **Edit as JSON** and **Remove layout** are in a **⋯** menu beside **Add panel**.
+- **Add a block** is a button as wide as the drawer. Its menu shows the blocks in groups, each with an icon.
 - Long titles stay on one line in the lists of maps and in the catalogue too. On a card, the title runs to its end and back while you point at the card.
 - The button that shows the visitor's page comes first in the map editor's bar. While the page shows, a switch beside the bar turns between **Desktop** and **Phone**.
 

@@ -24,7 +24,7 @@ import {
   updatePanel,
   usualDesign,
 } from "./design.ts";
-import { dropRow } from "./LayoutDrawer.tsx";
+import { BLOCK_GROUPS, dropRow } from "./LayoutDrawer.tsx";
 import { LAYOUTS } from "./layouts.ts";
 import { LOOKS } from "./looks.ts";
 
@@ -63,6 +63,8 @@ describe("a map's design", () => {
     // All but the marker, which only the server makes (D-223).
     expect(blocks).toHaveLength(Object.keys(BLOCK_NAMES).length - 1);
     expect(newBlock("closed", SOURCES)).toBeNull();
+    const offered = BLOCK_GROUPS.flat().flatMap((group) => group.types);
+    expect(offered.toSorted()).toEqual(blocks.map((block) => block.type).toSorted());
     expect(newBlock("chart", [])).toBeNull();
     const { design } = addPanel({ version: 1, panels: [] }, "left", blocks);
     expect(checkDesign(design)).toMatchObject({ ok: true });

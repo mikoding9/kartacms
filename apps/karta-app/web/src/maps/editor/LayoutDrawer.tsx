@@ -12,21 +12,44 @@ import {
   type PanelPlace,
 } from "@karta/job-types/map-page";
 import { useEffect, useRef, useState } from "react";
+import type { IconType } from "react-icons";
 import {
   LuArrowDown,
   LuArrowLeft,
   LuArrowUp,
+  LuBookmark,
   LuBraces,
+  LuChartColumn,
   LuCopy,
+  LuFilter,
+  LuGlobe,
   LuGripVertical,
+  LuHash,
+  LuHeading,
+  LuImage,
+  LuLayers,
+  LuList,
+  LuMinus,
+  LuMousePointerClick,
   LuPlus,
+  LuRuler,
+  LuSearch,
+  LuText,
   LuTrash2,
+  LuWrench,
 } from "react-icons/lu";
 import type { Basemap } from "../../api/types.ts";
 import { cx } from "../../layers/shared.tsx";
 import { PageContext, type PageData } from "../../page/context.ts";
 import { insideLook } from "../../page/look.ts";
-import { ActionsMenu, Alert, Button, ConfirmDialog, IconButton } from "../../ui/index.tsx";
+import {
+  ActionsMenu,
+  Alert,
+  Button,
+  ConfirmDialog,
+  IconButton,
+  MenuButton,
+} from "../../ui/index.tsx";
 import { useReorderRows } from "../../ui/useReorder.ts";
 import { BlockSettings } from "./BlockSettings.tsx";
 import { CopyDesignDialog } from "./CopyDesignDialog.tsx";
@@ -262,8 +285,9 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
       </p>
       {errors && <Alert tone="error">A block leads to an address that can't be used.</Alert>}
       <BlockList {...props} design={design} panelIds={design.panels.map((item) => item.id)} heads />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2">
         <Button
+          className="flex-1"
           disabled={design.panels.length >= MAX_PANELS}
           onClick={() => {
             const next = addPanel(design, freePlace(design));
@@ -274,18 +298,27 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           <LuPlus className="size-4" aria-hidden />
           Add panel
         </Button>
-        <Button onClick={() => setJson(true)}>
-          <LuBraces className="size-4" aria-hidden />
-          Edit as JSON
-        </Button>
-        <Button onClick={() => setCopying(true)}>
-          <LuCopy className="size-4" aria-hidden />
-          Copy from another map
-        </Button>
-        <Button onClick={() => setRemoving(true)}>
-          <LuTrash2 className="size-4" aria-hidden />
-          Remove layout
-        </Button>
+        <ActionsMenu
+          label="More for this layout"
+          items={[
+            {
+              label: "Copy from another map",
+              icon: <LuCopy className="size-4" aria-hidden />,
+              onSelect: () => setCopying(true),
+            },
+            {
+              label: "Edit as JSON",
+              icon: <LuBraces className="size-4" aria-hidden />,
+              onSelect: () => setJson(true),
+            },
+            {
+              label: "Remove layout",
+              icon: <LuTrash2 className="size-4" aria-hidden />,
+              danger: true,
+              onSelect: () => setRemoving(true),
+            },
+          ]}
+        />
       </div>
       <ReadyLayouts sources={props.sources} onChoose={start} />
       {jsonDialog}
@@ -402,6 +435,40 @@ function Deeper({
   );
 }
 
+/** All but the hidden one, which only the server makes. */
+type Offered = Exclude<BlockType, "closed">;
+const BLOCK_ICONS: Record<Offered, IconType> = {
+  title: LuHeading,
+  text: LuText,
+  picture: LuImage,
+  button: LuMousePointerClick,
+  layers: LuLayers,
+  legend: LuList,
+  search: LuSearch,
+  basemaps: LuGlobe,
+  views: LuBookmark,
+  number: LuHash,
+  chart: LuChartColumn,
+  filter: LuFilter,
+  tools: LuWrench,
+  scale: LuRuler,
+  divider: LuMinus,
+};
+
+/** The blocks as the menu offers them, in two columns; a test sees that none is missing. */
+export const BLOCK_GROUPS: { label: string; types: Offered[] }[][] = [
+  [
+    { label: "Words and pictures", types: ["title", "text", "picture", "button", "divider"] },
+    { label: "Data", types: ["number", "chart", "filter"] },
+  ],
+  [
+    {
+      label: "Map",
+      types: ["layers", "legend", "search", "basemaps", "views", "tools", "scale"],
+    },
+  ],
+];
+
 function AddBlock({
   full,
   offers,
@@ -414,21 +481,31 @@ function AddBlock({
 }) {
   if (full) return <p className="text-xs text-neutral-500">This panel is full.</p>;
   return (
-    <div className="flex items-center gap-2">
-      <ActionsMenu
-        label="Add a block"
-        items={(Object.keys(BLOCK_NAMES) as BlockType[]).filter(offers).map((type) => ({
-          label: BLOCK_NAMES[type],
-          onSelect: () => onAdd(type),
-        }))}
-      />
-      <span className="text-sm text-neutral-700" aria-hidden>
+    <div className="space-y-1.5">
+      <MenuButton
+        columns={BLOCK_GROUPS.map((groups) =>
+          groups
+            .map(({ label, types }) => ({
+              label,
+              items: types.filter(offers).map((type) => {
+                const Icon = BLOCK_ICONS[type];
+                return {
+                  label: BLOCK_NAMES[type],
+                  icon: <Icon className="size-4 shrink-0 text-neutral-500" aria-hidden />,
+                  onSelect: () => onAdd(type),
+                };
+              }),
+            }))
+            .filter((group) => group.items.length > 0),
+        )}
+      >
+        <LuPlus className="size-4" aria-hidden />
         Add a block
-      </span>
+      </MenuButton>
       {!offers("number") && (
-        <span className="text-xs text-neutral-500">
+        <p className="text-xs text-neutral-500">
           Numbers, charts and filters need a layer with rows, not a picture or a remote one.
-        </span>
+        </p>
       )}
     </div>
   );
