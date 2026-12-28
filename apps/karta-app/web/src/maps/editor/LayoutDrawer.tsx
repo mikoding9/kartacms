@@ -172,15 +172,17 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
           <h3 id="bring-layout" className="text-sm font-semibold text-neutral-900">
             Or bring one
           </h3>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setCopying(true)}>
-              <LuCopy className="size-4" aria-hidden />
-              Copy from another map
-            </Button>
-            <Button onClick={() => setJson(true)}>
-              <LuBraces className="size-4" aria-hidden />
-              Paste JSON
-            </Button>
+          <div className="grid grid-cols-2 gap-2">
+            <StartCard
+              name="From another map"
+              hint="Copy its design and pictures"
+              onClick={() => setCopying(true)}
+            />
+            <StartCard
+              name="From JSON"
+              hint="Paste a design you have as text"
+              onClick={() => setJson(true)}
+            />
           </div>
         </section>
         {jsonDialog}
@@ -344,6 +346,20 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
   );
 }
 
+/** One way to start a page. */
+function StartCard({ name, hint, onClick }: { name: string; hint: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-full w-full flex-col rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+    >
+      <span className="text-sm font-medium text-neutral-900">{name}</span>
+      <span className="text-xs text-neutral-500">{hint}</span>
+    </button>
+  );
+}
+
 /** Undo brings back what a layout replaces, so it asks nothing. */
 function ReadyLayouts({
   sources,
@@ -364,14 +380,11 @@ function ReadyLayouts({
         {LAYOUTS.map(({ name, hint, hintAtFirst = hint, make }) => (
           // The last, Empty, stands alone in its row.
           <li key={name} className="odd:last:col-span-2">
-            <button
-              type="button"
+            <StartCard
+              name={name}
+              hint={first ? hintAtFirst : hint}
               onClick={() => onChoose(make(sources))}
-              className="h-full w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
-            >
-              <span className="block text-sm font-medium text-neutral-900">{name}</span>
-              <span className="block text-xs text-neutral-500">{first ? hintAtFirst : hint}</span>
-            </button>
+            />
           </li>
         ))}
       </ul>
