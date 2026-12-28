@@ -95,9 +95,7 @@ export function sizes(files, sizeOf) {
 /** What a browser gets of a built file, in bytes. */
 function sentSize(file) {
   const copy = join(DIST, `${file}.br`);
-  return existsSync(copy)
-    ? statSync(copy).size
-    : gzipSync(readFileSync(join(DIST, file))).length;
+  return existsSync(copy) ? statSync(copy).size : gzipSync(readFileSync(join(DIST, file))).length;
 }
 
 const total = (files) => Object.values(files).reduce((sum, n) => sum + n, 0);
