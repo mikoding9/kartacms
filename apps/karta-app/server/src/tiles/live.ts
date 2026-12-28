@@ -33,6 +33,8 @@
  * - The final `ST_AsMVT`, named after the layer slug, with the primary key as
  *   feature id when it is an integer type.
  *
+ * A large polygon layer is thinned at low zooms (D-241, `thinned`).
+ *
  * Known limit: a tile that contains a singular point of the layer's
  * projection (the antipode of a Lambert azimuthal centre, say) may miss
  * features near that point; transforming the tile outline into a projection
@@ -73,6 +75,28 @@ const GEOM = "__karta_mvt_geom";
 const INTEGER_TYPES = new Set(["smallint", "integer", "bigint"]);
 const JSON_TYPES = new Set(["json", "jsonb"]);
 
+/** Layers with more rows than this are thinned (D-241). */
+export const THIN_ABOVE_ROWS = 100_000;
+/** From this zoom on, a tile holds few enough shapes to draw them all. */
+const THIN_BELOW_ZOOM = 12;
+/** Cells along a tile's side: a pixel each, of the 512 a map draws a tile with. Two show as a grid. */
+const THIN_CELLS = 512;
+
+/**
+ * Whether polygons under a pixel are thinned in this tile (D-241). Never at the layer's
+ * last zoom, whose tiles are also drawn closer up, and never with a row rule: what it leaves
+ * may be few shapes, and small ones would be missed.
+ */
+export function thinned(layer: CachedLayer, z: number, filtered = false): boolean {
+  return (
+    !filtered &&
+    z < Math.min(THIN_BELOW_ZOOM, layer.maxZoom) &&
+    (layer.estimatedRows ?? 0) > THIN_ABOVE_ROWS &&
+    /^(multi)?polygon$/i.test(layer.geometryType ?? "") &&
+    layer.extent?.length === 4
+  );
+}
+
 /** The primary key, when it can be the MVT feature id (an integer type). */
 export function featureIdColumn(layer: CachedLayer): string | undefined {
   const pk = layer.primaryKey;
@@ -102,7 +126,17 @@ export function liveTileSql(
   }
 
   const table = sql`${sql.identifier(sourceSchema)}.${sql.identifier(sourceTable)}`;
-  const geom = sql`t.${sql.identifier(geometryColumn)}`;
+  const column = sql`t.${sql.identifier(geometryColumn)}`;
+  const thin = thinned(layer, z, rowFilter !== undefined);
+  // A shape smaller than a cell is drawn as a cell's square, around the grid point it holds.
+  const geom = thin
+    ? sql`case when ST_XMax(${column}) - ST_XMin(${column}) < grid.w and ST_YMax(${column}) - ST_YMin(${column}) < grid.h
+        then ST_MakeEnvelope(
+          (floor(ST_XMax(${column}) / grid.w) - 0.5) * grid.w, (floor(ST_YMax(${column}) / grid.h) - 0.5) * grid.h,
+          (floor(ST_XMax(${column}) / grid.w) + 0.5) * grid.w, (floor(ST_YMax(${column}) / grid.h) + 0.5) * grid.h,
+          ${srid}::integer)
+        else ${column} end`
+    : column;
   const sridParam = sql`${srid}::integer`;
 
   let ctes: SQL;
@@ -112,12 +146,12 @@ export function liveTileSql(
   if (srid === 3857) {
     ctes = sql``;
     from = sql`${table} t, tile`;
-    filter = sql`${geom} && tile.clip`;
+    filter = sql`${column} && tile.clip`;
     clipped = geom; // ST_AsMVTGeom clips it.
   } else if (srid === 4326) {
     ctes = sql`, geo as (select ST_Transform(clip, 4326) as box from tile)`;
     from = sql`${table} t, tile, geo`;
-    filter = sql`${geom} && geo.box`;
+    filter = sql`${column} && geo.box`;
     clipped = sql`ST_Transform(ST_ClipByBox2D(${geom}, geo.box::box2d), 3857)`;
   } else if (z === 0) {
     ctes = sql`, geo as (select ST_Transform(clip, 4326) as box from tile)`;
@@ -133,8 +167,28 @@ export function liveTileSql(
         from geo
       )`;
     from = sql`${table} t, tile, geo, src`;
-    filter = sql`${geom} && src.box`;
+    filter = sql`${column} && src.box`;
     clipped = sql`ST_Transform(ST_ClipByBox2D(ST_Transform(ST_ClipByBox2D(${geom}, src.box::box2d), 4326), geo.box::box2d), 3857)`;
+  }
+
+  // Of the shapes under a pixel, only those that hold a point of a grid are drawn. The grid
+  // is in the layer's own units, measured at its centre: the same for every tile of a zoom.
+  let kept: SQL | undefined;
+  if (thin) {
+    const [west = 0, south = 0, east = 0, north = 0] = layer.extent ?? [];
+    const lon = (west + east) / 2;
+    const lat = Math.max(-80, Math.min(80, (south + north) / 2));
+    const width = 360 / 2 ** z / THIN_CELLS;
+    const height = width * Math.cos((lat * Math.PI) / 180);
+    const at = (x: number, y: number) =>
+      sql`ST_Transform(ST_SetSRID(ST_MakePoint(${x}::float8, ${y}::float8), 4326), ${sridParam})`;
+    ctes = sql`${ctes}, grid as materialized (
+      select ST_Distance(${at(lon - width / 2, lat)}, ${at(lon + width / 2, lat)}) as w,
+        ST_Distance(${at(lon, lat - height / 2)}, ${at(lon, lat + height / 2)}) as h
+    )`;
+    from = sql`${from}, grid`;
+    kept = sql`floor(ST_XMin(${column}) / grid.w) <> floor(ST_XMax(${column}) / grid.w)
+      and floor(ST_YMin(${column}) / grid.h) <> floor(ST_YMax(${column}) / grid.h)`;
   }
 
   const properties = layer.attributes.map((a) => {
@@ -144,7 +198,7 @@ export function liveTileSql(
       : sql`${column}`;
   });
   const idColumn = featureIdColumn(layer);
-  const where = [filter, rowFilter].filter((f): f is SQL => f !== undefined);
+  const where = [filter, kept, rowFilter].filter((f): f is SQL => f !== undefined);
 
   // No "geometry is not null" at the end: PostgreSQL folds `features` into the outer query and
   // would clip and transform every row twice, once for the condition. ST_AsMVT skips the nulls.

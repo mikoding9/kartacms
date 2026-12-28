@@ -1,3 +1,4 @@
+import type { RowRule } from "@karta/job-types/row-rule";
 import { VectorTile, type VectorTileLayer } from "@mapbox/vector-tile";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { PbfReader } from "pbf";
@@ -9,7 +10,7 @@ import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { createLiveTileEngine, liveTileSql } from "./live.js";
+import { createLiveTileEngine, liveTileSql, THIN_ABOVE_ROWS } from "./live.js";
 import type { TileEngine } from "./types.js";
 
 const WORLD = 20037508.342789244;
@@ -104,6 +105,18 @@ const USER_TABLES = `
   create index many_3035_geom_idx on city.many_3035 using gist (geom);
   analyze city.many, city.many_3035;
 
+  -- Small parcels that cover a square of one degree, and one large one, in three projections.
+  create table city.parcels (id integer primary key, geom geometry(Polygon, 4326));
+  insert into city.parcels
+  select x * 100 + y + 1, ST_MakeEnvelope(10 + x * 0.01, 50 + y * 0.01, 10 + (x + 1) * 0.01, 50 + (y + 1) * 0.01, 4326)
+  from generate_series(0, 99) x, generate_series(0, 99) y;
+  insert into city.parcels values (50000, ST_MakeEnvelope(8, 50, 9, 51, 4326));
+  create table city.parcels_3857 (id integer primary key, geom geometry(Polygon, 3857));
+  insert into city.parcels_3857 select id, ST_Transform(geom, 3857) from city.parcels;
+  create table city.parcels_3035 (id integer primary key, geom geometry(Polygon, 3035));
+  insert into city.parcels_3035 select id, ST_Transform(geom, 3035) from city.parcels;
+  analyze city.parcels, city.parcels_3857, city.parcels_3035;
+
   grant usage on schema city to karta_app;
   grant select on all tables in schema city to karta_app;
 `;
@@ -155,6 +168,9 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
       "many",
       "many_3035",
       "around",
+      "parcels",
+      "parcels_3857",
+      "parcels_3035",
     ]) {
       await registry.registerTable({ schema: "city", table });
     }
@@ -359,5 +375,58 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
     // And the tile is right: about 50000 / (40° × 30°) points per square degree.
     const found = await render("many", tileOf(13.4, 52.5, 8));
     expect(found.length).toBeGreaterThan(0);
+  });
+
+  describe("a large layer of small polygons (D-241)", () => {
+    const tables = ["parcels", "parcels_3857", "parcels_3035"];
+    const large = (table: string): CachedLayer => ({
+      ...layer(table),
+      estimatedRows: THIN_ABOVE_ROWS + 1,
+    });
+    const ids = async (of: CachedLayer, tile: [number, number, number], rule?: RowRule) =>
+      features(decode(await engine.render(of, ...tile, rule)).layers[of.slug]).map((f) => f.id);
+
+    it("knows the rows of a table that was analysed", () => {
+      expect(layer("parcels").estimatedRows).toBe(10_001);
+    });
+
+    it.each(tables)("draws a few shapes of %s in place of all, without holes", async (table) => {
+      const tile = tileOf(10.5, 50.5, 5);
+      expect(await ids(layer(table), tile)).toHaveLength(10_001);
+      const drawn = features(
+        decode(await engine.render(large(table), ...tile)).layers[layer(table).slug],
+      );
+      expect(drawn.length).toBeGreaterThan(1000);
+      expect(drawn.length).toBeLessThan(6000);
+      expect(drawn.map((f) => f.id)).toContain(50000);
+      // Together they cover what all of them do: 1 by 1 degree, in tile units.
+      const area = drawn
+        .filter((f) => f.id !== 50000)
+        .map((f) => {
+          const points = f.loadGeometry().flat();
+          const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
+          return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+        })
+        .reduce((a, b) => a + b, 0);
+      const side = 4096 / (360 / 2 ** 5);
+      const all = side * (side / Math.cos((50.5 * Math.PI) / 180));
+      expect(area / all).toBeGreaterThan(0.85);
+      expect(area / all).toBeLessThan(1.2);
+    });
+
+    it.each(tables)("works for %s when one tile holds the world", async (table) => {
+      const drawn = await ids(large(table), [0, 0, 0]);
+      expect(drawn.length).toBeLessThan(10);
+      expect(drawn.length).toBeGreaterThan(0);
+    });
+
+    it("draws every shape close up, at the layer's last zoom, and under a row rule", async () => {
+      const close = tileOf(10.5, 50.5, 12);
+      expect(await ids(large("parcels"), close)).toEqual(await ids(layer("parcels"), close));
+      const tile = tileOf(10.5, 50.5, 5);
+      expect(await ids({ ...large("parcels"), maxZoom: 5 }, tile)).toHaveLength(10_001);
+      const rule: RowRule = { attr: "id", op: "lt", value: 11 };
+      expect(await ids(large("parcels"), tile, rule)).toHaveLength(10);
+    });
   });
 });
