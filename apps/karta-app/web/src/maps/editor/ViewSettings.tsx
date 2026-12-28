@@ -7,10 +7,11 @@ import {
   LuCheck,
   LuCrosshair,
   LuGlobe,
+  LuGlobeLock,
   LuNavigation,
-  LuSquareDashed,
   LuTrash2,
 } from "react-icons/lu";
+import { TbLockSquare } from "react-icons/tb";
 import type { MapView } from "../../api/types.ts";
 import { cx } from "../../layers/shared.tsx";
 import {
@@ -238,7 +239,7 @@ export function ViewSettings({
               Anywhere
             </Toggle>
             <Toggle value="area" className="flex-1 justify-center">
-              <LuSquareDashed className="size-4" aria-hidden />
+              <LuGlobeLock className="size-4" aria-hidden />
               In one area
             </Toggle>
           </ToggleGroup>
@@ -256,7 +257,7 @@ export function ViewSettings({
               {kept > 0 ? (
                 <LuCheck className="size-4 text-green-600" aria-hidden />
               ) : (
-                <LuCrosshair className="size-4" aria-hidden />
+                <TbLockSquare className="size-4" aria-hidden />
               )}
               {kept > 0 ? "Area set" : "Use the area shown now"}
             </Button>
