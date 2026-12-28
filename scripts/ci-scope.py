@@ -8,14 +8,18 @@ shared, and needs every product job: a rule only ever takes jobs away.
 import re
 import sys
 
-# The pages that nothing runs. docs/automation.md is not one: the tests run its commands.
-PAGES = re.compile(r"(?!docs/automation\.md$)(.*\.md|docs/brand/(png|svg)/.*)")
+# The pages that nothing runs. docs/automation.md and the guide for agents (D-244) are none:
+# the tests run their commands.
+PAGES = re.compile(
+    r"(?!docs/automation\.md$|apps/karta-app/server/guide/)(.*\.md|docs/brand/(png|svg)/.*)"
+)
 SITE = re.compile(r"apps/site/.*")
 WEB = re.compile(r"apps/karta-app/web/.*")
 WORKER = re.compile(r"apps/karta-worker/.*")
 # What the website's build and lint read, besides its own files.
 SITE_READS = re.compile(
     r"docs/brand/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs"
+    r"|apps/karta-app/server/guide/.*"
     r"|\.node-version|biome\.json|\.github/workflows/ci\.yml|scripts/ci-scope\.py"
 )
 # What `pnpm api:guard` reads (D-220): the API's documents, its own code, and the guides,

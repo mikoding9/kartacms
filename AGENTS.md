@@ -69,7 +69,7 @@ The decision log and the documents in `docs/architecture/` are long: search the 
     - `/ogc`: only what the OGC standards define: Tiles, Features, TileJSON beside them, and styles shaped like the OGC API Styles draft.
     - `/pub`: kartaCMS's own public delivery endpoints: assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy.
     - `KARTA_SERVER_ROLE` is `all` (the default) or a list of roles: `tiles` serves `/ogc` and `/pub`; `api` serves `/api` and the SPA; `background` does the scheduled and long work as a Hatchet worker and answers only `/api/health` and `/api/metrics` (D-185). Nothing that takes long runs in a replica without `background`.
-    - Outside the prefixes, only the SPA's pages and two root files for search engines, `/robots.txt` and `/sitemap.xml`, served with the SPA (D-124).
+    - Outside the prefixes, only the SPA's pages and three root files, served with the SPA: `/robots.txt` and `/sitemap.xml` for search engines (D-124), and `/llms.txt` for AI agents (D-244).
 12. **Row-level rules apply in live mode only** (D-043). Cached and published layers have layer-level permission only, because a cached tile is shared and a signed URL grants the whole file.
     - Switching a layer that has row rules to cached or published removes the rules, and it **fails closed**: each affected team loses access to the layer unless the admin explicitly grants it whole-layer read in the same step (D-055). Only admins can do it, and the API refuses unless the request explicitly allows dropping the rules.
     - Switching back to live does not restore them.
