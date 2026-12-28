@@ -62,6 +62,7 @@ import {
   TextField,
   useTableView,
 } from "../ui/index.tsx";
+import { RunningTitle } from "../ui/RunningTitle.tsx";
 import { toast } from "../ui/toast.tsx";
 import { MAPS, type MapList, type MapsQuery, mapsKey } from "./list.ts";
 import { duplicateMessage, mapMessage } from "./messages.ts";
@@ -665,9 +666,9 @@ function MapCard({ map, actions }: { map: MapSummary; actions: MapActions }) {
         <div className="flex items-start justify-between gap-2">
           <Link
             href={`/maps/${map.id}`}
-            className="min-w-0 text-base font-semibold text-neutral-900 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none group-hover:text-link-strong"
+            className="block min-w-0 flex-1 text-base font-semibold text-neutral-900 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none group-hover:text-link-strong"
           >
-            {map.title}
+            <RunningTitle>{map.title}</RunningTitle>
           </Link>
           <SharingBadge map={map} />
         </div>
@@ -743,10 +744,12 @@ function MapsTable({
       enableSorting: true,
       enableHiding: false,
       cell: ({ row }) => (
-        <div className="min-w-0">
+        // A table widens for its text; this keeps a long title from taking the other columns' room.
+        <div className="w-max max-w-[clamp(12rem,22vw,28rem)]">
           <Link
             href={`/maps/${row.original.id}`}
-            className="font-medium text-neutral-900 hover:text-link-strong hover:underline"
+            title={row.original.title}
+            className="block truncate font-medium text-neutral-900 hover:text-link-strong hover:underline"
           >
             {row.original.title}
           </Link>

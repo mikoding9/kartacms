@@ -37,6 +37,7 @@ import { PARNASSUM_GROUND, Parnassum } from "../brand/Parnassum.tsx";
 import { MarkdownText } from "../fields/MarkdownText.tsx";
 import { markdownLine } from "../fields/markdown.ts";
 import { Fieldset, IconButton, Select, ToggleGroup } from "../ui/controls.tsx";
+import { RunningTitle } from "../ui/RunningTitle.tsx";
 import { heroColour } from "./accent.ts";
 import {
   type CataloguePage as CatalogueAnswer,
@@ -611,7 +612,7 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
       </div>
       <div className="flex flex-1 flex-col p-4">
         <h3 className="text-base leading-snug font-semibold text-neutral-900 group-hover:text-primary-700">
-          <ItemLink item={item} cover />
+          <ItemLink item={item} running />
         </h3>
         {geometry && <p className="mt-0.5 text-xs text-neutral-500">{geometry}</p>}
         {item.description && (
@@ -651,7 +652,7 @@ function Row({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: st
           </span>
         </div>
         <h3 className="mt-1 text-base font-semibold text-neutral-900 group-hover:text-primary-700">
-          <ItemLink item={item} cover />
+          <ItemLink item={item} />
         </h3>
         {item.description && (
           <p className="mt-1 line-clamp-2 text-sm text-neutral-600">
@@ -680,22 +681,20 @@ function Updated({ item }: { item: CatalogueItem }) {
   );
 }
 
-/** The item's title as its link; `cover` stretches it over the card or row. */
-function ItemLink({ item, cover }: { item: CatalogueItem; cover?: boolean }) {
-  const className = cx(
-    "rounded-sm focus-visible:outline-none",
-    cover && "after:absolute after:inset-0 after:content-['']",
-  );
+/**
+ * The item's title as its link, stretched over the card or row. On one line: in a card a
+ * long one runs while the card is pointed at, in the list it is whole in the tooltip.
+ */
+function ItemLink({ item, running = false }: { item: CatalogueItem; running?: boolean }) {
+  const props = {
+    href: item.url,
+    title: running ? undefined : item.title,
+    className:
+      "block truncate rounded-sm focus-visible:outline-none after:absolute after:inset-0 after:content-['']",
+  };
+  const title = running ? <RunningTitle>{item.title}</RunningTitle> : item.title;
   // A map opens the viewer page, outside these routes: a full page load.
-  return item.type === "map" ? (
-    <a href={item.url} className={className}>
-      {item.title}
-    </a>
-  ) : (
-    <Link href={item.url} className={className}>
-      {item.title}
-    </Link>
-  );
+  return item.type === "map" ? <a {...props}>{title}</a> : <Link {...props}>{title}</Link>;
 }
 
 function Keywords({
