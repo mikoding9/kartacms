@@ -28,7 +28,7 @@ export const feedback = {
   // Public, not a secret: every visitor's browser sends to it.
   form: (import.meta.env.PUBLIC_FEEDBACK_FORM ??
     "https://script.google.com/macros/s/AKfycbwmO68Hb9vA2P7ilQrjdNkp-CnbHrkWvc-NQASVsnVNEWQMTY5pkUDRJqY0XZR1f1cq/exec") as string,
-  email: "" as string,
+  email: "hello@kartacms.com" as string,
   discussions: `${REPOSITORY}/discussions`,
   issues: `${REPOSITORY}/issues/new/choose`,
 };
