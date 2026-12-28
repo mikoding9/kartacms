@@ -17,7 +17,7 @@ import { AboutDrawer } from "./BasicDrawers.tsx";
 import { copyDesign, forLayers } from "./copyDesign.ts";
 import { changeDesign } from "./design.ts";
 import { InteractionDrawer } from "./InteractionDrawer.tsx";
-import { LookDrawer } from "./LookDrawer.tsx";
+import { insideRule, LookDrawer } from "./LookDrawer.tsx";
 import { ShowOn } from "./PanelSettings.tsx";
 import { ViewSettings } from "./ViewSettings.tsx";
 
@@ -80,6 +80,30 @@ describe("the Look drawer (D-204)", () => {
     expect(now.design?.look).not.toHaveProperty("text");
     await userEvent.click(screen.getByRole("button", { name: "Karta" }));
     expect(now.design).toBeNull();
+  });
+
+  it("writes a rule for a part, once, with the cursor inside", async () => {
+    render(<Holder draw={(design, set) => <LookDrawer design={design} onChange={set} />} />);
+    await userEvent.click(screen.getByRole("button", { name: "Names of the parts" }));
+    await userEvent.click(screen.getByRole("button", { name: ".karta-panel" }));
+    await userEvent.keyboard("color: red;");
+    const panel = ".karta-panel {\n  color: red;\n}\n";
+    expect(now.design?.css).toBe(panel);
+    await userEvent.click(screen.getByRole("button", { name: ".karta-tool" }));
+    expect(now.design?.css).toBe(`${panel}\n.karta-tool {\n  \n}\n`);
+    // It has one: the cursor goes there.
+    await userEvent.click(screen.getByRole("button", { name: ".karta-panel" }));
+    await userEvent.keyboard("top: 0; ");
+    expect(now.design?.css).toBe(
+      `${panel.replace("color", "top: 0; color")}\n.karta-tool {\n  \n}\n`,
+    );
+  });
+
+  it("finds the rule for exactly that part", () => {
+    const css =
+      ".karta-panel-plain { a: b }\n.karta-page .karta-panel {}\n/* x */ .karta-panel{c: d}";
+    expect(css.slice(insideRule(css, ".karta-panel"))).toBe("c: d}");
+    expect(insideRule(css, ".karta-block")).toBe(-1);
   });
 });
 

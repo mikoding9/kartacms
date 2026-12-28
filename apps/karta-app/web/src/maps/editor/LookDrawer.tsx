@@ -1,6 +1,7 @@
 /** The Look drawer of the map editor (D-204): the look of the whole page, and own CSS. */
 import { type MapDesign, picturesOf } from "@karta/job-types/map-page";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { lookColors } from "../../page/look.ts";
 import type { OwnCss as OwnCssRead } from "../../page/ownCss.ts";
 import { Collapsible, TextArea } from "../../ui/index.tsx";
@@ -96,8 +97,28 @@ function OwnCss({
   onChange: (css: string | undefined) => void;
 }) {
   const read = useRead(css, pictures);
+  const section = useRef<HTMLElement>(null);
+  /** Goes to the rule for a part, after adding an empty one where there is none. */
+  const goToRule = (name: string) => {
+    const field = section.current?.querySelector("textarea");
+    if (!field) return;
+    field.focus();
+    let inside = insideRule(field.value, name);
+    if (inside < 0) {
+      const { length } = field.value;
+      const rule = `${field.value.trim() ? (field.value.endsWith("\n") ? "\n" : "\n\n") : ""}${name} {\n  \n}\n`;
+      if (length + rule.length > MAX_CSS) return;
+      field.setSelectionRange(length, length);
+      // As if typed, so that the field's own undo knows it.
+      if (!document.execCommand?.("insertText", false, rule)) {
+        flushSync(() => onChange(field.value + rule));
+      }
+      inside = field.value.length - "\n}\n".length;
+    }
+    field.setSelectionRange(inside, inside);
+  };
   return (
-    <section aria-labelledby="look-css" className="space-y-2">
+    <section ref={section} aria-labelledby="look-css" className="space-y-2">
       <h3 id="look-css" className="text-sm font-semibold text-neutral-900">
         Own CSS
       </h3>
@@ -142,17 +163,22 @@ function OwnCss({
         className="border-t border-neutral-200 pt-3"
         triggerClassName="text-sm font-semibold text-neutral-900"
       >
+        <p className="mb-2 text-xs text-neutral-500">
+          Click a name to write a rule for it in your CSS.
+        </p>
         <dl className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-surface text-xs">
           {NAMES.map(([names, what]) => (
             <div key={names} className="space-y-1 px-2.5 py-2">
               <dt className="flex flex-wrap gap-1">
                 {names.split(", ").map((name) => (
-                  <code
+                  <button
                     key={name}
-                    className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-neutral-900"
+                    type="button"
+                    onClick={() => goToRule(name)}
+                    className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-neutral-900 hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-primary-600"
                   >
                     {name}
-                  </code>
+                  </button>
                 ))}
               </dt>
               <dd className="text-neutral-600">{what}</dd>
@@ -162,6 +188,12 @@ function OwnCss({
       </Collapsible>
     </section>
   );
+}
+
+/** Where the first rule for exactly this part begins, inside its braces; -1 without one. */
+export function insideRule(css: string, name: string): number {
+  const found = new RegExp(`(?:^|[}/])\\s*\\${name}\\s*\\{[^\\S\\n]*(?:\\n[^\\S\\n]*)?`).exec(css);
+  return found ? found.index + found[0].length : -1;
 }
 
 /** What the browser and Karta read in it; null for nothing to read. */

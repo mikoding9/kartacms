@@ -14,6 +14,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - In the map editor's View, where visitors can go is one choice: **Anywhere** or **In one area**. **Use the area shown now** sets the area anew.
 - A map's own page starts with one choice in the Layout drawer, **Start with a page**. The usual page is now called **Standard** there, and **Empty** is one of the pages.
 - In the Layout drawer, **Copy from another map**, **Edit as JSON** and **Back to the standard page** (it was **Remove layout**) are in a **⋯** menu beside **Add panel**. The pages to start again from are folded away.
+- In the Look drawer, **Names of the parts** folds away. A click on a name writes a rule for it in your own CSS, or goes to the one you have.
 - In the map editor, the arrow keys move the panel you clicked on the page: by one pixel, and by ten with Shift.
 - **Add a block** is a button as wide as the drawer. Its menu shows the blocks in groups, each with an icon.
 - Long titles stay on one line in the lists of maps and in the catalogue too. On a card, the title runs to its end and back while you point at the card.

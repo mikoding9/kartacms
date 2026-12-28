@@ -46,7 +46,7 @@ Karta adds up the rows at each new view. If that takes more than 3 seconds, the 
 
 ### Your own CSS
 
-If you know CSS, write it under **Own CSS**. It reaches this map's page only. These names stay the same between versions as far as we can keep them:
+If you know CSS, write it under **Own CSS**. It reaches this map's page only. Under **Names of the parts**, click a name to write a rule for it. These names stay the same between versions as far as we can keep them:
 
 | Name | What it is |
 | --- | --- |
