@@ -115,49 +115,16 @@ node scripts/speed-test/tiles.mjs /tmp/parcels.geojson 15 live 800,2500
 SPEED_ONE_ADDRESS=true node scripts/speed-test/tiles.mjs /tmp/parcels.geojson 15 live 50,200,800
 ```
 
-## Mixed load behind Caddy
+## Two replicas, and work in the panel at the same time
 
-Run this in a dedicated checkout with its own Compose project and free loopback ports. It compares one and two app replicas against the same PostgreSQL, RustFS and worker. Use the same image tags, fixture, settings and machine for both runs. The setup uses the published images by default. Set `KARTA_APP_IMAGE` and `KARTA_WORKER_IMAGE` to the locally built images when measuring a checkout.
+The same tiles through Caddy, from one address, while an admin saves a map, publishes a layer and signs in. It fails when one of those does, or when a tile answers anything but 200, 204 or a 503 with `Retry-After`. The log says which replica served how many.
 
 ```sh
-export BROWSER_TESTS_PROJECT=karta-speed-mixed
-export BROWSER_TESTS_APP_PORT=3360
-export BROWSER_TESTS_STORAGE_PORT=9400
-python3 -I scripts/speed-test/data.py /tmp/karta-speed-parcels.geojson 448
-
-SPEED_REPLICAS=1 scripts/speed-test/stack.sh up
-SPEED_MIXED_REPLICAS=1 node scripts/speed-test/tiles.mjs \
-  /tmp/karta-speed-parcels.geojson 15 live,cached,published 50,200 \
-  > /tmp/karta-speed-one.md 2> /tmp/karta-speed-one-details.log
-
 SPEED_REPLICAS=2 scripts/speed-test/stack.sh up
-SPEED_MIXED_REPLICAS=2 node scripts/speed-test/tiles.mjs \
-  /tmp/karta-speed-parcels.geojson 15 live,cached,published 50,200 \
-  > /tmp/karta-speed-two.md 2> /tmp/karta-speed-two-details.log
-
-scripts/browser-tests-stack.sh down
+SPEED_MIXED_REPLICAS=2 node scripts/speed-test/tiles.mjs /tmp/parcels.geojson 15 live,cached,published 50,200
 ```
 
-The benchmark verifies how many app replicas Caddy reaches before loading the fixture. Each round overlaps tile requests with a map save and a PMTiles build for a separate small layer. It samples sign-in across rounds within the existing sign-in budget. The tile table shows throughput, successful request latency and failures. A round stops starting new requests at the time limit and includes the time to drain in its throughput calculation. The detail log records status counts, the upstreams that served tiles, admin timings, publish-job states, and sampled peak connection and CPU counts. Tile traffic comes from a single address as seen by Caddy, like visitors behind a shared gateway. The direct test above still measures many client addresses. A published round measures OGC tile delivery through the app.
-
-For a short check of the harness, generate the fixture with side `25` and use `1 live,cached,published 2` as the trailing arguments. Use the dense fixture and longer rounds to measure capacity. Other containers on the machine can affect the results. Repeat the runs to estimate variability before comparing versions.
-
-Verify recovery separately from the timing runs. The [backup and restore guide](operations.md#restore) covers the database and object storage. The existing `scripts/smoke/backup-roundtrip.py` probe prepares a public map with a published layer and checks that its style and tile still serve after recovery. On the restored test project, start the app with `docker compose up -d --wait --scale karta-app=2 karta-app karta-worker`, then start Caddy and run the probe's `verify` step with the restored test project's `KARTA_ADMIN_EMAIL` and `KARTA_ADMIN_PASSWORD` in the environment.
-
-### First mixed-load run
-
-One local run per topology, with five seconds of new requests per round and a drain afterward. Both used the 200,704-polygon fixture, the app built from `eb0cd72`, and the same cached M47 worker on OrbStack. Other containers were running on the host. These figures verify the workload and give a preliminary comparison.
-
-| Live tiles | At once | One replica p95 | Two replicas p95 | One replica 503s | Two replicas 503s |
-|---|---:|---:|---:|---:|---:|
-| Zoom 8 to 13 | 50 | 960 ms | 894 ms | 0 | 0 |
-| Zoom 8 to 13 | 200 | 2.58 s | 2.31 s | 0 | 0 |
-| Zoom 5 to 7 | 50 | 10.87 s | 9.95 s | 0 | 0 |
-| Zoom 5 to 7 | 200 | 16.84 s | 18.02 s | 112 | 88 |
-
-p95 covers successful tile responses. Every overload response included `Retry-After`. All sign-ins, map saves and publish jobs in the measured rounds succeeded. The sampled peak number of open app connections rose from 11 to 21. Two replicas served more of the dense overview requests, but the overview still took seconds and p95 among successful responses was higher at the highest load. Use the longer, repeated rounds above before setting capacity or deciding whether shared rate limiting meets its performance gate.
-
-The recovery probe also passed on a fresh two-replica Compose project. It served the original public style and PMTiles tile from the restored database and storage, then ingested a new upload through the restored worker.
+With `1` in both places it measures one replica, for comparing. In one short run on a laptop, a second replica changed the overview's live tiles little (95% within 9.95 s instead of 10.87 s, with 50 at once): PostgreSQL was the limit.
 
 ## The panel with 500 layers and 200 maps
 

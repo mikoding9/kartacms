@@ -49,64 +49,37 @@ The list of contents leaves out what is compiled in without a trace: tippecanoe,
 
 ## Run two app replicas with Compose
 
-This setup runs two request replicas behind Caddy, one dedicated background replica, and one Python worker. They share one PostgreSQL server with PostGIS, one RustFS bucket and prefix, and one Hatchet Lite instance. Caddy serves the public app and storage URLs. Each shared service still runs on one machine.
+One `karta-app` is enough for most. A second one keeps maps and the panel up while the other restarts, and shares the work of cached and published tiles. It does little for heavy live tiles: there PostgreSQL does the work. The database, the storage and Hatchet still run once.
 
-### Configure the replicas and proxy
-
-1. Start with the [one-machine setup](architecture/05-deployment.md#option-a-one-machine-docker-compose-production). Set `KARTA_PUBLIC_APP_URL` and `KARTA_PUBLIC_STORAGE_URL` to the two public addresses. Set `KARTA_STORAGE_CORS_ORIGINS` to the app origin and keep `KARTA_BIND_ADDRESS` on loopback for the bundled services. All replicas in the Compose project use the same URLs, storage settings, database and secrets from `.env`.
-2. Set these values in `.env`. The background preset assigns its own service role.
-
-   ```dotenv
-   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml:compose.replicas.yaml
-   KARTA_SERVER_ROLE=api,tiles
-   KARTA_TRUST_PROXY=true
-   ```
-
-3. In the directory with `.env`, create `compose.replicas.yaml`. Compose keeps both app containers on its internal network and publishes the app through Caddy. [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/#reset-value) · [Compose scale](https://docs.docker.com/reference/compose-file/services/#scale)
+1. Beside `.env`, make a file `compose.replicas.yaml`. An upgrade leaves it alone.
 
    ```yaml
    services:
      karta-app:
        scale: 2
-       ports: !reset []
+       ports: !reset []   # only Caddy reaches them, so they don't ask for the same port
    ```
 
-4. In `deploy/caddy/Caddyfile`, replace the single `reverse_proxy karta-app:3000` line in the app site block with the following. Keep the rest of the app site and the storage import. The 5-second DNS refresh lets Caddy discover Compose replicas as they change. Requests can briefly fail while Caddy still has the address of a stopped replica. [Caddy dynamic upstreams](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#dynamic-upstreams)
+2. In `.env`, let a container of its own do the background work, and add the file:
 
-   ```caddyfile
-   respond /api/metrics 404
-   reverse_proxy {
-       dynamic a karta-app 3000 {
-           refresh 5s
-       }
-       lb_policy round_robin
-   }
+   ```dotenv
+   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml:compose.replicas.yaml
+   KARTA_SERVER_ROLE=api,tiles
    ```
 
-5. Use Caddy as the internet-facing proxy for this setup. Its default handling discards client-supplied forwarded addresses and sets its own. kartaCMS counts the final address in `X-Forwarded-For` when `KARTA_TRUST_PROXY=true`. Keep direct connections to the app private. For a proxy chain with a CDN or another hop, configure trusted forwarding so the final entry sent to kartaCMS is the verified client address. [Caddy forwarded headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
+3. Start `karta-app` first, because it migrates the database, then the rest:
 
-For a fresh install, fill the secrets, start Hatchet and create its token as described in the one-machine setup. Then validate the Compose configuration and start the request replicas before the background replica, so the app applies migrations first.
+   ```sh
+   docker compose up -d --wait karta-app
+   docker compose up -d
+   ```
 
-```sh
-docker compose config --quiet
-docker compose up -d --wait karta-app
-docker compose up -d --wait --no-deps karta-background karta-worker caddy
-docker compose ps
-```
+`docker compose ps` now shows two healthy `karta-app`. Caddy finds them by itself and takes turns.
 
-Check that Compose reports two healthy `karta-app` containers and a healthy background replica and worker. Open the public app, sign in, and confirm that a map opens and a publish job completes. For each app replica and the background replica, point your [Prometheus scraper](#monitor) at its own address on the private network. Caddy returns `404` for the public metrics route in this setup.
-
-### Check capacity and choose a layer mode
-
-Run the [mixed-load benchmark](speed.md#mixed-load-behind-caddy) against a throwaway stack with the same image versions and pool settings. Start with the default pool size, track the [queue and overload metrics](#when-public-requests-queue), then change one setting at a time. Compare live tile latency with the [existing goals](speed.md#goals) and check that sign-in, map saves and jobs still complete. Extra app replicas also increase the total number of PostgreSQL connections.
-
-For a dense vector layer, test the lowest zoom your visitors need. Use **Publish** to build PMTiles when a snapshot is acceptable and intended readers may access the whole layer. After the job succeeds, open the map at that zoom and check the new build. Plan to rebuild when source data changes. Use cached tiles when the layer needs to pick up changes within a configured maximum age and whole-layer access is appropriate. Keep layers that rely on row rules in live mode. For a slow live layer with row rules, narrow the displayed zoom range or publish a separate dataset approved for whole-layer access. [Layer modes and access rules](architecture/04-tile-request-flow.md#mode-3-published-pmtiles-or-cog)
-
-### Verify recovery
-
-Keep the replica override and your Caddyfile with your deployment configuration. The regular [backup](#back-up) covers the database and storage. Rehearse the [restore](#restore) on a separate Compose project with its own ports and volumes. Preserve the secrets used by the backup, and run the startup commands above after the restore script writes a fresh Hatchet token.
-
-Choose a public map with a published layer before taking the backup. After restoring, open that same map anonymously and confirm it displays the layer. Then sign in and upload a small fixture to confirm that the restored worker can ingest new data. From a checkout, the [backup round-trip probe](speed.md#mixed-load-behind-caddy) automates those checks.
+- **Connections:** each replica opens up to `KARTA_DB_POOL_MAX` of its own, so two of them may use twice as many. See [what PostgreSQL allows](architecture/05-deployment.md).
+- **Limits on sign-in and password reset** count in each replica, so with two a client gets each limit twice (D-121).
+- **Metrics:** let Prometheus read [each replica by its own address](#monitor).
+- **Slow live tiles:** serve the layer as cached or published instead. See [layer modes](architecture/04-tile-request-flow.md).
 
 ## What holds state
 
@@ -426,11 +399,13 @@ groups:
 
 ### When public requests queue
 
-Scrape each replica separately. The queue-specific metrics appear on replicas with a separate public database pool. Use `karta_public_db_queue_waiting` to see where work is backing up. To see p95 across replicas for admitted queries that had to wait, use `histogram_quantile(0.95, sum by (le) (rate(karta_public_db_queue_wait_seconds_bucket[5m])))`. Check the rejection counter alongside that histogram to see how often work was turned away or timed out. Use `sum by (reason) (rate(karta_public_db_queue_rejected_total[5m]))` to see what stopped those queries. A rise in `cancelled` can reflect visitors moving away or their connections closing.
+What visitors ask of the database has its own part of the connections, with a queue in front (D-223). Each replica has its own.
 
-Use the HTTP request counter to see how many clients received an error and which route patterns were affected. A `429` means a caller hit a rate limit. A `503` on a public query can mean the queue could not admit it (`server_busy`) or that PostgreSQL timed out executing it (`query_timed_out`). Both carry `Retry-After`. Compare the queue reasons, HTTP durations and PostgreSQL CPU before changing capacity.
+- **How long they wait:** `histogram_quantile(0.95, sum by (le) (rate(karta_public_db_queue_wait_seconds_bucket[5m])))`. It counts only queries that had to wait and got their turn.
+- **Why some are turned away:** `sum by (reason) (rate(karta_public_db_queue_rejected_total[5m]))`. Many `cancelled` are no trouble: people move the map on before a tile is there.
+- **What clients see:** `503` with `Retry-After`, as `server_busy` when the queue had no room or no turn in time, and as `query_timed_out` when PostgreSQL took too long. A `429` is a rate limit, and has nothing to do with this queue.
 
-`KARTA_DB_POOL_MAX` is per app replica and includes its public and admin pools. At the default of 10, each replica with a separate public pool reserves seven for public queries and three for other work. Two such replicas can use 20 pool connections together. Leave additional room for listeners, background work, workers, migrations, and any other applications using the database. Changing `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` changes both the maximum wait in the public queue and the execution limit for a public query, which can also be shortened by `KARTA_DB_STATEMENT_TIMEOUT`. Run the [mixed-load test](speed.md#mixed-load-behind-caddy) again after tuning.
+If PostgreSQL's processor is busy, more connections don't help: serve the heavy layers as cached or published. If it is not, raise `KARTA_DB_POOL_MAX`; seven in ten are for the public queries. `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` is both the longest wait and the longest a query may run.
 
 ### When background work stands still
 

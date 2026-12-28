@@ -2587,3 +2587,15 @@ Reason: buildings with a height and density of points are among the first things
 - **What a leaked key gains:** it can change the picture of a public map in the catalogue and in link previews, if it is an admin's. It opens no data and makes no access that outlives it, which is what D-172 guards. The audit log names the key, and a person sets the picture back.
 
 Reason: scripts make maps with a key, and had to sign in with a password for the picture alone.
+
+## Decisions on several replicas (2026-12-28)
+
+<a id="d-236"></a>
+**D-236. The bundled Caddy asks Compose's DNS for every `karta-app` and takes turns.** Before, it had the service's name alone.
+
+- **Why the name was not enough:** Caddy looked it up when it opened a connection, and kept those open. With two replicas up, all 320 requests of a test went to one.
+- **A request that can't connect is tried again for up to 5 seconds,** at another replica if there is one. Without that, the addresses are up to 5 seconds old, and requests failed when a replica was killed; with it, none did. A single `karta-app` that restarts gains the same few seconds.
+- **It is in the `Caddyfile` that comes with the release,** also for one replica, so nobody edits a file that an upgrade overwrites. The number of replicas is in a file of the operator's own.
+- **Rate limits stay in each replica's memory** ([D-121](#d-121)). Counting them in PostgreSQL would need a table, a clean-up, and an answer for when it is slow, for a limit that two replicas only double.
+
+Reason: the guide for replicas said that Caddy finds them, and it used only one.

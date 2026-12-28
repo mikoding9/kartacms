@@ -136,8 +136,16 @@ One `karta-app` does everything by default, and that is enough for one machine. 
 
 1. Set `KARTA_SERVER_ROLE=api,tiles`.
 2. Add `deploy/compose.background.yaml` to `COMPOSE_FILE`.
-3. Give the replicas a range of ports: `KARTA_APP_PORT=3000-3001`.
-4. Run `docker compose up -d --scale karta-app=2`. Caddy finds them by itself.
+3. Beside `.env`, make a file `compose.replicas.yaml`, and add it to `COMPOSE_FILE` too:
+
+   ```yaml
+   services:
+     karta-app:
+       scale: 2
+       ports: !reset []
+   ```
+
+4. Run `docker compose up -d --wait karta-app`, then `docker compose up -d`. Caddy finds both and takes turns.
 
 At least one replica must do the background work. Otherwise schedules, webhooks and clean-up stand still, and admins see a warning.
 

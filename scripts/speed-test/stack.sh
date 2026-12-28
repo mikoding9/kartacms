@@ -34,19 +34,15 @@ else
   echo '    ports: !reset []' >> speed.yaml
 fi
 
-# Keep the production proxy settings in this throwaway copy. Resolve all app
-# replicas through Compose DNS and report which upstream served each request.
+# The production proxy settings, in this throwaway copy, and which replica served each request.
 awk '
-  $1 == "reverse_proxy" && $2 == "karta-app:3000" {
-    print "\treverse_proxy {"
-    print "\t\tdynamic a karta-app 3000"
-    print "\t\tlb_policy round_robin"
-    print "\t\theader_down X-Karta-Speed-Upstream {http.reverse_proxy.upstream.address}"
-    print "\t}"
-    found = 1
-    next
-  }
   { print }
+  $1 == "dynamic" && $3 == "karta-app" { inside = 1 }
+  inside && $1 == "lb_policy" {
+    print "\t\theader_down X-Karta-Speed-Upstream {http.reverse_proxy.upstream.address}"
+    inside = 0
+    found = 1
+  }
   END { if (!found) exit 1 }
 ' ../deploy/caddy/Caddyfile > deploy/caddy/Caddyfile.speed
 mv deploy/caddy/Caddyfile.speed deploy/caddy/Caddyfile
