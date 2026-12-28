@@ -798,6 +798,16 @@ describe("ViewerApp", () => {
       await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
       await waitFor(() => expect(set("karta:parks:fill")).toBeNull());
       expect(set("karta:parks:line")).toEqual(own);
+
+      // A link to this same map: the page stays, takes the filters and keeps the key.
+      window.location.hash = '#filter={"c":{"in":["Meadow"]}}';
+      expect(await screen.findByText("The map is filtered")).toBeInTheDocument();
+      await waitFor(() => expect(JSON.stringify(set("karta:parks:fill"))).toContain("Meadow"));
+      expect(window.location.hash).toContain("key=x");
+      window.location.hash = "";
+      await waitFor(() =>
+        expect(screen.queryByText("The map is filtered")).not.toBeInTheDocument(),
+      );
       expect(window.location.hash).toBe("#key=x");
       expect(await screen.findByText("1,234")).toBeInTheDocument();
     } finally {

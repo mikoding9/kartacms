@@ -29,7 +29,7 @@ async function paintKinds(api: Api, layer: Named): Promise<void> {
 }
 
 /** Beside the map, not over it: the chart has the map's colours. */
-const panel = (layer: string) => ({
+const panel = (layer: string, link: string) => ({
   id: "numbers",
   name: "Numbers",
   place: "dock-left",
@@ -37,6 +37,12 @@ const panel = (layer: string) => ({
     { id: "count", type: "number", layer, rows: "all", text: "{value} fields" },
     { id: "kinds", type: "chart", form: "bars", field: "kind", layer, rows: "all" },
     { id: "choose", type: "filter", form: "values", field: "kind", layer, heading: "Choose" },
+    {
+      id: "only",
+      type: "button",
+      label: "Only the forest",
+      action: { type: "link", href: link, newTab: false },
+    },
   ],
 });
 
@@ -50,9 +56,10 @@ test("a visitor filters a map on its page", { tag: "@phone" }, async ({ page, ap
   await paintKinds(api, layer);
   const made = await api.map([layer]);
   const { map } = await api.call("GET", `/api/maps/${made.id}`);
+  const link = `/m/${map.slug}#filter=${encodeURIComponent('{"choose":{"in":["forest"]}}')}`;
   await api.call("PUT", `/api/maps/${map.id}`, {
     ...map,
-    design: { version: 1, panels: [panel(layer.id)] },
+    design: { version: 1, panels: [panel(layer.id, link)] },
   });
   await api.makePublic(map);
 
@@ -85,4 +92,12 @@ test("a visitor filters a map on its page", { tag: "@phone" }, async ({ page, ap
   await expect(page.getByText("4 fields")).toBeVisible();
   await expectColour(shown, MEADOW);
   await expect(page).not.toHaveURL(/filter=/);
+
+  // A link to this same map, and the way back from it.
+  await page.getByRole("link", { name: "Only the forest" }).click();
+  await expectFiltered();
+  await page.goBack();
+  await expect(page.getByText("4 fields")).toBeVisible();
+  await expect(forest).not.toBeChecked();
+  await expectColour(shown, MEADOW);
 });

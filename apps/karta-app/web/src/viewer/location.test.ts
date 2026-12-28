@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   embedFromSearch,
+  hashWithKey,
   isKey,
   keyFromHash,
   parseViewerLocation,
@@ -18,6 +19,13 @@ describe("viewer location", () => {
     expect(slugFromPath("/m")).toBeNull();
     expect(slugFromPath("/m/a/b")).toBeNull();
     expect(slugFromPath("/m/%E0%A4%A")).toBeNull();
+  });
+
+  it("gives a fragment the key it lacks, and leaves one of its own", () => {
+    expect(hashWithKey("#filter=%7B%7D", KEY)).toBe(`#filter=%7B%7D&key=${KEY}`);
+    expect(hashWithKey("", KEY)).toBe(`#key=${KEY}`);
+    expect(hashWithKey("#key=other", KEY)).toBe("#key=other");
+    expect(hashWithKey("#filter=%7B%7D", null)).toBe("#filter=%7B%7D");
   });
 
   it("reads the key from the fragment only", () => {
