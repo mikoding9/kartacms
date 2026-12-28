@@ -16,22 +16,15 @@
 import { type Choices, choiceRules, dataBlocks, filterTargets } from "@karta/job-types/map-data";
 import { hasPage, type SavedView } from "@karta/job-types/map-page";
 import { maxPitch } from "@karta/job-types/map-scene";
-import { flushSync } from "react-dom";
-import { MarkdownText } from "../fields/MarkdownText.tsx";
-import "maplibre-gl/dist/maplibre-gl.css";
-import {
-  AttributionControl,
-  type GeoJSONSource,
-  type ErrorEvent as MapErrorEvent,
+import type {
+  GeoJSONSource,
+  ErrorEvent as MapErrorEvent,
   Map as MapLibreMap,
-  type MapMouseEvent,
-  NavigationControl,
-  type PaddingOptions,
+  MapMouseEvent,
+  PaddingOptions,
   Popup,
-  type StyleSpecification,
-  setWorkerUrl,
+  StyleSpecification,
 } from "maplibre-gl";
-import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
   lazy,
   type ReactNode,
@@ -40,19 +33,21 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { LuChevronDown, LuChevronUp, LuMaximize, LuX } from "react-icons/lu";
 import { type PopupAttachments, popupAttachments } from "../attachments/popup.ts";
 import { attachmentsPath, featureId, hitId } from "../attachments/popupFeature.ts";
 import { fillText } from "../fields/fillText.ts";
+import { MarkdownText } from "../fields/MarkdownText.tsx";
 import { popupContent, popupHeading, popupText, startPopup } from "../fields/popup.ts";
 import type { GetImage } from "../legend/icon.ts";
 import type { Legend } from "../legend/types.ts";
 import { takeFirstSize } from "../map/firstSize.ts";
-import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { redrawTerrain } from "../map/redrawTerrain.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { useMapImages } from "../map/useMapImages.ts";
@@ -72,6 +67,7 @@ import {
   parseViewerLocation,
 } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
+import { endOpening, fontsAfter, openingShows, takeEarlyStyle } from "./opening.ts";
 import { featureAttachments, featureProperties, hitTarget, type SearchHit } from "./search.ts";
 import {
   fetchMapStyle,
@@ -86,6 +82,7 @@ import {
 } from "./style.ts";
 import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
 import { MapTools, MeasureReadout, SearchBox } from "./ViewerTools.tsx";
+import "./viewer.css";
 
 // Only a map with a design needs them (D-203).
 const parts = () => import("../page/parts.tsx");
@@ -93,8 +90,10 @@ const PageDock = lazy(() => parts().then((m) => ({ default: m.PageDock })));
 const PageAnchors = lazy(() => parts().then((m) => ({ default: m.PageAnchors })));
 const PageSheet = lazy(() => parts().then((m) => ({ default: m.PageSheet })));
 
-setWorkerUrl(maplibreWorkerUrl);
-registerPmtilesProtocol();
+type Gl = typeof import("./gl.ts");
+// Asked for at once, and not waited for: the page shows before the map.
+const loadGl = () => import("./gl.ts");
+loadGl().catch(() => {});
 
 /** The measurement's own source and layers, drawn above the map's (D-136). */
 const MEASURE_SOURCE = "viewer-measure";
@@ -212,6 +211,12 @@ function fittingChoices({ design, filterFields }: ViewerMeta, choices: Choices):
   );
 }
 
+/** Beside the parts of a designed page: it is there when they are, and before they are painted. */
+function Arrived() {
+  useLayoutEffect(endOpening, []);
+  return null;
+}
+
 /** After a tile 401, a new token is fetched at most this often. */
 const TILE_REFRESH_INTERVAL_MS = 30_000;
 
@@ -272,7 +277,8 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
           return;
         }
       }
-      let result = await fetchMapStyle(slug, token, fetchImpl);
+      const early = fetchProp || key ? undefined : takeEarlyStyle();
+      let result = await fetchMapStyle(slug, token, early ? () => early : fetchImpl);
       if (cancelled) return;
       // A private map without a key may be shared with the signed-in user's team
       // (D-133): try again with a token for their session. Without one, it stays
@@ -309,13 +315,23 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
       source?.stop();
       if (tokenRef.current === source) tokenRef.current = null;
     };
-  }, [where, fetchImpl, attempt]);
+  }, [where, fetchImpl, fetchProp, attempt]);
 
   useEffect(() => {
     if (phase.kind === "ready") document.title = phase.meta.title;
     else if (phase.kind === "unavailable") document.title = "Map not available";
     else if (phase.kind === "failed") document.title = "Map not loaded";
   }, [phase]);
+
+  const opened = phase.kind !== "loading";
+  const designed = phase.kind === "ready" && hasPage(phase.meta.design);
+  // The title that came with the page stays until there is something in its place. A
+  // designed page has nothing before its parts, so there they end it (Arrived).
+  useLayoutEffect(() => {
+    if (!opened) return;
+    if (!designed) return endOpening();
+    parts().catch(endOpening);
+  }, [opened, designed]);
 
   if (phase.kind === "unavailable") return <NotAvailable />;
   if (phase.kind === "failed") {
@@ -336,6 +352,7 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
     );
   }
   if (phase.kind === "loading") {
+    if (openingShows()) return null;
     return (
       <main className="flex h-full items-center justify-center">
         <p role="status" className="text-sm text-neutral-600">
@@ -438,7 +455,23 @@ export function ViewerMap({
   /** How many styles have loaded: 0 until the first. */
   const [styleLoads, setStyleLoads] = useState(0);
   const styleReady = styleLoads > 0;
-  const [webglFailed, setWebglFailed] = useState(false);
+  const [gl, setGl] = useState<Gl | null>(null);
+  /** Why there is no map, for the visitor. */
+  const [noMap, setNoMap] = useState<string | null>(null);
+  useEffect(() => {
+    let gone = false;
+    loadGl().then(
+      (loaded) => {
+        if (!gone) setGl(loaded);
+      },
+      () => {
+        if (!gone) setNoMap("The map could not be loaded. Load the page again.");
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
   const [visible, setVisible] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(meta.layers.map((layer) => [layer.layerId, layer.visible])),
   );
@@ -526,10 +559,10 @@ export function ViewerMap({
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !gl) return;
     let map: MapLibreMap;
     try {
-      map = new MapLibreMap({
+      map = new gl.Map({
         container,
         style: firstStyle,
         transformRequest: createTransformRequest(() => latest.current.getToken()),
@@ -538,7 +571,7 @@ export function ViewerMap({
         maxPitch: maxPitch(latest.current.meta.design?.scene),
       });
     } catch {
-      setWebglFailed(true);
+      setNoMap("This browser cannot show maps (WebGL unavailable).");
       return;
     }
     let disposed = false;
@@ -548,7 +581,8 @@ export function ViewerMap({
     setDrawnMap(map);
     onMap?.(map);
     const stopSize = takeFirstSize(map);
-    map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+    const stopFonts = fontsAfter(map);
+    map.addControl(new gl.AttributionControl({ compact: true }), "bottom-right");
 
     map.on("style.load", () => {
       if (disposed) return;
@@ -589,7 +623,7 @@ export function ViewerMap({
         feature.properties,
         attachments,
       );
-      popupRef.current = new Popup(popupOptions(layer, roomRef.current))
+      popupRef.current = new gl.Popup(popupOptions(layer, roomRef.current))
         .setLngLat(event.lngLat)
         .setDOMContent(content)
         .addTo(map);
@@ -617,6 +651,7 @@ export function ViewerMap({
     });
 
     const stopPointer = followPointer(
+      gl.Popup,
       map,
       () => latest.current.meta.layers,
       () => measuring.current.mode !== null,
@@ -650,13 +685,14 @@ export function ViewerMap({
     return () => {
       disposed = true;
       stopSize();
+      stopFonts();
       stopPointer();
       mapRef.current = null;
       setDrawnMap(null);
       onMap?.(null);
       map.remove();
     };
-  }, [firstStyle, drawMeasure, onMap]);
+  }, [gl, firstStyle, drawMeasure, onMap]);
 
   // Another style: only what differs is changed, and the measurement stays.
   useEffect(() => {
@@ -745,8 +781,8 @@ export function ViewerMap({
         attachments,
       );
     }
-    if (mapRef.current !== map || mine !== picked.current) return;
-    popupRef.current = new Popup(popupOptions(layer, roomRef.current))
+    if (!gl || mapRef.current !== map || mine !== picked.current) return;
+    popupRef.current = new gl.Popup(popupOptions(layer, roomRef.current))
       .setLngLat(target.point)
       .setDOMContent(content)
       .addTo(map);
@@ -979,20 +1015,26 @@ export function ViewerMap({
   // A designed page has a block for them.
   const usual = design === null;
   useEffect(() => {
-    if (!drawnMap || !usual) return;
-    const control = new NavigationControl();
+    if (!drawnMap || !gl || !usual) return;
+    const control = new gl.NavigationControl();
     drawnMap.addControl(control, "top-right");
     return () => {
       // The map may be gone already, and its controls with it.
       if (mapRef.current === drawnMap) drawnMap.removeControl(control);
     };
-  }, [drawnMap, usual]);
+  }, [gl, drawnMap, usual]);
   const look = usePageLook(
     meta.design,
     (id) => fetchFont(meta.images ?? "", id, getToken(), fetchImpl),
     picture,
   );
-  const slot = (content: ReactNode) => page && <Suspense>{content}</Suspense>;
+  const slot = (content: ReactNode) =>
+    page && (
+      <Suspense>
+        {content}
+        <Arrived />
+      </Suspense>
+    );
 
   return (
     <PageContext value={page}>
@@ -1037,7 +1079,7 @@ export function ViewerMap({
                   <LuMaximize className="size-4" aria-hidden />
                 </button>
               )}
-              {!page && !webglFailed && (
+              {!page && !noMap && (
                 <MapTools
                   mode={measureMode}
                   onMode={setMeasureMode}
@@ -1098,12 +1140,12 @@ export function ViewerMap({
                   />
                 )}
               </div>
-              {webglFailed && (
+              {noMap && (
                 <p
                   role="alert"
                   className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-lg border border-neutral-200 bg-surface p-3 text-center text-sm shadow-md"
                 >
-                  This browser cannot show maps (WebGL unavailable).
+                  {noMap}
                 </p>
               )}
             </div>

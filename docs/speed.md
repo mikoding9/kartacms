@@ -57,11 +57,16 @@ Where the time goes, for the map with one layer:
 | 6.0 s | 6.5 s | The first tiles, and the drawing. |
 
 - **Fixed:** the page learned of MapLibre only after React had come and run, one round of waiting more. A map's page now asks for the viewer's files with the page (`web/src/viewer/preload.ts`). That is the second of each pair of rows: about 0.9 s sooner.
-- **Not met, and not a small fix.** 664 KB at this rate are 3.7 s of downloading alone, and two thirds of it is MapLibre with its worker. What would help, from most to least:
-  1. Show the map's title and frame before MapLibre is there. The first paint would come at about 1.7 s, when React has run. It needs a small design.
-  2. Ask for the style with the page too, not after MapLibre: about 0.6 s sooner for the data. The viewer fetches the style without credentials, so a plain preload link does not match it; the viewer's start has to hand the answer on.
-  3. Send the worker's script earlier: up to 1 s for the data, but it competes with MapLibre for the line, so the first paint gets later unless point 1 is done.
-  4. Compress the built files once with Brotli at its best setting instead of on every request: MapLibre would be 225 KB instead of 285 KB, and its worker 119 KB instead of 144 KB.
+- **Changed since (D-238),** and not yet measured with this script: the page shows the map's title at once and its panels before MapLibre is there; the style, MapLibre's worker and the stylesheets are asked for with the page; Brotli copies of the files are made with the build; and Karta's fonts wait until the map has come to rest. Another test, over HTTP/2 with one slow line for everything, the same processor slowdown and the panel's own server, gave these times on 28 December 2026 (the middle of three visits):
+
+  | Map | | First paint | The map's own title | First tile of data | Sent before it |
+  |---|---|---|---|---|---|
+  | One layer of points | 0.10.2 | 3.4 s | 4.7 s | 6.4 s | 679 KB |
+  | | now | 0.6 s | 2.9 s | 4.6 s | 525 KB |
+  | A designed page on a globe, two layers | 0.10.2 | 3.4 s | 4.7 s | 6.5 s | 701 KB |
+  | | now | 0.6 s | 2.9 s | 5.1 s | 563 KB |
+
+  First paint is met. The data is still over 4 s: MapLibre and its worker are 341 KB of what is left.
 - What the numbers leave out is in "What this does not prove".
 
 ```sh

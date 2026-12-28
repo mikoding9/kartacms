@@ -1,6 +1,11 @@
 /** What a click and the pointer do on a map's features (D-206), as its author set it. */
-import type { GeoJSONSource, MapGeoJSONFeature, Map as MapLibreMap, Point } from "maplibre-gl";
-import { Popup } from "maplibre-gl";
+import type {
+  GeoJSONSource,
+  MapGeoJSONFeature,
+  Map as MapLibreMap,
+  Point,
+  Popup,
+} from "maplibre-gl";
 import { fillText } from "../fields/fillText.ts";
 import { popupHeading } from "../fields/popup.ts";
 import { featuresAt } from "../map/featuresAt.ts";
@@ -144,6 +149,7 @@ function heights({ layer }: MapGeoJSONFeature): Piece["properties"] {
  * something else needs the pointer. Answers how to stop.
  */
 export function followPointer(
+  PopupClass: typeof Popup,
   map: MapLibreMap,
   layers: () => readonly ViewerLayer[],
   paused: () => boolean,
@@ -180,7 +186,7 @@ export function followPointer(
     const kind = hoverOf(hit.layer);
     const text = kind === "highlight" ? "" : hoverText(hit);
     if (text) {
-      label ??= new Popup({
+      label ??= new PopupClass({
         closeButton: false,
         closeOnClick: false,
         className: "karta-hover-label",

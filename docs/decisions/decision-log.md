@@ -2610,3 +2610,19 @@ Reason: the guide for replicas said that Caddy finds them, and it used only one.
 - **The extent is read from the rows of a table up to 64 MB,** when a layer is made, replaced or refreshed. PostgreSQL's estimate keeps the place of a deleted row until a `VACUUM`, even after an `ANALYZE`, because it asks the spatial index. Above that size the estimate stays, as reading the table takes long. A delete alone doesn't measure again: Refresh does.
 
 Reason: each of these looked like Karta being broken or like missing data, and nothing on the screen said what to do.
+
+## Decisions after the review of the whole code (2026-12-28)
+
+<a id="d-238"></a>
+**D-238. A map's page shows its title at once, then its panels, then the map. Extends [D-124](#d-124) and [D-230](#d-230).**
+
+- **`karta-app` writes the title of a public map into the page,** with "Loading map…" under it, on the colour its author set behind the map. No query more: the page's head tags read the same row. A private or unknown map gets the words alone, so nothing is said of it. The viewer takes it away when the page's own title is there.
+- **MapLibre is a module of its own in the viewer** (`viewer/gl.ts`), and the page doesn't wait for it. If it can't be loaded, the page says so and keeps its texts.
+- **The inline script of `viewer.html` asks for the map's style** as the viewer would, without cookies, and leaves the answer on `window.kartaStyle`. Not when the link has a key: that has to be exchanged first.
+- **Karta's fonts come after the map has come to rest,** or after 8 seconds: they took 47 KB of a slow line before the first tile. Until then the page has the visitor's own. The fonts of a design come at once, as its author chose them.
+- **The build makes a Brotli copy of each script and stylesheet,** and `karta-app` sends it as it is. Only of the hashed files: the pages are changed on their way out.
+- **MapLibre's worker is built as `.js`.** Cloudflare keeps files by their ending and doesn't know `.mjs`, so every first visit to the demo fetched 145 KB from the server.
+
+**Rejected:** the map's thumbnail as the first picture, which shows another view than a phone's and delays the data; drawing the page on the server, for much more code and the same first paint.
+
+Reason: on a slow phone, a visitor looked at an empty page for 3.4 seconds.

@@ -96,6 +96,12 @@ export interface CataloguePage {
   thumbnailId: string | null;
 }
 
+export interface MapPage extends CataloguePage {
+  listed: boolean;
+  /** The colour behind the map (D-230), for the moment before it is there. */
+  background: string | null;
+}
+
 export interface SitemapEntry {
   type: CatalogueItemType;
   slug: string;
@@ -109,7 +115,7 @@ export interface CatalogueService {
   /** A public layer the catalogue lists, or undefined for a private or unknown one. */
   layer(slug: string): Promise<CatalogueLayerRow | undefined>;
   /** A public map's head-tag fields, whatever the catalogue setting. */
-  mapPage(slug: string): Promise<(CataloguePage & { listed: boolean }) | undefined>;
+  mapPage(slug: string): Promise<MapPage | undefined>;
   /** A listed layer's head-tag fields. */
   layerPage(slug: string): Promise<CataloguePage | undefined>;
   /**
@@ -358,10 +364,9 @@ export function createCatalogueService(db: Db): CatalogueService {
     },
 
     async mapPage(slug) {
-      const result = await db.execute<
-        CataloguePage & { listed: boolean } & Record<string, unknown>
-      >(sql`
-        select m.title, m.description, (m.listed or ${LISTS_ALL}) as listed, ${MAP_THUMBNAIL} as "thumbnailId"
+      const result = await db.execute<MapPage & Record<string, unknown>>(sql`
+        select m.title, m.description, (m.listed or ${LISTS_ALL}) as listed, ${MAP_THUMBNAIL} as "thumbnailId",
+          m.design #>> '{scene,background}' as background
         from ${schema.maps} m
         where m.slug = ${slug} and m.visibility = 'public'
       `);

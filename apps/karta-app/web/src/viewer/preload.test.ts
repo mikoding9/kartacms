@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { type BuiltFile, preloadScript, scriptsOf } from "./preload.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { takeEarlyStyle } from "./opening.ts";
+import { type BuiltFile, preloadScript, scriptsOf, stylesOf } from "./preload.ts";
 
 const chunk = (fileName: string, imports: string[] = [], module?: string): BuiltFile => ({
   type: "chunk",
   fileName,
   imports,
-  facadeModuleId: module ?? null,
+  moduleIds: module ? [`/web/node_modules/other.js`, module] : [],
 });
 
 const bundle: Record<string, BuiltFile> = Object.fromEntries(
@@ -41,29 +42,57 @@ describe("scriptsOf", () => {
   });
 });
 
+describe("stylesOf", () => {
+  it("gives the stylesheets of the scripts, each once", () => {
+    const css = (...names: string[]) => ({ importedCss: new Set(names) });
+    const styled = {
+      a: { ...chunk("a"), viteMetadata: css("map.css", "viewer.css") },
+      b: { ...chunk("b"), viteMetadata: css("map.css") },
+      c: chunk("c"),
+    };
+    expect(stylesOf(styled, ["a", "b", "c"])).toEqual(["map.css", "viewer.css"]);
+  });
+});
+
 describe("preloadScript", () => {
-  /** Runs the script on a page at `path`, and gives the links it added. */
-  function linksAt(path: string): HTMLLinkElement[] {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Runs the script on a page at `path`: the links it added, and what it asked for. */
+  function run(path: string) {
     window.history.replaceState(null, "", path);
     document.head.innerHTML = "";
-    new Function(preloadScript(["/assets/ViewerApp.js", "/assets/maplibre.js"]))();
-    return [...document.head.querySelectorAll("link")];
+    const asked: unknown[][] = [];
+    vi.stubGlobal("fetch", async (...args: unknown[]) => {
+      asked.push(args);
+      return new Response("{}");
+    });
+    const files = { scripts: ["/assets/maplibre.js"], styles: ["/assets/viewer.css"] };
+    new Function(preloadScript({ ...files, worker: "/assets/worker.js" }))();
+    return { links: [...document.head.querySelectorAll("link")], asked };
   }
 
-  it("asks for the files on a map's page, as the page's own script would", () => {
-    const links = linksAt("/m/rivers");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/assets/ViewerApp.js",
-      "/assets/maplibre.js",
+  it("asks for the files, the style and the worker on a map's page", () => {
+    const { links, asked } = run("/m/rivers?embed=1");
+    expect(links.map((link) => [link.rel, link.getAttribute("href")])).toEqual([
+      ["preload", "/assets/viewer.css"],
+      ["modulepreload", "/assets/maplibre.js"],
     ]);
-    for (const link of links) {
-      expect(link.rel).toBe("modulepreload");
-      expect(link.crossOrigin).toBe("");
-    }
+    // As the page's own script would, or they'd come twice.
+    for (const link of links) expect(link.crossOrigin).toBe("");
+    expect(asked).toEqual([
+      ["/pub/maps/rivers/style.json", { credentials: "omit" }],
+      ["/assets/worker.js", { priority: "low" }],
+    ]);
+    expect(takeEarlyStyle()).toBeInstanceOf(Promise);
+    expect(takeEarlyStyle()).toBeUndefined();
+  });
+
+  it("leaves the style of a link with a key to the viewer", () => {
+    expect(run("/m/rivers#key=abc").asked.map(([url]) => url)).toEqual(["/assets/worker.js"]);
   });
 
   it("asks for nothing on the catalogue, a preview or the page without a map", () => {
     for (const path of ["/explore", "/explore/maps/rivers", "/preview/abc", "/m/", "/m"])
-      expect(linksAt(path)).toEqual([]);
+      expect(run(path)).toEqual({ links: [], asked: [] });
   });
 });
