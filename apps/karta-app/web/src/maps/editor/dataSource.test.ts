@@ -112,6 +112,54 @@ describe("the layers a number, a chart or a filter can use (D-211)", () => {
     expect(firstField(of(field("id", "text")), FIELD_KINDS.parts)).toBe("id");
   });
 
+  it("prefers the fields that somebody labelled or kept in the popups", () => {
+    const quakes = (fields: object[]) =>
+      dataSource(
+        info({
+          fields,
+          attributes: [
+            { name: "gid", type: "bigint" },
+            { name: "code", type: "text" },
+            { name: "magtype", type: "text" },
+            { name: "status", type: "text" },
+            { name: "alert", type: "text" },
+            { name: "gap", type: "real" },
+            { name: "mag", type: "real" },
+            { name: "place", type: "text" },
+          ],
+        }),
+      ) as NonNullable<typeof parks>;
+    const dashboard = (source: ReturnType<typeof quakes>) =>
+      LAYOUTS.find((l) => l.name === "Dashboard")
+        ?.make([source])
+        .panels.flatMap((panel) => panel.blocks)
+        .filter((b) => b.type === "chart" || b.type === "filter");
+    const byStatus = [
+      { type: "chart", form: "bars", field: "status" },
+      { type: "filter", form: "values", field: "status" },
+    ];
+    expect(dashboard(quakes([]))).toMatchObject(byStatus);
+    const alert = quakes([{ name: "alert", label: "Alert" }]);
+    expect(dashboard(alert)).toMatchObject([
+      { field: "alert", heading: "Alert" },
+      { field: "alert" },
+    ]);
+    // Kept in the popups, as others were taken out.
+    const hidden = ["code", "magtype", "alert", "gap"].map((name) => ({ name, popup: false }));
+    expect(dashboard(quakes(hidden))).toMatchObject(byStatus);
+    // No category among them: the number says more than a code nobody chose.
+    const labelled = quakes([
+      { name: "mag", label: "Magnitude" },
+      { name: "place", label: "Place" },
+    ]);
+    expect(dashboard(labelled)).toMatchObject([
+      { type: "chart", form: "histogram", field: "mag", heading: "Magnitude" },
+      { type: "filter", form: "range", field: "mag" },
+    ]);
+    // A label makes no category of an address, nor an amount of an identifier.
+    expect(dashboard(quakes([{ name: "place", label: "Place" }]))).toMatchObject(byStatus);
+  });
+
   it("changes the form with a field that suits it, and drops what no longer fits", () => {
     const average = chart({ measure: { of: "avg", field: "area" } });
     const pie = refit({ ...average, form: "pie" }, parks);

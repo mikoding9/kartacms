@@ -6,6 +6,21 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **From a map to the style of a layer:** the layer's settings in the map editor link to its style, in a new tab.
+
+### Changed
+
+- The ready-made page Dashboard prefers fields that you labelled or kept in the popups. Without a category among them, it shows how a number is spread, and filters by it.
+
+### Fixed
+
+- On a phone, an open popup lies over the map's buttons, and the map moves until all of the popup shows. Before, the buttons covered its title, or it ran off the edge.
+- A popup's close button no longer lies over a short text of your own.
+- Messages no longer cover the end of an open drawer in the map editor.
+- The dashboard's figures show their whole names in a window 1280 px wide.
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

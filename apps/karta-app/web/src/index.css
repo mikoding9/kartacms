@@ -191,3 +191,23 @@ html:has([data-sticks]),
 .dark .maplibregl-popup-anchor-right .maplibregl-popup-tip {
   border-left-color: var(--color-surface);
 }
+
+/* The map editor's open drawer keeps its last lines and buttons: toasts stand beside it,
+   and on narrow screens, where it comes from below, under the bar at the top. */
+@media (width < 48rem) {
+  body:has([data-map-drawer]) .karta-toasts {
+    top: 10.5rem;
+    bottom: auto;
+  }
+}
+
+@media (width >= 48rem) {
+  body:has([data-map-drawer]) .karta-toasts {
+    right: 30rem;
+    max-width: calc(100vw - 31rem);
+  }
+
+  body:has([data-map-drawer="wide"]) .karta-toasts {
+    right: min(47rem, 100vw - 25rem);
+  }
+}

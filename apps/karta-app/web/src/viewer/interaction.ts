@@ -105,6 +105,19 @@ function hitAmong(
 
 export const clickable = (layer: ViewerLayer | undefined) => layer?.interaction?.click !== "none";
 const hoverOf = (layer: ViewerLayer | undefined) => layer?.interaction?.hover ?? "none";
+/** Between a popup and the edge of the map, in pixels. */
+const GAP = 8;
+
+/** How far a popup is over the right edge of the map, or, below 0, over the left one. */
+export function beyondEdge(
+  popup: Pick<DOMRect, "left" | "right">,
+  map: Pick<DOMRect, "left" | "right">,
+): number {
+  const right = Math.max(0, popup.right - (map.right - GAP));
+  // Wider than the map: its beginning shows.
+  return right - Math.max(0, map.left + GAP - (popup.left - right));
+}
+
 export const hovers = (layer: ViewerLayer | undefined) => hoverOf(layer) !== "none";
 
 export function hoverText({ feature, layer }: Hit): string {

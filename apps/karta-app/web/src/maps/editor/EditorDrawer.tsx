@@ -135,6 +135,7 @@ export function EditorDrawer({
   return (
     <section
       id={`map-drawer-${id}`}
+      data-map-drawer={wide ? "wide" : ""}
       aria-label={label}
       className={cx(
         GLASS_PANEL,

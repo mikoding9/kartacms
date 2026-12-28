@@ -97,6 +97,11 @@ body {
   color: var(--color-neutral-600);
 }
 
+/* There is no room beside the map's buttons on a phone: the open popup lies over them. */
+.karta-page[data-screen="phone"] .karta-viewer-popup-frame {
+  z-index: 11;
+}
+
 /* A popup as a panel at the side (D-206). MapLibre places popups with a transform. */
 .maplibregl-popup.karta-popup-side {
   inset: 0 0 0 auto;

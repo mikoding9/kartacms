@@ -15,6 +15,7 @@ import {
   LuArrowUp,
   LuChevronDown,
   LuChevronRight,
+  LuExternalLink,
   LuEye,
   LuEyeOff,
   LuFilter,
@@ -588,6 +589,10 @@ function LayerRow({
   };
 
   const { styleId, style: own, opacity } = layer;
+  // What it draws now; a style of this map's own has its button beside the choice.
+  const chosen = styleId ?? defaultStyle?.id;
+  const stylePage =
+    info?.canManage && !own && `/layers/${info.id}/styles${chosen ? `/${chosen}` : ""}`;
   const legend = useMemo(() => {
     if (!styles) return null;
     return draftLegend({ styleId, style: own, opacity }, styles, startingStyle, info);
@@ -755,6 +760,19 @@ function LayerRow({
               </IconButton>
             )}
           </div>
+          {stylePage && (
+            // In a tab of its own: what is unsaved here stays.
+            <a
+              href={stylePage}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-16 inline-flex items-center gap-1 justify-self-start text-xs text-link hover:underline"
+            >
+              Edit this style, for all maps
+              <LuExternalLink className="size-3" aria-hidden />
+              <span className="sr-only">({title}, opens in a new tab)</span>
+            </a>
+          )}
           <div className="flex items-center gap-2">
             <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
               Opacity

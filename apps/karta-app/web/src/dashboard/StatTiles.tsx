@@ -66,7 +66,7 @@ export function tilesFor(stats: Stats): Tile[] {
 }
 
 const TILE =
-  "flex items-center gap-3 rounded-lg border border-neutral-200 bg-surface px-4 py-3 shadow-sm";
+  "flex h-full items-center gap-3 rounded-lg border border-neutral-200 bg-surface px-4 py-3 shadow-sm xl:gap-2 xl:px-3 2xl:gap-3 2xl:px-4";
 
 export function StatTiles({ stats }: { stats: Stats | undefined }) {
   if (!stats) {
@@ -100,7 +100,7 @@ export function StatTiles({ stats }: { stats: Stats | undefined }) {
               className={`size-5 shrink-0 ${tile.alert ? "text-red-600" : "text-neutral-500"}`}
             />
             <div className="min-w-0">
-              <p className="truncate text-xs text-neutral-600">{tile.label}</p>
+              <p className="text-xs text-neutral-600">{tile.label}</p>
               <p
                 className={`text-lg font-semibold tabular-nums ${tile.alert ? "text-red-700" : "text-neutral-900"}`}
               >
