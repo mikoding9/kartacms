@@ -1,0 +1,1 @@
+ALTER TABLE "karta"."background_status" ADD COLUMN "worker_seen_at" timestamp with time zone;

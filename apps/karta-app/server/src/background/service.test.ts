@@ -18,9 +18,9 @@ function make(values: Partial<BackgroundOptions> = {}) {
     run: vi.fn(async () => ({ outcome: "ok" })),
     stop: vi.fn(async () => {}),
   };
-  const recordWorking = vi.fn(async () => {});
+  const recordWorking = vi.fn(async (_found: { kartaWorker: boolean }) => {});
   const finishSamples = vi.fn(async () => {});
-  const worker = { check: vi.fn(async () => {}), stop: vi.fn(async () => {}) };
+  const worker = { check: vi.fn(async () => ({ kartaWorker: true })), stop: vi.fn(async () => {}) };
   let connected = () => {};
   const background = startBackground(
     { runner, finishSamples, recordWorking, downloadTimeoutMs: 1_000, log, ...values },
@@ -170,9 +170,10 @@ describe("the rounds of a replica", () => {
     expect(recordWorking).toHaveBeenCalledTimes(2);
     // Runs that have ended are still settled.
     expect(runner.round.mock.calls.length).toBeGreaterThan(20);
-    worker.check.mockResolvedValue();
+    worker.check.mockResolvedValue({ kartaWorker: false });
     await vi.advanceTimersByTimeAsync(15_000);
     expect(recordWorking).toHaveBeenCalledTimes(3);
+    expect(recordWorking).toHaveBeenLastCalledWith({ kartaWorker: false });
   });
 
   it("end when it stops: first the runs are given back, then it leaves Hatchet", async () => {
@@ -243,9 +244,15 @@ describe("asking Hatchet for the worker", () => {
       waitUntilReady: () => new Promise<void>(() => {}),
     };
     const get = vi.fn(async () => ({ status: "ACTIVE" }));
+    // Hatchet goes on listing the workers that are gone.
+    const rows = [
+      { name: "karta-app-one", status: "ACTIVE" },
+      { name: "karta-worker", status: "INACTIVE" },
+    ];
+    const list = vi.fn(async () => ({ rows }));
     const init = vi.spyOn(HatchetClient, "init").mockReturnValue({
       worker: async () => worker,
-      workers: { get },
+      workers: { get, list },
     } as unknown as HatchetClient);
     const log = vi.fn();
     const started = startHatchetWorker(
@@ -255,7 +262,9 @@ describe("asking Hatchet for the worker", () => {
     await new Promise((resolve) => setImmediate(resolve));
     await expect(started.check()).rejects.toThrow("not connected");
     internal.workerId = "w1";
-    await started.check();
+    expect(await started.check()).toEqual({ kartaWorker: false });
+    rows.push({ name: "karta-worker", status: "ACTIVE" });
+    expect(await started.check()).toEqual({ kartaWorker: true });
     expect(get).toHaveBeenCalledWith("w1");
     get.mockResolvedValue({ status: "INACTIVE" });
     await expect(started.check()).rejects.toThrow("INACTIVE");

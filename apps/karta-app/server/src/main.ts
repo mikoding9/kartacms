@@ -532,7 +532,7 @@ async function main(): Promise<void> {
       {
         runner: scheduleRunner,
         finishSamples: () => sample.finish(),
-        recordWorking: () => recordRound(db),
+        recordWorking: (found) => recordRound(db, found),
         downloadTimeoutMs: config.scheduleTimeoutMs,
         log,
       },

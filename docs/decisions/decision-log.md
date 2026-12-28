@@ -2626,3 +2626,13 @@ Reason: each of these looked like Karta being broken or like missing data, and n
 **Rejected:** the map's thumbnail as the first picture, which shows another view than a phone's and delays the data; drawing the page on the server, for much more code and the same first paint.
 
 Reason: on a slow phone, a visitor looked at an empty page for 3.4 seconds.
+
+<a id="d-239"></a>
+**D-239. A worker runs two heavy jobs at once, and the panel says when there is no worker. Extends [D-185](#d-185) and [D-210](#d-210).**
+
+- **Building map tiles and preparing an image cost two fifths of a worker's slots each.** Before, every task cost one of a hundred, so publishing ten layers started ten tile builds in one container. Loads keep their own limit for each person ([D-223](#d-223)). Tried with Hatchet: of five heavy tasks two ran at a time, and small ones sent after them started at once.
+- **No setting for it:** `KARTA_WORKER_SLOTS` is there, and the cost follows from it. Hatchet has one cost for a task, so all workers need the same number.
+- **A heavy job is given to a worker at most twice more after one that ran it died.** Hatchet's own limit is ten, and each try could take hours: one bad file kept a small server busy for a day.
+- **The replica that does the background work also looks for a `karta-worker`** when it asks Hatchet about itself, once a minute, and writes down when it saw one. After five minutes without, admins see "The worker has stopped" on the Dashboard and in the bell. Before, jobs stayed "Queued" for a day, and nothing said why.
+
+Reason: a small server should not run out of memory because of work that can wait, and a job that waits should say what for.

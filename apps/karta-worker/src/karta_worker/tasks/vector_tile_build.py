@@ -57,6 +57,7 @@ from karta_job_types import VectorTileBuildJob
 from karta_worker import gdal, layer_sql, messages, pmtiles
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.waiting import WAIT_LIMIT
 
@@ -592,6 +593,8 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         execution_timeout=timedelta(seconds=build_timeout_seconds(env)),
         schedule_timeout=WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
+        slot_cost=heavy_slot_cost(env),
+        max_reassignments_allowed=MAX_REASSIGNMENTS,
         # One build per layer at a time (D-078).
         concurrency=ConcurrencyStrategy(
             expression="input.layer_id", max_runs=1, strategy="GROUP_ROUND_ROBIN"

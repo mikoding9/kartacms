@@ -1107,11 +1107,29 @@
                     "stalled": {
                       "type": "boolean",
                       "description": "It has not run for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again."
+                    },
+                    "workerSeenAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "When Hatchet last had a `karta-worker` that takes jobs, looked at each minute; null before the first time."
+                    },
+                    "workerStalled": {
+                      "type": "boolean",
+                      "description": "The background work runs, but there has been no `karta-worker` for more than 5 minutes: jobs such as uploads wait. Always false while `stalled` is true, as nobody looks then."
                     }
                   },
                   "required": [
                     "lastRoundAt",
-                    "stalled"
+                    "stalled",
+                    "workerSeenAt",
+                    "workerStalled"
                   ]
                 }
               }

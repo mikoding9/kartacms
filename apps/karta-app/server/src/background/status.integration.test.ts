@@ -64,7 +64,11 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     const status = async () => {
       const res = await ask(admin.id);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { lastRoundAt: string; stalled: boolean };
+      const body = (await res.json()) as {
+        lastRoundAt: string;
+        stalled: boolean;
+        workerStalled: boolean;
+      };
       expectDocumented("getBackgroundStatus", 200, body);
       return body;
     };
@@ -74,12 +78,21 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     };
 
     expect((await ask(viewer.id)).status).toBe(403);
-    expect(await status()).toEqual({ lastRoundAt: null, stalled: false });
+    expect(await status()).toEqual({
+      lastRoundAt: null,
+      stalled: false,
+      workerSeenAt: null,
+      workerStalled: false,
+    });
     expect((await metric())?.samples).toEqual([]);
     await sql("update karta.background_status set created_at = now() - interval '6 min'");
-    expect(await status()).toEqual({ lastRoundAt: null, stalled: true });
+    expect(await status()).toMatchObject({
+      lastRoundAt: null,
+      stalled: true,
+      workerStalled: false,
+    });
 
-    await recordRound(db);
+    await recordRound(db, { kartaWorker: true });
     const now = await status();
     expect(now.stalled).toBe(false);
     expect(Math.abs(Date.now() - Date.parse(now.lastRoundAt))).toBeLessThan(60_000);
@@ -112,7 +125,7 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     expect(await stalled()).toBe(true);
     await recordStart(db);
     expect(await stalled()).toBe(false);
-    await recordRound(db);
+    await recordRound(db, { kartaWorker: true });
 
     await pass(60);
     expect(await stalled()).toBe(true);
@@ -124,7 +137,41 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
       await recordStart(db);
     }
     expect(await stalled()).toBe(true);
-    await recordRound(db);
+    await recordRound(db, { kartaWorker: true });
     expect(await stalled()).toBe(false);
+  });
+
+  it("says when no karta-worker has been there for five minutes, while the rounds go on (D-239)", async () => {
+    const admin = await addPerson(testDb, "Wanda", "admin");
+    const { app } = testApi(db);
+    const worker = async () => {
+      const res = await app.request("/api/background", { headers: { "x-test-user": admin.id } });
+      return ((await res.json()) as { workerStalled: boolean }).workerStalled;
+    };
+    const set = (values: string) => sql(`update karta.background_status set ${values}`);
+    const ago = (minutes: number) => `now() - interval '${minutes} min'`;
+
+    await set(`started_at = ${ago(60)}`);
+    await recordRound(db, { kartaWorker: true });
+    expect(await worker()).toBe(false);
+    await set(`worker_seen_at = ${ago(4)}`);
+    await recordRound(db, { kartaWorker: false });
+    expect(await worker()).toBe(false);
+    await set(`worker_seen_at = ${ago(6)}`);
+    await recordRound(db, { kartaWorker: false });
+    expect(await worker()).toBe(true);
+    // Both came back a moment ago: the worker may need its time.
+    await set(`started_at = ${ago(1)}`);
+    expect(await worker()).toBe(false);
+    // Nobody looks for it: what is wrong is told of the background work alone.
+    await set(`started_at = ${ago(60)}, last_round_at = ${ago(6)}`);
+    expect(await worker()).toBe(false);
+    // An upgrade: it was never written down.
+    await set(`started_at = ${ago(4)}, last_round_at = now(), worker_seen_at = null`);
+    expect(await worker()).toBe(false);
+    await set(`started_at = ${ago(6)}`);
+    expect(await worker()).toBe(true);
+    await recordRound(db, { kartaWorker: true });
+    expect(await worker()).toBe(false);
   });
 });

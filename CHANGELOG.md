@@ -14,6 +14,8 @@ What a review of the whole code found.
 - **The admin panel opens with a third less to download:** 318 KB instead of 480 KB. The map editor, a layer's page and the photo import come when they are opened.
 - **A page that can't be shown says so,** with a Reload button, instead of leaving an empty window. It happened when Karta was upgraded while a tab was open.
 - Lists of jobs, uploads and builds are no longer asked for twice when they open.
+- **The panel says when the worker has stopped,** on the Dashboard and in the bell. Before, jobs stayed queued without a word (D-239).
+- **The worker builds map tiles or images for two layers at a time,** and small jobs still start at once. Before, publishing ten layers started ten builds together (D-239). All workers of one installation need the same `KARTA_WORKER_SLOTS`.
 - **Live tiles take about half the time.** PostgreSQL cut and transformed every feature of a tile twice; now it does so once. The tiles are the same.
 - The first tile after a quiet minute comes sooner, and totals over large tables too: connections stay open for a minute instead of 10 seconds, and PostgreSQL no longer compiles queries first (JIT is off on `karta-app`'s connections).
 - Lists of maps no longer read every map's page design from the database, and a change reloads the catalog in memory once instead of twice.
