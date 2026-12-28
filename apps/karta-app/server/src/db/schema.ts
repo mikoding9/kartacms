@@ -1462,6 +1462,8 @@ export const backgroundStatus = karta.table(
   {
     id: smallint("id").primaryKey().default(1),
     lastRoundAt: timestamp("last_round_at", { withTimezone: true }),
+    // When Hatchet last had a karta-worker that takes jobs (D-239).
+    workerSeenAt: timestamp("worker_seen_at", { withTimezone: true }),
     // When a replica began the work, for the first time since the last round:
     // one that starts again and again doesn't move it.
     startedAt: timestamp("started_at", { withTimezone: true }),

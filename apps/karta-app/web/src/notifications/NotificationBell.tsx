@@ -199,7 +199,7 @@ export function withStoppedWebhooks(notices: Notice[], webhooks: Webhook[] | und
 const STALLED_AFTER_MS = 5 * 60_000;
 
 /**
- * With the background work that stands still (D-185), for admins. It is dated from
+ * With the background work or the worker that stands still (D-185, D-239), for admins. It is dated from
  * when it counted as stalled, not from the last round, or someone who marked all
  * read in between would never see it as new. Work that never ran has no date: it
  * is new each time the panel is opened (`openedAt`).
@@ -209,6 +209,19 @@ export function withStalledBackground(
   status: BackgroundStatus | undefined,
   openedAt: string,
 ): Notice[] {
+  if (status?.workerStalled) {
+    const { workerSeenAt: seenAt } = status;
+    const notice: Notice = {
+      id: `worker:${seenAt ?? "never"}`,
+      title: seenAt ? "The worker has stopped" : "The worker has never started",
+      failed: true,
+      error: "Uploads and other jobs wait until it runs. See the Dashboard.",
+      at: seenAt ? new Date(Date.parse(seenAt) + STALLED_AFTER_MS).toISOString() : openedAt,
+      undated: seenAt === null,
+      href: "/",
+    };
+    return newestFirst([...notices, notice]);
+  }
   if (!status?.stalled) return notices;
   const { lastRoundAt } = status;
   const notice: Notice = {

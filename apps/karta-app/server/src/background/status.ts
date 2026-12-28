@@ -14,20 +14,25 @@ const START_SECONDS = 2 * 60;
 export interface BackgroundStatus {
   lastRoundAt: Date | null;
   stalled: boolean;
+  /** When Hatchet last had a karta-worker that takes jobs. */
+  workerSeenAt: Date | null;
+  /** The background work runs, and there is no karta-worker: jobs wait. */
+  workerStalled: boolean;
 }
 
 export interface BackgroundStatusService {
   get(): Promise<BackgroundStatus>;
 }
 
-export async function recordRound(db: Db): Promise<void> {
+export async function recordRound(
+  db: Db,
+  { kartaWorker }: { kartaWorker: boolean },
+): Promise<void> {
+  const now = { lastRoundAt: sql`now()`, ...(kartaWorker ? { workerSeenAt: sql`now()` } : {}) };
   await db
     .insert(schema.backgroundStatus)
-    .values({ id: 1, lastRoundAt: sql`now()` })
-    .onConflictDoUpdate({
-      target: schema.backgroundStatus.id,
-      set: { lastRoundAt: sql`now()` },
-    });
+    .values({ id: 1, ...now })
+    .onConflictDoUpdate({ target: schema.backgroundStatus.id, set: now });
 }
 
 /**
@@ -53,9 +58,17 @@ export function createBackgroundStatusService(db: Db): BackgroundStatusService {
           stalled: sql<boolean>`coalesce(${b.lastRoundAt}, ${b.createdAt})
               < now() - make_interval(secs => ${STALLED_AFTER_SECONDS})
             and coalesce(${b.startedAt} < now() - make_interval(secs => ${START_SECONDS}), true)`,
+          workerSeenAt: b.workerSeenAt,
+          // Known only while the rounds go on. Never seen: counted from the last start.
+          workerStalled: sql<boolean>`coalesce(
+            ${b.lastRoundAt} >= now() - make_interval(secs => ${STALLED_AFTER_SECONDS})
+            and coalesce(${b.workerSeenAt}, ${b.startedAt}, ${b.createdAt})
+              < now() - make_interval(secs => ${STALLED_AFTER_SECONDS})
+            and coalesce(${b.startedAt} < now() - make_interval(secs => ${START_SECONDS}), true),
+            false)`,
         })
         .from(b);
-      return row ?? { lastRoundAt: null, stalled: true };
+      return row ?? { lastRoundAt: null, stalled: true, workerSeenAt: null, workerStalled: false };
     },
   };
 }

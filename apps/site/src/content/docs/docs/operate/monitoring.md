@@ -98,6 +98,10 @@ Admins see this in the panel when schedules, webhooks and clean-up have not run 
 
 Nothing is lost. What was due runs once the work goes on.
 
+## "The worker has stopped"
+
+Admins see this when schedules still run, but there has been no `karta-worker` for five minutes. Uploads, map tiles and exports stay queued. Look at `docker compose ps karta-worker` and `docker compose logs karta-worker`. The jobs start by themselves once it is back.
+
 ## Hatchet's own page
 
 Hatchet Lite shows its tasks at `http://127.0.0.1:8888` on the server. Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`. From your own computer, use an SSH tunnel.

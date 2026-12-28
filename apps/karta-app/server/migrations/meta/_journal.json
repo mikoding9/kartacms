@@ -463,6 +463,13 @@
       "when": 1798440778459,
       "tag": "0065_exact_extent_of_small_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798454397179,
+      "tag": "0066_worker_seen",
+      "breakpoints": true
     }
   ]
 }

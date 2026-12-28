@@ -42,6 +42,14 @@ export const backgroundDocs: RouteDoc[] = [
             description:
               "It has not run for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again.",
           }),
+          workerSeenAt: Timestamp.nullable().meta({
+            description:
+              "When Hatchet last had a `karta-worker` that takes jobs, looked at each minute; null before the first time.",
+          }),
+          workerStalled: z.boolean().meta({
+            description:
+              "The background work runs, but there has been no `karta-worker` for more than 5 minutes: jobs such as uploads wait. Always false while `stalled` is true, as nobody looks then.",
+          }),
         }),
       },
     },

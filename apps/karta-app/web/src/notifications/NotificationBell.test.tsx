@@ -377,12 +377,35 @@ describe("NotificationBell (D-145)", () => {
     expect(screen.getByText("Background work has stopped")).toBeInTheDocument();
   });
 
+  const RUNNING = {
+    lastRoundAt: null,
+    stalled: false,
+    workerSeenAt: null,
+    workerStalled: false,
+  };
+
+  it("tells of a worker that is gone, dated from when that counted (D-239)", () => {
+    const at = "2026-12-21T12:00:00.000Z";
+    const gone = { ...RUNNING, workerSeenAt: "2026-12-21T10:00:00.000Z", workerStalled: true };
+    expect(withStalledBackground([], gone, at)).toEqual([
+      expect.objectContaining({
+        title: "The worker has stopped",
+        at: "2026-12-21T10:05:00.000Z",
+        undated: false,
+        href: "/",
+      }),
+    ]);
+    expect(withStalledBackground([], { ...gone, workerSeenAt: null }, at)).toEqual([
+      expect.objectContaining({ title: "The worker has never started", at, undated: true }),
+    ]);
+  });
+
   it("gives background work that never ran no date, and running work no notice (D-185)", async () => {
     const at = "2026-12-21T10:00:00.000Z";
-    expect(withStalledBackground([], { lastRoundAt: null, stalled: true }, at)).toEqual([
-      expect.objectContaining({ title: "Background work has never started", at, undated: true }),
-    ]);
-    expect(withStalledBackground([], { lastRoundAt: null, stalled: false }, at)).toEqual([]);
+    expect(withStalledBackground([], { ...RUNNING, lastRoundAt: null, stalled: true }, at)).toEqual(
+      [expect.objectContaining({ title: "Background work has never started", at, undated: true })],
+    );
+    expect(withStalledBackground([], RUNNING, at)).toEqual([]);
     expect(withStalledBackground([], undefined, at)).toEqual([]);
   });
 

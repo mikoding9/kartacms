@@ -51,8 +51,11 @@ export interface BackgroundTask {
 
 /** A worker that takes these tasks, and connects again by itself. */
 export interface BackgroundWorker {
-  /** Resolves when Hatchet says that this worker takes runs; rejects with the reason when not. */
-  check(): Promise<void>;
+  /**
+   * Resolves when Hatchet says that this worker takes runs; rejects with the reason when not.
+   * `kartaWorker`: whether it has a karta-worker too, which does the jobs.
+   */
+  check(): Promise<{ kartaWorker: boolean }>;
   /** Takes no more tasks and signs off. Resolves within a few seconds. */
   stop(): Promise<void>;
 }

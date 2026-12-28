@@ -37,7 +37,7 @@ export interface BackgroundOptions {
   /** Makes the maps of the sample data that has been loaded (D-219). */
   finishSamples: () => Promise<unknown>;
   /** Writes down that the background work runs, for the panel and the metrics. */
-  recordWorking: () => Promise<void>;
+  recordWorking: (found: { kartaWorker: boolean }) => Promise<void>;
   /** KARTA_SCHEDULE_TIMEOUT_MS. */
   downloadTimeoutMs: number;
   log: (message: string) => void;
@@ -112,12 +112,13 @@ export function startBackground(
   /** The panel hears that the work runs only while Hatchet has this worker, too. */
   async function check(): Promise<void> {
     if (Date.now() < checkAt) return;
+    let found: { kartaWorker: boolean };
     try {
-      await worker.check();
+      found = await worker.check();
     } catch {
       return; // The worker has logged it.
     }
-    await options.recordWorking();
+    await options.recordWorking(found);
     checkAt = Date.now() + CHECK_MS;
   }
 

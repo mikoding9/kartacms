@@ -20,6 +20,9 @@ const STOP_TIMEOUT_MS = 2_500;
 /** The SDK tries again by itself first, every few seconds. After so long without a word it is back. */
 const OUTAGE_OVER_AFTER_MS = 5 * 60_000;
 
+/** The name that karta-worker gives itself in Hatchet (its app.py). */
+const KARTA_WORKER = "karta-worker";
+
 /** How long Hatchet may take to say how this worker is. */
 const CHECK_TIMEOUT_MS = 10_000;
 
@@ -200,18 +203,24 @@ export function startHatchetWorker(
       try {
         const id = worker?._internal.workerId;
         if (!id) throw new Error("this worker is not connected");
-        const { status } = await Promise.race([
-          connect().workers.get(id),
+        const { workers } = connect();
+        const [{ status }, all] = await Promise.race([
+          Promise.all([workers.get(id), workers.list()]),
           sleep(CHECK_TIMEOUT_MS, undefined, { ref: false }).then(() => {
             throw new Error("Hatchet did not say how this worker is");
           }),
         ]);
         if (status !== "ACTIVE") throw new Error(`Hatchet calls this worker ${status}`);
+        outage.up();
+        return {
+          kartaWorker: (all.rows ?? []).some(
+            (w) => w.name === KARTA_WORKER && w.status === "ACTIVE",
+          ),
+        };
       } catch (e) {
         if (!stopping.signal.aborted) outage.down(reason(e));
         throw e;
       }
-      outage.up();
     },
 
     async stop() {

@@ -418,6 +418,10 @@ Schedules, webhook messages and clean-up run in the background, on the replicas 
 
 Nothing is lost meanwhile: what is due runs once when the work goes on. A schedule whose run still waits can be changed, turned off or removed, which drops that run.
 
+### When the worker has stopped
+
+"The worker has stopped" means that the background work runs, but Hatchet has had no `karta-worker` for five minutes (D-239). Uploads, map tiles, exports and other jobs stay queued, and start by themselves once it is back. Look at `docker compose ps karta-worker` and `docker compose logs karta-worker`.
+
 ### Hatchet's token
 
 `karta-app` and `karta-worker` reach Hatchet with `HATCHET_CLIENT_TOKEN`, and a token has an end. After it, no job, schedule or webhook starts; maps and layers stay available. `create-token.sh` makes tokens for 5 years; up to 0.8.1 they lasted 90 days (D-223). From 30 days before the end, Karta says so on the admins' dashboard, in the log of `karta-app` once a day, and in `/api/health` as `hatchetToken`, with the date. It reads the date from the token. It can't warn about a token that has none, or that it can't read.

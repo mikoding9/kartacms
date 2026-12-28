@@ -315,6 +315,30 @@ describe("DashboardPage (D-145)", () => {
     expect(screen.queryByText(/It last ran/)).toBeNull();
   });
 
+  it("warns admins when the worker is gone, and says that jobs wait (D-239)", async () => {
+    current.user = ADMIN;
+    const workerSeenAt = "2026-12-22T10:00:00.000Z";
+    stubFetch(
+      adminRoutes({
+        "GET /api/background": {
+          body: {
+            lastRoundAt: new Date().toISOString(),
+            stalled: false,
+            workerSeenAt,
+            workerStalled: true,
+          },
+        },
+      }),
+    );
+    renderAt("/", <DashboardPage />);
+    const title = await screen.findByText("The worker has stopped");
+    const warning = title.closest<HTMLElement>('[role="status"]');
+    expect(warning).toHaveTextContent(/uploads, map tiles, exports and other jobs stay queued/);
+    expect(warning).toHaveTextContent(/karta-worker/);
+    expect(warning?.querySelector("time")).toHaveAttribute("dateTime", workerSeenAt);
+    expect(screen.queryByText("Background work has stopped")).toBeNull();
+  });
+
   it("shows no warning while background work runs, and asks only for admins (D-185)", async () => {
     current.user = ADMIN;
     const admin = stubFetch(

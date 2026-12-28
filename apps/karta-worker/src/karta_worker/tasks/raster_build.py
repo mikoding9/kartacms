@@ -54,6 +54,7 @@ from karta_worker import gdal, loads, messages, pmtiles, raster, teams
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.raster import RasterError, RasterLimits
+from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.styles import load_raster_styles, raster_style
 from karta_worker.tasks.vector_ingest import (
@@ -894,6 +895,8 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         execution_timeout=timedelta(seconds=build_timeout_seconds(env)),
         schedule_timeout=LOAD_WAIT_LIMIT,
         retries=0,  # a retry is a new run started from the API (contract)
+        slot_cost=heavy_slot_cost(env),
+        max_reassignments_allowed=MAX_REASSIGNMENTS,
         # One build per upload at a time (contract).
         concurrency=[
             ConcurrencyStrategy(

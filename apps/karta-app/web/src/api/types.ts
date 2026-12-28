@@ -1573,6 +1573,10 @@ export interface BackgroundStatus {
   lastRoundAt: string | null;
   /** Nothing has run for more than five minutes. */
   stalled: boolean;
+  /** When there was last a karta-worker, which does the jobs. */
+  workerSeenAt: string | null;
+  /** There has been none for more than five minutes: jobs wait. */
+  workerStalled: boolean;
 }
 
 /** PUT /api/layers/:id/schedule. */

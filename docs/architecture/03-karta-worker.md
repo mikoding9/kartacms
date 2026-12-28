@@ -46,6 +46,8 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 It runs at most `KARTA_WORKER_SLOTS` tasks at once (`slots.py`, D-210); some tasks have a lower limit of their own over all workers, such as exports. A job waits up to 24 hours for its turn (`waiting.py`, D-215): every task that a job row starts sets `schedule_timeout=WAIT_LIMIT`, because Hatchet drops a run after 5 minutes otherwise. The scheduled tasks keep those 5 minutes.
 
+Building map tiles and preparing an image are heavy: each takes two fifths of the slots, so a worker runs two of them at once and keeps places for small jobs (`heavy_slot_cost`, D-239). Hatchet knows one cost for each task, so all workers of an installation need the same `KARTA_WORKER_SLOTS`. When a worker dies with such a task, Hatchet starts it at most twice more; then the check for lost jobs marks the job as failed.
+
 Loads (`vector_ingest`, `raster_build`) have a fair share (`loads.py`, D-223): Hatchet runs `KARTA_USER_LOAD_CONCURRENCY` of each for one person at once. The key is `additional_metadata.person`, which `karta-app` sends beside the payload (`jobs/loads.ts`). As they wait for the person's own earlier ones too, they may wait 72 hours.
 
 - `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
