@@ -1,32 +1,33 @@
 {
   "viewer": {
-    "firstLoad": 564828,
-    "onDemand": 43220,
+    "firstLoad": 480221,
+    "onDemand": 39755,
     "files": {
-      "assets/maplibre.js": 273570,
-      "assets/maplibre-gl-worker.mjs": 145182,
-      "assets/react.js": 67175,
-      "assets/ViewerTools.js": 12458,
-      "assets/ViewerApp.js": 11933,
-      "assets/Legend.js": 11097,
-      "assets/maplibre.css": 10121,
-      "assets/viewer.css": 10090,
-      "assets/style.js": 9076,
-      "assets/map-data.js": 5132,
-      "assets/format.js": 2446,
-      "assets/viewer.js": 1280,
-      "assets/popup.js": 1189,
-      "assets/ViewerTools.css": 1015,
-      "viewer.html": 763,
-      "assets/Legend.css": 627,
-      "assets/popup.css": 478,
-      "assets/map-page.js": 467,
+      "assets/maplibre.js": 228905,
+      "assets/maplibre-gl-worker.js": 119511,
+      "assets/react.js": 57789,
+      "assets/ViewerTools.js": 11719,
+      "assets/ViewerApp.js": 11710,
+      "assets/Legend.js": 9644,
+      "assets/style.js": 9517,
+      "assets/ViewerApp.css": 8813,
+      "assets/maplibre.css": 8213,
+      "assets/map-data.js": 4615,
+      "assets/format.js": 2212,
+      "viewer.html": 1260,
+      "assets/redrawTerrain.js": 1203,
+      "assets/viewer.js": 1125,
+      "assets/popup.js": 1027,
+      "assets/ViewerTools.css": 849,
+      "assets/map-page.js": 516,
+      "assets/Legend.css": 504,
       "assets/rolldown-runtime.js": 448,
-      "assets/redrawTerrain.js": 153,
-      "assets/pmtilesProtocol.js": 128
+      "assets/popup.css": 347,
+      "assets/gl.js": 167,
+      "assets/pmtilesProtocol.js": 127
     }
   },
   "panel": {
-    "firstLoad": 976257
+    "firstLoad": 491357
   }
 }

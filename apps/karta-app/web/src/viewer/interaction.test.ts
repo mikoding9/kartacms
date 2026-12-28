@@ -1,4 +1,4 @@
-import type { MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
+import type { MapGeoJSONFeature, Map as MapLibreMap, Popup } from "maplibre-gl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { followPointer, HOVER_SOURCE } from "./interaction.ts";
 import type { ViewerLayer } from "./style.ts";
@@ -46,6 +46,8 @@ function point(under: MapGeoJSONFeature[], drawn: MapGeoJSONFeature[]) {
     return 1;
   });
   const stop = followPointer(
+    // Never opened: the layer has no hover text.
+    class {} as unknown as typeof Popup,
     map,
     () => [layer],
     () => false,

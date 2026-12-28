@@ -17,7 +17,7 @@ if (isExplorePath(window.location.pathname)) {
   void import("../explore/explore-page.tsx").then(({ mountExplore }) => mountExplore(root));
 } else if (window.location.pathname.startsWith("/preview/")) {
   const id = previewFromPath(window.location.pathname) ?? "unknown";
-  void Promise.all([import("./PreviewApp.tsx"), import("./viewer.css")]).then(([{ PreviewApp }]) =>
+  void import("./PreviewApp.tsx").then(({ PreviewApp }) =>
     createRoot(root).render(
       <StrictMode>
         <PreviewApp id={id} />
@@ -25,7 +25,7 @@ if (isExplorePath(window.location.pathname)) {
     ),
   );
 } else {
-  void Promise.all([import("./ViewerApp.tsx"), import("./viewer.css")]).then(([{ ViewerApp }]) =>
+  void import("./ViewerApp.tsx").then(({ ViewerApp }) =>
     createRoot(root).render(
       <StrictMode>
         <ViewerApp />

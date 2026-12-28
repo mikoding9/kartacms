@@ -23,6 +23,8 @@ export const DEFAULT_CATALOGUE_TITLE = "Explore";
 const GENERIC_TITLE = "Map";
 /** Where viewer.html takes the tags. */
 export const HEAD_MARKER = "<!--karta:head-->";
+/** Where viewer.html takes what a map's page shows first. */
+const OPENING_MARKER = "<!--karta:opening-->";
 const MAX_DESCRIPTION = 300;
 
 export interface PageDeps {
@@ -48,6 +50,8 @@ export interface ViewerPage {
   status: 200 | 404;
   /** Tags for the head; replaces the marker and the page's own `<title>`. */
   head: string;
+  /** What the page shows until its scripts have come; absent: nothing. */
+  opening?: string | undefined;
 }
 
 /** Text for HTML text and attribute values. */
@@ -116,6 +120,32 @@ export function injectHead(html: string, head: string): string {
   return withoutTitle.replace(/<\/head>/i, () => `  ${head}\n  </head>`);
 }
 
+const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
+
+/** Whether dark text reads badly on the colour. */
+function isDark(color: string): boolean {
+  const [r = 0, g = 0, b = 0] = (HEX.exec(color) ?? []).slice(1).map((c) => Number.parseInt(c, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b < 140;
+}
+
+/**
+ * What a map's page shows at once, while the viewer is on its way: the title, if the map is
+ * public, on the colour that its author set behind the map (D-230). The viewer takes it away
+ * (web/src/viewer/opening.ts). In the visitor's own fonts, with the colours of
+ * web/src/brand/theme.css written out: no stylesheet is there yet.
+ */
+export function openingHtml(map?: { title: string; background?: string | null }): string {
+  const behind = map?.background && HEX.test(map.background) ? map.background : "#fbf7ef";
+  const [text, quiet] = isDark(behind) ? ["#f6f0e5", "#c7b9a5"] : ["#3b2a20", "#5a4636"];
+  const title = map
+    ? `<p style="margin:0;font-size:1.25rem;font-weight:600">${escapeHtml(map.title)}</p>`
+    : "";
+  return `<div id="karta-opening" role="status" style="position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;padding:1.5rem;text-align:center;line-height:1.5;overflow-wrap:anywhere;background:${behind};color:${text};font-family:ui-sans-serif,system-ui,sans-serif">${title}<p style="margin:0;font-size:.875rem;color:${quiet}">Loading map…</p></div>`;
+}
+
+export const injectOpening = (html: string, opening = ""): string =>
+  html.replace(OPENING_MARKER, () => opening);
+
 /** A path segment, decoded; undefined when it cannot be. */
 function segment(text: string | undefined): string | undefined {
   if (!text) return undefined;
@@ -145,7 +175,7 @@ export function viewerPages(deps: PageDeps) {
       if (!slug) return generic(404);
       const map = await deps.catalogue.mapPage(slug);
       // A private or unknown map still loads in the viewer (a token may open it).
-      if (!map) return generic(200);
+      if (!map) return { ...generic(200), opening: openingHtml() };
       const head = headTags(
         {
           title: map.title,
@@ -156,7 +186,7 @@ export function viewerPages(deps: PageDeps) {
         },
         appUrl,
       );
-      return { status: 200, head };
+      return { status: 200, head, opening: openingHtml(map) };
     }
 
     // /explore…: only while the catalogue is on.

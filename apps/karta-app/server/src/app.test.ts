@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { DatabaseError } from "pg";
 import { describe, expect, it, vi } from "vitest";
@@ -425,6 +426,24 @@ describe("createApp: SPA fallback, mounted last", () => {
     expect((await app.request("/app.js")).headers.get("cache-control")).toBe("no-cache");
   });
 
+  it("sends an asset's Brotli copy to who takes it, as the same kind of file", async () => {
+    const copy = brotliCompressSync("console.log(2)");
+    writeFileSync(join(dist, "assets", "index-Ab12.js.br"), copy);
+    const res = await app.request("/assets/index-Ab12.js", {
+      headers: { "Accept-Encoding": "gzip, deflate, br, zstd" },
+    });
+    expect(res.headers.get("content-encoding")).toBe("br");
+    expect(res.headers.get("content-type")).toContain("text/javascript");
+    expect(res.headers.get("vary")).toContain("Accept-Encoding");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(brotliDecompressSync(Buffer.from(await res.arrayBuffer())).toString()).toBe(
+      "console.log(2)",
+    );
+    const plain = await app.request("/assets/index-Ab12.js");
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await plain.text()).toBe("console.log(2)");
+  });
+
   it("lets no answer be taken for a script that it isn't (D-182)", async () => {
     for (const path of ["/", "/app.js", "/api/health", "/api/none", "/pub/health", "/ogc/none"]) {
       const res = await app.request(path);
@@ -543,6 +562,7 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
               description: "Parks & 'rec'",
               thumbnailId: "t1",
               listed: true,
+              background: null,
             }
           : undefined,
       layerPage: async (slug) =>

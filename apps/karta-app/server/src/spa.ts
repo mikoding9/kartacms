@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
-import { injectHead, type ViewerPageResolver } from "./catalogue/pages.js";
+import { injectHead, injectOpening, type ViewerPageResolver } from "./catalogue/pages.js";
 import { pagePolicy } from "./csp.js";
 
 /** Vite's hashed build output: the name changes whenever the content does. */
@@ -83,6 +83,8 @@ export function mountSpa(
     "*",
     serveStatic({
       root: webDist,
+      // The Brotli copies of the build's own files (web/vite.config.ts).
+      precompressed: true,
       onFound: (path, c) => {
         const hashed =
           path.includes(HASHED_ASSETS) && !path.endsWith("index.html") && !path.endsWith(".html");
@@ -129,6 +131,7 @@ export function mountSpa(
     if (!pages) return c.html(viewerHtml, status);
     const page = await pages(c.req.path);
     // /m and /m/ stay 404 whatever the page says.
-    return c.html(injectHead(viewerHtml, page.head), status === 404 ? 404 : page.status);
+    const html = injectOpening(injectHead(viewerHtml, page.head), page.opening);
+    return c.html(html, status === 404 ? 404 : page.status);
   }
 }

@@ -51,6 +51,9 @@ vi.mock("maplibre-gl", () => {
       fake.maps.push(this);
     }
     off = vi.fn();
+    once(type: string, handler: Handler) {
+      return this.on(type, handler);
+    }
     on(type: string, handler: Handler) {
       this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler]);
       return this;
@@ -393,6 +396,19 @@ describe("ViewerApp", () => {
     // Into the same map, not a new one.
     await waitFor(() => expect(map.setStyle).toHaveBeenCalled());
     expect(fake.maps).toHaveLength(1);
+  });
+
+  it("leaves the title that came with the page until its own is there", async () => {
+    const opening = document.createElement("div");
+    opening.id = "karta-opening";
+    document.body.append(opening);
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: STYLE } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    expect(opening).toBeInTheDocument();
+    // It says so already: not twice.
+    expect(screen.queryByText("Loading map…")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "City parks" })).toBeInTheDocument();
+    expect(opening).not.toBeInTheDocument();
   });
 
   it("exchanges a key for a map token and sends it only as a header", async () => {

@@ -1,10 +1,13 @@
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { type Connect, defineConfig, type Plugin } from "vite";
 import { APP_NAME } from "./src/brand/name.ts";
 import { isExplorePath } from "./src/explore/paths.ts";
-import { preloadScript, scriptsOf } from "./src/viewer/preload.ts";
+import { preloadScript, scriptsOf, stylesOf } from "./src/viewer/preload.ts";
 
 // The Hono dev server runs on the host; Vite forwards the three route prefixes to it.
 // Storage is never proxied: a signed URL includes the host in its signature.
@@ -50,7 +53,7 @@ function appName(): Plugin {
 }
 
 /**
- * Makes a map's page ask for the viewer's files at once (src/viewer/preload.ts). The
+ * Makes a map's page ask for all it needs at once (src/viewer/preload.ts). The
  * script is inline, and karta-app allows it by its hash, as it does the theme's (D-182).
  */
 function viewerPreload(): Plugin {
@@ -61,20 +64,56 @@ function viewerPreload(): Plugin {
       order: "post",
       handler(html, { filename, bundle }) {
         if (!filename.endsWith("viewer.html") || !bundle) return html;
-        // Without those the page names already.
-        const files = scriptsOf(bundle, "/src/viewer/ViewerApp.tsx")
-          .map((file) => `/${file}`)
-          .filter((file) => !html.includes(file));
-        if (files.length === 0)
+        // MapLibre first: it is the largest, and over HTTP/1.1 only six files come at a time.
+        const map = scriptsOf(bundle, "/src/viewer/gl.ts");
+        const viewer = scriptsOf(bundle, "/src/viewer/ViewerApp.tsx");
+        // The parts of a designed page are few KB, and most maps have a design.
+        const parts = scriptsOf(bundle, "/src/page/parts.tsx");
+        const worker = Object.keys(bundle).find((file) => file.includes("maplibre-gl-worker"));
+        if (![map, viewer, parts].every((files) => files.length > 0) || !worker)
           throw new Error("viewer.html: the map viewer's files were not found");
-        return [{ tag: "script", children: preloadScript(files), injectTo: "head" }];
+        const all = [...new Set([...map, ...viewer, ...parts])];
+        // Without those the page names already.
+        const paths = (files: string[]) =>
+          files.map((file) => `/${file}`).filter((file) => !html.includes(file));
+        const preloads = {
+          scripts: paths(all),
+          styles: paths(stylesOf(bundle, all)),
+          worker: `/${worker}`,
+        };
+        return [{ tag: "script", children: preloadScript(preloads), injectTo: "head" }];
       },
     },
   };
 }
 
+/**
+ * A Brotli copy beside each script and stylesheet, which karta-app sends as it is (src/spa.ts):
+ * smaller than what a proxy can make in passing, and made once. Only of the hashed files:
+ * the pages change on their way out.
+ */
+function brotliCopies(): Plugin {
+  let dir = "";
+  return {
+    name: "karta-brotli",
+    apply: "build",
+    configResolved: (config) => {
+      dir = join(config.root, config.build.outDir, config.build.assetsDir);
+    },
+    closeBundle: () => {
+      for (const name of readdirSync(dir)) {
+        if (!/\.(js|css|svg)$/.test(name)) continue;
+        const file = readFileSync(join(dir, name));
+        if (file.length < 1024) continue;
+        const params = { [constants.BROTLI_PARAM_SIZE_HINT]: file.length };
+        writeFileSync(join(dir, `${name}.br`), brotliCompressSync(file, { params }));
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [viewerRoutes(), appName(), viewerPreload(), react(), tailwindcss()],
+  plugins: [viewerRoutes(), appName(), viewerPreload(), react(), tailwindcss(), brotliCopies()],
   build: {
     // What each page loads, for the page-size check (scripts/page-size.mjs).
     manifest: true,
@@ -86,6 +125,12 @@ export default defineConfig({
         viewer: fileURLToPath(new URL("./viewer.html", import.meta.url)),
       },
       output: {
+        // MapLibre's worker is an .mjs file. Cloudflare and others keep files by their
+        // ending, and don't know that one: every first visit would fetch it from karta-app.
+        assetFileNames: ({ names }) =>
+          names.some((name) => name.endsWith(".mjs"))
+            ? "assets/[name]-[hash].js"
+            : "assets/[name]-[hash][extname]",
         codeSplitting: {
           groups: [
             // The PMTiles protocol (D-095) loads only with MapLibre.

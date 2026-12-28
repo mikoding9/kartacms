@@ -258,7 +258,10 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect(await catalogue.layer("nope")).toBeUndefined();
     expect(await catalogue.layerPage("roads")).toBeUndefined();
     expect(await catalogue.layerPage("city-parks")).toMatchObject({ title: "City parks" });
-    expect(await catalogue.mapPage("town-map")).toMatchObject({ title: "Town map" });
+    expect(await catalogue.mapPage("town-map")).toMatchObject({
+      title: "Town map",
+      background: null,
+    });
     expect(await catalogue.mapPage("private-plans")).toBeUndefined();
   });
 

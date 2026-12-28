@@ -7,7 +7,7 @@ import {
   type PagePanel,
   safeAddress,
 } from "@karta/job-types/map-page";
-import { Marker, ScaleControl } from "maplibre-gl";
+import type { Marker } from "maplibre-gl";
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   LuCompass,
@@ -455,6 +455,9 @@ function Compass() {
   );
 }
 
+/** Not waited for by the page's parts: whoever has a map has loaded it. */
+const maplibre = () => import("maplibre-gl");
+
 function Locate() {
   const { map, onNotice } = usePage();
   const [busy, setBusy] = useState(false);
@@ -465,9 +468,10 @@ function Locate() {
     if (!map || busy) return;
     setBusy(true);
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setBusy(false);
+      async ({ coords }) => {
         const at: [number, number] = [coords.longitude, coords.latitude];
+        const { Marker } = await maplibre();
+        setBusy(false);
         marker.current ??= new Marker({ color: "#1463ff" });
         marker.current.setLngLat(at).addTo(map);
         map.flyTo({ center: at, zoom: Math.max(map.getZoom(), 14) });
@@ -591,10 +595,19 @@ function Scale({ block: { unit = "metric" } }: { block: BlockOf<"scale"> }) {
   const { map } = usePage();
   const holder = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!map || !holder.current) return;
-    const control = new ScaleControl({ unit });
-    holder.current.append(control.onAdd(map));
-    return () => control.onRemove();
+    if (!map) return;
+    let gone = false;
+    let remove = () => {};
+    void maplibre().then(({ ScaleControl }) => {
+      if (gone || !holder.current) return;
+      const control = new ScaleControl({ unit });
+      holder.current.append(control.onAdd(map));
+      remove = () => control.onRemove();
+    });
+    return () => {
+      gone = true;
+      remove();
+    };
   }, [map, unit]);
   return <div ref={holder} className="[&_.maplibregl-ctrl]:m-0" />;
 }

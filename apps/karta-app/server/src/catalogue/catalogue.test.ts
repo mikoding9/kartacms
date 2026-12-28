@@ -5,6 +5,8 @@ import {
   escapeHtml,
   headTags,
   injectHead,
+  injectOpening,
+  openingHtml,
   robotsTxt,
   sitemapXml,
   summary,
@@ -176,7 +178,13 @@ describe("viewer pages (D-124)", () => {
       catalogue: {
         mapPage: async (slug) =>
           slug === "parks" || slug === "visitors"
-            ? { title: "Parks", description: null, thumbnailId: "t1", listed: slug === "parks" }
+            ? {
+                title: "Parks",
+                description: null,
+                thumbnailId: "t1",
+                listed: slug === "parks",
+                background: null,
+              }
             : undefined,
         layerPage: async (slug) =>
           slug === "trees"
@@ -185,6 +193,14 @@ describe("viewer pages (D-124)", () => {
         sitemap: async () => [],
       },
     });
+
+  it("opens a map's page with its title, and a private one without a word of it", async () => {
+    expect((await pages(true)("/m/parks")).opening).toContain(">Parks</p>");
+    const hidden = (await pages(true)("/m/secret")).opening;
+    expect(hidden).toContain("Loading map…");
+    expect(hidden).not.toContain("secret");
+    expect((await pages(true)("/explore")).opening).toBeUndefined();
+  });
 
   it("fills in a public map's tags even when the catalogue is off, noindex", async () => {
     const page = await pages(false)("/m/parks");
@@ -207,6 +223,7 @@ describe("viewer pages (D-124)", () => {
     expect(page).toEqual({
       status: 200,
       head: '<title>Map</title>\n    <meta name="robots" content="noindex" />',
+      opening: openingHtml(),
     });
     expect((await pages(true)("/m/")).status).toBe(404);
     // A NUL, which PostgreSQL refuses in text.
@@ -296,6 +313,19 @@ describe("a Markdown description in a page's head (D-201)", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it("writes the title as text, and only a plain colour into the opening", () => {
+    const html = openingHtml({ title: "<img src=x> $&", background: "red;x:url(//a)" });
+    expect(html).toContain("&lt;img src=x&gt; $&amp;");
+    expect(html).not.toContain("url(");
+    // Light text on a dark map, so that both can be read.
+    expect(openingHtml({ title: "Night", background: "#101820" })).toContain(
+      "background:#101820;color:#f6f0e5",
+    );
+    expect(injectOpening("<body><!--karta:opening--></body>", "$& <p>")).toBe(
+      "<body>$& <p></body>",
+    );
+  });
+
   it("falls back to our words when only marks are left", async () => {
     const page = viewerPages({
       publicAppUrl: "https://maps.example.test",
@@ -306,6 +336,7 @@ describe("a Markdown description in a page's head (D-201)", () => {
           description: slug === "marks" ? "---" : "**All** <parks>",
           thumbnailId: null,
           listed: true,
+          background: null,
         }),
         layerPage: async () => undefined,
         sitemap: async () => [],

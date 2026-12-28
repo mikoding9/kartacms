@@ -5,7 +5,8 @@
 //   pnpm size --update    accept the sizes of this build as the new baseline
 //
 // It reads the web package's build (`pnpm build` first) through Vite's manifest.
-// Sizes are bytes after gzip at zlib's default level, about what Caddy sends.
+// Sizes are bytes as sent: the Brotli copies that the build makes (web/vite.config.ts), and
+// for what has none, gzip at zlib's default level, about what Caddy sends.
 // Only content is measured: a file's hashed name never counts, and a file is
 // named without its hash, so a renamed chunk is still the same file.
 //
@@ -21,7 +22,7 @@
 // More than 5% over the baseline in the viewer's first load is a warning
 // (a GitHub annotation in CI), never a failure. The panel's first load is
 // printed for information.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -32,10 +33,13 @@ const BASELINE = join(root, "apps/karta-app/web/page-size.json");
 /** How far the first load may move before it is worth a word. */
 export const THRESHOLD = 0.05;
 
-/** The viewer page, and what its entry imports at once on /m/<slug> (src/viewer/main.tsx). */
+/**
+ * The viewer page, and what is imported at once on /m/<slug>: by its entry (src/viewer/main.tsx),
+ * and by the viewer itself. The parts of a designed page, some 5 KB, count as on demand.
+ */
 export const VIEWER = {
   html: "viewer.html",
-  start: ["src/viewer/ViewerApp.tsx", "src/viewer/viewer.css"],
+  start: ["src/viewer/ViewerApp.tsx", "src/viewer/gl.ts"],
 };
 /** The admin panel. */
 export const PANEL = { html: "index.html", start: [] };
@@ -86,6 +90,12 @@ export function sizes(files, sizeOf) {
     byName.set(name, (byName.get(name) ?? 0) + sizeOf(file));
   }
   return Object.fromEntries([...byName].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+}
+
+/** What a browser gets of a built file, in bytes. */
+function sentSize(file) {
+  const copy = join(DIST, `${file}.br`);
+  return existsSync(copy) ? statSync(copy).size : gzipSync(readFileSync(join(DIST, file))).length;
 }
 
 const total = (files) => Object.values(files).reduce((sum, n) => sum + n, 0);
@@ -146,7 +156,7 @@ export function movedLines(moved, most = 5) {
 export function message(result, threshold = THRESHOLD) {
   if (result.verdict === "same") return undefined;
   const limit = `${threshold * 100}%`;
-  const numbers = `${kb(result.before)} → ${kb(result.after)} gzip (${percent(result.change)})`;
+  const numbers = `${kb(result.before)} → ${kb(result.after)} as sent (${percent(result.change)})`;
   const files = movedLines(result.moved);
   const accept = "pnpm build && pnpm size --update";
   return result.verdict === "grew"
@@ -192,10 +202,10 @@ function main(args) {
     return 1;
   }
   const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
-  const current = measure(manifest, (file) => gzipSync(readFileSync(join(DIST, file))).length);
+  const current = measure(manifest, sentSize);
   const baselineFile = relative(root, BASELINE);
 
-  console.log("Sizes after gzip:");
+  console.log("Sizes as sent (Brotli, or gzip):");
   console.log(`  map viewer, first load  ${kb(current.viewer.firstLoad).padStart(10)}`);
   console.log(`  map viewer, on demand   ${kb(current.viewer.onDemand).padStart(10)}`);
   console.log(`  admin panel, first load ${kb(current.panel.firstLoad).padStart(10)}`);

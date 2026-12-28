@@ -33,7 +33,7 @@ const manifest = {
     css: ["assets/maplibre-FFFFFFFF.css"],
     assets: ["assets/maplibre-gl-worker-GGGGGGGG.mjs", "assets/inter-latin-HHHHHHHH.woff2"],
   },
-  "src/viewer/viewer.css": { file: "assets/viewer-IIIIIIII.css" },
+  "src/viewer/gl.ts": { file: "assets/gl-IIIIIIII.js" },
   "src/page/parts.tsx": {
     file: "assets/parts-JJJJJJJJ.js",
     isDynamicEntry: true,
@@ -59,7 +59,7 @@ const manifest = {
 };
 const viewer = {
   html: "viewer.html",
-  start: ["src/viewer/ViewerApp.tsx", "src/viewer/viewer.css"],
+  start: ["src/viewer/ViewerApp.tsx", "src/viewer/gl.ts"],
 };
 
 test("a name loses its hash, and only its hash", () => {
@@ -77,12 +77,12 @@ test("the first load is the page, what it imports at the start, their CSS and th
   assert.deepEqual(first.toSorted(), [
     "assets/ViewerApp-CCCCCCCC.js",
     "assets/ViewerApp-EEEEEEEE.css",
+    "assets/gl-IIIIIIII.js",
     "assets/maplibre-DDDDDDDD.js",
     "assets/maplibre-FFFFFFFF.css",
     "assets/maplibre-gl-worker-GGGGGGGG.mjs",
     "assets/react-BBBBBBBB.js",
     "assets/viewer-AAAAAAAA.js",
-    "assets/viewer-IIIIIIII.css",
     "viewer.html",
   ]);
   // Without the other pages of the entry, and without what the first load has already.
