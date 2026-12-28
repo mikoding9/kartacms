@@ -6,6 +6,17 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **Links in a map's texts can stay on your Karta:** `/m/storms` and `#filter=…` work in its description, text blocks and popup texts, where they were dropped. A button and a picture take a bare `#filter=…` too. It changes the filters of the map in place. Values of the data still link to full web addresses only.
+- The API description and the guides say how a program reads a private layer through a public map: `?map=<the map's slug>`.
+- `PATCH /api/maps/{id}` with `visibility` still answers 400, and now says where to send it.
+
+### Fixed
+
+- A GeoPackage with a true/false field that has a default loads. Its columns then get no defaults in Karta; the values are all there.
+- A legend writes limits that were worked out from the data as the style form does: 8.61, not 8.6099996566772. Which features are in which class stays the same.
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

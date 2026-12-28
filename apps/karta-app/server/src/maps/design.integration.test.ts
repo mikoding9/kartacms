@@ -108,6 +108,7 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
       withPicture(null, "javascript:alert(1)"),
       withPicture(null, " JavaScript:alert(1)"),
       withPicture(null, "//elsewhere.example"),
+      withPicture(null, "#javascript:alert(1)"),
     ];
     for (const design of refused) {
       expect(await save(map, { design })).toMatchObject({
@@ -115,9 +116,13 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
         body: { error: "invalid_body" },
       });
     }
-    expect((await save(map, { design: withPicture(null, "https://example.org/a") })).status).toBe(
-      200,
-    );
+    for (const [revision, href] of [
+      [1, "https://example.org/a"],
+      [2, '#filter={"a":["b"]}'],
+    ] as const) {
+      const { status } = await save(map, { revision, design: withPicture(null, href) });
+      expect(status, href).toBe(200);
+    }
   });
 
   it("keeps a chart's own colours, and refuses two for one value (D-233)", async () => {

@@ -9,7 +9,7 @@
  * - Style layers are user input: nothing here throws, and the rows are capped.
  */
 import type { StyleLayer } from "../api/types.ts";
-import { type FieldView, formatField, formatLine } from "../fields/format.ts";
+import { type FieldView, type FormatOptions, formatField, formatLine } from "../fields/format.ts";
 import { bendRamp, type Ramp } from "./ramp.ts";
 import { outlineWidth } from "./swatch.ts";
 import type {
@@ -999,8 +999,13 @@ function build(input: LegendInput): Legend | null {
   for (const { lead, shapes } of groups) {
     if (lead.kind === "classes") {
       const field = fieldOf(lead.input.attribute);
+      const limit = limitText(
+        lead.keys.flatMap((key) => (key.kind === "class" ? [key.start, key.end] : [])),
+        field,
+        format,
+      );
       const text = (value: string | number, bound?: boolean) =>
-        formatLine(value, bound ? withoutLabels(field) : field, format);
+        bound ? limit(Number(value)) : formatLine(value, field, format);
       const rows = lead.keys.flatMap((key, index) => {
         const values = key.kind === "other" ? lead.keys.flatMap(valuesOf) : valuesOf(key);
         return row(keyOf(key), () => labelOf(key, text), symbolsAt(shapes, index, opacity)).map(
@@ -1015,8 +1020,11 @@ function build(input: LegendInput): Legend | null {
     } else if (lead.kind === "gradient") {
       if (!place()) continue;
       const heatmap = shapes[0]?.kind === "heatmap";
-      const field = fieldOf(lead.attribute);
-      const text = (value: number) => formatField(value, withoutLabels(field), format).text;
+      const text = limitText(
+        [...lead.values, ...(lead.stops ?? [])],
+        fieldOf(lead.attribute),
+        format,
+      );
       const block: LegendBlock = {
         kind: "gradient",
         // A heat map's ramp is over no field: among other drawings, its own says what it is.
@@ -1066,8 +1074,7 @@ function build(input: LegendInput): Legend | null {
         });
         continue;
       }
-      const field = withoutLabels(fieldOf(size.attribute));
-      const text = (value: number) => formatField(value, field, format).text;
+      const text = limitText(size.values, fieldOf(size.attribute), format);
       const end = size.values.length - 1;
       const rows = size.values.flatMap((value, index) => {
         const picture = pictures[index];
@@ -1174,6 +1181,41 @@ function withoutLabels(field: FieldView | undefined): FieldView | undefined {
   if (!field?.rules) return field;
   const { rules: _, ...rest } = field;
   return rest;
+}
+
+/** More digits than a person types: the number was worked out, or kept as a 4-byte one. */
+const MANY_DIGITS = 9;
+
+/**
+ * Writes the limits of classes, colours and sizes. One worked out from the data, such as
+ * 8.6099996566772, is written as the style form does, 8.61; with more digits where two
+ * would read the same. Only its text: the features stay in their classes.
+ */
+function limitText(
+  limits: readonly (number | null)[],
+  field: FieldView | undefined,
+  options: FormatOptions,
+): (value: number) => string {
+  const plain = withoutLabels(field);
+  const write = (value: number) => formatField(value, plain, options).text;
+  // The field says how many decimals: rounding first could round twice.
+  if (plain?.format?.decimals !== undefined) return write;
+  const values = [...new Set(limits.filter((limit) => limit !== null))];
+  for (let digits = 6; digits < 17; digits += 1) {
+    const short = new Map(values.map((value) => [value, shortNumber(value, digits)]));
+    if (new Set(short.values()).size === values.length) {
+      return (value) => write(short.get(value) ?? value);
+    }
+  }
+  return write;
+}
+
+/** To so many digits, but never fewer than the whole part has. A number of few digits stays. */
+function shortNumber(value: number, digits: number): number {
+  const written = value.toExponential().split("e")[0]?.replace(/\D/g, "") ?? "";
+  if (Number.isInteger(value) || written.length <= MANY_DIGITS) return value;
+  const whole = Math.trunc(Math.abs(value)).toString().length;
+  return Number(value.toPrecision(Math.max(digits, Math.min(whole, 17))));
 }
 
 /** A colour's part of the bar is too small to see below this share of an even one. */

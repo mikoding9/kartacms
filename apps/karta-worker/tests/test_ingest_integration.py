@@ -817,6 +817,29 @@ def test_the_defaults_of_a_files_fields_are_plain(env: Env, tmp_path: Path) -> N
     assert {"a", "b", "c", "d", "e", "g"} <= set(names(layer["attributes"]))
 
 
+def test_a_boolean_field_with_a_default_loads(env: Env, tmp_path: Path) -> None:
+    path = tmp_path / "flags.gpkg"
+    source = tmp_path / "sites.geojson"
+    source.write_bytes(points(2))
+    subprocess.run(  # noqa: S603
+        ["ogr2ogr", "-f", "GPKG", str(path), str(source)],  # noqa: S607
+        check=True,
+    )
+    with sqlite3.connect(path) as db:
+        [name] = db.execute("SELECT table_name FROM gpkg_contents").fetchone()
+        db.execute(f'ALTER TABLE "{name}" ADD COLUMN open BOOLEAN DEFAULT 1')
+        db.execute(f'ALTER TABLE "{name}" ADD COLUMN shut BOOLEAN NOT NULL DEFAULT 0')
+    db.close()
+    layer = load_points(env, path.read_bytes(), "flags.gpkg")
+    with env.db.connect() as conn:
+        rows = conn.execute(
+            sql.SQL("SELECT open, shut FROM {}").format(
+                sql.Identifier(env.schema, layer["source_table"])
+            )
+        ).fetchall()
+    assert [(row["open"], row["shut"]) for row in rows] == [(True, False)] * 2
+
+
 # --- drop_uploaded_table -----------------------------------------------------------------
 
 
