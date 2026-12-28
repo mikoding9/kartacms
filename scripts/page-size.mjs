@@ -19,9 +19,8 @@
 //   /preview, are not a map visitor's and are left out.
 // Fonts and images are left out too: a browser fetches only those a map uses.
 //
-// More than 5% over the baseline in the viewer's first load is a warning
-// (a GitHub annotation in CI), never a failure. The panel's first load is
-// printed for information.
+// More than 5% over the baseline in the first load of the viewer, or of the
+// panel, is a warning (a GitHub annotation in CI), never a failure.
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -104,38 +103,39 @@ const total = (files) => Object.values(files).reduce((sum, n) => sum + n, 0);
 export function measure(manifest, sizeOf) {
   const viewer = pageFiles(manifest, VIEWER);
   const first = sizes(viewer.first, sizeOf);
+  const panel = sizes(pageFiles(manifest, PANEL).first, sizeOf);
   return {
     viewer: {
       firstLoad: total(first),
       onDemand: total(sizes(viewer.later, sizeOf)),
       files: first,
     },
-    panel: { firstLoad: total(sizes(pageFiles(manifest, PANEL).first, sizeOf)) },
+    panel: { firstLoad: total(panel), files: panel },
   };
 }
 
 /**
- * The viewer's first load against the baseline: `grew` or `shrank` when it
+ * The first load of a page, `viewer` or `panel`, against the baseline: `grew` or `shrank` when it
  * moved by more than the threshold, with the files that moved most.
  */
-export function compare(baseline, current, threshold = THRESHOLD) {
-  const before = baseline.viewer.firstLoad;
-  const after = current.viewer.firstLoad;
+export function compare(baseline, current, page = "viewer", threshold = THRESHOLD) {
+  const before = baseline[page].firstLoad;
+  const after = current[page].firstLoad;
   const change = (after - before) / before;
   const names = new Set([
-    ...Object.keys(baseline.viewer.files),
-    ...Object.keys(current.viewer.files),
+    ...Object.keys(baseline[page].files),
+    ...Object.keys(current[page].files),
   ]);
   const moved = [...names]
     .map((name) => {
-      const was = baseline.viewer.files[name] ?? 0;
-      const is = current.viewer.files[name] ?? 0;
+      const was = baseline[page].files[name] ?? 0;
+      const is = current[page].files[name] ?? 0;
       return { name, was, is, by: is - was };
     })
     .filter((f) => f.by !== 0)
     .sort((a, b) => Math.abs(b.by) - Math.abs(a.by) || a.name.localeCompare(b.name));
   const verdict = change > threshold ? "grew" : change < -threshold ? "shrank" : "same";
-  return { verdict, before, after, change, moved };
+  return { page, verdict, before, after, change, moved };
 }
 
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} kB`;
@@ -159,12 +159,16 @@ export function message(result, threshold = THRESHOLD) {
   const numbers = `${kb(result.before)} → ${kb(result.after)} as sent (${percent(result.change)})`;
   const files = movedLines(result.moved);
   const accept = "pnpm build && pnpm size --update";
+  const [page, load] = {
+    viewer: ["visitor's page", "map viewer's first load"],
+    panel: ["admin panel", "admin panel's first load"],
+  }[result.page];
   return result.verdict === "grew"
     ? {
         level: "warning",
-        title: `The visitor's page grew by more than ${limit}`,
+        title: `The ${page} grew by more than ${limit}`,
         lines: [
-          `The map viewer's first load: ${numbers}.`,
+          `The ${load}: ${numbers}.`,
           "What changed most:",
           ...files.map((line) => `  ${line}`),
           `If this is meant, accept the new size: ${accept}`,
@@ -172,9 +176,9 @@ export function message(result, threshold = THRESHOLD) {
       }
     : {
         level: "notice",
-        title: `The visitor's page shrank by more than ${limit}`,
+        title: `The ${page} shrank by more than ${limit}`,
         lines: [
-          `The map viewer's first load: ${numbers}.`,
+          `The ${load}: ${numbers}.`,
           "What changed most:",
           ...files.map((line) => `  ${line}`),
           `Keep the gain: write the new baseline with ${accept}`,
@@ -224,17 +228,19 @@ function main(args) {
     return 1;
   }
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8"));
-  const result = compare(baseline, current);
+  const results = [compare(baseline, current), compare(baseline, current, "panel")];
+  const [result, panel] = results;
   console.log(
     `Against ${baselineFile}: first load ${percent(result.change)} of ${kb(result.before)}, ` +
       `on demand ${signed(current.viewer.onDemand - baseline.viewer.onDemand)}, ` +
-      `panel ${signed(current.panel.firstLoad - baseline.panel.firstLoad)}.`,
+      `panel ${percent(panel.change)} of ${kb(panel.before)}.`,
   );
-  const said = message(result);
-  if (!said) return 0;
-  console.log(`${said.title}\n${said.lines.join("\n")}`);
-  // A warning, never a failure: the size may be worth it, and a person decides.
-  if (process.env.GITHUB_ACTIONS === "true") console.log(annotation(said, baselineFile));
+  for (const said of results.map((r) => message(r))) {
+    if (!said) continue;
+    console.log(`${said.title}\n${said.lines.join("\n")}`);
+    // A warning, never a failure: the size may be worth it, and a person decides.
+    if (process.env.GITHUB_ACTIONS === "true") console.log(annotation(said, baselineFile));
+  }
   return 0;
 }
 

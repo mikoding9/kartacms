@@ -169,3 +169,17 @@ test("more than 5% smaller is a notice to write the baseline again", () => {
   assert.equal(said.level, "notice");
   assert.match(said.lines.join("\n"), /pnpm size --update/);
 });
+
+test("the panel is compared too, under its own name", () => {
+  const panel = (files) => ({
+    ...baseline,
+    panel: { firstLoad: Object.values(files).reduce((a, b) => a + b, 0), files },
+  });
+  const small = panel({ "assets/main.js": 300 });
+  assert.equal(message(compare(small, small, "panel")), undefined);
+  const said = message(
+    compare(small, panel({ "assets/main.js": 300, "assets/maplibre.js": 800 }), "panel"),
+  );
+  assert.match(said.title, /^The admin panel grew/);
+  assert.match(said.lines.join("\n"), /assets\/maplibre\.js: new/);
+});

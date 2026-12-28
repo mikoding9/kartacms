@@ -2,7 +2,7 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ReactNode } from "react";
-import { useEffect, useId, useState } from "react";
+import { Suspense, useEffect, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
   LuArrowUpRight,
@@ -41,6 +41,7 @@ import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { askToLeave } from "../ui/useUnsavedChangesGuard.tsx";
 import { Decoration } from "./Decoration.tsx";
+import { PageError } from "./PageError.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
 import { VersionLabel } from "./VersionLabel.tsx";
 
@@ -199,6 +200,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggle, fullBleed]);
 
+  // The frame stays while a page's files load, and when they can't be.
+  const page = (
+    <PageError>
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center py-16">
+            <Spinner label="Loading" />
+          </div>
+        }
+      >
+        {children}
+      </Suspense>
+    </PageError>
+  );
+
   return (
     <BaseTooltip.Provider delay={300}>
       <div className="flex min-h-screen flex-col bg-neutral-50 text-sm text-neutral-900 md:h-screen md:flex-row">
@@ -238,7 +254,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             inside this scroll area instead of stretching the whole page. */}
         {fullBleed ? (
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col md:overflow-hidden">
-            {children}
+            {page}
           </main>
         ) : (
           <div className="relative flex min-w-0 flex-1">
@@ -248,7 +264,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <main className="relative min-w-0 flex-1 overflow-y-auto max-md:has-[[data-sticks]]:overflow-visible">
               {/* Scrolls away with the page. Narrow screens have it in the top bar. */}
               <ThemeSpinner shape="corner" className="max-md:hidden" />
-              <div className="p-6 md:p-8">{children}</div>
+              <div className="p-6 md:p-8">{page}</div>
             </main>
             {isFirstLevel(location) && (
               // Over the decoration, so with a ground of its own. Narrow screens have it in the menu.
