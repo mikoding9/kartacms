@@ -11,6 +11,9 @@ What a review of the whole code found.
 ### Changed
 
 - **A map's page shows something at once.** On a simulated slow phone the map's title is there after 0.6 seconds instead of 3.4, its panels after 2.9 instead of 4.7, and the first data after 4.6 to 5.1 instead of 6.4 to 6.5. Scripts and stylesheets are smaller on the way, and Cloudflare can keep all of them (D-238).
+- **The admin panel opens with a third less to download:** 318 KB instead of 480 KB. The map editor, a layer's page and the photo import come when they are opened.
+- **A page that can't be shown says so,** with a Reload button, instead of leaving an empty window. It happened when Karta was upgraded while a tab was open.
+- Lists of jobs, uploads and builds are no longer asked for twice when they open.
 - **Live tiles take about half the time.** PostgreSQL cut and transformed every feature of a tile twice; now it does so once. The tiles are the same.
 - The first tile after a quiet minute comes sooner, and totals over large tables too: connections stay open for a minute instead of 10 seconds, and PostgreSQL no longer compiles queries first (JIT is off on `karta-app`'s connections).
 - Lists of maps no longer read every map's page design from the database, and a change reloads the catalog in memory once instead of twice.

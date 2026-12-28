@@ -190,9 +190,12 @@ export function usePolledSWR<T>(
 
   const mutate = useRef(result.mutate);
   mutate.current = result.mutate;
-  // The stream does not replay what it missed: refetch whenever it (re)connects.
+  // The stream does not replay what it missed: refetch when it (re)connects. Not when it was
+  // open already: SWR has just asked for a new key itself.
+  const wasConnected = useRef(connected);
   useEffect(() => {
-    if (connected && key !== null) void mutate.current();
+    if (connected && !wasConnected.current && key !== null) void mutate.current();
+    wasConnected.current = connected;
   }, [connected, key]);
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(pending.current), []);

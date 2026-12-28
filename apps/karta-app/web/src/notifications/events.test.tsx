@@ -144,6 +144,16 @@ describe("usePolledSWR with job events (D-145)", () => {
     expect(calls.filter((call) => call.path === "/api/thing")).toHaveLength(2);
   });
 
+  it("asks once for a new key while the stream is open", async () => {
+    const { calls } = stubFetch({ "GET /api/thing": () => ({ body: { n: 1 } }) });
+    renderHook(() => useJobEvents(() => {}));
+    act(() => FakeEventSource.latest().open());
+    renderAt("/", <Polled />);
+    expect(await screen.findByText("n=1")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls.filter((call) => call.path === "/api/thing")).toHaveLength(1);
+  });
+
   it("refetches when the stream connects, since missed events are not replayed", async () => {
     let n = 0;
     stubFetch({

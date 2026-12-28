@@ -84,7 +84,7 @@ The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (em
 - **Map preview** (MapLibre GL JS) loads `/pub/layers/{slug}/style.json`, with a basemap picker remembered for the browser session, a fit-to-layer button and a popup with the clicked feature's properties.
   - **Tile token** (D-044): the SPA exchanges its session once for a tile token, shares it between maps and refreshes it a minute before it expires. MapLibre sends it as `Authorization: Bearer` only to `/ogc/` and `/pub/` on the SPA's own origin, never to a basemap's host. A 401 on the style or the layer's tiles fetches a new token and retries once.
   - The style's tile URLs are absolute on the public app URL, so **the public app URL must be the origin the SPA is served from**. In development that is the Vite server (`http://localhost:5173`); otherwise private layers do not draw.
-  - MapLibre is loaded only on screens with a map, as its own chunk. Its worker is passed to MapLibre as an asset URL (`setWorkerUrl`), because neither Vite's dev pre-bundling nor the build keeps it beside the module where MapLibre looks for it.
+  - MapLibre is loaded only on screens with a map, as its own chunk: the map editor, a layer's page and the photo import load on demand (`App.tsx`), and `pnpm size` warns when the panel's first load grows. When a page's file can't be loaded, as after an upgrade, `PageError` says so with a Reload button and never reloads by itself. Its worker is passed to MapLibre as an asset URL (`setWorkerUrl`), because neither Vite's dev pre-bundling nor the build keeps it beside the module where MapLibre looks for it.
 
 ### Milestone 2
 
