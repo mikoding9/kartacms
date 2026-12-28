@@ -1,9 +1,10 @@
 /** Saved views, the opening flight and how far visitors can go (D-206), in the View drawer. */
 import type { MapDesign, SavedView } from "@karta/job-types/map-page";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LuArrowDown,
   LuArrowUp,
+  LuCheck,
   LuCrosshair,
   LuGlobe,
   LuNavigation,
@@ -29,6 +30,8 @@ import { IdField } from "./IdField.tsx";
 import { Labelled } from "./PanelSettings.tsx";
 
 const MAX_VIEWS = 50;
+/** How long the button says that the area is set. */
+const KEPT_MS = 2000;
 
 export interface ViewSettingsProps {
   design: MapDesign | null;
@@ -62,6 +65,13 @@ export function ViewSettings({
   useEffect(() => {
     renamed.current = null;
   });
+  /** Counts the times an area was kept; the button says so for a moment, then it is 0 again. */
+  const [kept, setKept] = useState(0);
+  useEffect(() => {
+    if (kept === 0) return;
+    const timer = setTimeout(() => setKept(0), KEPT_MS);
+    return () => clearTimeout(timer);
+  }, [kept]);
   const limits = design?.limits ?? {};
   const setLimits = (change: { [K in keyof typeof limits]?: (typeof limits)[K] | undefined }) => {
     const left = Object.entries({ ...limits, ...change }).filter(([, v]) => v !== undefined);
@@ -70,7 +80,9 @@ export function ViewSettings({
   /** Keeps visitors in what the map shows now. */
   const keepArea = () => {
     const area = getArea();
-    if (area) setLimits({ area });
+    if (!area) return;
+    setLimits({ area });
+    setKept((times) => times + 1);
   };
   return (
     <>
@@ -235,10 +247,18 @@ export function ViewSettings({
               ? "Visitors can't leave the area that was on the map when you chose this. The editor has no limits."
               : "To keep them in one area, zoom and move here until the map shows it, then choose “In one area”."}
           </p>
+          <p role="status" className="sr-only">
+            {kept > 0 && limits.area ? "Area set" : ""}
+          </p>
           {limits.area && (
-            <Button onClick={keepArea}>
-              <LuCrosshair className="size-4" aria-hidden />
-              Use the area shown now
+            // One width for both texts, so that nothing jumps.
+            <Button className="min-w-56" onClick={keepArea}>
+              {kept > 0 ? (
+                <LuCheck className="size-4 text-green-600" aria-hidden />
+              ) : (
+                <LuCrosshair className="size-4" aria-hidden />
+              )}
+              {kept > 0 ? "Area set" : "Use the area shown now"}
             </Button>
           )}
         </div>

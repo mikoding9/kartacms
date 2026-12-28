@@ -256,8 +256,13 @@ describe("saved views and limits (D-206)", () => {
     area = [2, 2, 3, 3];
     await userEvent.click(where.getByRole("button", { name: "In one area", pressed: true }));
     expect(now.design?.limits).toEqual({ area: [0, 0, 1, 1] });
-    await userEvent.click(screen.getByRole("button", { name: "Use the area shown now" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use the area shown now" }, { timeout: 3000 }),
+    );
     expect(now.design?.limits).toEqual({ area });
+    // It says for a moment that it did something.
+    expect(screen.getByRole("button", { name: "Area set" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Area set");
     await userEvent.click(where.getByRole("button", { name: "Anywhere" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete Old town" }));
     expect(now.design).toBeNull();
