@@ -1,5 +1,5 @@
 ---
-/* Starlight's footer, with the licence of the text under it. */
+/* Starlight's footer, with the licence of the text and the note on visitor statistics under it. */
 import Default from "@astrojs/starlight/components/Footer.astro";
 import { links } from "../links";
 
@@ -12,7 +12,8 @@ const feedback = `${links.feedback}?page=${Astro.url.pathname}`;
   Something missing or unclear? <a href={feedback}>Send feedback</a>.
 </p>
 <p>
-  Text under <a href={links.textLicence}>CC BY 4.0</a>, code examples under MIT.
+  Text under <a href={links.textLicence}>CC BY 4.0</a>, code examples under MIT.{" "}
+  <a href={links.statistics}>Privacy</a>
 </p>
 
 <style>

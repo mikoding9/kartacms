@@ -1,6 +1,7 @@
 // @ts-check
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { analytics } from "./src/analytics.ts";
 import { preview } from "./src/preview.ts";
 
 const SITE = "https://kartacms.com";
@@ -43,6 +44,27 @@ function crawlContract() {
         const robots = await readFile(new URL("robots.txt", dir), "utf8");
         if (!robots.includes(`Sitemap: ${SITE}/sitemap-index.xml`)) {
           throw new Error("robots.txt does not name the sitemap.");
+        }
+      },
+    },
+  };
+}
+
+/**
+ * Every built page has the analytics script exactly once (D-243).
+ * @returns {import("astro").AstroIntegration}
+ */
+function analyticsOnce() {
+  return {
+    name: "karta-analytics-once",
+    hooks: {
+      "astro:build:done": async ({ dir }) => {
+        const { readdir, readFile } = await import("node:fs/promises");
+        const pages = (await readdir(dir, { recursive: true })).filter((f) => f.endsWith(".html"));
+        for (const page of pages) {
+          const html = await readFile(new URL(page, dir), "utf8");
+          const count = html.split(`<script src="${analytics.src}"`).length - 1;
+          if (count !== 1) throw new Error(`${page} has the analytics script ${count} times.`);
         }
       },
     },
@@ -92,7 +114,10 @@ export default defineConfig({
           href: "https://github.com/mikoding9/kartacms",
         },
       ],
-      components: { Footer: "./src/components/DocsFooter.astro" },
+      components: {
+        Footer: "./src/components/DocsFooter.astro",
+        Head: "./src/components/DocsHead.astro",
+      },
       expressiveCode: {
         styleOverrides: { borderRadius: "var(--karta-radius-inner)" },
       },
@@ -187,5 +212,6 @@ export default defineConfig({
       ],
     }),
     crawlContract(),
+    analyticsOnce(),
   ],
 });

@@ -1,0 +1,6 @@
+---
+/* Counts visits, on the built site only. What visitors are told: links.statistics. */
+import { analytics } from "../analytics";
+---
+
+{import.meta.env.PROD && <script is:inline {...analytics} async />}
