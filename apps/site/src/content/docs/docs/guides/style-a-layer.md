@@ -21,7 +21,7 @@ Choose how the features get their colour:
 
 You can change any colour by hand. It stays with its class when you choose another ramp. **All colours from the ramp** takes your changes back.
 
-Then set the line width and the outline. The preview shows the change at once, but nothing is saved until you choose **Save**.
+Then set the line width and the outline. The preview shows the change at once, but nothing is saved until you choose **Save style**.
 
 ![The Styles tab of a layer. On the left, one colour for capitals and one for other cities. On the right, a map with the cities in those colours, each with a soft glow.](../../../../assets/screens/screen-styles.webp)
 
