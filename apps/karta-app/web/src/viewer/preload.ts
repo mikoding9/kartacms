@@ -47,6 +47,30 @@ export interface Preloads {
 }
 
 /**
+ * Asks for the tiles of the first view as soon as the style is there, while MapLibre still
+ * loads (D-242). Only those a browser keeps, whose address names their build: MapLibre then
+ * finds them in the browser's cache. It works out the same tiles as MapLibre does for a flat
+ * map, and asks for none on a tilted, turned or round one, or for more than 12. As text: it
+ * is part of the inline script.
+ */
+export const FIRST_TILES = `function(s,w,h){
+const c=s.center,m=s.zoom,p=s.projection&&s.projection.type;
+if(!c||m==null||s.pitch||s.bearing||(p&&p!=="mercator"))return[];
+const out=[],r=c[1]*Math.PI/180,cx=(c[0]+180)/360,cy=(1-Math.asinh(Math.tan(r))/Math.PI)/2;
+for(const id in s.sources){
+const q=s.sources[id],u=q.tiles&&q.tiles[0];
+if(q.type!=="vector"||!u||!/[?&]build=/.test(u)||m<(q.minzoom||0))continue;
+if(!s.layers.some(l=>l.source===id&&(l.layout||{}).visibility!=="none"&&m>=(l.minzoom||0)&&m<(l.maxzoom||99)))continue;
+const z=Math.min(Math.floor(m),q.maxzoom==null?22:q.maxzoom),n=2**z,a=w/1024/2**m,b=h/1024/2**m;
+const x=v=>Math.floor(v*n),y=v=>Math.max(0,Math.min(n-1,x(v))),k=q.bounds;
+for(let j=y(cy-b);j<=y(cy+b);j++)for(let i=x(cx-a);i<=x(cx+a);i++){
+if(i<0||i>=n)continue;
+const lon=i/n*360-180,lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;
+if(k&&(lon>k[2]||lon+360/n<k[0]||lat(j)<k[1]||lat(j+1)>k[3]))continue;
+out.push(u.replace("{z}",z).replace("{x}",i).replace("{y}",j))}}
+return out.length>12?[]:out}`.replaceAll("\n", "");
+
+/**
  * The inline script for viewer.html. `crossOrigin` as on the page's own script, or the
  * browser would fetch each file twice. The map's style is left on `window.kartaStyle` for
  * ViewerApp (opening.ts), asked for as it would; not with a key in the link, which has to
@@ -57,5 +81,5 @@ export function preloadScript({ scripts, styles, worker }: Preloads): string {
     ...styles.map((href) => ({ rel: "preload", as: "style", href })),
     ...scripts.map((href) => ({ rel: "modulepreload", href })),
   ]);
-  return `if(/^\\/m\\/./.test(location.pathname)){for(const file of ${list})document.head.append(Object.assign(document.createElement("link"),{crossOrigin:""},file));if(!/[#&]key=/.test(location.hash)){window.kartaStyle=fetch("/pub/maps/"+location.pathname.split("/")[2]+"/style.json",{credentials:"omit"});window.kartaStyle.catch(()=>{})}fetch(${JSON.stringify(worker)},{priority:"low"}).catch(()=>{})}`;
+  return `if(/^\\/m\\/./.test(location.pathname)){for(const file of ${list})document.head.append(Object.assign(document.createElement("link"),{crossOrigin:""},file));if(!/[#&]key=/.test(location.hash)){window.kartaStyle=fetch("/pub/maps/"+location.pathname.split("/")[2]+"/style.json",{credentials:"omit"});window.kartaStyle.then(r=>r.ok&&r.clone().json()).then(s=>{if(s)for(const u of (${FIRST_TILES})(s,innerWidth,innerHeight))fetch(u,{priority:"low"}).catch(()=>{})}).catch(()=>{})}fetch(${JSON.stringify(worker)},{priority:"low"}).catch(()=>{})}`;
 }

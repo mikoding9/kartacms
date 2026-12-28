@@ -320,3 +320,24 @@ export function isPublicMapRead(
 export function tileCacheControl(layer: CachedLayer, via?: CachedMap): string {
   return isPublicRead(layer, via) ? "public, no-cache" : "private, no-cache";
 }
+
+/** The query parameter of a tile's address that names the build it is of (D-242). */
+export const BUILD_PARAM = "build";
+
+/**
+ * How long a browser keeps a tile. One of a build never changes, so where the address names
+ * the build that answered (assembled styles do, D-242) a visitor's browser keeps it for a
+ * week without asking again; a new build has a new address. Only what everybody may read,
+ * and only in the browser (`private`): a CDN must not go on giving out a layer that was
+ * taken back. Any other tile is asked for again, as `tileCacheControl` says.
+ */
+export function builtTileCacheControl(
+  layer: CachedLayer,
+  via: CachedMap | undefined,
+  served: string | undefined,
+  asked: string | undefined,
+): string {
+  return served !== undefined && served === asked && isPublicRead(layer, via)
+    ? "private, max-age=604800, immutable"
+    : tileCacheControl(layer, via);
+}

@@ -41,6 +41,7 @@ import { basemapOf, createMapStyles, layerEntry } from "../styles/map-style.js";
 import { proxyTilesUrl } from "../styles/remote.js";
 import type { Basemap, BasemapStyleCache, StyledLayer } from "../styles/types.js";
 import {
+  BUILD_PARAM,
   canReadLayer,
   canReadMap,
   isPublicMapRead,
@@ -613,7 +614,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       // Above the build's maximum zoom, or a tile it does not hold (D-079).
       if (!found) return c.json(tileNotFound(), 404);
       deps.countTile?.("raster");
-      const answer = rasterTileAnswer(found, layer, via);
+      const answer = rasterTileAnswer(found, layer, via, c.req.query(BUILD_PARAM));
       if (answer.body === null) return c.body(null, 304, answer.headers);
       return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);
     }

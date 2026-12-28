@@ -16,6 +16,7 @@ What a review of the whole code found.
 - Lists of jobs, uploads and builds are no longer asked for twice when they open.
 - **The panel says when the worker has stopped,** on the Dashboard and in the bell. Before, jobs stayed queued without a word (D-239).
 - **The worker builds map tiles or images for two layers at a time,** and small jobs still start at once. Before, publishing ten layers started ten builds together (D-239). All workers of one installation need the same `KARTA_WORKER_SLOTS`.
+- **Published layers show sooner:** a map's page asks for the first tiles while the map itself still loads, and a visitor's browser keeps the tiles of published public layers for a week. A rebuild still shows at once (D-242).
 - **Large layers of polygons open from far:** 2.5 million parcels show in about a second, where the map stayed empty. In live and cached layers of more than 100,000 polygons, those smaller than a pixel are thinned below zoom 12. Zoom in, use OGC API Features or export the layer to get them all (D-241).
 - **Uploads load faster:** a layer's spatial index is made after its rows, which took a third off a load of 600,000 polygons, and a raster is read in full once less. The smallest and largest value the panel shows for a raster's bands are now close, not exact (D-240).
 - **Less disk:** the images are smaller, each container keeps at most 50 MB of logs, and Hatchet keeps finished runs for 7 days instead of 30. If you collect logs from Docker's JSON files, set `logging` in a Compose file of your own (D-240).

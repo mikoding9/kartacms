@@ -337,7 +337,7 @@ describe("imagery as OGC map tiles (D-105)", () => {
     const style = await json(await get("/pub/layers/aerial/style.json?basemap=none"));
     expect(style.sources["karta:aerial"]).toEqual({
       type: "raster",
-      tiles: [`${OGC}${MAP_TILE.slice(4)}/{z}/{y}/{x}`],
+      tiles: [`${OGC}${MAP_TILE.slice(4)}/{z}/{y}/{x}?build=${AERIAL.build?.id}`],
       tileSize: 256,
       minzoom: 2,
       maxzoom: 3,
@@ -406,7 +406,7 @@ describe("data rasters on /pub (D-105)", () => {
     expect(source).toMatchObject({
       type: "raster-dem",
       encoding: "custom",
-      tiles: [`${PUB}/layers/dem/tiles/{z}/{x}/{y}`],
+      tiles: [`${PUB}/layers/dem/tiles/{z}/{x}/{y}?build=${DEM.build?.id}`],
       tileSize: 256,
       minzoom: 2,
       maxzoom: 3,
@@ -432,7 +432,7 @@ describe("data rasters on /pub (D-105)", () => {
     // Hillshade has no opacity: it is left as it is.
     expect(byId["karta:dem:hillshade"]).toBeUndefined();
     expect(style.sources["karta:dem"].tiles).toEqual([
-      `${PUB}/layers/dem/tiles/{z}/{x}/{y}?map=terrain`,
+      `${PUB}/layers/dem/tiles/{z}/{x}/{y}?map=terrain&build=${DEM.build?.id}`,
     ]);
   });
 });

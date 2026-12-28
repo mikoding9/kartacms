@@ -563,6 +563,13 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       expect(gz.headers.get("etag")).toBe(etag);
       const zipped = new Uint8Array(await gz.arrayBuffer());
 
+      // An address that names the build may be kept; one of an older build may not (D-242).
+      const named = await hono.request(`${url(4, 8, 5)}?build=${uuid(21)}`);
+      expect(named.headers.get("cache-control")).toBe("private, max-age=604800, immutable");
+      const older = await hono.request(`${url(4, 8, 5)}?build=${uuid(20)}`);
+      expect(older.status).toBe(200);
+      expect(older.headers.get("cache-control")).toBe("public, no-cache");
+
       const plain = await hono.request(url(4, 8, 5));
       expect(plain.headers.get("content-encoding")).toBeNull();
       expect(new Uint8Array(await plain.arrayBuffer())).toEqual(new Uint8Array(gunzipSync(zipped)));

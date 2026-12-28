@@ -6,7 +6,7 @@
  * published layers.
  */
 import type { CachedLayer, CachedMap } from "../catalog/cache.js";
-import { isPublicRead, tileCacheControl } from "./access.js";
+import { builtTileCacheControl, isPublicRead } from "./access.js";
 import type { TileResult } from "./types.js";
 
 /** How a raster layer is served: imagery as map tiles, dem as encoded values. */
@@ -46,17 +46,18 @@ export function rasterTileFormat(layer: CachedLayer): RasterTileFormat {
 
 /**
  * The headers and status of a raster tile answer (D-079): a weak ETag from the
- * build and the tile, `no-cache`, `Vary: Authorization` for private reads. A
+ * build and the tile, `no-cache` unless the address names the build (D-242), `Vary: Authorization` for private reads. A
  * missing tile is the caller's 404.
  */
 export function rasterTileAnswer(
   tile: TileResult,
   layer: CachedLayer,
   via: CachedMap | undefined,
+  asked?: string | undefined,
 ): { status: 200 | 304; headers: Record<string, string>; body: Uint8Array | null } {
   const headers: Record<string, string> = {
     ETag: tile.etag,
-    "Cache-Control": tileCacheControl(layer, via),
+    "Cache-Control": builtTileCacheControl(layer, via, tile.build, asked),
   };
   if (!isPublicRead(layer, via)) headers.Vary = "Authorization";
   if (tile.build) headers["X-Karta-Build"] = tile.build;
