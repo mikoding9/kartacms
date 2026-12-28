@@ -139,26 +139,27 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
   };
   if (!design) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-6">
         <p className="text-sm text-neutral-700">
-          Visitors see this map on Karta's usual page. Design your own: move, add and take away
-          whatever you like. They see it once you save.
+          Visitors see this map on Karta's standard page. Make one of its own: choose where to
+          start, then move, add and take away whatever you like. They see it once you save.
         </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => start({ panels: usualDesign().panels })}>
-            Start from the usual page
-          </Button>
-          <Button onClick={() => start({ panels: [] })}>Start empty</Button>
-          <Button onClick={() => setCopying(true)}>
-            <LuCopy className="size-4" aria-hidden />
-            Copy from another map
-          </Button>
-          <Button onClick={() => setJson(true)}>
-            <LuBraces className="size-4" aria-hidden />
-            Paste JSON
-          </Button>
-        </div>
-        <ReadyLayouts sources={props.sources} onChoose={start} />
+        <ReadyLayouts sources={props.sources} onChoose={start} first />
+        <section aria-labelledby="bring-layout" className="space-y-2">
+          <h3 id="bring-layout" className="text-sm font-semibold text-neutral-900">
+            Or bring one
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setCopying(true)}>
+              <LuCopy className="size-4" aria-hidden />
+              Copy from another map
+            </Button>
+            <Button onClick={() => setJson(true)}>
+              <LuBraces className="size-4" aria-hidden />
+              Paste JSON
+            </Button>
+          </div>
+        </section>
         {jsonDialog}
         {copyDialog}
       </div>
@@ -302,8 +303,8 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
         }}
       >
         <p>
-          The map goes back to Karta's usual page, in the look you gave it. Undo brings your panels
-          back.
+          The map goes back to Karta's standard page, in the look you gave it. Undo brings your
+          panels back.
         </p>
       </ConfirmDialog>
     </div>
@@ -313,31 +314,39 @@ export function LayoutDrawer(props: LayoutDrawerProps) {
 /** Undo brings back what a layout replaces, so it asks nothing. */
 function ReadyLayouts({
   sources,
+  first = false,
   onChoose,
 }: {
   sources: readonly DataSource[];
+  /** The map has no page of its own yet. */
+  first?: boolean;
   onChoose: (layout: ReadyLayout) => void;
 }) {
   return (
     <section aria-labelledby="ready-layouts" className="space-y-1.5">
       <h3 id="ready-layouts" className="text-sm font-semibold text-neutral-900">
-        Ready-made pages
+        {first ? "Start with a page" : "Start again from another page"}
       </h3>
       <ul className="grid grid-cols-2 gap-2">
-        {LAYOUTS.map(({ name, hint, make }) => (
-          <li key={name}>
+        {LAYOUTS.map(({ name, hint, hintAtFirst = hint, make }) => (
+          // The last, Empty, stands alone in its row.
+          <li key={name} className="odd:last:col-span-2">
             <button
               type="button"
               onClick={() => onChoose(make(sources))}
               className="h-full w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
             >
               <span className="block text-sm font-medium text-neutral-900">{name}</span>
-              <span className="block text-xs text-neutral-500">{hint}</span>
+              <span className="block text-xs text-neutral-500">{first ? hintAtFirst : hint}</span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="text-xs text-neutral-500">One takes the place of what is here. Undo works.</p>
+      {!first && (
+        <p className="text-xs text-neutral-500">
+          It takes the place of the panels you have. Undo brings them back.
+        </p>
+      )}
     </section>
   );
 }

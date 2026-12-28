@@ -618,7 +618,7 @@ describe("MapEditorPage", () => {
     await userEvent.type(field, "#101820");
     expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
     await openDrawer("Layout");
-    await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Standard/ }));
     await pageShown();
     expect(page()?.style.getPropertyValue("--karta-behind")).toBe("#101820");
     await userEvent.click(saveButton());
@@ -691,7 +691,7 @@ describe("MapEditorPage", () => {
     });
     await ready();
     await openDrawer("Layout");
-    await userEvent.click(screen.getByRole("button", { name: "Start from the usual page" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Standard/ }));
     // The page shows around the same map.
     await pageShown();
     const panels = screen.getByRole("list", { name: "Panels" });

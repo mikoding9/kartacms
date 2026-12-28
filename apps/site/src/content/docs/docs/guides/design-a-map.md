@@ -3,12 +3,12 @@ title: Design a map's page
 description: "Arrange what visitors see around a map, give it your own look, and choose what a click does."
 ---
 
-Visitors see a map on Karta's usual page until you design your own. Everything here belongs to one map, and shows to visitors when you choose **Save**.
+Visitors see a map on Karta's standard page until you design your own. Everything here belongs to one map, and shows to visitors when you choose **Save**.
 
 ## Arrange the page
 
 1. Open the map and choose **Layout**.
-2. Start from the usual page, from a ready-made one, or empty. **Copy from another map** brings the design and pictures of a map you can edit.
+2. Under **Start with a page**, choose one: **Standard** is the page visitors see now, and **Empty** has only the map. **Copy from another map** brings the design and pictures of a map you can edit.
 3. Choose **Add panel**, then **Add a block**: title, text, picture, button, layer list, legend, search, basemap switch, map tools, numbers, charts, filters and more.
 4. Click a part on the page to change it, or drag it to another place. You can also move everything with the buttons in the list.
 

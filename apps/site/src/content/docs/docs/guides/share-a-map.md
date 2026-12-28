@@ -61,7 +61,7 @@ Copy the code under **Embed** into your page. It looks like this:
 ></iframe>
 ```
 
-Inside another page, Karta's usual page is smaller: it leaves out the description, and the list of layers starts closed. On a page you designed, you choose for each panel and block [if it shows there](/docs/guides/design-a-map/#arrange-the-page).
+Inside another page, Karta's standard page is smaller: it leaves out the description, and the list of layers starts closed. On a page you designed, you choose for each panel and block [if it shows there](/docs/guides/design-a-map/#arrange-the-page).
 
 For a private map, make a key first. The code then has the key in it, so visitors of your page can read it.
 
@@ -69,7 +69,7 @@ For a private map, make a key first. The code then has the key in it, so visitor
 
 ![A shared map as visitors see it, with the layer list and legend at the left and the popup of one earthquake.](../../../../assets/screens/screen-map-viewer.webp)
 
-On Karta's usual page, visitors can:
+On Karta's standard page, visitors can:
 
 - switch layers and groups on and off, and read the legend. On a phone the panel starts folded, so that the map shows first.
 - click a feature to see its values, and its photos.
