@@ -120,13 +120,18 @@ def database(manifest: dict, before: dict, after: dict, migrations: int) -> None
         f"{migrations} files",
     )
     # No migration since 0.6.0 adds or removes a row of a table that 0.6.0 had; the
-    # changelog names none. The journal itself grows.
+    # changelog names none. The journal itself grows, and the tile cache is emptied once (D-249).
+    expected = {**before["rows"], "karta.tile_cache": 0}
     changed = {
         table: (n, after["rows"].get(table))
-        for table, n in before["rows"].items()
+        for table, n in expected.items()
         if table != "karta.schema_migrations" and after["rows"].get(table) != n
     }
-    check(not changed, f"no table lost or gained a row ({len(before['rows'])} tables)", changed)
+    check(
+        not changed,
+        f"no table but the tile cache lost or gained a row ({len(before['rows'])} tables)",
+        changed,
+    )
     check(
         after["tablesOwnedByWorker"] == before["tablesOwnedByWorker"] > 0,
         "the tables of uploads still belong to the worker's role",

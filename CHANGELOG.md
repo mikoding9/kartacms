@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.10.3
+
+- The tile cache is emptied once, by a migration: cached layers draw each tile again when it is next asked for (D-249).
+
+### Changed
+
+- **Cached tiles cost the server far less.** They are compressed once, when they are stored, instead of for each visitor. A cached tile of 180 KB took 0.9 ms of `karta-app`'s processor time instead of 6.9, and the cache of a layer of polygons takes about a quarter less space (D-249).
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

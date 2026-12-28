@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { gunzipSync } from "node:zlib";
 import { Hono } from "hono";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -16,7 +15,7 @@ import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { createTileService, sqlTileEtag } from "./cached.js";
+import { createTileService } from "./cached.js";
 import { tileEtag } from "./etag.js";
 import { createLiveTileEngine } from "./live.js";
 import { createTileTokenService } from "./token.js";
@@ -114,7 +113,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
   async function rows(table: string) {
     const { rows } = await testDb.query(
       "superuser",
-      `select revision::integer, z, x, y, octet_length(tile) as size, etag, created_at
+      `select revision::integer, z, x, y, octet_length(gzipped) as size, etag, created_at
        from karta.tile_cache where layer_id = $1 order by revision, z, x, y`,
       [id(table)],
     );
@@ -135,19 +134,6 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
   }
 
   describe("the tile service", () => {
-    it("computes the ETag in SQL exactly as tileEtag does, empty tile included", async () => {
-      for (const bytes of [
-        new Uint8Array(0),
-        new Uint8Array([1, 2, 3]),
-        new Uint8Array(randomBytes(5000)),
-      ]) {
-        const result = await db.execute<{ etag: string }>(
-          sql`select ${sqlTileEtag(sql`${Buffer.from(bytes)}::bytea`)} as etag`,
-        );
-        expect(result.rows[0]?.etag).toBe(tileEtag(bytes));
-      }
-    });
-
     it("misses, hits, goes stale after the maximum age, and misses at a new revision after a refresh", async () => {
       await registry.update(id("points"), { mode: "cached" }, null);
       const layer = await cached("points");
@@ -234,6 +220,40 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         cache: "miss",
         notModified: true,
       });
+    });
+
+    it("keeps a tile gzipped once, and sends it so or unpacked (D-249)", async () => {
+      await clearCache();
+      const layer = await cached("points");
+      const plain = await createLiveTileEngine(db).render(layer, ...BERLIN);
+      const etag = tileEtag(plain);
+      for (const cache of ["miss", "hit"]) {
+        await clearCache();
+        if (cache === "hit") await service.tile(layer, ...BERLIN);
+        const packed = await service.tile(layer, ...BERLIN, undefined, "gzip, br");
+        expect(packed).toMatchObject({ cache, contentEncoding: "gzip", etag: `W/${etag}` });
+        expect(new Uint8Array(gunzipSync(packed?.bytes ?? new Uint8Array()))).toEqual(plain);
+        expect((await rows("points"))[0]).toMatchObject({ size: packed?.bytes.byteLength, etag });
+
+        for (const encoding of [undefined, "identity", "br, gzip;q=0"]) {
+          const unpacked = await service.tile(layer, ...BERLIN, undefined, encoding);
+          expect(unpacked).toMatchObject({ cache: "hit", etag });
+          expect(unpacked?.contentEncoding).toBeUndefined();
+          expect(new Uint8Array(unpacked?.bytes ?? [])).toEqual(plain);
+        }
+        // Either ETag is known again, whichever encoding is asked for now.
+        for (const known of [etag, `W/${etag}`]) {
+          for (const encoding of [undefined, "gzip"]) {
+            const again = await service.tile(layer, ...BERLIN, known, encoding);
+            expect(again).toMatchObject({ cache: "hit", notModified: true });
+          }
+        }
+      }
+      // An empty tile has nothing to pack.
+      const empty = await service.tile(layer, ...NOWHERE, undefined, "gzip");
+      expect(empty?.bytes.byteLength).toBe(0);
+      expect(empty?.contentEncoding).toBeUndefined();
+      await clearCache();
     });
 
     it("caches empty tiles as zero bytes", async () => {
@@ -342,7 +362,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
           try {
             await blocker.query("begin");
             await blocker.query(
-              `insert into karta.tile_cache (layer_id, revision, z, x, y, tile, etag)
+              `insert into karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag)
                values ($1, $2, $3, $4, $5, '', 'x')`,
               [id("races"), start + i, ...BERLIN],
             );
@@ -503,6 +523,12 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect((await app.request(await path("points", NOWHERE))).headers.get("x-karta-cache")).toBe(
         "hit",
       );
+
+      const packed = await app.request(url, { headers: { "Accept-Encoding": "gzip" } });
+      expect(packed.headers.get("content-encoding")).toBe("gzip");
+      expect(packed.headers.get("etag")).toBe(`W/${etag}`);
+      expect(packed.headers.get("vary")).toBe("Accept-Encoding");
+      expect(new Uint8Array(gunzipSync(await packed.arrayBuffer()))).toEqual(bytes);
 
       const live = await app.request(await path("other", BERLIN));
       expect(live.status).toBe(200);
@@ -719,7 +745,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       // A row of an old revision counts towards the total, not the current tiles.
       await testDb.query(
         "superuser",
-        `insert into karta.tile_cache (layer_id, revision, z, x, y, tile, etag)
+        `insert into karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag)
          values ($1, 0, 0, 0, 0, '\\x0102'::bytea, '"x"')`,
         [id("points")],
       );
