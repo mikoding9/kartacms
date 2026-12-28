@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 
 name="karta-keys-$$"
 trap 'docker rm -f -v "$name-caddy" "$name" >/dev/null 2>&1 || true' EXIT
-image_of() { sed -n "s#^    image: \($1:.*\)\$#\1#p" "deploy/compose/$2.yaml"; }
+image_of() { sed -n "s#^    image: \($1:.*\)\$#\1#p" "deploy/compose/compose.$2.yaml"; }
 aws_image="$(image_of amazon/aws-cli storage)"
 
 secret() { openssl rand -hex 16; }
