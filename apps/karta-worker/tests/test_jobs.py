@@ -101,12 +101,12 @@ def test_progress_is_throttled_by_step_and_time(db: FakeDb, clock: Clock) -> Non
     assert job.progress(0.01)  # small step, too soon: not written
     assert db.statements(jobs.PROGRESS_SQL) == []
     assert job.progress(0.06)  # moved 6 %: written
-    assert db.statements(jobs.PROGRESS_SQL) == [(0.06, job.job_id)]
+    assert db.statements(jobs.PROGRESS_SQL) == [(0.06, job.job_id, 1)]
     assert job.progress(0.07)
     assert len(db.statements(jobs.PROGRESS_SQL)) == 1
     clock.now += 2.5  # 2 s passed: the small change is written
     assert job.progress(0.08)
-    assert db.statements(jobs.PROGRESS_SQL)[-1] == (0.08, job.job_id)
+    assert db.statements(jobs.PROGRESS_SQL)[-1] == (0.08, job.job_id, 1)
 
 
 def test_progress_is_clamped(db: FakeDb, clock: Clock) -> None:
@@ -146,7 +146,7 @@ def test_complete_uses_the_callers_connection(db: FakeDb, clock: Clock) -> None:
     assert db.connections == before  # no connection of its own
     (params,) = db.statements(jobs.COMPLETE_SQL)
     assert json.loads(params[0]) == {"layer_ids": ["a"]}
-    assert params[1:] == ("a", job.job_id)
+    assert params[1:] == ("a", job.job_id, 1)
     assert "status = 'running'" in jobs.COMPLETE_SQL
     assert "progress = 1" in jobs.COMPLETE_SQL
 
@@ -164,7 +164,7 @@ def test_fail_stores_a_safe_message(db: FakeDb, clock: Clock) -> None:
     job = record(db, clock)
     job.start()
     assert job.fail("boom\n  password=hunter2 at postgresql://u:p@db/x " + "x" * 600)
-    ((message, job_id),) = db.statements(jobs.FAIL_SQL)
+    ((message, job_id, _),) = db.statements(jobs.FAIL_SQL)
     assert job_id == job.job_id
     assert "hunter2" not in message
     assert "u:p@" not in message

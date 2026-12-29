@@ -41,6 +41,13 @@ describe("openApiDocument", () => {
     expect(Object.keys(doc.paths).sort()).toEqual([...PATHS].sort());
   });
 
+  it("says for every address of a collection that a public map opens it with ?map= (D-071)", () => {
+    for (const path of PATHS.filter((p) => p.startsWith("/collections/{collectionId}"))) {
+      const refs = (doc.paths[path]?.get?.parameters ?? []).map((p) => p.$ref);
+      expect(refs, path).toContain("#/components/parameters/map");
+    }
+  });
+
   it("has unique operationIds, and the tile operation contains .getTile (/req/oas30/operation-id)", () => {
     const ids = Object.values(doc.paths).map((p) => p.get?.operationId);
     expect(ids.every((id) => typeof id === "string")).toBe(true);

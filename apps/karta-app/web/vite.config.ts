@@ -150,6 +150,7 @@ export default defineConfig({
       // The root files follow the catalogue setting (D-124).
       "/robots.txt": target,
       "/sitemap.xml": target,
+      "/llms.txt": target,
     },
   },
 });

@@ -225,7 +225,7 @@ Milestone 6 adds cached mode and the tile-cache purge to the admin panel (D-074 
   - **Empty the cache** asks first: "This only frees space. Tiles are drawn again when they are next requested." It sends `DELETE /api/layers/:id/cache`, and the answered job becomes the last purge.
 - **Refresh** on a cached layer says that cached tiles are drawn again when they are next requested, and reloads the cache statistics.
 - **Layers list**: a "Cached" badge beside the title of a cached layer. Live layers have none.
-- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Clear cached tiles". Its job page shows the layer, or "All layers (scheduled sweep)", and "Deleted N tiles".
+- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Clear cached tiles". Its job page shows the layer, or "All layers (scheduled sweep)" for one from before D-247, and "Deleted N tiles".
 
 ### Milestone 7
 

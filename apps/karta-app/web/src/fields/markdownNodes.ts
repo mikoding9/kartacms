@@ -4,9 +4,11 @@
  *
  * The text is data that anybody with write access typed. Only the node types below
  * are drawn, from elements and text nodes, never from HTML; everything else shows as
- * its own source. Links get the check of a link field (`webAddress`), and a picture is
- * a link, so that nothing is loaded from its host.
+ * its own source. Links get the check of a link field (`webAddress`), those
+ * in a map's own texts also that of a button (`addressHere`), and a picture is a link, so
+ * that nothing is loaded from its host.
  */
+import { addressHere, filtersThisMap } from "@karta/job-types/map-page";
 import type { Definition, Nodes, Parents, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
@@ -16,6 +18,7 @@ import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
 import { gfmStrikethrough } from "micromark-extension-gfm-strikethrough";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { webAddress } from "./format.ts";
+import type { MarkdownOptions } from "./markdown.ts";
 
 /** Nested deeper, a node shows as its source. */
 const MAX_DEPTH = 24;
@@ -105,12 +108,17 @@ interface Context {
   depth: number;
   /** A line break in the text is one on the page. */
   breaks: boolean;
+  /** Links may stay on this site. */
+  linksHere: boolean;
   /** Links don't nest. */
   inLink: boolean;
 }
 
 /** The text as nodes; null when it is better shown as it is. */
-export function renderMarkdown(text: string, breaks = false): DocumentFragment | null {
+export function renderMarkdown(
+  text: string,
+  { breaks = false, linksHere = false }: MarkdownOptions = {},
+): DocumentFragment | null {
   // The parser drops a byte order mark, and would count without it.
   const source = text.replace(/^\uFEFF/, "");
   // With stand-ins of its own, they could not be told apart.
@@ -135,6 +143,7 @@ export function renderMarkdown(text: string, breaks = false): DocumentFragment |
     addresses: new Map(),
     depth: 0,
     breaks,
+    linksHere,
     inLink: false,
   });
   // Only marks, such as "#": better those than nothing.
@@ -253,13 +262,20 @@ function sourceOf(node: Nodes, { source }: Context): Text {
  */
 function anchor(url: string, context: Context) {
   const { addresses } = context;
-  if (!addresses.has(url)) addresses.set(url, webAddress(restored(url), false));
+  if (!addresses.has(url)) {
+    const address = restored(url);
+    const here = context.linksHere ? addressHere(address) : null;
+    addresses.set(url, here ?? webAddress(address, false));
+  }
   const href = addresses.get(url);
   if (!href || context.inLink) return undefined;
   const link = document.createElement("a");
   link.href = href;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  // Another filter for this map: the page follows its address (ViewerApp).
+  if (!filtersThisMap(href)) {
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   link.title = href;
   return link;
 }

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { llmsTxt } from "./agents/llms.js";
 import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
 import type { ServerRoles } from "./config.js";
 import { errorJson, noSuchRoute } from "./errors.js";
@@ -47,7 +48,7 @@ const INTERNAL_ERROR =
  * Builds the HTTP application: three route prefixes, then the SPA fallback
  * mounted last (rule 11, D-053). The role flag decides which groups exist:
  * `tiles` serves /ogc and /pub; `api` serves /api, the SPA and its root files
- * (robots.txt, sitemap.xml, D-124); `background` alone only health and metrics
+ * (robots.txt, sitemap.xml, D-124; llms.txt, D-244); `background` alone only health and metrics
  * (D-185).
  */
 export function createApp(options: AppOptions): Hono {
@@ -140,7 +141,12 @@ export function createApp(options: AppOptions): Hono {
   }
 
   if (servesApi) {
-    // The two root files search engines ask for: before the SPA fallback, also in development.
+    // The root files that search engines and AI agents ask for: before the SPA fallback,
+    // also in development.
+    app.get("/llms.txt", (c) => {
+      c.header("Cache-Control", "public, max-age=300");
+      return c.text(llmsTxt(options.api.publicAppUrl));
+    });
     if (options.pages) mountRootFiles(app, options.pages);
     mountSpa(app, options.webDist, options.pages ? viewerPages(options.pages) : undefined);
   } else if (!servesTiles) {

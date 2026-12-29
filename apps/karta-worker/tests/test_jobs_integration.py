@@ -1,4 +1,4 @@
-"""Which Hatchet run owns a job row, against PostgreSQL (D-155).
+"""Which Hatchet run and which attempt owns a job row, against PostgreSQL (D-155, D-246).
 
 Runs when KARTA_TEST_ADMIN_DATABASE_URL is set. Each test makes one job row and
 removes it; nothing is enqueued.
@@ -9,13 +9,17 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
+from attempts import overtaken
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from karta_worker.db import Database, DbSettings
-from karta_worker.jobs import JobRecord
+from karta_worker.job_run import JobRun
+from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.queue import JobQueue
 
 pytestmark = pytest.mark.skipif(
@@ -112,3 +116,109 @@ def test_the_queue_does_not_take_a_job_from_the_run_that_started_it(
     queue = JobQueue(lambda: job.db.connect(), lambda task, payload: "run-new")
     queue.enqueue({"id": job.id, "type": "noop", "payload": {}})
     assert job.row()[1] == expected
+
+
+# --- Two attempts of one run (D-246) ---------------------------------------------------
+
+
+def test_an_old_attempt_writes_nothing(job: Job) -> None:
+    job.insert("run-1")
+    old, new = (JobRecord(job.id, lambda: job.db.connect()) for _ in range(2))
+    assert old.start("run-1")
+    assert new.start("run-1")
+    before = job.admin.execute("SELECT * FROM karta.jobs WHERE id = %s", (job.id,)).fetchone()
+
+    assert not old.is_running()
+    assert not old.progress(0.5, force=True)
+    assert not old.fail("too late")
+    with pytest.raises(JobNotRunning), job.db.transaction() as conn:
+        old.complete(conn, {"by": "old"})
+    with job.db.transaction() as conn:
+        assert not old.is_latest(conn)
+        assert new.is_latest(conn)
+    after = job.admin.execute("SELECT * FROM karta.jobs WHERE id = %s", (job.id,)).fetchone()
+    assert after == before
+
+    assert new.progress(0.5, force=True)
+    with job.db.transaction() as conn:
+        new.complete(conn, {"by": "new"})
+    assert job.row() == ("succeeded", "run-1", 2)
+
+
+class FakeStorage:
+    def __init__(self) -> None:
+        self.files: set[str] = set()
+
+    def delete(self, key: str) -> None:
+        self.files.discard(key)
+
+
+class Making(JobRun):
+    """Makes a file, as the tasks do."""
+
+    name = "test"
+    error = RuntimeError
+    fault = "It failed."
+    released: list[tuple[int, str]]
+    breaks = False
+
+    def release(self, conn: psycopg.Connection[Any], message: str) -> None:
+        self.released.append((self.job.attempt, message))
+
+    def work(self, tmp: Path) -> dict[str, Any]:
+        self.uploaded.append(f"file-{self.job.attempt}")
+        self.storage.files.add(self.uploaded[0])  # type: ignore[attr-defined]
+        self.finish()
+        self.uploaded.clear()
+        return {"by": self.job.attempt}
+
+    def finish(self) -> None:
+        if self.breaks and self.job.attempt == 1:
+            raise ValueError("it broke while it slept")
+        with self.db.transaction() as conn:
+            self.job.complete(conn, {"by": self.job.attempt})
+
+
+@pytest.mark.parametrize("ended", [True, False], ids=["after", "during"])
+@pytest.mark.parametrize("breaks", [False, True], ids=["completes", "fails"])
+def test_an_old_attempt_that_wakes_up_last_changes_nothing(
+    job: Job, monkeypatch: pytest.MonkeyPatch, ended: bool, breaks: bool
+) -> None:
+    job.insert("run-1")
+    storage = FakeStorage()
+    released: list[tuple[int, str]] = []
+    monkeypatch.setattr(Making, "released", released, raising=False)
+    monkeypatch.setattr(Making, "breaks", breaks)
+
+    def attempt() -> Any:
+        making = Making(
+            job.id, db=job.db, storage=storage, run_id="run-1", stop=lambda: False, timeout=60
+        )  # type: ignore[arg-type]
+        return making.run()
+
+    old, new = overtaken(monkeypatch, Making, "finish", attempt, ended=ended)
+    assert old == {"status": "cancelled"}
+    assert new == {"by": 2}
+    assert job.row() == ("succeeded", "run-1", 2)
+    assert storage.files == {"file-2"}
+    assert released == []
+
+
+def test_a_cancelled_attempt_tells_what_waits_for_it(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job.insert("run-1")
+    storage = FakeStorage()
+    released: list[tuple[int, str]] = []
+    monkeypatch.setattr(Making, "released", released, raising=False)
+    finish = Making.finish
+
+    def cancelled_first(self: Making) -> None:
+        job.admin.execute("UPDATE karta.jobs SET status = 'cancelled' WHERE id = %s", (job.id,))
+        finish(self)
+
+    monkeypatch.setattr(Making, "finish", cancelled_first)
+    run = Making(job.id, db=job.db, storage=storage, run_id="run-1", stop=lambda: False, timeout=60)  # type: ignore[arg-type]
+    assert run.run() == {"status": "cancelled"}
+    assert storage.files == set()
+    assert released == [(1, "The job was cancelled.")]
