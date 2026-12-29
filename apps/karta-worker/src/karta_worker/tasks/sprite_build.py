@@ -25,8 +25,6 @@ import json
 import logging
 import re
 import struct
-import tempfile
-import time
 import uuid
 import zlib
 from collections.abc import Callable
@@ -40,7 +38,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from karta_job_types import SpriteBuildJob
 from karta_worker import gdal, messages
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.job_run import JobRun
 from karta_worker.storage import Storage
 from karta_worker.waiting import WAIT_LIMIT
 
@@ -48,8 +46,6 @@ log = logging.getLogger(__name__)
 
 TASK_NAME = "sprite_build"
 TIMEOUT_SECONDS = 600
-# The tool stops a little before Hatchet's timeout, so the task can record the failure.
-CLEANUP_MARGIN_SECONDS = 30
 
 ICON_NAME = re.compile(r"^[a-z0-9_-]{1,64}$")
 OUTPUTS = {
@@ -138,53 +134,18 @@ def check_index(path: Path, names: set[str], ratio: int) -> None:
         raise SpriteFault("spreet wrote an unexpected index.")
 
 
-class SpriteBuild:
-    def __init__(
-        self,
-        payload: SpriteBuildJob,
-        *,
-        db: Database,
-        storage: Storage,
-        run_id: str | None,
-        stop: Callable[[], bool] | None,
-        timeout: float,
-    ) -> None:
+class SpriteBuild(JobRun):
+    name = TASK_NAME
+    error = SpriteError
+    fault = NOT_PREPARED
+    too_slow = "Preparing the icons took too long. Retry the job, or remove very detailed icons."
+    margin_seconds = 30
+
+    def __init__(self, payload: SpriteBuildJob, **run: Any) -> None:
+        super().__init__(payload.job_id, **run)
         self.set_id = str(payload.sprite_set_id)
-        self.job_id = str(payload.job_id)
-        self.db = db
-        self.storage = storage
-        self.run_id = run_id
-        self.stop = stop or (lambda: False)
-        self.job = JobRecord(payload.job_id, lambda: db.connect())
-        self.deadline = time.monotonic() + timeout
-        self.uploaded: list[str] = []
 
-    def should_stop(self) -> bool:
-        return self.stop() or not self.job.heartbeat()
-
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        try:
-            with tempfile.TemporaryDirectory(prefix="karta-sprite-") as tmp:
-                return self._run(Path(tmp))
-        except JobNotRunning, gdal.ToolCancelled:
-            return self._stopped()
-        except SpriteError as e:
-            self._failed(str(e))
-            raise
-        except gdal.ToolTimeout as e:
-            self._failed(
-                "Preparing the icons took too long. Retry the job, or remove very detailed icons."
-            )
-            raise SpriteError("timeout") from e
-        except Exception as e:
-            log.exception("sprite_build %s failed", self.job_id)
-            self._failed(NOT_PREPARED)
-            raise SpriteError("internal error") from e
-
-    def _run(self, tmp: Path) -> dict[str, Any]:
+    def work(self, tmp: Path) -> dict[str, Any]:
         icons_dir, out = tmp / "icons", tmp / "out"
         icons_dir.mkdir()
         out.mkdir()
@@ -205,8 +166,7 @@ class SpriteBuild:
             path.write_bytes(self.storage.get(icon["storage_key"]))
             names.add(icon["name"])
             self.job.progress(0.4 * len(names) / max(len(icons), 1))
-        if self.should_stop():
-            raise gdal.ToolCancelled("spreet")
+        self.check_stop()
 
         if icons:
             for retina, base, ratio in ((False, "sprite", 1), (True, "sprite@2x", 2)):
@@ -246,14 +206,11 @@ class SpriteBuild:
         return result
 
     def _spreet(self, args: list[str]) -> None:
-        remaining = self.deadline - time.monotonic() - CLEANUP_MARGIN_SECONDS
-        if remaining <= 0:
-            raise gdal.ToolTimeout("spreet", 0)
         try:
             gdal.run_tool(
                 args,
                 env=gdal.tool_environment(),
-                timeout=remaining,
+                timeout=self.remaining(),
                 should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
@@ -263,26 +220,6 @@ class SpriteBuild:
                 "added last, or save them again as plain SVG and upload them."
             ) from e
 
-    def _delete_uploaded(self) -> None:
-        for key in self.uploaded:
-            try:
-                self.storage.delete(key)
-            except Exception:
-                log.exception("job %s: could not delete %s", self.job_id, key)
-        self.uploaded.clear()
-
-    def _failed(self, message: str) -> None:
-        self._delete_uploaded()
-        self.job.fail(message)
-
-    def _stopped(self) -> dict[str, Any]:
-        self._delete_uploaded()
-        if self.job.cancelled or not self.job.is_running():
-            log.info("job %s was cancelled", self.job_id)
-            return {"status": "cancelled"}
-        self.job.fail(messages.stopped())
-        return {"status": "stopped"}
-
 
 def run(
     payload: SpriteBuildJob,
@@ -290,7 +227,7 @@ def run(
     db: Database | None = None,
     storage: Storage | None = None,
     run_id: str | None = None,
-    stop: Callable[[], bool] | None = None,
+    stop: Callable[[], bool] = lambda: False,
     timeout: float = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     return SpriteBuild(

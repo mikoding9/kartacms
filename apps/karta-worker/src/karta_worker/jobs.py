@@ -2,8 +2,13 @@
 
 Hatchet runs the work; every task writes its status, progress and result here,
 with the guarded updates from the M2 contract. A guard that matches no row
-means the job is no longer ours to change: ``karta-app`` cancelled it (or it
-finished), and the task stops without writing anything else.
+means the job is no longer ours to change: ``karta-app`` cancelled it, it
+finished, or a later attempt has begun (D-246), and the task stops without
+writing anything else.
+
+A second attempt begins while the first may still be alive: Hatchet gives a run to
+another worker when the first is silent for 30 seconds. ``attempts`` says whose the
+row is, so every guard names it.
 """
 
 from __future__ import annotations
@@ -50,24 +55,27 @@ RETURNING id, type, payload, attempts, upload_id, layer_id
 """
 PROGRESS_SQL = """
 UPDATE karta.jobs SET progress = %s, updated_at = now()
-WHERE id = %s AND status = 'running'
+WHERE id = %s AND status = 'running' AND attempts = %s
 """
-CHECK_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND status = 'running'"
+CHECK_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND status = 'running' AND attempts = %s"
+# Shared, so that no later attempt begins until the transaction ends.
+LATEST_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND attempts = %s FOR SHARE"
 COMPLETE_SQL = """
 UPDATE karta.jobs
 SET status = 'succeeded', progress = 1, result = %s::jsonb, layer_id = %s,
     finished_at = clock_timestamp(), updated_at = now()
-WHERE id = %s AND status = 'running'
+WHERE id = %s AND status = 'running' AND attempts = %s
 """
 FAIL_SQL = """
 UPDATE karta.jobs
 SET status = 'failed', error = %s, finished_at = now(), updated_at = now()
-WHERE id = %s AND status = 'running'
+WHERE id = %s AND status = 'running' AND attempts = %s
 """
 
 
 class JobNotRunning(Exception):
-    """The job row is no longer ``running``: it was cancelled or finished elsewhere."""
+    """The job row is no longer this attempt's: it was cancelled or finished elsewhere,
+    or a later attempt has it."""
 
 
 class _Cursor(Protocol):
@@ -121,6 +129,8 @@ class JobRecord:
         self._last_progress = 0.0
         self._last_write = float("-inf")
         self._last_check = float("-inf")
+        self.attempt = 0
+        """Which attempt this is, from :meth:`start` on."""
         self.cancelled = False
 
     def start(self, run_id: str | None = None) -> dict[str, Any] | None:
@@ -136,6 +146,7 @@ class JobRecord:
         if row is None:
             self.cancelled = True
             return None
+        self.attempt = int(row["attempts"])
         now = self._clock()
         self._last_progress, self._last_write, self._last_check = 0.0, now, now
         return dict(row)
@@ -158,7 +169,7 @@ class JobRecord:
         )
         if due:
             with self._connect() as conn:
-                rowcount = conn.execute(PROGRESS_SQL, (value, self.job_id)).rowcount
+                rowcount = conn.execute(PROGRESS_SQL, (value, self.job_id, self.attempt)).rowcount
             self._last_progress, self._last_write, self._last_check = value, now, now
             if rowcount == 0:
                 self.cancelled = True
@@ -172,9 +183,14 @@ class JobRecord:
         return self.progress(self._last_progress)
 
     def is_running(self) -> bool:
-        """True while the row is ``running`` (False after a cancel from the app)."""
+        """True while the row is ``running`` and this is its latest attempt."""
         with self._connect() as conn:
-            return conn.execute(CHECK_SQL, (self.job_id,)).fetchone() is not None
+            return conn.execute(CHECK_SQL, (self.job_id, self.attempt)).fetchone() is not None
+
+    def is_latest(self, conn: _Connection) -> bool:
+        """Whether no later attempt has begun, whatever the job's status; none begins until
+        the transaction of ``conn`` ends."""
+        return conn.execute(LATEST_SQL, (self.job_id, self.attempt)).fetchone() is not None
 
     def complete(
         self,
@@ -189,7 +205,7 @@ class JobRecord:
         """
         cur = conn.execute(
             COMPLETE_SQL,
-            (json.dumps(result), str(layer_id) if layer_id else None, self.job_id),
+            (json.dumps(result), str(layer_id) if layer_id else None, self.job_id, self.attempt),
         )
         if cur.rowcount == 0:
             self.cancelled = True
@@ -202,7 +218,7 @@ class JobRecord:
         """
         text = safe_error(message)
         with self._connect() if conn is None else nullcontext(conn) as c:
-            rowcount = c.execute(FAIL_SQL, (text, self.job_id)).rowcount
+            rowcount = c.execute(FAIL_SQL, (text, self.job_id, self.attempt)).rowcount
         if rowcount == 0:
             self.cancelled = True
             log.info("job %s was not running; failure not recorded: %s", self.job_id, text)

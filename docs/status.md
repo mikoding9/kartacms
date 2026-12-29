@@ -101,7 +101,7 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A map filter can't use a shape. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
-- A job cancelled and retried at once can briefly overlap with its old run, because the old run checks only that the job is running. If Hatchet was slow to confirm the first run, the retried job can instead stay queued until maintenance fails it, about 15 minutes later; retrying again works. [D-155; `worker/jobs.py`, `server/jobs/service.ts`]
+- A job cancelled and retried at once can stay queued until maintenance fails it, about 15 minutes later, if Hatchet was slow to confirm the first run; retrying again works. [D-155; `server/jobs/service.ts`]
 - An upload's team can't be changed afterwards. [D-169]
 - A view's key is checked for at most 3 seconds, at registration and at refresh only: a large view is registered unchecked (`keyCheck: "not_checked"`), and values that start to repeat between refreshes are not noticed until the next one. [`server/registry/key-check.ts`]
 
