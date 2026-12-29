@@ -14,6 +14,7 @@ on:
       - uv.lock
       - apps/karta-app/Dockerfile
       - apps/karta-worker/Dockerfile
+      - tools/available-land/Dockerfile
       - .github/tools/Dockerfile
       - .github/vulnerability-exceptions.toml
       - .github/workflows/scan.yml
@@ -48,11 +49,14 @@ jobs:
           cat "$RUNNER_TEMP/lockfiles.md" >> "$GITHUB_STEP_SUMMARY"
           exit "${code:-0}"
       - name: Build the images
-        run: docker compose -f deploy/compose.build.yaml build
+        run: |
+          docker compose -f deploy/compose.build.yaml build
+          docker build -f tools/available-land/Dockerfile -t kartacms/karta-tool-available-land:local tools
       - name: Scan the images
         if: github.event_name == 'pull_request'
         run: |
           python3 -I scripts/vulnerability-scan.py --image kartacms/karta-app:local --image kartacms/karta-worker:local \
+            --image kartacms/karta-tool-available-land:local \
             --report "$RUNNER_TEMP/images.md" || code=$?
           cat "$RUNNER_TEMP/images.md" >> "$GITHUB_STEP_SUMMARY"
           exit "${code:-0}"
@@ -67,6 +71,7 @@ jobs:
           done
           python3 -I scripts/vulnerability-scan.py --lockfiles \
             --image kartacms/karta-app:local --image kartacms/karta-worker:local \
+            --image kartacms/karta-tool-available-land:local \
             "${released[@]}" --compose \
             --report "$RUNNER_TEMP/report.md" --outputs "$GITHUB_OUTPUT" || code=$?
           # Findings (1) go to the issue. Anything else is a scan that broke.

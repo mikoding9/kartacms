@@ -26,6 +26,9 @@ services:
       - ./packages/schemas/rules:/app/packages/schemas/rules:ro
       # The shared recipes, for the worker's recipe tests (D-253).
       - ./packages/schemas/recipes:/app/packages/schemas/recipes:ro
+      # The fixtures and a server of custom tools, for the tests of the worker's client (D-255).
+      - ./packages/schemas/tools:/app/packages/schemas/tools:ro
+      - ./tools:/app/tools:ro
       # For `docker compose exec karta-worker-dev pytest ...` (GDAL tests).
       - ./apps/karta-worker/tests:/app/apps/karta-worker/tests:ro
 
