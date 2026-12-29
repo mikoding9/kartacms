@@ -331,6 +331,8 @@ def test_numbers_over_areas_counted_by_hand(env: RasterEnv) -> None:
     assert got[4] == pytest.approx([(4950 - 11) / 99, 0, 99, 4950 - 11])
     assert result["small_areas"] == 1
     assert "small_areas" not in env.make(zones, [])
+    (row,) = env.made(env.zones((5000, 5000, 5100, 5100)), zonal(heights, "slope_degree"))
+    assert row["v_mean"] is None
 
 
 def test_the_settings_of_the_layer_count(env: RasterEnv) -> None:

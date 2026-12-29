@@ -83,6 +83,8 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("recipes", "source_state"): "revisions by layer id",
     ("recipes", "step_counts"): "numbers",
     ("recipes", "stopped"): "a reason",
+    ("recipes", "last_run"): "what custom tools got and said in the last run, which is over",
+    ("tools", "manifest"): "a custom tool's own words: it knows no layer",
     ("recipe_sources", "title"): "text for people",
     ("layer_schedules", "url"): "a web address",
     ("layer_schedules", "header_name"): "a request header",
