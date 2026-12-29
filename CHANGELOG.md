@@ -6,20 +6,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
-Layers from rasters, recipes to share, and custom tools.
+## [0.13.0] - 2026-12-30
+
+Layers from rasters, recipes to share, custom tools, and files that no layer uses no longer pile up.
 
 ### Upgrading from 0.12.0
 
-- **Upgrade `karta-app` and the worker together.** The first start runs migration 0070, which adds a table and a column.
-- **Everyone signs in once more** on an installation served over HTTPS: the sign-in cookie has a new name, and the old one is no longer read (D-257). API keys go on working. A script that signs in and keeps the cookies it is sent needs no change; one that builds the cookie's name itself must use the new one. Installations on plain HTTP are not affected.
-- **Take the new files in `deploy/`.** `compose.tool-available-land.yaml` is new, and the worker's file passes the new settings on.
-- New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), and for custom tools `KARTA_TOOLS` (none) and `KARTA_TOOL_MAX_BYTES` (2 GiB). If you use tools, every worker needs the same `KARTA_TOOLS`.
-- Without custom tools, nothing new runs on your server.
-- **The first start runs migration 0071,** which adds two columns.
+- **Upgrade `karta-app` and the worker together.** The first start runs migrations 0070 to 0072, which add a table and four columns.
 - **Earlier files of replaced data are deleted, from a day after the upgrade.** For each layer whose data was replaced by hand more than once, the present file and the one before stay. Older ones that no other layer uses are deleted a day after the upgrade (`KARTA_BUILD_GRACE_PERIOD`, 24 hours by default). Download any you still need before then (Files › Uploads). Later, such a file goes a day after the replace that pushed it out.
+- **Everyone signs in once more** on an installation served over HTTPS: the sign-in cookie has a new name, and the old one is no longer read (D-257). API keys go on working. A script that signs in and keeps the cookies it is sent needs no change; one that builds the cookie's name itself must use the new one. Installations on plain HTTP are not affected.
 - **Deleting a layer in the panel now deletes its file too,** unless you untick the box. The API is unchanged: `DELETE /api/layers/{id}` keeps the file unless `deleteUpload` names it.
-- New setting, optional: `KARTA_UNUSED_UPLOAD_DAYS`. Take the new `deploy/compose/compose.app.yaml`, which passes it on.
-- The first start also runs migration 0072, which adds a column to the users. `deploy/compose/compose.app.yaml` passes one more optional setting on, `KARTA_ADMIN_PASSWORD_TEMPORARY`.
+- **Take the new files in `deploy/` and `scripts/`.** The Compose files for `karta-app` and the worker pass the new settings on. `karta-app` now gets `KARTA_BUILD_GRACE_PERIOD` too: if you set it for the worker, the same time holds for the earlier files above. `scripts/db-setup.sh` and `deploy/hatchet/create-token.sh` have new options and work as before without them.
+- New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), `KARTA_UNUSED_UPLOAD_DAYS` (none: files that no layer uses stay) and `KARTA_ADMIN_PASSWORD_TEMPORARY` (false). For custom tools: `KARTA_TOOLS` (none), the same on every worker, and `KARTA_TOOL_MAX_BYTES` (2 GiB).
+- Without custom tools, nothing new runs on your server.
 
 ### Added
 
@@ -47,9 +46,6 @@ Layers from rasters, recipes to share, and custom tools.
 ### Fixed
 
 - `scripts/prod-smoke.sh` deletes the files it uploads, and checks at the end that none is left. Before, each run with `SMOKE_UPLOAD=multipart` left a file of about 70 MiB. Files that earlier runs left are listed in Files › Uploads with the filter **No layer uses it**.
-
-### Fixed
-
 - **The notes on how long Hatchet keeps runs were unclear:** on an installation with the bundled Hatchet, its first tenant says 30 days (`720h`) in Hatchet's database, although the Compose block sets 7 days (D-240). Nothing was wrong with the disk: Hatchet drops old runs by the server's setting alone, so runs go after 7 days on new and existing installations. The tenant's number only bounds how far back Hatchet's API reads. The decision and `docs/operations.md` now say so. Nothing to run.
 
 ## [0.12.0] - 2026-12-29
@@ -809,7 +805,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/mikoding9/kartacms/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mikoding9/kartacms/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mikoding9/kartacms/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/mikoding9/kartacms/compare/v0.10.2...v0.10.3
