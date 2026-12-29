@@ -151,6 +151,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - Not on a server with a single install; the script refuses.
 - Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, and some for each running task of the worker. PostgreSQL allows 100 in all by default (`max_connections`). In a replica that serves tiles, up to seven in ten of the pool are for what visitors ask for, with a queue in front, and the rest is for sign-in, the panel and the jobs (D-223). `--connection-limit N` holds the app and the worker to N each, `KARTA_WORKER_SLOTS` limits the tasks, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
 - `scripts/backup.sh` doesn't know instances: dump each database with `pg_dump`. To restore one on another server, run `db-setup.sh --instance` there first, for the roles.
+- `scripts/db-setup.sh --remove-instance NAME` drops one instance's database and logins, and leaves the groups and every other instance (D-255): see [Remove an instance from a shared PostgreSQL server](../operations.md#remove-an-instance-from-a-shared-postgresql-server).
 
 `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler.
 

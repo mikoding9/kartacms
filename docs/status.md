@@ -64,7 +64,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Two images, `karta-app` and `karta-worker`, on PostgreSQL with PostGIS, an S3-compatible store and Hatchet. Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
 - `KARTA_SERVER_ROLE` splits tiles, API and background work over replicas (D-185).
 - Backup, restore and upgrade scripts ([`operations.md`](operations.md), D-130, D-131). Metrics for Prometheus (D-183).
-- Several instances can share one PostgreSQL server (D-209, D-210).
+- Several instances can share one PostgreSQL server (D-209, D-210), and one can be removed from it (D-255).
 - Images and deploy bundles are signed from 0.9.0, and the storage keys of the app, the worker and the backup can be separate (D-221, D-222).
 - How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.6.0 database to the current version for every change.
 - A new installation gets its `KARTA_SECRETS_KEY` from `scripts/fill-secrets.sh`.
@@ -139,7 +139,7 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools, and the script says so and stops. The scripts do not upload, rotate or encrypt backups, and there is no point-in-time recovery. [D-130, D-144; `scripts/backup-lib.sh`]
 - Rate limits are per replica: with several replicas a client gets each limit at each one. [D-121; `server/net/rate-limit.ts`]
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
-- Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210]
+- Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. One instance's database and logins are removed with `scripts/db-setup.sh --remove-instance`; its files in storage and its Hatchet tenant are removed by hand. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210, D-255]
 - The SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. Images and deploy bundles before 0.9.0 are not signed. [D-222; `.github/workflows/release.yml`]
 - The storage policies for AWS were tested against RustFS only. [D-221]
 - A download for a schedule that moves to another replica starts from the beginning. [D-185]

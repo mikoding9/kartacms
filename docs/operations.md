@@ -168,6 +168,35 @@ After a restore, a registered table that an admin had unlocked for editing (D-19
 
 CI runs this whole round trip on every change: it backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
 
+## Remove an instance from a shared PostgreSQL server
+
+Where several instances share a PostgreSQL server (D-209), `scripts/db-setup.sh --remove-instance NAME` drops one of them: the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker` (D-255). **It can't be undone.**
+
+1. Back up the database, if you may want it again: `pg_dump -Fc --exclude-table-data=karta.tile_cache -d <URL of the database NAME> -f NAME.dump`. Copy its files in storage too, as [Back up](#back-up) says.
+2. Stop the instance's containers: `docker compose stop karta-app karta-worker`, and `karta-background` where you have one. Do it on every machine that runs one of them. Close any `psql` and any pooler that is connected to the database.
+3. Remove it, as the role that made it or as a superuser:
+
+   ```sh
+   KARTA_DB_ADMIN_URL=postgresql://admin:…@host:5432/postgres scripts/db-setup.sh --remove-instance NAME
+   ```
+
+   It says what it will drop and asks you to type the name. Where there is no terminal, pass `--confirm NAME`. It needs no `.env`.
+
+It refuses, and removes nothing:
+
+- **a name that is not an instance.** Nothing marks an instance, so the script knows one by what `--instance` leaves: the three logins, `NAME_app` in the group `karta_app` and `NAME_worker` in `karta_worker`, and their right to connect to the database. The names that `--instance` refuses are refused here too;
+- **while anyone is connected to the database.** It lists the sessions by login and application. It never ends a session itself: one that is cut off may be in the middle of a job;
+- a role that is neither the one that made the instance nor a superuser;
+- when `KARTA_DB_ADMIN_URL` connects to the database `NAME` itself. Connect to another one, such as `postgres`.
+
+It can run again. When nothing is left it says so and ends well. When the database is dropped and the logins are not, because they still own something or hold a right in another database, it shows what PostgreSQL said and ends with an error. Give what they own there to another role, revoke what they were granted, and run it again.
+
+It leaves:
+
+- **the instance's files in object storage, its Hatchet tenant, its backups and its `.env`.** Remove them yourself;
+- **the groups `karta_app` and `karta_worker`,** which the other instances use. After the last instance they are still there. To use the server for a single install then, drop them by hand: `DROP ROLE karta_app, karta_worker`;
+- every other instance, to whose databases it never connects.
+
 ## Upgrade
 
 Upgrades only go forward. There is no downgrade: to go back, restore the backup made before the upgrade, with the old version's files and image tags.
