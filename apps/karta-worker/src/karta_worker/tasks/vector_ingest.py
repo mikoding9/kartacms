@@ -18,9 +18,10 @@ On failure or cancel the tables of this attempt are dropped, the job is marked
 Re-ingest (``layer_id`` set, D-116, D-117): the layer must be an uploaded vector
 layer. One table of the file is chosen (``source_table``, else the only one),
 loaded into a new table beside the layer's, and swapped in by
-``_complete_replace`` in one transaction: lock the layer, check the geometry
-family and what depends on the old columns (row rules, the feature-id column,
-the time attribute; refused unless ``allow_dropped_columns``), point the layer
+``TableRun.swap`` (:mod:`karta_worker.layer_data`) in one transaction: lock the
+layer, check the geometry family and what depends on the old columns (row rules,
+the feature-id column, the time attribute; refused unless
+``allow_dropped_columns``), point the layer
 at the new table with a new revision, retire the old table (dropped later by
 ``cleanup``), and for a published layer record a rebuild (D-118), enqueued
 through :mod:`karta_worker.queue` after commit.
@@ -57,8 +58,6 @@ from psycopg import sql
 
 from karta_job_types import VectorIngestJob
 from karta_worker import (
-    attachment_imports,
-    attachments,
     gdal,
     grants,
     loads,
@@ -69,13 +68,23 @@ from karta_worker import (
 )
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
-from karta_worker.field_names import rule_attributes, style_columns
-from karta_worker.job_run import JobRun, Stopped
+from karta_worker.field_names import rule_attributes, style_columns  # noqa: F401 (tests)
 from karta_worker.jobs import safe_error
-from karta_worker.plain_tables import why_not_plain
+from karta_worker.layer_data import (  # noqa: F401 (what a re-ingest says, by its old names)
+    EMPTY_REFUSED,
+    REPLACE_HINT,
+    ROW_RULES_KEPT,
+    Misfit,
+    NewData,
+    TableRun,
+    attachments_message,
+    check_fit,
+    column_changes,
+    family_mismatch_message,
+    misfit_message,
+    style_warnings,
+)
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
-from karta_worker.rebuild import record_rebuild
-from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.untrusted_zip import Member, ZipRefused, list_members
@@ -449,15 +458,6 @@ def narrowed_type(found: Iterable[str]) -> str | None:
 
 # --- Re-ingest (D-117) ------------------------------------------------------------------
 
-REPLACE_HINT = "To go ahead, replace again and allow removing what no longer fits."
-# karta.style_family -> plain words (singular, plural).
-_FAMILY_WORDS = {
-    "point": ("point", "points"),
-    "line": ("line", "lines"),
-    "polygon": ("polygon", "polygons"),
-    "geometry": ("mixed", "mixed geometries"),
-}
-
 
 def choose_plan(plans: list[LayerPlan], source_table: str | None) -> LayerPlan:
     """The one table of the file a re-ingest loads (D-117).
@@ -477,139 +477,6 @@ def choose_plan(plans: list[LayerPlan], source_table: str | None) -> LayerPlan:
     if len(plans) == 1:
         return plans[0]
     raise IngestError(f"The file holds several tables ({names}). Choose the one to load.")
-
-
-def family_mismatch_message(new_family: str, old_family: str) -> str:
-    new_one, _ = _FAMILY_WORDS.get(new_family, (new_family, new_family))
-    old_one, old_many = _FAMILY_WORDS.get(old_family, (old_family, old_family))
-    return (
-        f"The new data has {new_one} geometries; this layer draws {old_many}. Upload a file "
-        f"with {old_one} geometries, or add the file as a new layer."
-    )
-
-
-@dataclass(slots=True)
-class Misfit:
-    """What on a layer no longer fits its new columns (D-117)."""
-
-    permissions: list[dict[str, Any]] = field(default_factory=list)
-    """Permissions whose row rule no longer validates: ``id``, ``team_id``, ``action``."""
-    missing: list[str] = field(default_factory=list)
-    """Columns the layer still uses that the new data lacks."""
-    feature_id_column: str | None = None
-    """The feature-id column, when it is gone."""
-    time_attribute: str | None = None
-    """The time attribute, when it is gone."""
-
-    def __bool__(self) -> bool:
-        return bool(self.permissions or self.feature_id_column or self.time_attribute)
-
-    @property
-    def reset(self) -> list[str]:
-        out = []
-        if self.feature_id_column:
-            out.append("feature_id_column")
-        if self.time_attribute:
-            out.append("time_attribute")
-        return out
-
-
-def check_fit(
-    layer: Mapping[str, Any],
-    permissions: Iterable[Mapping[str, Any]],
-    attributes: list[dict[str, Any]],
-) -> Misfit:
-    """Row rules (any action), the feature-id column and the time attribute against new columns."""
-    names = {str(a["name"]) for a in attributes}
-    misfit = Misfit()
-    missing: set[str] = set()
-    for permission in permissions:
-        rule = permission.get("row_filter")
-        if rule is None:
-            continue
-        if rule_problems(rule, attributes):
-            misfit.permissions.append(
-                {
-                    "id": str(permission["id"]),
-                    "team_id": str(permission["team_id"]),
-                    "action": str(permission["action"]),
-                }
-            )
-            missing |= rule_attributes(rule) - names
-    fid = layer.get("feature_id_column")
-    if fid and fid != "karta_fid" and fid not in names:
-        misfit.feature_id_column = str(fid)
-        missing.add(str(fid))
-    time_attribute = layer.get("time_attribute")
-    if time_attribute and time_attribute not in names:
-        misfit.time_attribute = str(time_attribute)
-        missing.add(str(time_attribute))
-    misfit.missing = sorted(missing)
-    return misfit
-
-
-ROW_RULES_KEPT = (
-    "The new data lacks columns that a row rule on this layer uses. "
-    "Only an admin can remove a row rule, so ask an admin to replace the data."
-)
-
-
-EMPTY_REFUSED = "The new file has no rows, but this layer's data has some, so the data was kept."
-
-
-def attachments_message(count: int) -> str:
-    """A replace nobody agreed to: attachments belong to the old data's features (D-186)."""
-    has = "1 photo or file" if count == 1 else f"{count} photos and files"
-    return (
-        f"Features of this layer have {has}, which would be removed with the data, "
-        "so the data was kept. To go ahead, replace again and agree to remove them."
-    )
-
-
-def misfit_message(misfit: Misfit) -> str:
-    """One message for a refused replace: what is missing and what it affects."""
-    parts = []
-    if misfit.missing:
-        listed = ", ".join(f'"{name}"' for name in misfit.missing)
-        word = "column" if len(misfit.missing) == 1 else "columns"
-        parts.append(f"The new data lacks the {word} {listed}, which this layer uses.")
-    count = len(misfit.permissions)
-    if count:
-        parts.append(
-            "1 row rule no longer fits." if count == 1 else f"{count} row rules no longer fit."
-        )
-    if misfit.feature_id_column:
-        parts.append(f'The feature-id column "{misfit.feature_id_column}" is gone.')
-    if misfit.time_attribute:
-        parts.append(f'The time attribute "{misfit.time_attribute}" is gone.')
-    parts.append(REPLACE_HINT)
-    return " ".join(parts)
-
-
-def style_warnings(
-    styles: Iterable[Mapping[str, Any]], attributes: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Styles that read columns the new data lacks: ``style_id``, ``style_name``, ``columns``."""
-    names = {str(a["name"]) for a in attributes}
-    out = []
-    for style in styles:
-        gone = sorted(style_columns(style.get("spec")) - names)
-        if gone:
-            out.append(
-                {"style_id": str(style["id"]), "style_name": str(style["name"]), "columns": gone}
-            )
-    return out
-
-
-def column_changes(
-    old: Iterable[Mapping[str, Any]], new: Iterable[Mapping[str, Any]]
-) -> tuple[list[str], list[str]]:
-    """(added, removed) column names, each in its table's order."""
-    old_names = [str(a["name"]) for a in old]
-    new_names = [str(a["name"]) for a in new]
-    added = [n for n in new_names if n not in set(old_names)]
-    removed = [n for n in old_names if n not in set(new_names)]
-    return added, removed
 
 
 # --- Tool arguments ---------------------------------------------------------------------
@@ -760,18 +627,13 @@ def ingest_timeout_seconds(env: dict[str, str] | None = None) -> int:
     return seconds
 
 
-RETIRE_SQL = """
-INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id)
-VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING
-"""
-
-
-class _Ingest(JobRun):
+class _Ingest(TableRun):
     name = TASK_NAME
     error = IngestError
     fault = messages.internal_error("The file could not be loaded.")
     too_slow = TOO_SLOW
     was_cancelled = "Loading was cancelled."
+    not_plain = "The file could not be loaded safely."
 
     def __init__(
         self,
@@ -794,20 +656,11 @@ class _Ingest(JobRun):
         self.schema = deps.db.data_schema
         self.upload_id = str(payload.upload_id)
         self.layer_id = str(payload.layer_id) if payload.layer_id is not None else None
-        self.created: list[str] = []
-        """Tables this attempt may have made and no layer has yet."""
+        self.created = []
         self.filename = ""
         self.key = ""
         self.tmp: Path | None = None
         self.comment = table_comment(self.upload_id, self.job_id)
-
-    def discard(self) -> None:
-        names, self.created = self.created, []
-        for name in names:
-            try:
-                self._drop_table(name)
-            except Exception:
-                log.exception("job %s: could not drop table %s", self.job_id, name)
 
     def release(self, conn: psycopg.Connection, message: str) -> None:
         uploads.mark_failed(conn, self.upload_id, message)
@@ -816,7 +669,7 @@ class _Ingest(JobRun):
         self.tmp = tmp
         if self.layer_id is not None:
             with self.db.connect() as conn:
-                self._check_layer(self._read_layer(conn))
+                self._check_layer(self._read_layer(conn, self.layer_id))
         upload = uploads.claim(self, self.upload_id)
         self.filename = str(upload["filename"])
         key = self.key = str(upload["storage_key"])
@@ -834,18 +687,10 @@ class _Ingest(JobRun):
             return self._complete(plans)
         result, rebuild = self._complete_replace(plans[0])
         if rebuild is not None:
-            self._enqueue(rebuild)
+            self._enqueue(rebuild, self.deps.queue)
         return result
 
     # --- Re-ingest (D-117) ---
-
-    def _read_layer(self, conn: psycopg.Connection, *, lock: bool = False) -> dict[str, Any] | None:
-        query = (
-            "SELECT id, kind, source_type, source_schema, source_table, geometry_type, "
-            "attributes, mode, current_build_id, feature_id_column, time_attribute "
-            "FROM karta.layers WHERE id = %s"
-        )
-        return conn.execute(query + (" FOR UPDATE" if lock else ""), (self.layer_id,)).fetchone()
 
     def _check_layer(self, layer: Mapping[str, Any] | None) -> Mapping[str, Any]:
         if layer is None:
@@ -859,234 +704,46 @@ class _Ingest(JobRun):
             raise IngestError("Only an uploaded vector layer can have its data replaced.")
         return layer
 
-    def _reltuples(self, conn: psycopg.Connection, table: str) -> int | None:
-        """The planner's row count after ANALYZE, or None when unknown."""
-        row = conn.execute(
-            "SELECT c.reltuples FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE n.nspname = %s AND c.relname = %s",
-            (self.schema, table),
-        ).fetchone()
-        if row is None or row["reltuples"] is None or row["reltuples"] < 0:
-            return None
-        return int(row["reltuples"])
-
-    def _has_rows(self, conn: psycopg.Connection, table: str) -> bool:
-        query = sql.SQL("SELECT EXISTS (SELECT 1 FROM {}) AS found")
-        row = conn.execute(query.format(sql.Identifier(self.schema, table))).fetchone()
-        return bool(row["found"])
-
-    def _notify(self, conn: psycopg.Connection, entity: str, entity_id: str, action: str) -> None:
-        conn.execute(
-            "SELECT pg_notify('karta_catalog', %s)",
-            (json.dumps({"entity": entity, "id": entity_id, "action": action}),),
-        )
-
     def _complete_replace(self, plan: LayerPlan) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """Swap the new table in, in one transaction (D-117). Returns (result, rebuild job)."""
         layer_id = str(self.layer_id)
-        table = plan.table
-        rebuild: dict[str, Any] | None = None
-        try:
-            with self.db.transaction() as conn:
-                layer = self._check_layer(self._read_layer(conn, lock=True))
-                old_table = str(layer["source_table"])
-                self._hold_table(conn, table)
-                self._require_plain(conn, table)
-                # Adding or restoring one takes the layer's lock too, so none is missed.
-                attached = attachments.count_live(conn, layer_id)
-                if attached and not self.payload.drop_attachments:
-                    raise IngestError(attachments_message(attached))
-                # Before the geometries are compared: an empty file has none.
-                if (
-                    self.payload.refuse_empty
-                    and not self._has_rows(conn, table)
-                    and self._has_rows(conn, old_table)
-                ):
-                    raise IngestError(EMPTY_REFUSED)
-                if grants.app_role_exists(conn):  # D-050, D-127
-                    grants.grant_table_for_editing(conn, self.schema, table)
-                new = conn.execute(
-                    "SELECT geometry_type, srid, attributes, extent "
-                    "FROM karta.describe_source(%s, %s, 'geom')",
-                    (self.schema, table),
-                ).fetchone()
-                attributes = list(new["attributes"] or [])
-                families = conn.execute(
-                    "SELECT karta.style_family(%s) AS old, karta.style_family(%s) AS new",
-                    (layer["geometry_type"], new["geometry_type"]),
-                ).fetchone()
-                if families["old"] != families["new"]:
-                    raise IngestError(family_mismatch_message(families["new"], families["old"]))
-
-                permissions = conn.execute(
-                    "SELECT id, team_id, action::text AS action, row_filter FROM karta.permissions "
-                    "WHERE layer_id = %s AND row_filter IS NOT NULL ORDER BY created_at, id",
-                    (layer_id,),
-                ).fetchall()
-                misfit = check_fit(layer, permissions, attributes)
-                if misfit.permissions and self.payload.keep_row_rules:
-                    raise IngestError(ROW_RULES_KEPT)
-                if misfit and not self.payload.allow_dropped_columns:
-                    raise IngestError(misfit_message(misfit))
-                for permission in misfit.permissions:
-                    # Export and write need read (D-099, D-125): they go with it (D-168).
-                    conn.execute(
-                        "DELETE FROM karta.permissions WHERE id = %s "
-                        "OR (%s = 'read' AND layer_id = %s AND team_id = %s)",
-                        (permission["id"], permission["action"], layer_id, permission["team_id"]),
-                    )
-                    self._notify(conn, "permission", permission["id"], "delete")
-
-                styles = conn.execute(
-                    "SELECT id, name, spec FROM karta.styles WHERE layer_id = %s "
-                    "ORDER BY created_at, id",
-                    (layer_id,),
-                ).fetchall()
-                warnings = style_warnings(styles, attributes)
-                added, removed = column_changes(layer["attributes"] or [], attributes)
-                features_before = self._reltuples(conn, old_table)
-                features_after = self._reltuples(conn, table)
-
-                conn.execute(
-                    """
-                    UPDATE karta.layers SET source_table = %s, attributes = %s::jsonb,
-                      geometry_type = %s, srid = %s, extent = %s, upload_id = %s,
-                      feature_id_column = CASE WHEN %s THEN NULL ELSE feature_id_column END,
-                      time_attribute = CASE WHEN %s THEN NULL ELSE time_attribute END,
-                      revision = revision + 1, updated_at = now()
-                    WHERE id = %s
-                    """,
-                    (
-                        table,
-                        json.dumps(attributes),
-                        new["geometry_type"],
-                        new["srid"],
-                        new["extent"],
-                        self.upload_id,
-                        misfit.feature_id_column is not None,
-                        misfit.time_attribute is not None,
-                        layer_id,
-                    ),
-                )
-                attachments.delete_with_data(conn, layer_id, self.job_id)
-                attachment_imports.end_by_replace(conn, layer_id)
-                conn.execute(RETIRE_SQL, (self.schema, old_table, layer_id, self.job_id))
-                updated = conn.execute(
-                    "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
-                    "WHERE id = %s AND status = 'processing'",
-                    (self.upload_id,),
-                ).rowcount
-                if updated == 0:
-                    raise IngestError(messages.UPLOAD_CHANGED)
-
-                rebuild_job_id: str | None = None
-                if layer["mode"] == "published":
-                    rebuild_job_id, rebuild = record_rebuild(conn, layer, self.job_id)
-                self._notify(conn, "layer", layer_id, "update")
-                result = {
-                    "layer_ids": [layer_id],
-                    "tables": [table],
-                    "replaced_table": old_table,
-                    "columns_added": added,
-                    "columns_removed": removed,
-                    "features_before": features_before,
-                    "features_after": features_after,
-                    "removed_permissions": misfit.permissions,
-                    "reset": misfit.reset,
-                    "style_warnings": warnings,
-                    "attachments_removed": attached,
-                    "rebuild_job_id": rebuild_job_id,
-                    **skipped_result([plan]),
-                }
-                self.job.complete(conn, result, layer_id)
-        except psycopg.Error as e:
-            diag = getattr(e, "diag", None)
-            if diag is not None and diag.sqlstate == "KA001" and diag.message_primary:
-                log.warning("job %s: describe_table: %s", self.job_id, diag.message_primary)
-                raise IngestError(
-                    messages.internal_error("The layer could not take the new data.")
-                ) from e
-            raise
+        new_data = NewData(
+            plan.table,
+            upload_id=self.upload_id,
+            drop_attachments=bool(self.payload.drop_attachments),
+            refuse_empty=bool(self.payload.refuse_empty),
+            keep_row_rules=bool(self.payload.keep_row_rules),
+            allow_dropped_columns=bool(self.payload.allow_dropped_columns),
+        )
+        with (
+            self.described("describe_table", "The layer could not take the new data."),
+            self.db.transaction() as conn,
+        ):
+            layer = self._check_layer(self._read_layer(conn, layer_id, lock=True))
+            result, rebuild = self.swap(conn, layer, new_data)
+            self._finish_upload(conn)
+            result.update(skipped_result([plan]))
+            self.job.complete(conn, result, layer_id)
         self.created.clear()  # the layer points at it now
-        log.info("job %s: layer %s now reads %s (was %s)", self.job_id, layer_id, table, old_table)
+        log.info(
+            "job %s: layer %s now reads %s (was %s)",
+            self.job_id,
+            layer_id,
+            plan.table,
+            result["replaced_table"],
+        )
         return result, rebuild
 
-    def _enqueue(self, job: dict[str, Any]) -> None:
-        """After commit (D-061, D-118); a failure is recorded on the rebuild job."""
-        queue = self.deps.queue or JobQueue(lambda: self.db.connect(), None)
-        run_id = queue.enqueue(job)
-        if run_id is None:
-            log.warning("job %s: rebuild %s could not be enqueued", self.job_id, job["id"])
+    def _finish_upload(self, conn: psycopg.Connection) -> None:
+        updated = conn.execute(
+            "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
+            "WHERE id = %s AND status = 'processing'",
+            (self.upload_id,),
+        ).rowcount
+        if updated == 0:
+            raise IngestError(messages.UPLOAD_CHANGED)
 
     # --- Steps ---
-
-    def drop_leftovers(self) -> None:
-        """Drop the tables earlier attempts of this job left behind (found by their comment)."""
-        with self.db.transaction() as conn:
-            # No later attempt begins until we have the list, so none of it is a later one's.
-            if not self.job.is_latest(conn):
-                raise Stopped
-            rows = conn.execute(
-                """
-                SELECT c.relname AS name
-                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = %s AND c.relkind IN ('r', 'p')
-                  AND obj_description(c.oid, 'pg_class') = %s
-                  AND NOT EXISTS (
-                    SELECT 1 FROM karta.layers l
-                    WHERE l.source_schema = n.nspname AND l.source_table = c.relname)
-                """,
-                (self.schema, self.comment),
-            ).fetchall()
-        for row in rows:
-            try:
-                self._drop_table(row["name"], lock_timeout="5s")
-            except psycopg.errors.LockNotAvailable:
-                # The attempt that made it still holds it. We load into a table of our own.
-                with self.db.connect() as conn:
-                    conn.execute(RETIRE_SQL, (self.schema, row["name"], None, self.job_id))
-                log.warning(
-                    "job %s: %s is still in use; cleanup drops it", self.job_id, row["name"]
-                )
-
-    def _drop_table(self, name: str, lock_timeout: str = "0") -> bool:
-        """Drop a table of this job unless a layer points at it. True when it was dropped.
-
-        The attempt that made a leftover may be registering this very table. It holds
-        the table's lock until it commits
-        (:meth:`_hold_table`): the layers are checked again once we have ours.
-        """
-        table = sql.Identifier(self.schema, name)
-
-        def in_use() -> bool:
-            query = "SELECT 1 FROM karta.layers WHERE source_schema = %s AND source_table = %s"
-            return conn.execute(query, (self.schema, name)).fetchone() is not None
-
-        try:
-            with self.db.transaction() as conn:
-                conn.execute("SELECT set_config('lock_timeout', %s, true)", (lock_timeout,))
-                if not in_use():  # never lock a layer's table for nothing
-                    conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(table))
-                    if not in_use():
-                        conn.execute(sql.SQL("DROP TABLE {}").format(table))
-                        log.info("job %s: dropped table %s.%s", self.job_id, self.schema, name)
-                        return True
-        except psycopg.errors.UndefinedTable:
-            return False  # never created, or already gone
-        log.warning("job %s: kept %s.%s, a layer uses it", self.job_id, self.schema, name)
-        return False
-
-    def _hold_table(self, conn: psycopg.Connection, name: str) -> None:
-        """Keep the table from being dropped until this transaction ends (_drop_table)."""
-        table = sql.Identifier(self.schema, name)
-        conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(table))
-
-    def _require_plain(self, conn: psycopg.Connection, name: str) -> None:
-        """karta_app uses a layer's table with its own rights: only a plain one (D-223)."""
-        reason = why_not_plain(conn, self.schema, name)
-        if reason is not None:
-            log.error("job %s: refused %s.%s: it %s", self.job_id, self.schema, name, reason)
-            raise IngestError(messages.internal_error("The file could not be loaded safely."))
 
     def _gdal_config(self, key: str) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, self.deps.storage.vsis3_path(key))
@@ -1363,13 +1020,7 @@ class _Ingest(JobRun):
                 team_gone = team_id is not None and not teams.give_new_layers(
                     conn, team_id, layer_ids, teams.VECTOR_ACTIONS
                 )
-                updated = conn.execute(
-                    "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
-                    "WHERE id = %s AND status = 'processing'",
-                    (self.upload_id,),
-                ).rowcount
-                if updated == 0:
-                    raise IngestError(messages.UPLOAD_CHANGED)
+                self._finish_upload(conn)
                 result: dict[str, Any] = {"layer_ids": layer_ids, "tables": tables}
                 result.update(skipped_result(plans))
                 if team_gone:
