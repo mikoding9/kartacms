@@ -8,7 +8,7 @@ services:
   hatchet-lite:
     # At a new version, check how deploy/hatchet/create-token.sh removes a tenant (D-256):
     # scripts/README.md says how.
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.7@sha256:c1346693766391c1c6ea61c6b450813a888d3ffa2343ed26e87cd5341396d01a
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.8@sha256:5e9a9630a30c16166a587218f41a083026516e4c8a83ca81dd1e2534a5c8d0a6
     environment:
       DATABASE_URL: ${HATCHET_DATABASE_URL:-postgresql://hatchet:${HATCHET_DB_PASSWORD}@postgres:5432/hatchet?sslmode=disable}
       SERVER_MSGQUEUE_KIND: postgres
