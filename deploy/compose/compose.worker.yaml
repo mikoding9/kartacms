@@ -26,6 +26,7 @@ services:
       KARTA_RECIPE_MAX_FEATURES: ${KARTA_RECIPE_MAX_FEATURES:-1000000}
       KARTA_RECIPE_TIMEOUT_SECONDS: ${KARTA_RECIPE_TIMEOUT_SECONDS:-900}
       KARTA_RECIPE_MAX_BYTES: ${KARTA_RECIPE_MAX_BYTES:-10737418240}
+      KARTA_RECIPE_MAX_PIXELS: ${KARTA_RECIPE_MAX_PIXELS:-250000000}
       # Custom tools, experimental (D-255): name=http://host:port with commas between, the
       # same for every worker, and the largest file to a tool and from one.
       KARTA_TOOLS: ${KARTA_TOOLS:-}
