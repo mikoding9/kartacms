@@ -13,15 +13,17 @@ Start from `available-land/tool.py`. A tool is a manifest (its name, inputs, par
 ```python
 import karta_tool
 
+
 def run(job):
-    regions = job.inputs["regions"]          # a file: GeoPackage, or GeoTIFF for a raster
-    limit = job.params["limit"]              # checked, with your default filled in
+    regions = job.inputs["regions"]  # a file: GeoPackage, or GeoTIFF for a raster
+    limit = job.params["limit"]  # checked, with your default filled in
     if limit > 100:
-        raise karta_tool.ToolError("The limit is too high.")   # what the person reads
+        raise karta_tool.ToolError("The limit is too high.")  # what the person reads
     job.progress(0.5, "Counting")
-    ...                                      # write job.result, a GeoPackage in WGS 84
-    job.used["limit"] = limit                # shown with the layer
-    job.note("Two regions are empty.")       # at most five
+    ...  # write job.result, a GeoPackage in WGS 84
+    job.used["limit"] = limit  # shown with the layer
+    job.note("Two regions are empty.")  # at most five
+
 
 if __name__ == "__main__":
     karta_tool.serve(MANIFEST, run)
