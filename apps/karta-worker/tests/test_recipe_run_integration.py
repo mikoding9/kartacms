@@ -239,8 +239,16 @@ def test_the_limit_of_bytes(env: Env) -> None:
     size = env.make(source, [BUFFER])["bytes"]
     env.make(source, [BUFFER], max_bytes=size)
     error = env.refused(env.job(source, [BUFFER], max_bytes=20_000))
-    assert error == f"Step 1 (buffer): {recipe_run.TOO_LARGE}"
+    # So little is left that no layer fits: it says that, and nothing of a filter.
+    assert error == f"Step 1 (buffer): {recipe_run.too_large(20_000)}"
+    assert "no layer fits now" in error
     assert env.refused(env.job(source, [], max_bytes=0)).startswith("The source layer: The result")
+    # Whose limit it was (D-263): the installation's, when karta-app says so.
+    full = env.job(source, [BUFFER], max_bytes=20_000, max_bytes_of="installation")
+    assert env.refused(full) == (
+        f"Step 1 (buffer): {recipe_run.too_large(20_000, installation=True)}"
+    )
+    assert "the installation has 20 KB" in recipe_run.too_large(20_000, installation=True)
 
 
 def test_the_limit_of_time(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -681,7 +689,7 @@ def test_a_table_is_stopped_while_it_grows(env: Env, monkeypatch: pytest.MonkeyP
     take = [{"field": "note", "as": f"n{i}"} for i in range(50)]
     step = {"tool": "join", "layer": notes, "relation": "intersects", "take": take}
     for limits, message in (
-        ({"max_bytes": 20_000_000}, recipe_run.TOO_LARGE),
+        ({"max_bytes": 20_000_000}, recipe_run.too_large(20_000_000)),
         ({}, recipe_run.TOO_MUCH),
     ):
         seen.clear()

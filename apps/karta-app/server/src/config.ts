@@ -105,6 +105,8 @@ export interface Config {
   uploadMaxBytes: number;
   /** The most each person may store, in bytes (D-196); undefined: no limit. */
   userStorageMaxBytes: number | undefined;
+  /** The most the whole installation may store, in bytes (D-263); undefined: no limit. */
+  storageMaxBytes: number | undefined;
   /**
    * KARTA_BUILD_GRACE_PERIOD in seconds: how long the worker keeps a replaced build, and
    * karta-app an earlier file of replaced data (D-258).
@@ -586,6 +588,16 @@ const EnvSchema = z
         .max(2 ** 50)
         .optional(),
     ),
+    // The same for the whole installation, admins too (D-263). Unset: no limit.
+    KARTA_STORAGE_MAX_BYTES: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(2 ** 50)
+        .optional(),
+    ),
     // The worker's setting, in its form: <n>s, <n>m, <n>h, <n>d or seconds; 24 hours by
     // default. The worker checks that it is long enough; here it only delays a delete (D-258).
     KARTA_BUILD_GRACE_PERIOD: z
@@ -968,6 +980,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
+    storageMaxBytes: e.KARTA_STORAGE_MAX_BYTES,
     buildGraceSeconds: e.KARTA_BUILD_GRACE_PERIOD,
     unusedUploadDays: e.KARTA_UNUSED_UPLOAD_DAYS || undefined,
     userUnfinishedLoads: e.KARTA_USER_UNFINISHED_LOADS,

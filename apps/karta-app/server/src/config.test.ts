@@ -211,6 +211,14 @@ describe("loadConfig", () => {
     expect(limit("")).toBeUndefined();
     expect(limit("200000000")).toBe(200_000_000);
     expect(() => limit("0")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    // For the whole installation (D-263): apart from the one for each person.
+    expect(config.storageMaxBytes).toBeUndefined();
+    const whole = (value: string) => loadConfig({ ...base, KARTA_STORAGE_MAX_BYTES: value });
+    expect(whole("").storageMaxBytes).toBeUndefined();
+    expect(whole("10737418240").storageMaxBytes).toBe(10 * 1024 ** 3);
+    expect(whole("10737418240").userStorageMaxBytes).toBeUndefined();
+    expect(() => whole("0")).toThrow(/KARTA_STORAGE_MAX_BYTES/);
+    expect(() => whole("ten")).toThrow(/KARTA_STORAGE_MAX_BYTES/);
     expect(() => limit("200MB")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
     // The worker's setting, read the worker's way (D-258).
     expect(config.buildGraceSeconds).toBe(24 * 3600);

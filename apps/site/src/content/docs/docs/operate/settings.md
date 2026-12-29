@@ -84,6 +84,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 |---|---|---|
 | `KARTA_UPLOAD_MAX_BYTES` | 2 GB | One uploaded file |
 | `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs, and the tables of layers they make from other layers. Admins have no limit |
+| `KARTA_STORAGE_MAX_BYTES` | No limit | What the whole installation may store: the same files, of everyone together, admins too. Tables, tiles and exports made from them do not count. Over it, new files are refused until some are deleted |
 | `KARTA_UNUSED_UPLOAD_DAYS` | Kept for ever | Days an uploaded file that no layer uses is kept: the file of a deleted layer, or one whose load failed. Counted from when it was last used. An earlier file of a layer that is still there is not one of them |
 | `KARTA_USER_UNFINISHED_LOADS` | 100 | Files of one person that can wait to be loaded or be loading |
 | `KARTA_USER_LOAD_CONCURRENCY` | 4 | Files of one person that load at once, vector files and rasters each. The others wait their turn |

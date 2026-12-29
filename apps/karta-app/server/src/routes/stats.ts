@@ -28,10 +28,6 @@ const StatsSchema = z
     maps: Count.meta({ description: "Maps the caller can open." }),
     styles: Count.meta({ description: "Styles of the layers the caller can read." }),
     users: Count.nullable().meta({ description: "All users; null for non-admins." }),
-    storageBytes: Count.nullable().meta({
-      description:
-        "Uploads, current builds, exports and attachments in storage, in bytes; null for non-admins.",
-    }),
     jobs: z
       .strictObject({
         running: Count,
@@ -67,7 +63,7 @@ export const statsDocs: RouteDoc[] = [
     tag: "Account",
     summary: "Dashboard figures",
     description:
-      "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.",
+      "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users and jobs, and for admins and publishers which first steps they have done. What is stored: `GET /api/storage` (D-263).",
     auth: "user",
     stability: "internal",
     responses: { 200: { description: "The figures.", schema: StatsSchema } },
@@ -101,7 +97,6 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
       maps,
       styles,
       users: admin?.users ?? null,
-      storageBytes: admin?.storageBytes ?? null,
       jobs: admin?.jobs ?? null,
       firstSteps,
     });

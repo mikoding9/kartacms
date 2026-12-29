@@ -19,6 +19,7 @@ import { createSecretBox } from "../secrets.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { installationUsed } from "../uploads/limit.js";
 import { PART_SIZE } from "../uploads/service.js";
 import {
   createScheduleRunner,
@@ -305,6 +306,33 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(requests).toHaveLength(2);
       expect(await countsFor(second)).toEqual([]);
       expect(api.storage.objects.size).toBe(stored);
+    });
+
+    it("fails a run that goes over the installation's limit, whoever set it (D-263)", async () => {
+      // Only the schedules of this test fetch files while it counts.
+      await sql("update karta.layer_schedules set enabled = false, run_requested_at = null");
+      const [first, second, third] = [await newLayer(), await newLayer(), await newLayer()];
+      const stored = await installationUsed(db);
+      api = testApi(db, { storageMaxBytes: stored + 10 });
+      await newSchedule(first);
+      run();
+      await work((await withJob(first)).job_id);
+      expect((await ended(first)).last_status).toBe("ok");
+      expect(await installationUsed(db)).toBe(stored + 7);
+      // An admin's schedule, and one that nobody is left of.
+      for (const [layer, values] of [
+        [second, {}],
+        [third, { set_by: null }],
+      ] as const) {
+        await newSchedule(layer, values);
+        const failed = await ended(layer);
+        expect(failed).toMatchObject({ last_status: "failed", failures: 1 });
+        expect(failed.last_error).toMatch(
+          /^The file does not fit: the installation has 3 B left of its /,
+        );
+        expect(await countsFor(layer)).toEqual([]);
+      }
+      expect(await installationUsed(db)).toBe(stored + 7);
     });
 
     it("has none when an admin set it, or nobody is left who did", async () => {

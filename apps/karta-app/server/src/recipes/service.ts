@@ -29,7 +29,7 @@ import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import { type PersonRef, personRef } from "../users/names.js";
 import { hideLayers, shownTools, type UsedTool } from "./hide.js";
 import { type MadeLayer, madeDownFrom, type Stopped } from "./made.js";
-import { bytesLeft, refuseSecondRun, refuseTooOften } from "./retry.js";
+import { bytesLeft, refuseSecondRun, refuseTooOften, roomFields } from "./retry.js";
 import { assertValid, chainProblem, type Judged, judge, lockRecipes } from "./rights.js";
 import { type RecipeRow, recipeOf } from "./run.js";
 import { listTools, type ToolJson } from "./tools.js";
@@ -328,7 +328,7 @@ export function createRecipeService(
         await assertUploadTeam(tx, rights, teamId);
         const judged = await assertUsable(tx, rights, recipe);
         await refuseSecondRun(tx, options, user.id);
-        const maxBytes = await bytesLeft(tx, options, user.id, "self", undefined);
+        const room = await roomFields(tx, options, user.id, "self", undefined);
         return jobs.record(tx, {
           type: "recipe_run",
           createdBy: user.id,
@@ -338,7 +338,7 @@ export function createRecipeService(
             title,
             follow,
             ...(teamId !== null ? { team_id: teamId } : {}),
-            ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+            ...room,
           },
         });
       });

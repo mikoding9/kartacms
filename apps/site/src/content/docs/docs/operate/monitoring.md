@@ -49,8 +49,11 @@ The most useful ones:
 | `karta_jobs` | Jobs, by kind and state |
 | `karta_schedules` | Layers that reload by themselves, and those that fail |
 | `karta_background_last_round_timestamp_seconds` | When the background work last ran |
+| `karta_storage_counted_bytes`, `karta_storage_limit_bytes` | What counts against the installation's storage limit, by kind, and the limit. Exact |
+| `karta_database_size_bytes` | The size of the database, as PostgreSQL gives it. Exact |
+| `karta_storage_objects_bytes` | What lies in the object storage, by kind, added up from Karta's records. An estimate: the bucket is not measured |
 
-Jobs, schedules and webhooks are the same on every replica: use `max`, not `sum`.
+Jobs, schedules, webhooks and the storage figures are the same on every replica: use `max`, not `sum`. The storage figures are read once a minute.
 
 ## Alerts to start from
 
@@ -85,6 +88,11 @@ groups:
       - alert: KartaCatalogNotListening   # changes take up to KARTA_CATALOG_TTL_SECONDS to show
         expr: karta_catalog_listening == 0
         for: 10m
+      - alert: KartaStorageNearlyFull   # over 90 % of KARTA_STORAGE_MAX_BYTES; at 100 % uploads are refused
+        expr: |
+          sum(max by (kind) (karta_storage_counted_bytes))
+            / max(karta_storage_limit_bytes) > 0.9
+        for: 15m
 ```
 
 ## "Background work has stopped"

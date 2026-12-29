@@ -381,6 +381,10 @@ describe.skipIf(!adminUrl)("a map's design and its pictures (D-202, D-203)", () 
     options.userStorageMaxBytes = 5;
     expect((await send(map.id)).body.error).toBe("storage_limit");
     options.userStorageMaxBytes = undefined;
+    // The installation's limit (D-263) holds for the picture too.
+    options.storageMaxBytes = 1;
+    expect((await send(map.id)).body.error).toBe("installation_storage_limit");
+    options.storageMaxBytes = undefined;
     await testDb.query(
       "superuser",
       `insert into karta.map_images (name, map_id, size)

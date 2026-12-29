@@ -50,9 +50,9 @@ import { cleanAddresses } from "./addresses.js";
 import {
   assertRoom,
   giveAddress,
-  type Room,
-  refusal,
-  roomOf,
+  type Rooms,
+  refusalOf,
+  roomsOf,
   type StorageLimit,
   sizeText,
 } from "./limit.js";
@@ -716,15 +716,15 @@ export const sampleExists = () =>
     "You have the sample data already. Remove it first to load it again.",
   );
 
-/** The body, until it is more than what the person may still store (D-196). */
+/** The body, until it is more than what the person or the installation may still store (D-196, D-263). */
 async function* whileItFits(
   body: AsyncIterable<Uint8Array>,
-  room: Room | undefined,
+  rooms: Rooms | undefined,
 ): AsyncGenerator<Uint8Array> {
   let size = 0;
   for await (const chunk of body) {
     size += chunk.byteLength;
-    const refused = room && refusal({ ...room, used: room.used + size }, size, "schedule");
+    const refused = rooms && refusalOf(rooms, size, "schedule");
     if (refused) throw refused;
     yield chunk;
   }
@@ -1526,7 +1526,7 @@ export function createUploadService(
       const id = randomUUID();
       const storageKey = `uploads/${id}/${cleanFilename(file.filename)}`;
       const { contentType, countsFor } = file;
-      const room = await roomOf(db, options, countsFor);
+      const rooms = await roomsOf(db, options, countsFor);
       const hash = createHash("sha256");
       const partSize = partSizeFor(settings.maxBytes, settings.partSize);
       const insert = (tx: DbOrTx, values: { size: number; multipartUploadId?: string }) =>
@@ -1559,7 +1559,7 @@ export function createUploadService(
         };
         // One part is held back: a file that fits in one is sent whole.
         let held: Uint8Array | undefined;
-        for await (const part of chunked(whileItFits(file.body, room), partSize)) {
+        for await (const part of chunked(whileItFits(file.body, rooms), partSize)) {
           if (held) await send(held);
           hash.update(part);
           size += part.byteLength;

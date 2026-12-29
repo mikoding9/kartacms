@@ -27,8 +27,8 @@ type Answer = { status: number; body: Json };
 
 it("writes sizes as the panel does", () => {
   expect([0, 1023, 1024, 1536, 200 * 1024 ** 2, 2 * 1024 ** 4].map(sizeText)).toEqual([
-    "0 bytes",
-    "1023 bytes",
+    "0 B",
+    "1023 B",
     "1 KB",
     "1.5 KB",
     "200 MB",
@@ -159,7 +159,7 @@ describe.skipIf(!adminUrl)("the storage limit (integration, D-196)", () => {
     expect(second.body).toEqual({
       error: "storage_limit",
       message:
-        "There is not enough room for this: you use 60 bytes of 100 bytes. Delete files you no longer need, then try again.",
+        "There is not enough room for this: you use 60 B of 100 B. Delete files you no longer need, then try again.",
       limit: 100,
       used: 60,
     });
@@ -271,7 +271,7 @@ describe.skipIf(!adminUrl)("the storage limit (integration, D-196)", () => {
     expect(code(await begin(pia, 1))).toBe(refused);
     // Nobody else is concerned, and what is really used comes first.
     expect(code(await begin(quin, 100))).toBe("ok");
-    expect((await begin(pia, 71)).body.message).toContain("you use 30 bytes of 100 bytes");
+    expect((await begin(pia, 71)).body.message).toContain("you use 30 B of 100 B");
 
     await anHourLater();
     expect(keys.filter((key) => api.storage.objects.has(key))).toEqual([]);

@@ -5,7 +5,14 @@ import { ApiError } from "../errors.js";
 import { isMakingLayer } from "../jobs/loads.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
-import { limitOf, type Reader, refusal, roomOf, type StorageLimit } from "../uploads/limit.js";
+import {
+  installationRefusal,
+  limitOf,
+  type Reader,
+  refusal,
+  roomsOf,
+  type StorageLimit,
+} from "../uploads/limit.js";
 import { madeTooOften, OFTEN_MINUTES } from "./made.js";
 import { assertValid, chainProblem, judge } from "./rights.js";
 
@@ -46,25 +53,55 @@ export async function refuseSecondRun(
   );
 }
 
+/** What a run's payload says of the room it has: nothing without a limit. */
+export interface RoomFields {
+  max_bytes?: number;
+  /** Only when it is the installation's limit that leaves less (D-263). */
+  max_bytes_of?: "installation";
+}
+
 /**
- * The most bytes that a layer made for this person may take: what is left of their storage
- * limit, and what the layer takes now. Undefined without a limit; 409 storage_limit when
- * nothing is left.
+ * The most bytes that a layer made for this person may take, for the job's payload: what is
+ * left of their storage limit and of the installation's (D-263), and what the layer takes
+ * now. Empty without a limit; 409 storage_limit or installation_storage_limit when nothing
+ * is left.
  */
-export async function bytesLeft(
+export async function roomFields(
   tx: DbOrTx,
   storage: StorageLimit,
   userId: string,
   reader: Reader,
   current: Pick<typeof schema.recipes.$inferSelect, "ownerId" | "bytes"> | undefined,
+): Promise<RoomFields> {
+  const rooms = await roomsOf(tx, storage, userId);
+  if (!rooms) return {};
+  let left = Infinity;
+  let ofInstallation = false;
+  if (rooms.person) {
+    const used = rooms.person.used - (current?.ownerId === userId ? current.bytes : 0);
+    const full = refusal({ ...rooms.person, used: used + 1 }, 1, reader);
+    if (full) throw full;
+    left = rooms.person.limit - used;
+  }
+  if (rooms.installation) {
+    // Whoever it counts for, the installation holds it.
+    const used = rooms.installation.used - (current?.bytes ?? 0);
+    const full = installationRefusal({ ...rooms.installation, used: used + 1 }, 1, reader, "data");
+    if (full) throw full;
+    ofInstallation = rooms.installation.limit - used < left;
+    left = Math.min(left, rooms.installation.limit - used);
+  }
+  return {
+    max_bytes: Math.max(0, Math.floor(left)),
+    ...(ofInstallation ? { max_bytes_of: "installation" as const } : {}),
+  };
+}
+
+/** The same as a number; undefined without a limit. */
+export async function bytesLeft(
+  ...args: Parameters<typeof roomFields>
 ): Promise<number | undefined> {
-  const room = await roomOf(tx, storage, userId);
-  if (!room) return undefined;
-  const own = current?.ownerId === userId ? current.bytes : 0;
-  const used = room.used - own;
-  const full = refusal({ ...room, used: used + 1 }, 1, reader);
-  if (full) throw full;
-  return Math.max(0, Math.floor(room.limit - used));
+  return (await roomFields(...args)).max_bytes;
 }
 
 /**
@@ -76,7 +113,7 @@ export async function payloadAgain(
   storage: StorageLimit,
   payload: unknown,
 ): Promise<Record<string, unknown>> {
-  const { max_bytes: _, ...rest } = payload as Record<string, unknown>;
+  const { max_bytes: _, max_bytes_of: __, ...rest } = payload as Record<string, unknown>;
   const { owner_id: ownerId, team_id: teamId, recipe } = rest;
   if (typeof ownerId !== "string") {
     throw new ApiError(409, "job_not_retryable", "Make the layer again instead.");
@@ -88,6 +125,5 @@ export async function payloadAgain(
   const chain = await chainProblem(tx, recipeLayers(recipe), undefined);
   if (chain) assertValid([chain]);
   await refuseSecondRun(tx, storage, ownerId);
-  const maxBytes = await bytesLeft(tx, storage, ownerId, "self", undefined);
-  return { ...rest, ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}) };
+  return { ...rest, ...(await roomFields(tx, storage, ownerId, "self", undefined)) };
 }

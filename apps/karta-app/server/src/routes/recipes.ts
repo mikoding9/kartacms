@@ -310,6 +310,11 @@ const noRoom: ErrorDoc = {
   code: "storage_limit",
   when: "The caller has no room left for the data (D-196).",
 };
+const installationFull: ErrorDoc = {
+  status: 409,
+  code: "installation_storage_limit",
+  when: "The whole installation has no room left for the data (D-263).",
+};
 const running: ErrorDoc = {
   status: 409,
   code: "layer_busy",
@@ -384,6 +389,7 @@ export const recipeDocs: RouteDoc[] = [
         when: "The caller isn't an admin or in the team `teamId`.",
       },
       noRoom,
+      installationFull,
       oneAtATime,
       tooManyLoads,
       invalidRecipe,
@@ -441,6 +447,7 @@ export const recipeDocs: RouteDoc[] = [
       running,
       tooOften,
       noRoom,
+      installationFull,
       oneAtATime,
       invalidRecipe,
       {
@@ -469,6 +476,7 @@ export const recipeDocs: RouteDoc[] = [
       running,
       tooOften,
       noRoom,
+      installationFull,
       oneAtATime,
       invalidRecipe,
       unavailable,

@@ -53,8 +53,8 @@ def more_time(setting: str) -> str:
 
 
 def size_text(size: float) -> str:
-    """As the panel writes sizes: ``2.4 GB``."""
-    units = ("bytes", "KB", "MB", "GB", "TB")
+    """As the panel writes sizes: ``512 B``, ``2.4 GB``."""
+    units = ("B", "KB", "MB", "GB", "TB")
     unit = 0
     while size >= 1024 and unit < len(units) - 1:
         size /= 1024

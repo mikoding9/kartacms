@@ -12,7 +12,6 @@ export interface Stats {
   maps: number;
   styles: number;
   users: number | null;
-  storageBytes: number | null;
   jobs: { running: number; failed24h: number } | null;
   /** Null for who can't add layers. */
   firstSteps: FirstSteps | null;

@@ -62,10 +62,13 @@ const heldSql = (key: SQL): SQL => sql`(
  * - where the record is gone;
  * - for photos and zips also while it is there, as long as a file can come. The record lets
  *   go of the address by itself soon: a photo gets a new key, and a zip is deleted.
+ *
+ * Without a person: those of everyone and of nobody, for the installation's limit (D-263).
  */
-export const lateSql = (userId: string): SQL => sql`(
+export const lateSql = (userId?: string): SQL => sql`(
   select coalesce(sum(l.size), 0)::float8 from ${s} l
-  where l.counts_for = ${userId}::uuid and l.cleaned_at is null and (
+  where ${userId === undefined ? sql`true` : sql`l.counts_for = ${userId}::uuid`}
+    and l.cleaned_at is null and (
     not ${heldSql(sql`l.storage_key`)}
     or (l.ends_at >= now() - make_interval(secs => ${ARRIVING_SECONDS}::float8)
       and not exists (select 1 from ${schema.uploads} lu

@@ -5351,7 +5351,7 @@
             }
           },
           "409": {
-            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5626,7 +5626,7 @@
             }
           },
           "409": {
-            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6172,7 +6172,7 @@
             }
           },
           "409": {
-            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.\n\n`storage_limit`: The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.\n\n`storage_limit`: The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6790,7 +6790,7 @@
             }
           },
           "409": {
-            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11835,7 +11835,7 @@
             }
           },
           "409": {
-            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13663,7 +13663,7 @@
             }
           },
           "409": {
-            "description": "`layer_busy`: The layer is being made again, built, or exported.\n\n`made_too_often`: The layer was made again three times in the last ten minutes. Try again some minutes later.\n\n`storage_limit`: The caller has no room left for the data (D-196).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
+            "description": "`layer_busy`: The layer is being made again, built, or exported.\n\n`made_too_often`: The layer was made again three times in the last ten minutes. Try again some minutes later.\n\n`storage_limit`: The caller has no room left for the data (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for the data (D-263).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13878,7 +13878,7 @@
             }
           },
           "409": {
-            "description": "`layer_busy`: The layer is being made again, built, or exported.\n\n`made_too_often`: The layer was made again three times in the last ten minutes. Try again some minutes later.\n\n`storage_limit`: The caller has no room left for the data (D-196).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
+            "description": "`layer_busy`: The layer is being made again, built, or exported.\n\n`made_too_often`: The layer was made again three times in the last ten minutes. Try again some minutes later.\n\n`storage_limit`: The caller has no room left for the data (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for the data (D-263).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31481,7 +31481,7 @@
             }
           },
           "409": {
-            "description": "`too_many_images`: Too many pictures were sent to the map; unused ones go after a day.\n\n`storage_limit`: The caller has no room left for it (D-196).",
+            "description": "`too_many_images`: Too many pictures were sent to the map; unused ones go after a day.\n\n`storage_limit`: The caller has no room left for it (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for it (D-263).",
             "content": {
               "application/json": {
                 "schema": {
@@ -33577,7 +33577,7 @@
           "Account"
         ],
         "summary": "How much you store",
-        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263).\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -33624,6 +33624,28 @@
                         }
                       ],
                       "description": "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`."
+                    },
+                    "installation": {
+                      "description": "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. **Left out, not `null`, where the installation has no limit:** read a missing `installation` as no limit for the installation. So an installation without the setting answers as it did before the field came.",
+                      "type": "object",
+                      "properties": {
+                        "used": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Bytes that everyone's files take together, counted as `used` above is, with the files of admins and of people who were deleted."
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Bytes."
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "limit"
+                      ]
                     }
                   },
                   "required": [
@@ -33995,7 +34017,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: The caller has no room left for the data (D-196).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person. The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`storage_limit`: The caller has no room left for the data (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for the data (D-263).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person. The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35024,7 +35046,7 @@
             }
           },
           "409": {
-            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37878,7 +37900,7 @@
           "Account"
         ],
         "summary": "Dashboard figures",
-        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users and jobs, and for admins and publishers which first steps they have done. What is stored: `GET /api/storage` (D-263).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-stability-level": "internal",
         "responses": {
           "200": {
@@ -37893,6 +37915,190 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/storage": {
+      "get": {
+        "operationId": "getStorageUse",
+        "tags": [
+          "Service"
+        ],
+        "summary": "What the installation stores",
+        "description": "For the admin panel's dashboard (D-263): what counts against the installation's storage limit, the size of its database, and what the records say lies in object storage. `/api/metrics` has the same figures for a monitor.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "internal",
+        "responses": {
+          "200": {
+            "description": "The figures, in bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "`KARTA_STORAGE_MAX_BYTES`. `null`: the installation has no limit."
+                    },
+                    "used": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Exact. What counts against the limit: the sum of `counted`. It counts everyone's files, admins' too, and those of people who were deleted."
+                    },
+                    "counted": {
+                      "type": "object",
+                      "properties": {
+                        "uploads": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Uploaded files that still exist, those under way by their announced size, and files that schedules fetched."
+                        },
+                        "attachments": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Photos and PDFs on features, as they were sent."
+                        },
+                        "mapPictures": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Pictures on maps' pages."
+                        },
+                        "madeLayers": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "The tables of layers made from other layers (D-253)."
+                        }
+                      },
+                      "required": [
+                        "uploads",
+                        "attachments",
+                        "mapPictures",
+                        "madeLayers"
+                      ],
+                      "description": "`used`, by what it is."
+                    },
+                    "database": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Exact. The size of the database as PostgreSQL gives it, with indexes, the tile cache and the tables of loaded data. It is not part of `used`."
+                    },
+                    "objects": {
+                      "type": "object",
+                      "properties": {
+                        "uploads": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "builds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Tiles and prepared images in use."
+                        },
+                        "replacedBuilds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Those that were replaced and wait for the clean-up."
+                        },
+                        "exports": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "attachments": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "attachmentVersions": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "The smaller versions of photos."
+                        },
+                        "mapPictures": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "uploads",
+                        "builds",
+                        "replacedBuilds",
+                        "exports",
+                        "attachments",
+                        "attachmentVersions",
+                        "mapPictures"
+                      ],
+                      "description": "An estimate. What lies in object storage as the records say; the bucket is not listed. Files without a record, parts of uploads that were not completed, thumbnails, sprites and fonts are not in it."
+                    }
+                  },
+                  "required": [
+                    "limit",
+                    "used",
+                    "counted",
+                    "database",
+                    "objects"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39478,7 +39684,7 @@
             }
           },
           "409": {
-            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -40005,7 +40211,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -50070,19 +50276,6 @@
             ],
             "description": "All users; null for non-admins."
           },
-          "storageBytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Uploads, current builds, exports and attachments in storage, in bytes; null for non-admins."
-          },
           "jobs": {
             "anyOf": [
               {
@@ -50152,7 +50345,6 @@
           "maps",
           "styles",
           "users",
-          "storageBytes",
           "jobs",
           "firstSteps"
         ]

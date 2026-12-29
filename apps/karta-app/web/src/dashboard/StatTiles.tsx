@@ -1,16 +1,7 @@
 import type { IconType } from "react-icons";
-import {
-  LuCircleAlert,
-  LuDatabase,
-  LuLayers,
-  LuLoader,
-  LuMap,
-  LuPalette,
-  LuUsers,
-} from "react-icons/lu";
+import { LuCircleAlert, LuLayers, LuLoader, LuMap, LuPalette, LuUsers } from "react-icons/lu";
 import { Link } from "wouter";
 import { SkeletonBar } from "../ui/skeleton.tsx";
-import { formatBytes } from "../uploads/uploadFile.ts";
 import type { Stats } from "./types.ts";
 
 interface Tile {
@@ -39,14 +30,6 @@ export function tilesFor(stats: Stats): Tile[] {
       href: "/access/users",
     });
   }
-  if (stats.storageBytes !== null) {
-    tiles.push({
-      label: "Storage used",
-      value: formatBytes(stats.storageBytes),
-      icon: LuDatabase,
-      href: "/files/uploads",
-    });
-  }
   if (stats.jobs) {
     tiles.push({
       label: "Running jobs",
@@ -68,13 +51,15 @@ export function tilesFor(stats: Stats): Tile[] {
 const TILE =
   "flex h-full items-center gap-3 rounded-lg border border-neutral-200 bg-surface px-4 py-3 shadow-sm xl:gap-2 xl:px-3 2xl:gap-3 2xl:px-4";
 
+const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7";
+/** Six tiles, an admin's, fill their rows at every width: 2, 3 or 6 beside each other. */
+const GRID_OF_SIX = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6";
+export const gridFor = (tiles: number): string => (tiles === 6 ? GRID_OF_SIX : GRID);
+
 export function StatTiles({ stats }: { stats: Stats | undefined }) {
   if (!stats) {
     return (
-      <div
-        aria-hidden
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7"
-      >
+      <div aria-hidden className={GRID}>
         {["a", "b", "c", "d"].map((key) => (
           <div key={key} className={TILE}>
             <div className="flex w-full flex-col gap-2">
@@ -86,12 +71,10 @@ export function StatTiles({ stats }: { stats: Stats | undefined }) {
       </div>
     );
   }
+  const tiles = tilesFor(stats);
   return (
-    <ul
-      aria-label="Figures"
-      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7"
-    >
-      {tilesFor(stats).map((tile) => {
+    <ul aria-label="Figures" className={gridFor(tiles.length)}>
+      {tiles.map((tile) => {
         const Icon = tile.icon;
         const body = (
           <>

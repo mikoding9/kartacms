@@ -24,6 +24,7 @@ import {
   SelectField,
   TextField,
 } from "../../ui/index.tsx";
+import { roomProblem, StorageLine, useStorage } from "../../uploads/storage.tsx";
 import { DataSettings } from "./DataSettings.tsx";
 import type { DataSource } from "./dataSource.ts";
 import { panelName } from "./design.ts";
@@ -528,6 +529,7 @@ function PictureSettings({
   const [failed, setFailed] = useState<string | null>(null);
   const latest = useRef(onChange);
   latest.current = onChange;
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
 
   async function send(file: File) {
     setBusy(true);
@@ -535,8 +537,16 @@ function PictureSettings({
     try {
       const path = `/api/maps/${encodeURIComponent(mapId)}/images`;
       const body = await shrink(file, "page");
+      // What is sent is the smaller picture, so that is what must fit; asked just now.
+      const sent = { name: file.name, size: body.size };
+      const tooMuch = roomProblem(sent, await freshStorage(), { admin, shrunk: true });
+      if (tooMuch) {
+        setFailed(tooMuch);
+        return;
+      }
       const { image } = await api<{ image: string }>(path, { method: "POST", body });
       latest.current({ image });
+      reloadStorage();
     } catch (problem) {
       setFailed(problem instanceof Error ? problem.message : "The picture could not be sent.");
     } finally {
@@ -571,6 +581,7 @@ function PictureSettings({
             {failed}
           </p>
         )}
+        <StorageLine storage={storage} />
       </div>
       <TextField
         label="What it shows"

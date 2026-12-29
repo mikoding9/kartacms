@@ -14,7 +14,7 @@ import {
 } from "../test/utils.tsx";
 import { checklistSteps } from "./Checklist.tsx";
 import { DashboardPage } from "./DashboardPage.tsx";
-import { tilesFor } from "./StatTiles.tsx";
+import { gridFor, tilesFor } from "./StatTiles.tsx";
 import type { Stats } from "./types.ts";
 
 const current = vi.hoisted(() => ({ user: null as unknown }));
@@ -31,12 +31,11 @@ const ADMIN_STATS: Stats = {
   maps: 1,
   styles: 4,
   users: 2,
-  storageBytes: 5 * 1024 * 1024,
   jobs: { running: 1, failed24h: 1 },
   firstSteps: { data: true, style: false, map: true, share: false },
 };
 /** What a publisher gets: the admin figures are null. */
-const PUBLISHER_STATS: Stats = { ...ADMIN_STATS, users: null, storageBytes: null, jobs: null };
+const PUBLISHER_STATS: Stats = { ...ADMIN_STATS, users: null, jobs: null };
 /** What anyone else gets, who has no first steps either. */
 const VIEWER_STATS: Stats = { ...PUBLISHER_STATS, firstSteps: null };
 
@@ -148,7 +147,8 @@ describe("DashboardPage (D-145)", () => {
       "href",
       "/jobs?status=failed",
     );
-    expect(within(figures).getByRole("link", { name: /Storage used/ })).toBeInTheDocument();
+    // One number for what is stored: the Storage card has it (D-263), no tile beside it.
+    expect(within(figures).queryByText(/Storage/)).toBeNull();
 
     const attention = screen.getByRole("region", { name: "Needs attention" });
     expect(await within(attention).findByText("The file has no layers.")).toBeInTheDocument();
@@ -170,6 +170,8 @@ describe("DashboardPage (D-145)", () => {
       "/maps/m1",
     );
     expect(screen.queryByRole("region", { name: "My exports" })).toBeNull();
+    // What the installation stores (D-263): for admins only.
+    expect(screen.getByRole("region", { name: "Storage" })).toBeInTheDocument();
   });
 
   it("leaves out failures of over a week ago, and the running jobs when there are none (D-198)", async () => {
@@ -221,6 +223,7 @@ describe("DashboardPage (D-145)", () => {
     const figures = await screen.findByRole("list", { name: "Figures" });
     expect(within(figures).queryByText("Users")).toBeNull();
     expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Storage" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
     expect(screen.queryByRole("link", { name: /New layer/ })).toBeNull();
     expect(calls.some((c) => c.path === "/api/jobs" || c.path === "/api/uploads")).toBe(false);
@@ -469,6 +472,14 @@ describe("DashboardPage (D-145)", () => {
 describe("dashboard helpers", () => {
   it("leaves admin tiles out when the figures are null", () => {
     expect(tilesFor(VIEWER_STATS).map((t) => t.label)).toEqual(["Layers", "Maps", "Styles"]);
+    expect(tilesFor(ADMIN_STATS).map((t) => t.label)).toEqual([
+      "Layers",
+      "Maps",
+      "Styles",
+      "Users",
+      "Running jobs",
+      "Failed in 24 h",
+    ]);
     expect(tilesFor(ADMIN_STATS).find((t) => t.label === "Failed in 24 h")?.alert).toBe(true);
   });
 
@@ -479,5 +490,13 @@ describe("dashboard helpers", () => {
       expect(steps.map((s) => s.label)).toEqual(["Add data", "Style it", "Make a map", "Share it"]);
       expect(steps.map((s) => s.done)).toEqual([false, true, false, true]);
     }
+  });
+});
+
+describe("the tiles' grid", () => {
+  it("leaves no empty column beside an admin's six, and keeps the others' as it was", () => {
+    // Six: 2, 3 or 6 beside each other, so every row is full.
+    expect(gridFor(6)).toBe("grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6");
+    expect(gridFor(3)).toBe("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7");
   });
 });

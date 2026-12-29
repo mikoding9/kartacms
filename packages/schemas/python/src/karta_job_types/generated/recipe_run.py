@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class MaxBytesOf(StrEnum):
+    installation = "installation"
 
 
 class RecipeRunJob(BaseModel):
@@ -36,6 +41,10 @@ class RecipeRunJob(BaseModel):
     )
     max_bytes: int | None = Field(
         None,
-        description="The most the result may take, from the person's storage limit (D-196). Absent: no limit.",
+        description="The most the result may take, from the person's storage limit (D-196) or the installation's (D-263), whichever leaves less. Absent: no limit.",
         ge=0,
+    )
+    max_bytes_of: MaxBytesOf | None = Field(
+        None,
+        description="Whose limit max_bytes comes from, so that a result that is too large says which one was in the way. Absent: the person's.",
     )

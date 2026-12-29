@@ -33,6 +33,7 @@ import { sampleDocs } from "../routes/sample.js";
 import { scheduleDocs } from "../routes/schedules.js";
 import { settingsDocs } from "../routes/settings.js";
 import { statsDocs } from "../routes/stats.js";
+import { storageDocs } from "../routes/storage.js";
 import { styleDocs } from "../routes/styles.js";
 import { tableEditingDocs } from "../routes/table-editing.js";
 import { teamDocs } from "../routes/teams.js";
@@ -274,6 +275,7 @@ export const API_GROUP: DocGroup = {
       ...sampleDocs,
       ...statsDocs,
       ...backgroundDocs,
+      ...storageDocs,
     ];
   },
 };

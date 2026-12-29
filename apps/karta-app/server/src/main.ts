@@ -66,6 +66,7 @@ import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
 import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
+import { storageUse } from "./stats/storage.js";
 import { watchStorage } from "./storage/health.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
@@ -191,18 +192,20 @@ async function main(): Promise<void> {
     log,
     maxUnfinishedLoads: config.userUnfinishedLoads,
     userStorageMaxBytes: config.userStorageMaxBytes,
+    storageMaxBytes: config.storageMaxBytes,
   });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
   const storageWatch = watchStorage(storage, log);
-  // How much each person may store (D-196).
-  const { userStorageMaxBytes } = config;
+  // How much each person may store (D-196), and the whole installation (D-263).
+  const { userStorageMaxBytes, storageMaxBytes } = config;
   const uploads = createUploadService(db, storage, jobs, {
     maxBytes: config.uploadMaxBytes,
     unusedUploadDays: config.unusedUploadDays,
     replacedGraceSeconds: config.buildGraceSeconds,
     userStorageMaxBytes,
+    storageMaxBytes,
     log,
   });
   // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
@@ -249,7 +252,10 @@ async function main(): Promise<void> {
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapDrafts = createMapDraftService(db, maps);
   const mapVersions = createMapVersionService(db, maps);
-  const mapImages = createMapImageService(db, storage, maps, { userStorageMaxBytes });
+  const mapImages = createMapImageService(db, storage, maps, {
+    userStorageMaxBytes,
+    storageMaxBytes,
+  });
   const teams = createTeamService(db);
   // Remote basemap styles, fetched through the outbound guard (rule 13).
   const basemapStyles = createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
@@ -295,11 +301,13 @@ async function main(): Promise<void> {
     secrets,
     audit,
     userStorageMaxBytes,
+    storageMaxBytes,
     log,
   });
   const recipes = createRecipeService(db, {
     jobs,
     userStorageMaxBytes,
+    storageMaxBytes,
     wake: () => background?.wake(),
   });
   // "Try it with sample data" (D-219).
@@ -314,6 +322,7 @@ async function main(): Promise<void> {
         publicDb: publicDb === db ? undefined : publicDb,
         publicQueueMetrics,
         catalog,
+        storageMaxBytes,
         log,
       })
     : undefined;
@@ -371,6 +380,7 @@ async function main(): Promise<void> {
         hashPassword: async (password) => (await auth.$context).password.hash(password),
         mailer,
         userStorageMaxBytes,
+        storageMaxBytes,
         unusedUploadDays: config.unusedUploadDays,
         audit,
       }),
@@ -397,6 +407,7 @@ async function main(): Promise<void> {
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
       teams,
       stats: createStatsService(db),
+      storageUse: { use: () => storageUse(db), limit: () => storageMaxBytes },
       people: createNamePeople(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.
@@ -425,6 +436,7 @@ async function main(): Promise<void> {
         storage,
         ...config.attachments,
         userStorageMaxBytes,
+        storageMaxBytes,
         signedUrlTtlSeconds: config.signedUrlTtlSeconds,
         log,
       }),
@@ -434,6 +446,7 @@ async function main(): Promise<void> {
         perFeature: config.attachments.perFeature,
         dataSchema: config.dataSchema,
         userStorageMaxBytes,
+        storageMaxBytes,
         log,
       }),
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.

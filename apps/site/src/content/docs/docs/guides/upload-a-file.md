@@ -28,7 +28,7 @@ The file goes straight from your browser to the storage. The largest file is 2 G
 
 - **The file goes too.** The box **Also delete the uploaded file** is ticked. Untick it to keep the file under **Files**, in **Uploads**.
 - **A file that another layer came from stays.** The box is then off, and names the other layers.
-- **A kept file counts** against your storage limit, where the operator set one.
+- **A kept file counts** against your storage limit, and against that of the whole installation, where the operator set one.
 
 ## Files that no layer uses
 

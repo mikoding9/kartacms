@@ -7,7 +7,7 @@ import { named, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import type { SampleService } from "../sample/service.js";
 import { tooManyLoads } from "./jobs.js";
-import { storageLimitDoc } from "./uploads.js";
+import { installationLimitDoc, storageLimitDoc } from "./uploads.js";
 
 const StartBody = z.strictObject({
   teamId: z.uuid().toLowerCase().nullable().optional().meta({
@@ -162,6 +162,7 @@ export const sampleDocs: RouteDoc[] = [
       { status: 422, code: "team_required", when: "A non-admin names no team." },
       { status: 422, code: "team_not_found", when: "An admin names a team that doesn't exist." },
       storageLimitDoc("The file is more than you may still store."),
+      installationLimitDoc,
       tooManyLoads,
     ],
   },

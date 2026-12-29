@@ -248,6 +248,7 @@ export function ProgressBar({
   value,
   label,
   valueText,
+  tone = "primary",
   className,
 }: {
   value: number | null;
@@ -255,8 +256,15 @@ export function ProgressBar({
   label: string;
   /** Shown beside the bar and read out instead of the percentage, e.g. "12 MB of 40 MB". */
   valueText?: string;
+  /** Never the only sign: the words beside the bar say what the colour says. */
+  tone?: "primary" | "warning" | "danger";
   className?: string;
 }) {
+  const fill = {
+    primary: "bg-primary-600",
+    warning: "bg-amber-600 dark:bg-amber-500",
+    danger: "bg-red-600",
+  }[tone];
   const percent = value === null ? null : Math.round(Math.min(Math.max(value, 0), 1) * 1000) / 10;
   return (
     <Progress.Root
@@ -266,7 +274,10 @@ export function ProgressBar({
       className={cx("flex items-center gap-2", className)}
     >
       <Progress.Track className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-neutral-200">
-        <Progress.Indicator className="block h-full rounded-full bg-primary-600 transition-[width]" />
+        <Progress.Indicator
+          data-tone={tone}
+          className={cx("block h-full rounded-full transition-[width]", fill)}
+        />
       </Progress.Track>
       <span className="shrink-0 text-xs text-neutral-600 tabular-nums" aria-hidden>
         {valueText ?? (percent === null ? "" : `${Math.floor(percent)} %`)}
