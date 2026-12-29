@@ -2797,6 +2797,20 @@ Reason: "schools within 2 km of a flood zone" is a layer that people make in a d
 
 Reason: a new part of the API is better after somebody has used it. With only `stable` and `internal`, we had to promise it before that, or hide it from the people who could tell us.
 
+<a id="d-255"></a>
+**D-255. An instance is removed with the script that made it. Extends [D-209](#d-209).**
+
+- **`scripts/db-setup.sh --remove-instance NAME`** drops the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker`. It needs the admin address only, not the instance's `.env`, which may be gone by then.
+- **An instance is known by what `--instance` leaves,** since nothing marks one: the three logins, `NAME_app` in the group `karta_app` and `NAME_worker` in `karta_worker`, and their CONNECT on the database. Anything else of that name is refused, and so are the names that `--instance` refuses.
+- **The name is given twice.** A person types it when asked. A program passes `--confirm NAME`. There is no `--yes`: a flag without the name would confirm whatever name a script got wrong.
+- **Never by force.** It refuses while anyone is connected, and lists the sessions by login and application. Cutting them off could stop a job half way, and on a managed server the admin role may not end another login's sessions anyway. Stopping the containers is the operator's step.
+- **It can run again.** With nothing left it says so and succeeds. The database goes first and the logins after, in one statement. If the logins still own something in another database, PostgreSQL refuses, the script says what is left, and a second run finishes.
+- **Whoever made the instance removes it:** that role, or a superuser. PostgreSQL lets nobody else drop the database or the logins, and the script asks before it drops anything.
+- **It never touches the groups,** connects to no other instance's database, and runs no `DROP OWNED`. After the last instance the groups are still there, and are dropped by hand before a single install uses the server.
+- **Left for the operator:** the instance's files in object storage, its Hatchet tenant, its backups and its `.env`. The script says so when it ends.
+
+Reason: removing an instance by hand means typing `DROP DATABASE` and `DROP ROLE` beside other people's instances, where one wrong name loses a database. The script that knows how an instance is made can check that a name is one.
+
 <a id="d-257"></a>
 **D-257. Sign-in cookies are bound to the exact host. Refines [D-045](#d-045).**
 
