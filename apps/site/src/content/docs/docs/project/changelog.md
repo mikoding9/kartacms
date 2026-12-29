@@ -5,6 +5,17 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.11.0
+
+29 December 2026. Maps made with an AI agent of your own.
+
+- **Your AI agent can make maps.** Give it your server's address and an API key, and tell it what the map should show. Every Karta has a guide for agents, and the API keys page has the text to copy. New maps are private until you share them. [Make maps with an AI agent](/docs/guides/make-maps-with-an-agent/) has the guide.
+- **Or connect it over MCP,** so that it has tools for layers, styles and maps. An agent can't delete anything, and it can't change what is public. [Connect an agent](/docs/guides/connect-an-agent/) says how.
+- **Popups fit on a phone,** and numbers in them read as they were written: 5.2, not 5.199999809265137.
+- **Links in a map's texts** can lead to your other maps, or change the filters of the same map.
+- **Safer on a server.** A lost database connection no longer stops Karta, and a job that starts again isn't disturbed by its first run.
+- **Cached tiles take less work and less space.** The cache is emptied once when you upgrade, and fills again by itself.
+
 ## 0.10.3
 
 28 December 2026. Faster maps, and less work for the server.
