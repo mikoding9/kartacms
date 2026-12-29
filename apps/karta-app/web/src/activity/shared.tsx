@@ -140,9 +140,14 @@ export function UploadStatusBadge({ status }: { status: UploadStatus }) {
 export const isJobActive = (job: Pick<Job, "status">) =>
   job.status === "queued" || job.status === "running";
 
-/** A photo import that ended isn't taken up again: its zip is gone, and is sent again (D-190). */
-export const canRetryJob = (job: Pick<Job, "status" | "type">) =>
-  (job.status === "failed" || job.status === "cancelled") && !isPhotoImport(job.type);
+/**
+ * A photo import that ended isn't taken up again: its zip is gone, and is sent again (D-190).
+ * A layer that couldn't be made again is run from its own page, by its present recipe (D-253).
+ */
+export const canRetryJob = (job: Pick<Job, "status" | "type" | "layerId">) =>
+  (job.status === "failed" || job.status === "cancelled") &&
+  !isPhotoImport(job.type) &&
+  !(job.type === "recipe_run" && job.layerId !== null);
 
 /** Poll every 2 s while something is still moving, and not at all once nothing is (D-061). */
 export const POLL_MS = 2000;
