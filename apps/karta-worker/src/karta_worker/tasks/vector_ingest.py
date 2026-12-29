@@ -43,9 +43,6 @@ import json
 import logging
 import os
 import re
-import shutil
-import tempfile
-import time
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -68,11 +65,13 @@ from karta_worker import (
     messages,
     teams,
     text_encoding,
+    uploads,
 )
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
-from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.job_run import JobRun, Stopped
+from karta_worker.jobs import safe_error
 from karta_worker.plain_tables import why_not_plain
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.rebuild import record_rebuild
@@ -88,9 +87,6 @@ TASK_NAME = "vector_ingest"
 DEFAULT_TIMEOUT_SECONDS = 2 * 3600
 # ogrinfo only reads headers and metadata; it never needs long.
 PROBE_TIMEOUT_SECONDS = 600
-# Hatchet's own timeout is the job timeout; the tools stop a little earlier, so
-# the task can still clean up and record the failure itself.
-CLEANUP_MARGIN_SECONDS = 60
 # A zip may not expand to more than this (shapefile members only).
 MAX_UNZIPPED_BYTES = 16 * 1024**3
 
@@ -164,10 +160,6 @@ LOAD_DONE = 0.95
 
 class IngestError(Exception):
     """A failure with a message for people (stored in jobs.error and uploads.error)."""
-
-
-class Stopped(Exception):
-    """The job was cancelled in the app, or the task runner stopped the task."""
 
 
 # --- Names and titles ----------------------------------------------------------------
@@ -315,6 +307,8 @@ class LayerPlan:
     table: str = ""
     read_as: str | None = None
     """CSV: the encoding guessed for a file that is not UTF-8 (``windows-1252``)."""
+    drop_defaults: bool = False
+    """The table is made without the defaults of the file's columns."""
 
 
 def flat_geometry_type(geometry_type: str) -> str:
@@ -394,9 +388,19 @@ def plan_layers(
                 geometry_type=geometry_type,
                 feature_count=count if isinstance(count, int) and count >= 0 else None,
                 assign_srs=assign,
+                drop_defaults=boolean_default(layer),
             )
         )
     return plans
+
+
+def boolean_default(layer: Mapping[str, Any]) -> bool:
+    """Whether a true/false column has a default. GDAL writes it as the file has it, and
+    PostgreSQL refuses ``BOOLEAN DEFAULT 1``. The rows have their values without it."""
+    return any(
+        field.get("subType") == "Boolean" and field.get("defaultValue") is not None
+        for field in layer.get("fields") or []
+    )
 
 
 def name_layers(plans: list[LayerPlan], filename: str) -> None:
@@ -699,6 +703,8 @@ def ogr2ogr_args(
         args += ["-nlt", "PROMOTE_TO_MULTI"]
     if plan.assign_srs:
         args += ["-a_srs", plan.assign_srs]
+    if plan.drop_defaults:
+        args.append("-unsetDefault")  # of all columns: GDAL can't leave out one
     return args
 
 
@@ -754,7 +760,19 @@ def ingest_timeout_seconds(env: dict[str, str] | None = None) -> int:
     return seconds
 
 
-class _Ingest:
+RETIRE_SQL = """
+INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id)
+VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING
+"""
+
+
+class _Ingest(JobRun):
+    name = TASK_NAME
+    error = IngestError
+    fault = messages.internal_error("The file could not be loaded.")
+    too_slow = TOO_SLOW
+    was_cancelled = "Loading was cancelled."
+
     def __init__(
         self,
         payload: VectorIngestJob,
@@ -762,69 +780,44 @@ class _Ingest:
         stop: Callable[[], bool],
         run_id: str | None = None,
     ) -> None:
+        super().__init__(
+            payload.job_id,
+            db=deps.db,
+            storage=deps.storage,
+            run_id=run_id,
+            stop=stop,
+            timeout=deps.timeout_seconds,
+            tmp_root=deps.tmp_root,
+        )
         self.payload = payload
         self.deps = deps
-        self.db = deps.db
         self.schema = deps.db.data_schema
-        self.job_id = str(payload.job_id)
         self.upload_id = str(payload.upload_id)
         self.layer_id = str(payload.layer_id) if payload.layer_id is not None else None
-        self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
-        self.hatchet_stop = stop
-        self.run_id = run_id
-        self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
         self.created: list[str] = []
+        """Tables this attempt may have made and no layer has yet."""
         self.filename = ""
         self.key = ""
         self.tmp: Path | None = None
-        """A directory of this run, for the UTF-8 copy of a CSV; removed at the end."""
         self.comment = table_comment(self.upload_id, self.job_id)
 
-    # Stop checks: the app's cancel (through the job row) or Hatchet's.
-    def should_stop(self) -> bool:
-        return self.hatchet_stop() or self.job.cancelled
+    def discard(self) -> None:
+        names, self.created = self.created, []
+        for name in names:
+            try:
+                self._drop_table(name)
+            except Exception:
+                log.exception("job %s: could not drop table %s", self.job_id, name)
 
-    def check_stop(self) -> None:
-        if self.should_stop() or not self.job.heartbeat():
-            raise Stopped
+    def release(self, conn: psycopg.Connection, message: str) -> None:
+        uploads.mark_failed(conn, self.upload_id, message)
 
-    def remaining(self, cap: float | None = None) -> float:
-        left = self.deadline - time.monotonic()
-        if left <= 0:
-            raise IngestError(TOO_SLOW)
-        return min(left, cap) if cap else left
-
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        try:
-            result = self._run()
-        except Stopped:
-            return self._stopped()
-        except JobNotRunning:
-            return self._stopped()
-        except IngestError as e:
-            self._failed(str(e))
-            raise
-        except Exception as e:
-            log.exception("vector_ingest %s failed", self.job_id)
-            self._failed(messages.internal_error("The file could not be loaded."))
-            raise IngestError("internal error") from e
-        finally:
-            self._remove_tmp()
-        return result
-
-    def _remove_tmp(self) -> None:
-        if self.tmp is not None:
-            shutil.rmtree(self.tmp, ignore_errors=True)
-            self.tmp = None
-
-    def _run(self) -> dict[str, Any]:
+    def work(self, tmp: Path) -> dict[str, Any]:
+        self.tmp = tmp
         if self.layer_id is not None:
             with self.db.connect() as conn:
                 self._check_layer(self._read_layer(conn))
-        upload = self._claim_upload()
+        upload = uploads.claim(self, self.upload_id)
         self.filename = str(upload["filename"])
         key = self.key = str(upload["storage_key"])
         self.drop_leftovers()
@@ -977,11 +970,7 @@ class _Ingest:
                 )
                 attachments.delete_with_data(conn, layer_id, self.job_id)
                 attachment_imports.end_by_replace(conn, layer_id)
-                conn.execute(
-                    "INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id) "
-                    "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                    (self.schema, old_table, layer_id, self.job_id),
-                )
+                conn.execute(RETIRE_SQL, (self.schema, old_table, layer_id, self.job_id))
                 updated = conn.execute(
                     "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
                     "WHERE id = %s AND status = 'processing'",
@@ -1031,29 +1020,12 @@ class _Ingest:
 
     # --- Steps ---
 
-    def _claim_upload(self) -> dict[str, Any]:
-        with self.db.connect() as conn:
-            row = conn.execute(
-                """
-                UPDATE karta.uploads SET status = 'processing', error = NULL, updated_at = now()
-                WHERE id = %s AND status IN ('uploaded', 'processing', 'failed')
-                RETURNING storage_key, filename, content_type
-                """,
-                (self.upload_id,),
-            ).fetchone()
-            if row is not None:
-                return row
-            current = conn.execute(
-                "SELECT status FROM karta.uploads WHERE id = %s", (self.upload_id,)
-            ).fetchone()
-        if current is None:
-            raise IngestError("The upload was not found.")
-        log.warning("job %s: upload %s is %s", self.job_id, self.upload_id, current["status"])
-        raise IngestError(messages.UPLOAD_NOT_WAITING)
-
-    def drop_leftovers(self) -> list[str]:
-        """Drop tables an earlier attempt of this job created (found by their comment)."""
-        with self.db.connect() as conn:
+    def drop_leftovers(self) -> None:
+        """Drop the tables earlier attempts of this job left behind (found by their comment)."""
+        with self.db.transaction() as conn:
+            # No later attempt begins until we have the list, so none of it is a later one's.
+            if not self.job.is_latest(conn):
+                raise Stopped
             rows = conn.execute(
                 """
                 SELECT c.relname AS name
@@ -1066,13 +1038,22 @@ class _Ingest:
                 """,
                 (self.schema, self.comment),
             ).fetchall()
-        return [r["name"] for r in rows if self._drop_table(r["name"])]
+        for row in rows:
+            try:
+                self._drop_table(row["name"], lock_timeout="5s")
+            except psycopg.errors.LockNotAvailable:
+                # The attempt that made it still holds it. We load into a table of our own.
+                with self.db.connect() as conn:
+                    conn.execute(RETIRE_SQL, (self.schema, row["name"], None, self.job_id))
+                log.warning(
+                    "job %s: %s is still in use; cleanup drops it", self.job_id, row["name"]
+                )
 
-    def _drop_table(self, name: str) -> bool:
+    def _drop_table(self, name: str, lock_timeout: str = "0") -> bool:
         """Drop a table of this job unless a layer points at it. True when it was dropped.
 
-        A table's name comes from the job, so another run of the job may be
-        registering this very table. It holds the table's lock until it commits
+        The attempt that made a leftover may be registering this very table. It holds
+        the table's lock until it commits
         (:meth:`_hold_table`): the layers are checked again once we have ours.
         """
         table = sql.Identifier(self.schema, name)
@@ -1083,6 +1064,7 @@ class _Ingest:
 
         try:
             with self.db.transaction() as conn:
+                conn.execute("SELECT set_config('lock_timeout', %s, true)", (lock_timeout,))
                 if not in_use():  # never lock a layer's table for nothing
                     conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(table))
                     if not in_use():
@@ -1148,7 +1130,7 @@ class _Ingest:
         encoding = text_encoding.detect(chunks())
         if encoding == text_encoding.UTF8:
             return None
-        self.tmp = Path(tempfile.mkdtemp(prefix="karta-ingest-", dir=self.deps.tmp_root))
+        assert self.tmp is not None  # noqa: S101 (`work` sets it)
         # GDAL names a CSV's table after its file: keep the name the upload has in storage.
         path = self.tmp / local_name(key)
         with path.open("wb") as out:
@@ -1222,8 +1204,6 @@ class _Ingest:
                 raise IngestError(f"{unreadable(driver)} Details: {details}") from e
             except gdal.ToolTimeout as e:
                 raise IngestError(READ_TOO_SLOW) from e
-            except gdal.ToolCancelled as e:
-                raise Stopped from e
             try:
                 info = json.loads(result.stdout)
             except ValueError as e:
@@ -1246,8 +1226,9 @@ class _Ingest:
         taken: set[str] = set()
         with self.db.connect() as conn:
             for index, plan in enumerate(plans):
-                for attempt in range(100):
-                    name = table_name(plan.base, self.job_id, index, attempt)
+                for n in range(100):
+                    # An earlier attempt may still be writing to its own table (D-246).
+                    name = table_name(plan.base, f"{self.job_id}#{self.job.attempt}", index, n)
                     if name in taken:
                         continue
                     exists = conn.execute(
@@ -1289,7 +1270,7 @@ class _Ingest:
                     env=env,
                     timeout=self.remaining(),
                     on_progress=on_progress,
-                    should_stop=lambda: self.should_stop() or not self.job.heartbeat(),
+                    should_stop=self.should_stop,
                 )
             except gdal.ToolFailed as e:
                 if _NOT_UTF8.search(e.result.stderr):
@@ -1298,10 +1279,6 @@ class _Ingest:
                 if "spatial_ref_sys" in e.result.stderr:
                     message = "its coordinate reference system is not known to PostGIS"
                 raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
-            except gdal.ToolTimeout as e:
-                raise IngestError(TOO_SLOW) from e
-            except gdal.ToolCancelled as e:
-                raise Stopped from e
             with self.db.connect(load=True) as conn:
                 if plan.driver == "CSV":
                     self._drop_rows_without_geometry(conn, plan)
@@ -1409,50 +1386,6 @@ class _Ingest:
         self.created.clear()  # they belong to layers now
         log.info("job %s: loaded %s", self.job_id, ", ".join(tables))
         return result
-
-    # --- Endings ---
-
-    def _cleanup(self) -> None:
-        names = list(self.created)
-        self.created.clear()
-        try:
-            for name in names:
-                self._drop_table(name)
-            # Also anything a killed tool left before we knew its name.
-            self.drop_leftovers()
-        except Exception:
-            log.exception("job %s: could not drop tables %s", self.job_id, names)
-
-    def _mark_upload_failed(self, message: str) -> None:
-        try:
-            with self.db.connect() as conn:
-                conn.execute(
-                    "UPDATE karta.uploads SET status = 'failed', error = %s, updated_at = now() "
-                    "WHERE id = %s AND status = 'processing'",
-                    (safe_error(message), self.upload_id),
-                )
-        except Exception:
-            log.exception("job %s: could not mark upload %s failed", self.job_id, self.upload_id)
-
-    def _failed(self, message: str) -> None:
-        self._cleanup()
-        self.job.fail(message)
-        self._mark_upload_failed(message)
-
-    def _stopped(self) -> dict[str, Any]:
-        self._cleanup()
-        if self.job.cancelled or not self.job.is_running():
-            message = "Loading was cancelled."
-            self.job.cancelled = True
-            self._mark_upload_failed(message)
-            log.info("job %s was cancelled; cleaned up", self.job_id)
-            return {"status": "cancelled"}
-        # Hatchet stopped the run (its timeout, or a cancel there) while the row
-        # is still running: record it, so the job does not stay "running".
-        message = messages.stopped()
-        self.job.fail(message)
-        self._mark_upload_failed(message)
-        return {"status": "stopped"}
 
 
 def skipped_result(plans: list[LayerPlan]) -> dict[str, Any]:

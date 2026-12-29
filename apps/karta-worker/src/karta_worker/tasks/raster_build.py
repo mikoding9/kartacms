@@ -36,7 +36,6 @@ import json
 import logging
 import os
 import shutil
-import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -50,9 +49,9 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import RasterBuildJob
-from karta_worker import gdal, loads, messages, pmtiles, raster, teams
+from karta_worker import gdal, loads, messages, pmtiles, raster, teams, uploads
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.job_run import JobRun, Stopped
 from karta_worker.raster import RasterError, RasterLimits
 from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
@@ -67,7 +66,6 @@ from karta_worker.tasks.vector_ingest import (
     readable_title,
 )
 from karta_worker.tasks.vector_tile_build import (
-    CLEANUP_MARGIN_SECONDS,
     TIMEOUT_ENV,
     build_timeout_seconds,
 )
@@ -96,10 +94,6 @@ DISK_FACTOR = 3
 INSPECT_DONE = 0.05
 COG_DONE = 0.40
 TILES_DONE = 0.85
-
-
-class Stopped(Exception):
-    """The job was cancelled in the app, or the task runner stopped the task."""
 
 
 def cog_key(layer_id: uuid.UUID | str, build_id: uuid.UUID | str) -> str:
@@ -148,7 +142,13 @@ class Source:
     size: int
 
 
-class _Build:
+class _Build(JobRun):
+    name = TASK_NAME
+    error = RasterError
+    fault = messages.internal_error("The raster could not be processed.")
+    too_slow = TOO_SLOW
+    was_cancelled = "Processing was cancelled."
+
     def __init__(
         self,
         payload: RasterBuildJob,
@@ -156,10 +156,17 @@ class _Build:
         stop: Callable[[], bool],
         run_id: str | None = None,
     ) -> None:
+        super().__init__(
+            payload.job_id,
+            db=deps.db,
+            storage=deps.storage,
+            run_id=run_id,
+            stop=stop,
+            timeout=deps.timeout_seconds,
+            tmp_root=deps.tmp_root,
+        )
         self.payload = payload
         self.deps = deps
-        self.db = deps.db
-        self.job_id = str(payload.job_id)
         self.upload_id = str(payload.upload_id)
         self.reprocess = payload.layer_id is not None
         # Set once the layer is read: a reprocess with a different upload.
@@ -169,31 +176,12 @@ class _Build:
         self.build_id = str(uuid.uuid4())
         self.cog_key = cog_key(self.layer_id, self.build_id)
         self.tiles_key = tiles_key(self.layer_id, self.build_id)
-        self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
-        self.hatchet_stop = stop
-        self.run_id = run_id
-        self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
-        self.uploaded: list[str] = []
         self.filename = ""
         self.claimed = False
 
-    # --- Stops and time ---
-
-    def should_stop(self) -> bool:
-        return self.hatchet_stop() or self.job.cancelled
-
-    def busy_stop(self) -> bool:
-        return self.should_stop() or not self.job.heartbeat()
-
-    def check_stop(self) -> None:
-        if self.busy_stop():
-            raise Stopped
-
-    def remaining(self, cap: float | None = None) -> float:
-        left = self.deadline - time.monotonic()
-        if left <= 0:
-            raise RasterError(TOO_SLOW)
-        return min(left, cap) if cap else left
+    def release(self, conn: psycopg.Connection, message: str) -> None:
+        if self.claimed:
+            uploads.mark_failed(conn, self.upload_id, message)
 
     def tool(
         self,
@@ -217,7 +205,7 @@ class _Build:
                 env=env,
                 timeout=self.remaining(cap),
                 on_progress=on_progress,
-                should_stop=self.busy_stop,
+                should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
             detail = gdal_message(e.result.stderr, self.filename)
@@ -226,31 +214,8 @@ class _Build:
             # A step's own cap can't be raised.
             capped = cap is not None and time.monotonic() < self.deadline
             raise RasterError(READ_TOO_SLOW if capped else TOO_SLOW) from e
-        except gdal.ToolCancelled as e:
-            raise Stopped from e
 
-    # --- The run ---
-
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        tmp = Path(tempfile.mkdtemp(prefix="karta-raster-", dir=self.deps.tmp_root))
-        try:
-            return self._run(tmp)
-        except Stopped, JobNotRunning:
-            return self._stopped()
-        except RasterError as e:
-            self._failed(str(e))
-            raise
-        except Exception as e:
-            log.exception("raster_build %s failed", self.job_id)
-            self._failed(messages.internal_error("The raster could not be processed."))
-            raise RasterError("internal error") from e
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def _run(self, tmp: Path) -> dict[str, Any]:
+    def work(self, tmp: Path) -> dict[str, Any]:
         layer = self._layer() if self.reprocess else None
         upload = self._upload()
         self.filename = str(upload["filename"])
@@ -307,7 +272,7 @@ class _Build:
             display.unlink(missing_ok=True)
         out = tmp / "tiles.pmtiles"
         try:
-            raster.mbtiles_to_pmtiles(mbtiles, out, should_stop=self.busy_stop)
+            raster.mbtiles_to_pmtiles(mbtiles, out, should_stop=self.should_stop)
         except InterruptedError as e:
             raise Stopped from e
         mbtiles.unlink(missing_ok=True)
@@ -320,8 +285,8 @@ class _Build:
             (self.cog_key, cog, COG_CONTENT_TYPE),
             (self.tiles_key, out, PMTILES_CONTENT_TYPE),
         ):
-            self.uploaded.append(key)  # before the call: a partial upload is deleted too
-            self.deps.storage.put_file(key, path, content_type)
+            self.uploaded.append(key)
+            self.storage.put_file(key, path, content_type)
             self.check_stop()
 
         record = {
@@ -393,24 +358,9 @@ class _Build:
                 if row is None:
                     raise RasterError("The upload was not found.")
                 return row
-            row = conn.execute(
-                """
-                UPDATE karta.uploads SET status = 'processing', error = NULL, updated_at = now()
-                WHERE id = %s AND status IN ('uploaded', 'processing', 'failed')
-                RETURNING storage_key, filename, size
-                """,
-                (self.upload_id,),
-            ).fetchone()
-            if row is not None:
-                self.claimed = True
-                return row
-            current = conn.execute(
-                "SELECT status FROM karta.uploads WHERE id = %s", (self.upload_id,)
-            ).fetchone()
-        if current is None:
-            raise RasterError("The upload was not found.")
-        log.warning("job %s: upload %s is %s", self.job_id, self.upload_id, current["status"])
-        raise RasterError(messages.UPLOAD_NOT_WAITING)
+        # Before the claim: were its answer lost, the upload would stay `processing`.
+        self.claimed = True
+        return uploads.claim(self, self.upload_id)
 
     def _open(self, key: str, size: int) -> Source:
         storage = self.deps.storage
@@ -558,7 +508,7 @@ class _Build:
                 env=self._env(raster.LOCAL_CONFIG),
                 timeout=self.remaining(),
                 on_progress=lambda v: self.job.progress(start + (end - start) * v),
-                should_stop=self.busy_stop,
+                should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
             if e.result.returncode == 2:
@@ -567,11 +517,7 @@ class _Build:
                     "value, then upload it again."
                 ) from e
             log.warning("job %s: dem_encode: %s", self.job_id, e.result.stderr[-2000:])
-            raise RasterError(messages.internal_error("The raster could not be processed.")) from e
-        except gdal.ToolTimeout as e:
-            raise RasterError(TOO_SLOW) from e
-        except gdal.ToolCancelled as e:
-            raise Stopped from e
+            raise RasterError(self.fault) from e
         return raster.parse_encode_output(result.stdout)
 
     def _tiles(
@@ -843,47 +789,6 @@ class _Build:
         conn.execute(
             "UPDATE karta.layers SET default_style_id = %s WHERE id = %s", (new_id, self.layer_id)
         )
-
-    # --- Endings ---
-
-    def _discard(self) -> None:
-        """Delete the files of a build that did not complete (best effort)."""
-        keys, self.uploaded = self.uploaded, []
-        for key in keys:
-            try:
-                self.deps.storage.delete(key)
-            except Exception:
-                log.exception("job %s: could not delete %s; cleanup removes it", self.job_id, key)
-
-    def _mark_upload_failed(self, message: str) -> None:
-        if not self.claimed:
-            return
-        try:
-            with self.db.connect() as conn:
-                conn.execute(
-                    "UPDATE karta.uploads SET status = 'failed', error = %s, updated_at = now() "
-                    "WHERE id = %s AND status = 'processing'",
-                    (safe_error(message), self.upload_id),
-                )
-        except Exception:
-            log.exception("job %s: could not mark upload %s failed", self.job_id, self.upload_id)
-
-    def _failed(self, message: str) -> None:
-        self._discard()
-        self.job.fail(message)
-        self._mark_upload_failed(message)
-
-    def _stopped(self) -> dict[str, Any]:
-        self._discard()
-        if self.job.cancelled or not self.job.is_running():
-            self.job.cancelled = True
-            self._mark_upload_failed("Processing was cancelled.")
-            log.info("job %s was cancelled; cleaned up", self.job_id)
-            return {"status": "cancelled"}
-        message = messages.stopped()
-        self.job.fail(message)
-        self._mark_upload_failed(message)
-        return {"status": "stopped"}
 
 
 def run(

@@ -40,6 +40,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Keep a layer up to date | `docs/status.md` (M31) |
 | Fields and rules | `docs/status.md` (M25, M32, M33) |
 | Load data from a script | Adapted from `docs/automation.md` |
+| Connect an AI agent | New (D-245); the clients' own documentation for their settings |
 | Webhooks | Adapted from `docs/webhooks.md` |
 | Style a layer (editor, icons, fonts) | `docs/status.md` (M3) |
 | Build a map and choose a basemap | `docs/status.md` (M4) |

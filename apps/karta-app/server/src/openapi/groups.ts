@@ -25,6 +25,7 @@ import { mapDraftDocs } from "../routes/map-drafts.js";
 import { mapImageDocs } from "../routes/map-images.js";
 import { mapVersionDocs } from "../routes/map-versions.js";
 import { mapDocs } from "../routes/maps.js";
+import { mcpDocs } from "../routes/mcp.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
 import { sampleDocs } from "../routes/sample.js";
@@ -232,6 +233,7 @@ export const API_GROUP: DocGroup = {
       healthDoc("/api"),
       metricsDoc,
       documentDoc("/api"),
+      ...mcpDocs,
       ...agentDocs,
       ...authDocs,
       ...userDocs,

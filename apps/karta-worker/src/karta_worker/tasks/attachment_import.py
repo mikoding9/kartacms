@@ -231,7 +231,7 @@ class AttachmentImport(ImportRun):
                     self.storage,
                     looked,
                     folder=f"attachments/{self.layer_id}/{attachment_id}",
-                    run=f"{self.job_id}-{self.attempt}",
+                    run=f"{self.job_id}-{self.job.attempt}",
                     uploaded=uploaded,
                 )
             added = self.transaction(

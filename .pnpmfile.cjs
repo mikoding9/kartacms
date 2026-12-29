@@ -9,9 +9,16 @@
 //
 // kartaCMS uses only better-auth's core and its Drizzle adapter, which need
 // drizzle-orm and pg; those stay. The peers below serve its CLI, test helpers
-// and React and Vue clients, which kartaCMS does not use, so they are removed from
-// better-auth's manifest before resolution.
-const UNUSED_BETTER_AUTH_PEERS = ["drizzle-kit", "vitest", "react", "react-dom", "vue"];
+// and React and Vue clients (React's types too), which kartaCMS does not use, so
+// they are removed from better-auth's manifest before resolution.
+const UNUSED_BETTER_AUTH_PEERS = [
+  "drizzle-kit",
+  "vitest",
+  "react",
+  "react-dom",
+  "@types/react",
+  "vue",
+];
 
 function readPackage(pkg) {
   if (pkg.name === "better-auth") {

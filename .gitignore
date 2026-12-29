@@ -37,3 +37,6 @@ apps/karta-app/server/glyphs/
 
 # The browser tests' stack and results (scripts/browser-tests-stack.sh)
 .browser-tests/
+
+# The compiled map tools that CI keeps (scripts/ci-images.sh)
+.map-tools/
