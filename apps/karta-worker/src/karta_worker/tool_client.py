@@ -1,0 +1,635 @@
+"""Asks custom tools for their work (D-255, experimental).
+
+A tool is a small HTTP service that the operator runs beside the worker, named in
+``KARTA_TOOLS``. The protocol is in ``packages/schemas/tools/README.md``. A tool isn't
+trusted: its answers are counted and timed, and whatever it says is text for people, never
+more.
+
+Every request has a connection of its own. While one waits for the tool, it asks once a
+second whether the job goes on (:class:`_Socket`), so a tool that answers byte by byte, or
+not at all, holds up neither a cancelled job nor one whose time is up.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import http.client
+import json
+import logging
+import os
+import re
+import select
+import socket
+import time
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, BinaryIO
+from urllib.parse import urlsplit
+
+from karta_worker import messages
+from karta_worker.job_run import Stopped
+from karta_worker.tool_manifest import Wrong, check_manifest
+from karta_worker.tool_manifest import check_params as _check_params
+
+__all__ = [
+    "BadManifest",
+    "Tool",
+    "ToolError",
+    "ToolReport",
+    "check_params",
+    "current_tool",
+    "max_bytes_from_env",
+    "read_tool",
+    "run_tool",
+    "tools_from_env",
+]
+
+log = logging.getLogger(__name__)
+
+TOOLS_ENV = "KARTA_TOOLS"
+MAX_BYTES_ENV = "KARTA_TOOL_MAX_BYTES"
+DEFAULT_MAX_BYTES = 2 * 1024**3
+
+CONNECT_SECONDS = 10.0
+ASK_SECONDS = 30.0
+"""For one JSON answer, all of it."""
+MANIFEST_SECONDS = 10.0
+SILENT_SECONDS = 180.0
+"""A tool that says nothing for so long has failed."""
+POLL_SECONDS = (2.0, 10.0)
+WATCH_SECONDS = 1.0
+TRIES = 3
+
+ANSWER_BYTES = 256 * 1024
+"""The largest JSON answer: a manifest of 64 KB can take three times that with escapes."""
+CHUNK = 1024 * 1024
+SENTENCE_LENGTH = 500
+USED_BYTES = 8 * 1024
+NOTES = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Tool:
+    name: str
+    url: str
+    manifest: dict[str, Any]
+    manifest_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolReport:
+    """What the tool says about its run; nothing here is checked."""
+
+    used: dict[str, Any]
+    notes: list[str]
+
+
+class ToolError(Exception):
+    """A failure with a message for people. ``stopped`` is for ``karta.recipes``."""
+
+    def __init__(self, message: str, *, stopped: str | None = None) -> None:
+        super().__init__(message)
+        self.stopped = stopped
+
+
+class BadManifest(ToolError):
+    """The tool answers, but not with a manifest that Karta can use."""
+
+
+class _Lost(Exception):
+    """No whole answer came. ``sent`` is False when the tool can't have seen the request."""
+
+    def __init__(self, why: object, *, sent: bool = True) -> None:
+        super().__init__(str(why))
+        self.sent = sent
+
+
+class _Silent(Exception):
+    """Not one byte moved for three minutes."""
+
+
+# --- Settings -----------------------------------------------------------------------------
+
+
+def tools_from_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """``KARTA_TOOLS``, ``name=http://host:port`` with commas between: the URLs by name."""
+    tools: dict[str, str] = {}
+    for part in (os.environ if env is None else env).get(TOOLS_ENV, "").split(","):
+        if not part.strip():
+            continue
+        name, _, url = (text.strip() for text in part.partition("="))
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", name):
+            raise ValueError(f"{TOOLS_ENV} needs name=http://host:port, got {part.strip()!r}")
+        if name in tools:
+            raise ValueError(f"{TOOLS_ENV} names {name} twice")
+        if not re.fullmatch(r"http://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?/?", url):
+            raise ValueError(f"{TOOLS_ENV} needs an address like http://host:port for {name}")
+        try:
+            urlsplit(url).port  # noqa: B018
+        except ValueError as e:
+            raise ValueError(f"{TOOLS_ENV}, the address of {name}: {e}") from e
+        tools[name] = url.rstrip("/")
+    return tools
+
+
+def max_bytes_from_env(env: Mapping[str, str] | None = None) -> int:
+    """``KARTA_TOOL_MAX_BYTES``: the largest file to a tool, and from one."""
+    raw = (os.environ if env is None else env).get(MAX_BYTES_ENV, "").strip()
+    if not raw:
+        return DEFAULT_MAX_BYTES
+    if not (raw.isascii() and raw.isdigit()) or int(raw) < 1:
+        raise ValueError(f"{MAX_BYTES_ENV} must be a whole number from 1, got {raw!r}")
+    return int(raw)
+
+
+# --- What a tool says ---------------------------------------------------------------------
+
+
+def _clean(text: str) -> str:
+    """Without control characters, halves of a pair, and marks that turn the text around."""
+    return "".join(c for c in text if c.isprintable() or c in "\n\t\u00a0\u200c\u200d")
+
+
+def _plain(text: Any, longest: int = SENTENCE_LENGTH) -> str:
+    """One line of text for people, or nothing if it isn't text."""
+    if not isinstance(text, str):
+        return ""
+    line = " ".join(_clean(re.sub(r"\s", " ", text)).split())
+    return line if len(line) <= longest else f"{line[: longest - 1]}…"
+
+
+def _clean_all(value: Any) -> Any:
+    if isinstance(value, str):
+        return _clean(value)
+    if isinstance(value, list):
+        return [_clean_all(one) for one in value]
+    if isinstance(value, dict):
+        return {name: _clean_all(one) for name, one in value.items()}
+    return value
+
+
+def _failed(tool: str, what: str, sentence: Any = None) -> ToolError:
+    said = _plain(sentence)
+    return ToolError(f'The tool "{tool}" {what}{f": {said}" if said else "."}')
+
+
+def _silent(tool: str) -> ToolError:
+    return ToolError(
+        f'The tool "{tool}" doesn\'t answer. Try again later, or ask whoever runs this server '
+        "to look at it."
+    )
+
+
+def _not_json(name: str) -> Any:
+    raise ValueError(f"{name} isn't JSON")
+
+
+def _report(state: dict[str, Any]) -> ToolReport:
+    """``used`` and ``notes``, without what is over the protocol's limits."""
+
+    def scalar(value: Any) -> bool:
+        if isinstance(value, float):
+            return value - value == 0  # not infinite: 1e999 is JSON
+        return value is None or isinstance(value, str | int)
+
+    used: dict[str, Any] = {}
+    given = state.get("used")
+    for name, value in given.items() if isinstance(given, dict) else ():
+        if not (scalar(value) or (isinstance(value, list) and all(map(scalar, value)))):
+            continue
+        more = {**used, _plain(name): _clean_all(value)}
+        if len(json.dumps(more, ensure_ascii=False).encode()) <= USED_BYTES:
+            used = more
+    notes = state.get("notes")
+    lines = [_plain(note) for note in notes] if isinstance(notes, list) else []
+    return ToolReport(used, [line for line in lines if line][:NOTES])
+
+
+# --- Requests -----------------------------------------------------------------------------
+
+
+class _Socket(socket.socket):
+    """Asks ``check`` while it waits, and gives up on a tool that is too slow."""
+
+    def __init__(
+        self, plain: socket.socket, check: Callable[[], None], within: float | None
+    ) -> None:
+        super().__init__(plain.family, plain.type, plain.proto, plain.detach())
+        self.settimeout(WATCH_SECONDS / 2)
+        self._check = check
+        self._end = None if within is None else time.monotonic() + within
+
+    def _wait(self, act: Callable[[], int]) -> int:
+        silent = time.monotonic() + SILENT_SECONDS
+        while True:
+            self._check()
+            now = time.monotonic()
+            if now > silent:
+                raise _Silent
+            if self._end is not None and now > self._end:
+                raise _Lost("the answer took too long")
+            try:
+                return act()
+            except TimeoutError:
+                continue
+            except OSError as e:
+                raise _Lost(e) from e
+
+    def recv_into(self, buffer: Any, nbytes: int = 0, flags: int = 0) -> int:
+        return self._wait(lambda: socket.socket.recv_into(self, buffer, nbytes, flags))
+
+    def sendall(self, data: Any, flags: int = 0) -> None:
+        left = memoryview(data)
+
+        def send() -> int:
+            return socket.socket.send(self, left, flags)
+
+        while left:
+            left = left[self._wait(send) :]
+
+
+@dataclass(frozen=True, slots=True)
+class _Answer:
+    status: int
+    body: Any
+    retry_after: str | None = None
+
+    @property
+    def error(self) -> Any:
+        return self.body.get("error") if isinstance(self.body, dict) else None
+
+
+class _Line:
+    """Requests to one tool."""
+
+    def __init__(self, name: str, url: str, check: Callable[[], None] = lambda: None) -> None:
+        self.name = name
+        self.url = url
+        parts = urlsplit(url)
+        self._address = (parts.hostname or "", parts.port or 80)
+        self._check = check
+        self._checked = 0.0
+
+    def check(self) -> None:
+        """Raises when the job doesn't go on. Asked for every piece of a file, so not each
+        time."""
+        now = time.monotonic()
+        if now - self._checked >= WATCH_SECONDS:
+            self._checked = now
+            self._check()
+
+    def pause(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            self.check()
+            time.sleep(min(left, WATCH_SECONDS / 2))
+        self.check()
+
+    @contextlib.contextmanager
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        value: Any = None,
+        file: BinaryIO | None = None,
+        within: float | None = None,
+    ) -> Iterator[http.client.HTTPResponse]:
+        """The answer to one request; its body isn't read yet. Follows no redirect and knows
+        no proxy: ``http.client`` does neither."""
+        self.check()
+        try:
+            plain = socket.create_connection(self._address, CONNECT_SECONDS)
+        except (OSError, UnicodeError) as e:  # an impossible name is a UnicodeError
+            raise _Lost(e, sent=False) from e
+        connection = http.client.HTTPConnection(*self._address)
+        connection.sock = _Socket(plain, self.check, within)
+        try:
+            with contextlib.closing(self._exchange(connection, method, path, value, file)) as got:
+                yield got
+        except http.client.HTTPException as e:
+            raise _Lost(f"{type(e).__name__}: {e}") from e
+        except _Silent as e:
+            raise _silent(self.name) from e
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _exchange(
+        connection: http.client.HTTPConnection,
+        method: str,
+        path: str,
+        value: Any,
+        file: BinaryIO | None,
+    ) -> http.client.HTTPResponse:
+        body = None if value is None else json.dumps(value, allow_nan=False).encode()
+        length = os.fstat(file.fileno()).st_size if file else len(body or b"")
+        connection.putrequest(method, path, skip_accept_encoding=True)
+        if body is not None:
+            connection.putheader("Content-Type", "application/json")
+        if method != "GET":
+            connection.putheader("Content-Length", str(length))
+        connection.putheader("Connection", "close")
+        # A tool may refuse a file, and hang up, before it has all of it. Its answer is
+        # there to read then.
+        with contextlib.suppress(_Lost):
+            connection.endheaders(body)
+            if file:
+                answered = select.poll()
+                answered.register(connection.sock, select.POLLIN)
+                while not answered.poll(0) and (chunk := file.read(CHUNK)):
+                    connection.sock.sendall(chunk)
+        return connection.getresponse()
+
+    def read(self, response: http.client.HTTPResponse) -> _Answer:
+        """The whole of a JSON answer, or of an error."""
+        if 300 <= response.status < 400:
+            raise _failed(self.name, "sends Karta to another address, which isn't allowed")
+        raw = response.read(ANSWER_BYTES + 1)
+        if len(raw) > ANSWER_BYTES:
+            raise _failed(self.name, "gave an answer that is too long")
+        if response.length:
+            raise _Lost("the answer was cut off")
+        body = None
+        if raw:
+            try:
+                body = json.loads(raw.decode(), parse_constant=_not_json)
+            except ValueError, RecursionError:
+                if response.status < 300:
+                    raise _failed(self.name, "gave an answer that Karta can't read") from None
+        return _Answer(response.status, body, response.headers.get("Retry-After"))
+
+    def ask(
+        self, method: str, path: str, value: Any = None, *, within: float | None = None
+    ) -> _Answer:
+        with self.request(method, path, value=value, within=within or ASK_SECONDS) as response:
+            return self.read(response)
+
+    def insist(self, method: str, path: str) -> _Answer:
+        """Asks until the tool answers, for at most three minutes."""
+        return self.until_answered(lambda: self.ask(method, path))
+
+    def until_answered(self, ask: Callable[[], _Answer], *, repeat: bool = True) -> _Answer:
+        """Without ``repeat``, only until the tool has got the request."""
+        end = time.monotonic() + SILENT_SECONDS
+        while True:
+            try:
+                return ask()
+            except _Lost as e:
+                log.info("tool %s: %s", self.name, e)
+                if time.monotonic() > end or (e.sent and not repeat):
+                    raise _silent(self.name) from e
+            self.pause(POLL_SECONDS[0])
+
+
+# --- The manifest -------------------------------------------------------------------------
+
+
+def read_tool(name: str, url: str) -> Tool:
+    """Asks a tool for its manifest and checks it, in half a minute at most."""
+    line = _Line(name, url)
+    for left in reversed(range(TRIES)):
+        try:
+            answer = line.ask("GET", "/manifest", within=MANIFEST_SECONDS)
+            break
+        except _Lost as e:
+            if not left:
+                raise _silent(name) from e
+            time.sleep(WATCH_SECONDS)
+        except ToolError as e:
+            raise BadManifest(str(e)) from e
+    if answer.status != 200:
+        raise BadManifest(f'The tool "{name}" gave no manifest (status {answer.status}).')
+    try:
+        manifest = _clean_all(answer.body)
+        check_manifest(manifest)
+        if manifest["name"] != name:
+            raise Wrong(f"it calls itself {manifest['name']}, and {TOOLS_ENV} calls it {name}")
+        text = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    except (Wrong, RecursionError) as e:
+        why = _plain(str(e)) if isinstance(e, Wrong) else "it is nested too deeply"
+        raise BadManifest(f'The manifest of the tool "{name}" is wrong: {why}.') from e
+    return Tool(name, url, manifest, hashlib.sha256(text.encode()).hexdigest())
+
+
+def current_tool(name: str, *, env: Mapping[str, str] | None = None) -> Tool:
+    """The tool with the manifest it has now."""
+    url = tools_from_env(env).get(name)
+    if url is None:
+        raise ToolError(
+            f'The tool "{_plain(name, 63)}" is no longer installed here. Take the step out of '
+            "the recipe, or ask whoever runs this server to install the tool again.",
+            stopped="tool_gone",
+        )
+    return read_tool(name, url)
+
+
+def _changed(manifest: Mapping[str, Any], why: str) -> ToolError:
+    return ToolError(
+        f'The recipe no longer fits the tool "{manifest["name"]}": {_plain(why)}. '
+        "Open the recipe and fill in this step again.",
+        stopped="tool_changed",
+    )
+
+
+def check_params(manifest: dict[str, Any], params: Any) -> dict[str, Any]:
+    """The parameters with the manifest's defaults."""
+    try:
+        return _check_params(manifest, params)
+    except Wrong as e:
+        raise _changed(manifest, str(e)) from e
+
+
+# --- A run --------------------------------------------------------------------------------
+
+
+def run_tool(
+    tool: Tool,
+    params: dict[str, Any],
+    inputs: Mapping[str, Path],
+    result: Path,
+    *,
+    stop: Callable[[], bool],
+    remaining: Callable[[], float],
+    progress: Callable[[float], None],
+    max_bytes: int,
+) -> ToolReport:
+    """Sends the files, waits for the tool, and writes its answer to ``result``, unchecked.
+
+    ``params`` come from :func:`check_params`. Raises :class:`ToolError`, ``Stopped`` once
+    ``stop()`` is true, and what ``remaining`` raises when the time is up. However it ends,
+    the run is deleted on the tool's side.
+    """
+    _check_inputs(tool, inputs, max_bytes)
+
+    def check() -> None:
+        if stop():
+            raise Stopped
+        if remaining() <= 0:
+            raise _failed(tool.name, "took too long and was stopped")
+
+    line = _Line(tool.name, tool.url, check)
+    run = _create(line, tool, params, list(inputs))
+    try:
+        for name, path in inputs.items():
+            _send(line, run, name, path)
+        answer = line.insist("POST", f"{run}/start")
+        if answer.status != 202:
+            raise _refused(line, answer)
+        report = _report(_wait(line, run, progress))
+        _fetch(line, run, result, max_bytes)
+        return report
+    finally:
+        _delete(tool, run)
+
+
+def _refused(line: _Line, answer: _Answer) -> ToolError:
+    what = f"refused the work (status {answer.status})"
+    if answer.status == 404:
+        what = "lost the run. It may have been restarted"
+    return _failed(line.name, what, answer.error if answer.status != 404 else None)
+
+
+def _check_inputs(tool: Tool, inputs: Mapping[str, Path], max_bytes: int) -> None:
+    known = {one["name"]: one.get("required", True) for one in tool.manifest["inputs"]}
+    for name in inputs:
+        if name not in known:
+            raise _changed(tool.manifest, f"there is no input {name}")
+    for name, required in known.items():
+        if required and name not in inputs:
+            raise _changed(tool.manifest, f"the input {name} is missing")
+    for name, path in inputs.items():
+        size = path.stat().st_size
+        if size > max_bytes:
+            raise ToolError(
+                f'The file for "{name}" is {messages.size_text(size)}, and a tool gets at most '
+                f"{messages.size_text(max_bytes)}. Use less data, or "
+                f"{messages.more_time(MAX_BYTES_ENV)}."
+            )
+
+
+def _create(line: _Line, tool: Tool, params: dict[str, Any], inputs: list[str]) -> str:
+    """Starts a run as soon as the tool has a place for it; its path."""
+    # The request itself isn't interrupted: a run whose id never arrived can't be deleted,
+    # and holds its place until the tool drops it.
+    whole = _Line(tool.name, tool.url)
+    order = {"params": params, "inputs": inputs}
+    while True:
+        answer = line.until_answered(lambda: whole.ask("POST", "/runs", order), repeat=False)
+        if answer.status != 503:
+            break
+        after = answer.retry_after or ""
+        seconds = float(after) if re.fullmatch(r"[0-9]{1,4}", after, re.ASCII) else 0
+        line.pause(min(max(seconds, POLL_SECONDS[0]), POLL_SECONDS[1]))
+    if answer.status != 201:
+        raise _refused(line, answer)
+    run_id = answer.body.get("id") if isinstance(answer.body, dict) else None
+    if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", run_id):
+        raise _failed(tool.name, "gave its run no usable id")
+    return f"/runs/{run_id}"
+
+
+def _state(line: _Line, run: str) -> dict[str, Any]:
+    answer = line.insist("GET", run)
+    if answer.status != 200:
+        raise _refused(line, answer)
+    state = answer.body.get("state") if isinstance(answer.body, dict) else None
+    if state not in ("waiting", "running", "done", "failed"):
+        raise _failed(line.name, "gave an answer that Karta can't read")
+    return answer.body
+
+
+def _send(line: _Line, run: str, name: str, path: Path) -> None:
+    lost = 0
+    end = time.monotonic() + SILENT_SECONDS
+    while True:
+        try:
+            with (
+                path.open("rb") as file,
+                line.request("PUT", f"{run}/inputs/{name}", file=file) as response,
+            ):
+                answer = line.read(response)
+        except _Lost as e:
+            lost += 1
+            log.info("tool %s, input %s: %s", line.name, name, e)
+            _state(line, run)  # Is it still there?
+            if lost == TRIES:
+                raise _failed(
+                    line.name,
+                    f'broke off while it got the file for "{name}". The file may be larger than '
+                    "the tool takes",
+                ) from e
+        else:
+            if answer.status == 204:
+                return
+            # The tool can take a moment to see that the connection before is gone.
+            if not (answer.status == 409 and lost and time.monotonic() < end):
+                raise _refused(line, answer)
+        line.pause(POLL_SECONDS[0])
+
+
+def _wait(line: _Line, run: str, progress: Callable[[float], None]) -> dict[str, Any]:
+    """The state of the run when it is done."""
+    pause, longest = POLL_SECONDS
+    reached = 0.0
+    while True:
+        line.pause(pause)
+        state = _state(line, run)
+        if state["state"] == "failed":
+            raise _failed(line.name, "failed", state.get("message"))
+        if state["state"] == "done":
+            return state
+        fraction = state.get("progress")
+        if isinstance(fraction, int | float) and reached < fraction <= 1:
+            reached = float(fraction)
+            progress(reached)
+        pause = min(pause * 1.5, longest)
+
+
+def _fetch(line: _Line, run: str, result: Path, max_bytes: int) -> None:
+    for left in reversed(range(TRIES)):
+        try:
+            with line.request("GET", f"{run}/result") as response:
+                if response.status != 200:
+                    raise _refused(line, line.read(response))
+                _write(line, response, result, max_bytes)
+                return
+        except _Lost as e:
+            log.info("tool %s, result: %s", line.name, e)
+            if not left:
+                raise _failed(line.name, "broke off while it gave its result") from e
+        line.pause(POLL_SECONDS[0])
+
+
+def _write(line: _Line, response: http.client.HTTPResponse, result: Path, max_bytes: int) -> None:
+    size = response.length or 0
+    with result.open("wb") as file:
+        while size <= max_bytes and (chunk := response.read(CHUNK)):
+            file.write(chunk)
+            # What came, or with what is still to come where the answer says it.
+            size = max(size, file.tell())
+    if size > max_bytes:
+        result.unlink()
+        raise _failed(
+            line.name, f"made a result over {messages.size_text(max_bytes)}, the most it may give"
+        )
+    if response.length:
+        raise _Lost("the result was cut off")
+
+
+def _delete(tool: Tool, run: str) -> None:
+    """Also after a cancel, so it asks nobody whether the job goes on; best effort."""
+    line = _Line(tool.name, tool.url)
+    for _ in range(TRIES):
+        try:
+            answer = line.ask("DELETE", run, within=MANIFEST_SECONDS * 1.5)
+        except (_Lost, ToolError) as e:
+            why: object = e
+            time.sleep(WATCH_SECONDS)
+        else:
+            if answer.status in (204, 404):
+                return
+            why = f"status {answer.status}"
+    log.warning("tool %s: a run could not be deleted (%s); the tool drops it", tool.name, why)
