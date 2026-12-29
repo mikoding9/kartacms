@@ -39,6 +39,8 @@ python tool.py check --input regions=a.gpkg --params p.json
 Good to know:
 
 - Files for the time of the run go to `job.folder`. The folder is deleted afterwards, and `/tmp` is the only place a tool can write in its container.
+- **Fields named `fid` or `geom`.** A GeoPackage calls its own two columns that, unless you say otherwise. A field of the same name, in any letters, then fails or gets the numbers of the rows. So make the layer with other names. In Python: `CreateLayer(name, srs, kind, ["FID=karta_fid", "GEOMETRY_NAME=karta_geom"])`, which is also how Karta names them in the files it sends. With `ogr2ogr`: `-lco FID=karta_fid -lco GEOMETRY_NAME=karta_geom`. `python tool.py check` finds a `fid` that got lost.
+- **What a kept field loses.** A field that a tool keeps goes through two files, and comes back in the type it had. On the way it can lose what a GeoPackage can't hold: the digits of a decimal number after the 15th, the part of a second below a millisecond, `NaN` (it becomes empty), and dates before Christ or after the year 9999.
 - Each run is a process of its own. When someone cancels, it is killed with every program it started.
 - Any other error than `ToolError` shows only its type to the person; the container's log has all of it.
 - Say in `used` which values you worked with, above all those you chose yourself. Karta can't tell whether your numbers are right.

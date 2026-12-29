@@ -501,6 +501,20 @@ def test_a_lost_answer_is_asked_for_again(liar: Callable[..., Liar], work: Work)
     assert [one.asked.count(name) for name in ("send", "start", "result", "delete")] == [3, 2, 2, 2]
 
 
+def test_a_tool_that_stays_busy(
+    liar: Callable[..., Liar], work: Work, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run gives its place among the worker's heavy tasks to somebody else."""
+    monkeypatch.setattr(tool_client, "BUSY_SECONDS", 0.2, raising=False)
+    one = liar(create=says(503, {"error": "Busy."}))
+    late = after(5)
+    work.fails(
+        one.tool,
+        "is busy with other runs. Run the recipe again later.",
+        remaining=lambda: 0.0 if late() else 1.0,
+    )
+
+
 def test_a_busy_tool(liar: Callable[..., Liar], work: Work) -> None:
     busy = says(503, {"error": "Busy."}, "Retry-After: 99999999999999999999")
     soon = says(503, None, "Retry-After: soon")

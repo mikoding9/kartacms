@@ -26,7 +26,7 @@ import sqlite3
 import struct
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
@@ -59,6 +59,8 @@ MAX_LEVELS = 200
 MAX_SLOPE_DEGREES = 20
 """How far a raster may reach for a slope: farther from its centre, an equal-area system
 stretches one direction by more than one part in a hundred."""
+WORLD = 20_037_508.35
+"""Metres from the middle of a Mercator map to its end."""
 MEMORY = {"GDAL_CACHEMAX": "256"}
 WARP_MEMORY = ["-wm", "256"]
 CHUNK = "256MB"
@@ -80,8 +82,8 @@ TOO_WIDE = (
     "out how steep it is. Use a part of it."
 )
 PAST_THE_EDGE = (
-    "The raster goes past 180 degrees east or west. Save it with longitudes from -180 to 180 "
-    "and upload that."
+    "The raster goes past 180 degrees east or west. Cut it there, save both parts with "
+    "longitudes from -180 to 180, and use one of them."
 )
 
 
@@ -106,22 +108,33 @@ class Grid:
     path: Path
     system: str
     """Its coordinate system, for ``-t_srs``."""
-    bounds: tuple[float, float, float, float]
-    """Around it in degrees, with room to spare."""
+    boxes: tuple[tuple[float, float, float, float], ...]
+    """Around it in degrees, with room to spare; two where it lies across 180 degrees."""
+    cells: int
 
 
 @dataclass(slots=True)
 class _Opened:
     source: Source
     info: Mapping[str, Any]
-    inspection: Mapping[str, Any]
     band: int
     projected: Mapping[str, Any] | None
     """The projected system as PROJJSON; None for longitude and latitude."""
+    extent: tuple[float, float, float, float]
+    """In degrees. Its east is more than 180 where the raster lies across that."""
 
     @property
     def facts(self) -> Mapping[str, Any]:
         return self.info["bands"][self.band - 1]
+
+    @property
+    def turned(self) -> bool:
+        """Whether its rows and columns don't run along the axes."""
+        return bool(self.info["geoTransform"][2] or self.info["geoTransform"][4])
+
+    @property
+    def cells(self) -> int:
+        return int(self.info["size"][0]) * int(self.info["size"][1])
 
 
 # --- Numbers ----------------------------------------------------------------------------------
@@ -172,11 +185,47 @@ def _ground_unit(projected: Mapping[str, Any]) -> float:
     return float(unit["conversion_factor"]) if isinstance(unit, dict) else 1.0
 
 
+def _extent(
+    info: Mapping[str, Any], projected: Mapping[str, Any] | None, known: Sequence[float]
+) -> tuple[float, float, float, float]:
+    """``known`` is the smallest and largest of the corners' degrees, which is the whole
+    world for a small raster across 180."""
+    w, s, e, n = known
+    if projected is None or e - w <= 180:
+        return w, s, e, n
+    places = ("upperLeft", "lowerLeft", "lowerRight", "upperRight")  # as gdalinfo has the ring
+    xs = [info["cornerCoordinates"][place][0] for place in places]
+    lons = [float(point[0]) for point in info["wgs84Extent"]["coordinates"][0][:4]]
+    east = [lon + 360 if lon < 0 else lon for lon in lons]
+    if _is_stretched(projected):
+        # Such a map can really be the whole world: then its left side is in the west.
+        across = lons[xs.index(min(xs))] > lons[xs.index(max(xs))]
+    else:
+        across = max(east) - min(east) < e - w
+    return (min(east), s, max(east), n) if across else (w, s, e, n)
+
+
+def _past_the_edge(info: Mapping[str, Any], projected: Mapping[str, Any] | None) -> bool:
+    """Whether some of it lies beyond the end of its system, by more than a cell. What is
+    asked for there would be looked for at the other end, and not be found."""
+    if projected is None:
+        end = 180.0
+    elif _is_stretched(projected):
+        end = WORLD / _ground_unit(projected)
+    else:
+        return False
+    corners = info["cornerCoordinates"]
+    xs = [corners[p][0] for p in ("upperLeft", "lowerLeft", "lowerRight", "upperRight")]
+    step = abs(info["geoTransform"][1]) + abs(info["geoTransform"][2])
+    return max(map(abs, xs)) > end + step
+
+
 def slope_system(extent: Sequence[float]) -> str:
     """Equal-area, centred on the raster: right in every direction at its centre, and to one
     part in a hundred 10 degrees away."""
     w, s, e, n = extent
-    centre = f"+lat_0={(s + n) / 2:.6f} +lon_0={(w + e) / 2:.6f}"
+    middle = (w + e) / 2
+    centre = f"+lat_0={(s + n) / 2:.6f} +lon_0={middle - 360 if middle > 180 else middle:.6f}"
     return f"+proj=laea {centre} +datum=WGS84 +units=m +no_defs"
 
 
@@ -237,21 +286,27 @@ class RasterWork:
             raise RecipeError(UNREADABLE) from e
         if layer.band > len(inspection["bands"]):
             raise RecipeError(UNREADABLE)
+        self._check_disk(width * height)
+        system = _projected((info.get("stac") or {}).get("proj:projjson") or {})
+        if _past_the_edge(info, system):
+            raise RecipeError(PAST_THE_EDGE)
+        extent = _extent(info, system, inspection["extent4326"])
+        opened = _Opened(source, info, layer.band, system, extent)
+        self._opened[layer.id] = opened
+        return opened
+
+    def _check_disk(self, cells: int) -> None:
         # Two copies of 8 bytes a cell: the values and what is worked out from them.
-        needs, free = 16 * width * height, shutil.disk_usage(self.tmp).free
+        needs, free = 16 * cells, shutil.disk_usage(self.tmp).free
         if free < needs:
             raise RecipeError(
                 "The server has too little free disk space for this raster: it needs "
                 f"{messages.size_text(needs)} and has {messages.size_text(free)}. Run the recipe "
                 "again later, or ask whoever runs this server to make room."
             )
-        system = (info.get("stac") or {}).get("proj:projjson") or {}
-        opened = _Opened(source, info, inspection, layer.band, _projected(system))
-        self._opened[layer.id] = opened
-        return opened
 
-    def _write(self, layer: RasterLayer, opened: _Opened, system: str | None) -> Path:
-        """The band as numbers with NaN for empty; warped where another system is given."""
+    def _write(self, layer: RasterLayer, opened: _Opened, system: str | None) -> Grid:
+        """The band as numbers with NaN for empty; warped where a system is given."""
         out = self.tmp / f"grid-{len(self._grids)}.tif"
         kind = str(opened.facts.get("type"))
         small = kind in ("Byte", "Int8", "UInt16", "Int16", "Float16", "Float32")
@@ -259,32 +314,59 @@ class RasterWork:
         args = ["gdalwarp", *gdal.config_args(config), "-if", opened.source.driver]
         args += ["-b", str(layer.band)]
         if layer.nodata is not None:
-            args += ["-srcnodata", repr(layer.nodata)]
+            args += ["-srcnodata", repr(_as_stored(layer.nodata, kind))]
         # Without -t_srs a grid stays as it is, cell for cell, but for one that is turned.
         args += ["-t_srs", system, "-r", "bilinear"] if system else ["-r", "near"]
         args += ["-ot", "Float32" if small else "Float64", "-dstnodata", "nan", "-ovr", "NONE"]
-        args += [*WARP_MEMORY, *_TIFF, opened.source.path, str(out)]
-        self.run(args, config, failed=UNREADABLE, writes=out)
-        return out
+        args += WARP_MEMORY
+        cells = opened.cells
+        if system or opened.turned:
+            # GDAL chooses the cells of the new grid, and there can be far more of them.
+            draft = self.tmp / "draft.vrt"
+            self.run(
+                [*args, "-of", "VRT", opened.source.path, str(draft)], config, failed=UNREADABLE
+            )
+            size = re.search(r'rasterXSize="(\d+)" rasterYSize="(\d+)"', draft.read_text("utf-8"))
+            if size is None:  # pragma: no cover
+                raise RecipeError(UNREADABLE)
+            draft.unlink()
+            cells = int(size[1]) * int(size[2])
+            if cells > self.max_pixels:
+                raise RecipeError(
+                    f"The raster would have {cells:,} cells once it is laid out evenly on the "
+                    f"ground, and a recipe can use at most {self.max_pixels:,}. Use a part of it, "
+                    "or save it with cells that are about as wide as they are high."
+                )
+            self._check_disk(cells)
+        self.run(
+            [*args, *_TIFF, opened.source.path, str(out)], config, failed=UNREADABLE, writes=out
+        )
+        if any(b.get("colorInterpretation") == "Alpha" for b in opened.info["bands"]):
+            # Its empty cells are NaN by now. gdalwarp hands the alpha band on all the same.
+            both, out = out, out.with_name(f"one-{out.name}")
+            args = ["gdal_translate", *gdal.config_args(LOCAL_CONFIG), "-b", "1", "-mask", "none"]
+            self.run(
+                [*args, *_TIFF, str(both), str(out)], LOCAL_CONFIG, failed=UNREADABLE, writes=out
+            )
+            both.unlink()
+        wkt = str(opened.info["coordinateSystem"]["wkt"])
+        return Grid(out, system or wkt, self._boxes(opened), cells)
 
-    def _bounds(self, opened: _Opened) -> tuple[float, float, float, float]:
+    def _boxes(self, opened: _Opened) -> tuple[tuple[float, float, float, float], ...]:
         # From its corners only: a side can bulge, the more the larger the raster is.
-        w, s, e, n = opened.inspection["extent4326"]
+        w, s, e, n = opened.extent
         room = 1 + max(e - w, n - s) / 2
-        return max(-180, w - room), max(-90, s - room), min(180, e + room), min(90, n + room)
+        south, north = max(-90, s - room), min(90, n + room)
+        if e > 180:
+            west, east = max(0, w - room), min(0, e - 360 + room)
+            return (west, south, 180, north), (-180, south, east, north)
+        return ((max(-180, w - room), south, min(180, e + room), north),)
 
     def values(self, layer: RasterLayer) -> Grid:
         """The raster in its own grid."""
         key = (layer.id, "value")
         if key not in self._grids:
-            opened = self._open(layer)
-            if opened.projected is None:
-                x, step = opened.info["geoTransform"][0], abs(opened.info["geoTransform"][1])
-                if x < -180 - step or x + step * opened.inspection["width"] > 180 + step:
-                    raise RecipeError(PAST_THE_EDGE)
-            path = self._write(layer, opened, None)
-            wkt = str(opened.info["coordinateSystem"]["wkt"])
-            self._grids[key] = Grid(path, wkt, self._bounds(opened))
+            self._grids[key] = self._write(layer, self._open(layer), None)
         return self._grids[key]
 
     def slope(self, layer: RasterLayer, unit: str) -> Grid:
@@ -293,7 +375,8 @@ class RasterWork:
 
         A projected grid stays as it is: it was made for the place. Longitude and latitude,
         and Mercator, are warped first: a cell there has not the same size on the ground
-        in both directions, or not the size that its coordinates say. After that the cells
+        in both directions, or not the size that its coordinates say. A grid that is turned is
+        warped too, within its own system: gdaldem takes rows for west to east. After that the cells
         within one of an edge can be off a little, since beyond the edge there is nothing to
         work out a value between two cells from.
         """
@@ -301,18 +384,22 @@ class RasterWork:
         if key in self._grids:
             return self._grids[key]
         opened = self._open(layer)
-        extent = opened.inspection["extent4326"]
+        extent = opened.extent
         if max(extent[2] - extent[0], extent[3] - extent[1]) > MAX_SLOPE_DEGREES:
             raise RecipeError(TOO_WIDE)
+        ground, system = 1.0, None
         if opened.projected is None or _is_stretched(opened.projected):
-            system, ground = slope_system(extent), 1.0
-            warped = self._grids.get((layer.id, "warped"))
-            if warped is None:
-                warped = Grid(self._write(layer, opened, system), system, self._bounds(opened))
-                self._grids[(layer.id, "warped")] = warped
-            grid = warped
+            system = slope_system(extent)
         else:
-            grid, ground = self.values(layer), _ground_unit(opened.projected)
+            ground = _ground_unit(opened.projected)
+            if opened.turned:
+                system = str(opened.info["coordinateSystem"]["wkt"])
+        if system is None:
+            grid = self.values(layer)
+        else:
+            if (layer.id, "warped") not in self._grids:
+                self._grids[(layer.id, "warped")] = self._write(layer, opened, system)
+            grid = self._grids[(layer.id, "warped")]
         metres = height_unit(str(opened.facts.get("unit") or ""))
         self.unit_assumed = self.unit_assumed or metres is None
         height = (metres or 1.0) * abs(float(opened.facts.get("scale") or 1.0))
@@ -321,7 +408,7 @@ class RasterWork:
         args = ["gdaldem", "slope", str(grid.path), str(out), *gdal.config_args(config)]
         args += ["-s", repr(ground / height), *(["-p"] if unit == "percent" else []), *_TIFF]
         self.run(args, config, failed="How steep it is could not be worked out.", writes=out)
-        self._grids[key] = Grid(out, grid.system, grid.bounds)
+        self._grids[key] = replace(grid, path=out)
         return self._grids[key]
 
     def for_tool(self, layer: RasterLayer) -> Path:
@@ -335,7 +422,7 @@ class RasterWork:
             args = ["gdal_translate", *gdal.config_args(config), "-if", opened.source.driver]
             args += ["-b", str(layer.band)]
             if layer.nodata is not None:
-                args += ["-a_nodata", repr(layer.nodata)]
+                args += ["-a_nodata", repr(_as_stored(layer.nodata, str(opened.facts.get("type"))))]
             args += [*_TIFF, opened.source.path, str(out)]
             self.run(args, config, failed=UNREADABLE, writes=out)
         return out
@@ -347,6 +434,12 @@ class RasterWork:
     ) -> tuple[list[float], list[float]]:
         """Lines with ``level``, or areas with the number of their band, in cells instead of
         coordinates. Gives the levels, and the geotransform that makes coordinates of cells."""
+        most = self.max_pixels * 2 // 5
+        if step.as_ == "areas" and grid.cells > most:
+            raise RecipeError(
+                f"The raster has {grid.cells:,} cells here, and areas can be drawn from at most "
+                f"{most:,}. Use a smaller or coarser raster, or lines instead of areas."
+            )
         info, low, high = self._range(grid)
         levels = step.levels or edges(step.interval or 0, low, high)
         if step.as_ == "areas":
@@ -372,7 +465,7 @@ class RasterWork:
         """
         if single:
             # A cell that says 0.7 holds the nearest number of 4 bytes, just below the level.
-            levels = [struct.unpack("f", struct.pack("f", level))[0] for level in levels]
+            levels = [_as_stored(level, "Float32") for level in levels]
         # From below the smallest value, not from -inf: gdaldem's empty cells are -9999.
         under = sum(level <= low for level in levels)
         limits = [_plain(low - 1), *map(_plain, levels[under:]), "inf"]
@@ -420,6 +513,16 @@ class RasterWork:
         args += ["--pixels", "all-touched" if touched else "default", "--chunk-size", CHUNK]
         args += ["--output-layer", "stats", "-f", "GPKG", str(grid.path), str(out)]
         self.run(args, config, failed="The numbers could not be worked out.", writes=out)
+
+
+def _as_stored(value: float, kind: str) -> float:
+    """The number that a cell of this type holds for it: -99.9 has no exact one in 4 bytes,
+    and an empty cell is found by comparing."""
+    size = {"Float16": "e", "Float32": "f"}.get(kind)
+    try:
+        return struct.unpack(size, struct.pack(size, value))[0] if size else value
+    except OverflowError:
+        return value  # no cell has it
 
 
 def _plain(value: float) -> str:

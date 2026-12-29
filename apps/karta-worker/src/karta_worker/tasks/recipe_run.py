@@ -775,6 +775,7 @@ class _RecipeRun(TableRun):
             table=name,
             comment=self.comment,
             cells=cells,
+            wrap=not theirs,
         )
         failed = str(wrong("it could not be read."))
         self._gdal(args, config, failed=failed, writes=table, extra=secrets)
@@ -811,7 +812,7 @@ class _RecipeRun(TableRun):
             zones, out = self.tmp / "zones.gpkg", self.tmp / "stats.gpkg"
             for path in (zones, out):
                 path.unlink(missing_ok=True)
-            query = recipes.zones_sql(table.sql, grid.bounds, only)
+            query = recipes.zones_sql(table.sql, grid.boxes, only)
             self._save(conn, query, zones, "zones", family="polygon", srs=grid.system)
             self.raster.zonal(grid, zones, out, stats, touched=only is not None)
             return zonal_rows(out, stats, self.check_stop)

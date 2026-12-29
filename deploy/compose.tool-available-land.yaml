@@ -14,7 +14,7 @@ services:
     environment:
       # Name and address of every tool, with commas between them.
       KARTA_TOOLS: ${KARTA_TOOLS:-available-land=http://tool-available-land:8080}
-    networks: [default, tools]
+    networks: [default, tool-available-land]
 
   tool-available-land:
     image: ${KARTA_TOOL_AVAILABLE_LAND_IMAGE:?set it to the image of the tool, by its digest}
@@ -24,7 +24,7 @@ services:
       # Runs at once. One needs 0.25 GB of memory, or 0.6 GB with small cells and long distances.
       KARTA_TOOL_RUNS: ${KARTA_TOOL_AVAILABLE_LAND_RUNS:-1}
       KARTA_TOOL_MAX_BYTES: ${KARTA_TOOL_MAX_BYTES:-2147483648}
-    networks: [tools]
+    networks: [tool-available-land]
     # Collects what a killed job leaves; without it, dead programs use up pids_limit.
     init: true
     read_only: true
@@ -53,7 +53,8 @@ services:
     restart: unless-stopped
 
 networks:
-  tools:
+  # Named after the tool: tools in one network could reach each other.
+  tool-available-land:
     internal: true
     driver_opts:
       # Without an address of the machine itself in this network: `internal` alone leaves one,

@@ -58,6 +58,9 @@ ASK_SECONDS = 30.0
 MANIFEST_SECONDS = 10.0
 SILENT_SECONDS = 180.0
 """A tool that says nothing for so long has failed."""
+BUSY_SECONDS = 120.0
+"""How long a run waits for a place at a tool. It keeps one of the worker's few places for
+heavy work meanwhile."""
 POLL_SECONDS = (2.0, 10.0)
 WATCH_SECONDS = 1.0
 TRIES = 3
@@ -550,10 +553,15 @@ def _create(line: _Line, tool: Tool, params: dict[str, Any], inputs: list[str]) 
     # and holds its place until the tool drops it.
     whole = _Line(line.name, tool.url)
     order = {"params": params, "inputs": inputs}
+    end = time.monotonic() + BUSY_SECONDS
     while True:
         answer = line.until_answered(lambda: whole.ask("POST", "/runs", order), repeat=False)
         if answer.status != 503:
             break
+        if time.monotonic() > end:
+            raise ToolError(
+                f'The tool "{line.name}" is busy with other runs. Run the recipe again later.'
+            )
         after = answer.retry_after or ""
         line.busy = True
         seconds = float(after) if re.fullmatch(r"[0-9]{1,4}", after, re.ASCII) else 0

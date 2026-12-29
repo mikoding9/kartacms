@@ -249,10 +249,9 @@ def write_args(
     out: Path, layer: str, *, conninfo: str, statement: str, geometry_type: str, srs: str
 ) -> list[str]:
     """``ogr2ogr``: a query with ``karta_fid`` and ``karta_geom`` (WGS84) as a GeoPackage."""
-    config = {**LOCAL_CONFIG, "PGSQL_OGR_FID": FILE_KEY}
     return [
         "ogr2ogr",
-        *gdal.config_args(config),
+        *gdal.config_args(LOCAL_CONFIG),
         "-if",
         "PostgreSQL",
         "-f",
@@ -269,7 +268,8 @@ def write_args(
         "EPSG:4326",
         "-t_srs",
         srs,
-        "-preserve_fid",
+        # Its numbers are kept because the field and the file's own number share a name.
+        # -preserve_fid would write 0, 1, 2 over them: a query's rows have none of their own.
         "-lco",
         f"FID={FILE_KEY}",
         "-lco",
@@ -301,6 +301,7 @@ def read_args(
     table: str,
     comment: str,
     cells: Sequence[float] | None = None,
+    wrap: bool = False,
 ) -> list[str]:
     """``ogr2ogr``: one layer of a GeoPackage as a new table, in WGS84.
 
@@ -309,6 +310,7 @@ def read_args(
     upper left corner, and this is its geotransform. Every corner of a cell on an edge
     becomes a point, in whole numbers and so without any rounding. Areas side by side thus
     have the very same points on the edge they share, also in longitude and latitude.
+    ``wrap``: a shape across 180 degrees is cut there, instead of reaching around the world.
     """
     fields = ", ".join(f"{_quoted(name)} AS {column}" for name, column in columns) or "FID"
     return [
@@ -335,6 +337,7 @@ def read_args(
         "EPSG:4326",
         "-preserve_fid",
         *([] if cells is None else ["-segmentize", "1", "-order", "1", *_corners(cells)]),
+        *(["-wrapdateline"] if wrap else []),
         "-unsetDefault",
         "-unsetFieldWidth",
         "-lco",

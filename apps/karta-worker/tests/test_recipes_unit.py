@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from karta_worker import loads
+from karta_worker import app, loads
 from karta_worker.recipe_raster import edges, height_unit, max_pixels_from_env, slope_system
 from karta_worker.recipes import (
     Plan,
@@ -137,6 +137,37 @@ def made_layer(layer_id: str, name: str, layer: dict[str, Any]) -> Source | Rast
     )
 
 
+@pytest.mark.parametrize("which", ["first", "other"])
+def test_names_that_differ_in_capitals_only(which: str) -> None:
+    manifest = {
+        "inputs": [
+            {"name": "a", "kind": "vector"},
+            {"name": "b", "kind": "vector", "required": False},
+        ],
+        "params": {"type": "object", "properties": {}},
+        "output": {"geometry": "point", "fields": []},
+    }
+    ids = [str(uuid.uuid4()) for _ in range(2)]
+    twice = {"Name": "text", "NAME": "text"}
+
+    def layer(n: int, fields: dict[str, str]) -> Source:
+        attributes = [{"name": k, "type": t} for k, t in fields.items()]
+        made = {"kind": "vector", "geometry_type": "Point", "attributes": attributes}
+        return made_layer(ids[n], f"t{n}", made)
+
+    layers = {
+        ids[0]: layer(0, twice if which == "first" else {"Name": "text"}),
+        ids[1]: layer(1, twice if which == "other" else {"Name": "text"}),
+    }
+    step = {"tool": "custom", "name": "t", "inputs": {"b": ids[1]}, "params": {}}
+    recipe = read_recipe({"version": 1, "source": ids[0], "steps": [step]})
+    with pytest.raises(RecipeError) as refusal:
+        plan(recipe, layers, {"t": manifest})
+    assert refusal.value.step == 1
+    assert "have the same name but for capitals" in str(refusal.value)
+    assert 'ame"' not in str(refusal.value)
+
+
 def test_every_layer_of_a_tool_counts() -> None:
     ids = [str(uuid.uuid4()) for _ in range(4)]
     recipe = {
@@ -179,6 +210,14 @@ def test_the_most_pixels() -> None:
     assert max_pixels_from_env({"KARTA_RECIPE_MAX_PIXELS": "5"}) == 5
     with pytest.raises(ValueError, match="KARTA_RECIPE_MAX_PIXELS"):
         max_pixels_from_env({"KARTA_RECIPE_MAX_PIXELS": "0"})
+
+
+def test_the_worker_refuses_a_wrong_number_of_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KARTA_RECIPE_MAX_PIXELS", "many")
+    monkeypatch.setattr(app, "refuse_example_secrets", lambda: None)
+    monkeypatch.delenv("HATCHET_CLIENT_TOKEN", raising=False)
+    with pytest.raises(SystemExit, match="KARTA_RECIPE_MAX_PIXELS must be"):
+        app.main([])
 
 
 REFUSED = [c for c in SHARED["cases"] if c.get("refused")]

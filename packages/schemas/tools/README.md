@@ -40,10 +40,13 @@ A parameter left out has the schema's `default`, or the tool sees that it is abs
 - `POST /runs` needs `Content-Type: application/json`, else 415, and is at most 256 KB. Every request with a body needs `Content-Length`: without it the answer is 411, and chunked bodies are refused.
 - `inputs` names the files that will follow. Every required input must be in it. An optional one that isn't in it isn't given.
 - A vector input is a GeoPackage with one layer, in WGS 84. A raster input is a GeoTIFF with one band, with its coordinate system and nodata value in it.
+- **Fields named `fid` or `geom`.** A GeoPackage calls its own two columns that, unless you say otherwise. A field of the same name, in any letters, then fails or gets the numbers of the rows. So make the layer with other names. With GDAL in Python: `CreateLayer(name, srs, kind, ["FID=karta_fid", "GEOMETRY_NAME=karta_geom"])`, which is also how Karta names them in the files it sends. With `ogr2ogr`: `-lco FID=karta_fid -lco GEOMETRY_NAME=karta_geom`.
 - An input can be sent again until the run starts; the last one counts. Starting a run that has started answers 202 again, so a client can repeat a request whose answer was lost.
 - A run holds its place, and its files, until it is deleted. The client deletes every run, also one that is done or failed. A run that got no request for 10 minutes is deleted by the tool.
 - The tool closes the connection after each answer. It never redirects; a client refuses redirects.
 - When a file is refused while it is still being sent, the connection may break before the client has read why. The client then asks for the run's state, and compares sizes itself before it sends.
+
+A field that a tool keeps goes through two files, and comes back in the type it had. On the way it can lose what a GeoPackage can't hold: the digits of a decimal number after the 15th, the part of a second below a millisecond, `NaN` (it becomes empty), and dates before Christ or after the year 9999.
 
 ### The state of a run
 

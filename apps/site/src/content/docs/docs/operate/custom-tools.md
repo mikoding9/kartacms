@@ -101,11 +101,11 @@ The Compose file sees to this. The tool is alone with Karta's worker in a closed
 - **Is the image the one you looked at?** Name it by its digest. A tag, such as `latest`, can become another image without a word.
 - **Is there enough disk space?** Docker sets no limit on what a tool writes while it works. A tool with a mistake can fill the disk of the machine.
 
-Tools also share a network with each other. A tool that you don't trust doesn't belong beside others.
+Each tool has a network of its own with the worker, so tools can't reach each other.
 
 ## Several tools, or several workers
 
-**Several tools:** each needs its own Compose file. For another tool, copy `deploy/compose.tool-available-land.yaml` and change the name in it everywhere. Then name all tools in `.env`, because each file knows only its own:
+**Several tools:** each needs its own Compose file. For another tool, copy `deploy/compose.tool-available-land.yaml` and change the name in it everywhere, also that of the network. Two tools in one network could reach each other. Then name all tools in `.env`, because each file knows only its own:
 
 ```ini
 KARTA_TOOLS=available-land=http://tool-available-land:8080,measure-area=http://tool-measure-area:8080
@@ -113,7 +113,7 @@ KARTA_TOOLS=available-land=http://tool-available-land:8080,measure-area=http://t
 
 **Several workers:** give each of them the same `KARTA_TOOLS`. A worker without it empties the list of tools, and recipes that need one stop. If a worker runs on another machine, start the tool there too.
 
-By default a tool works on one run at a time, and others wait. `KARTA_TOOL_AVAILABLE_LAND_RUNS` allows more, and `KARTA_TOOL_AVAILABLE_LAND_MEMORY` gives it more memory. The [settings](/docs/operate/settings/#custom-tools) have all of them.
+By default a tool works on one run at a time. Another run waits two minutes for its turn, then it fails and says that the tool is busy. `KARTA_TOOL_AVAILABLE_LAND_RUNS` allows more, and `KARTA_TOOL_AVAILABLE_LAND_MEMORY` gives it more memory. The [settings](/docs/operate/settings/#custom-tools) have all of them.
 
 ## Upgrade or remove it
 

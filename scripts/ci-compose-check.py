@@ -10,8 +10,8 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 - Nobody can make an account in Hatchet by themselves (D-223).
 - PostgreSQL is not the first process of its container (D-223).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
-- A custom tool (D-255) runs with the fewest rights, gets no secret, and is only in networks
-  without a way out.
+- A custom tool (D-255) runs with the fewest rights, gets no secret, and is only in a network
+  of its own, without a way out.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
 """
 
@@ -56,7 +56,8 @@ def worker_problems(name: str, service: dict) -> list[str]:
     return problems
 
 
-def tool_problems(name: str, service: dict, networks: dict) -> list[str]:
+def tool_problems(name: str, services: dict, networks: dict) -> list[str]:
+    service = services[name]
     problems = worker_problems(name, service)
     for setting in service.get("environment", {}):
         if not setting.startswith("KARTA_TOOL_"):
@@ -68,6 +69,9 @@ def tool_problems(name: str, service: dict, networks: dict) -> list[str]:
         modes = [options.get(f"com.docker.network.bridge.gateway_mode_ipv{v}") for v in (4, 6)]
         if not networks[network].get("internal") or modes != ["isolated", "isolated"]:
             problems.append(f"{name} is in the network {network}, which has a way out")
+        for other, one in services.items():
+            if network in one.get("networks", {}) and other not in (name, "karta-worker"):
+                problems.append(f"{name} shares the network {network} with {other}")
     if not service.get("mem_limit"):
         problems.append(f"{name} has no limit on memory")
     return problems
@@ -120,7 +124,7 @@ def main(where: str) -> int:
         if name.startswith("karta-worker"):
             problems += worker_problems(name, service)
         if name.startswith("tool-"):
-            problems += tool_problems(name, service, config["networks"])
+            problems += tool_problems(name, services, config["networks"])
     for problem in problems:
         print(f"::error::{problem}")
     return 1 if problems else 0

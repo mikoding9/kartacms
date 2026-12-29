@@ -8,6 +8,7 @@ import os
 import re
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -589,6 +590,18 @@ def test_check(command: Any) -> None:
     assert (whole.returncode, "ok      a whole run" in whole.stdout) == (0, True)
     broken = command("check", "--input", "areas=areas.gpkg", params={"label": "nothing"})
     assert (broken.returncode, "wrote no result" in broken.stdout) == (1, True)
+
+
+def test_a_field_that_became_the_numbers_of_the_rows(command: Any, tmp_path: Path) -> None:
+    areas = tmp_path / "areas.gpkg"
+    with contextlib.closing(sqlite3.connect(areas)) as db:
+        db.executescript("""
+            ALTER TABLE layer0 RENAME COLUMN fid TO karta_fid;
+            ALTER TABLE layer0 ADD COLUMN FID INTEGER;
+        """)
+    broken = command("check", "--input", "areas=areas.gpkg", params={"label": "a"})
+    assert broken.returncode == 1
+    assert "the field fid became the numbers of the rows" in broken.stdout
 
 
 def test_a_wrong_manifest_does_not_start(tmp_path: Path) -> None:

@@ -95,7 +95,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 | `KARTA_RECIPE_MAX_FEATURES` | 1,000,000 | The features in each layer that a [recipe](/docs/guides/make-a-layer-from-other-layers/) reads, and after each of its steps |
 | `KARTA_RECIPE_TIMEOUT_SECONDS` | 900 | One run of a recipe |
 | `KARTA_RECIPE_MAX_BYTES` | 10 GiB | What the result of a recipe may take in the database |
-| `KARTA_RECIPE_MAX_PIXELS` | 250 million | The cells of a raster that a recipe reads |
+| `KARTA_RECIPE_MAX_PIXELS` | 250 million | The cells of a raster that a recipe reads. Areas between values take more memory, so their limit is two fifths of this: 100 million |
 | `KARTA_POSTGRES_PROCESS_MEMORY` | Two fifths of its memory | The memory of one process of the included PostgreSQL. A query that needs more fails, and the others go on. `0` is no limit |
 
 The limit for each person counts the original files, and the tables of layers made from other layers. Other tables, tiles and exports come on top. As a rough guide, plan for 3 to 5 times as much disk space.

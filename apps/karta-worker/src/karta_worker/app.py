@@ -11,6 +11,7 @@ from karta_worker import (
     grants,
     loads,
     raster,
+    recipe_raster,
     temp_files,
     tool_client,
     tool_registry,
@@ -66,6 +67,7 @@ def main(argv: list[str] | None = None) -> None:
         recipe_run.max_features_from_env()
         recipe_run.timeout_from_env()
         recipe_run.max_bytes_from_env()
+        recipe_raster.max_pixels_from_env()
         tool_client.tools_from_env()
         tool_client.max_bytes_from_env()
     except ValueError as e:

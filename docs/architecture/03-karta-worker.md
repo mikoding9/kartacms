@@ -135,7 +135,7 @@ Notes:
   - Values stay as the file has them. Only a slope takes the band's unit and scale into account.
 - Custom tools (D-255, experimental):
   - `tool_registry.py` reads the manifests of `KARTA_TOOLS` at the worker's start and every five minutes, and writes them to `karta.tools`. Tools that aren't in the setting are deleted there.
-  - `tool_client.py` runs one: it creates a run, sends each input as a GeoPackage in WGS84 or a GeoTIFF with one band, asks how far it is every 2 to 10 seconds, fetches the result and deletes the run, however it ends. A busy tool is waited for; one that is silent for three minutes has failed.
+  - `tool_client.py` runs one: it creates a run, sends each input as a GeoPackage in WGS84 or a GeoTIFF with one band, asks how far it is every 2 to 10 seconds, fetches the result and deletes the run, however it ends. A busy tool is waited for, two minutes at most, because the run keeps one of the places for heavy tasks; one that is silent for three minutes has failed.
   - `vector_files.py` loads the result with GDAL's GeoPackage driver alone and hardened settings, and checks the layer, its fields and its shapes.
 
 - Tile-cache purge (D-076):

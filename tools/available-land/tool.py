@@ -754,7 +754,10 @@ def _write(
     transform = (
         None if from_system.IsSame(wgs84) else osr.CoordinateTransformation(from_system, wgs84)
     )
-    result = target.CreateLayer("available_land", wgs84, ogr.wkbMultiPolygon)
+    # The names of the columns that aren't fields. By default they are fid and geom, which a
+    # region may have as fields.
+    options = ["FID=karta_fid", "GEOMETRY_NAME=karta_geom"]
+    result = target.CreateLayer("available_land", wgs84, ogr.wkbMultiPolygon, options)
     added = {field["name"]: field["type"] for field in MANIFEST["output"]["fields"]}
     replaced = []
     places = []  # Of the source's fields in the result; -1 is not there.

@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +54,19 @@ class Place:
         self.used: dict[str, Any] = {}
         self.inputs: dict[str, Path] = {}
 
-    def vector(self, name: str, shapes: dict[str, str], epsg: int = 4326, **fields: Any) -> None:
+    def vector(
+        self,
+        name: str,
+        shapes: dict[str, str],
+        epsg: int = 4326,
+        options: Sequence[str] = (),
+        **fields: Any,
+    ) -> None:
         path = self.folder / f"{name}.gpkg"
         path.unlink(missing_ok=True)
         target = gdal.GetDriverByName("GPKG").Create(str(path), 0, 0, 0, gdal.GDT_Unknown)
         system, plane = tool._system(f"EPSG:{epsg}"), tool._system("EPSG:3035")
-        layer = target.CreateLayer(name, system, ogr.wkbUnknown)
+        layer = target.CreateLayer(name, system, ogr.wkbUnknown, list(options))
         layer.CreateField(ogr.FieldDefn("name", ogr.OFTString))
         for field, value in fields.items():
             kind = ogr.OFTString if isinstance(value, str) else ogr.OFTReal
@@ -135,6 +143,16 @@ def fails(place: Place, message: str, **params: Any) -> None:
         place.run(**params)
     assert message in str(error.value)
     assert len(str(error.value)) <= karta_tool.MESSAGE_LENGTH
+
+
+@pytest.mark.parametrize("name", ["fid", "FID", "Geom", "geom"])
+def test_fields_with_names_a_file_uses_itself(place: Place, name: str) -> None:
+    options = ["FID=karta_fid", "GEOMETRY_NAME=karta_geom"]
+    shapes = {n: box(0, 0, 100, 100) for n in "AB"}
+    place.vector("regions", shapes, options=options, **{name: "x"})
+    assert [found[name] for found in place.run().values()] == ["x", "x"]
+    place.vector("regions", shapes, options=options, **{name: 7.0})
+    assert [found[name] for found in place.run().values()] == [7, 7]
 
 
 # --- Counted by hand ----------------------------------------------------------------------

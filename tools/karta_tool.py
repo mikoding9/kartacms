@@ -436,8 +436,17 @@ _COLUMN_TYPES = {
 }
 
 
-def check_result(manifest: dict, path: Path) -> None:
-    """Raises :class:`Wrong` where the result isn't what the manifest says. Karta checks more."""
+def _columns(path: Path) -> list[tuple[str, bool]]:
+    """The columns of a GeoPackage's first layer, and whether each has the rows' numbers."""
+    with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        layer = db.execute("SELECT table_name FROM gpkg_geometry_columns").fetchone()
+        found = db.execute("SELECT name, pk FROM pragma_table_info(?)", layer).fetchall()
+    return [(name, bool(key)) for name, key in found]
+
+
+def check_result(manifest: dict, path: Path, kept: Path | None = None) -> None:
+    """Raises :class:`Wrong` where the result isn't what the manifest says. Karta checks more.
+    ``kept`` is the input whose fields the result should have."""
     if not path.is_file():
         raise Wrong("the tool wrote no result")
     output = manifest["output"]
@@ -468,6 +477,14 @@ def check_result(manifest: dict, path: Path) -> None:
             raise Wrong(f"the result has no field {field['name']}")
         if found not in _COLUMN_TYPES[field["type"]]:
             raise Wrong(f"the field {field['name']} is {found}, not {field['type']}")
+    if kept:
+        fields = {name.lower() for name, key in _columns(kept) if not key}
+        for name, key in _columns(path):
+            if key and name.lower() in fields:
+                raise Wrong(
+                    f"the field {name} became the numbers of the rows: make the layer with the"
+                    " option FID=karta_fid"
+                )
 
 
 def _check_reported(used: Any, notes: Any) -> None:
@@ -592,7 +609,7 @@ def _job(manifest: dict, run: Callable[[Job], None], folder: Path, pipe: int) ->
     try:
         run(job)
         _check_reported(job.used, job.notes)
-        check_result(manifest, job.result)
+        check_result(manifest, job.result, job.inputs.get(manifest["output"].get("keepsFieldsOf")))
         send({"done": {"used": job.used, "notes": job.notes}})
     except ToolError as error:
         send({"failed": str(error)[:MESSAGE_LENGTH] or "The tool failed."})

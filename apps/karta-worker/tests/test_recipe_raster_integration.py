@@ -55,7 +55,8 @@ elif "noise" in o:
     a = np.random.default_rng(1).random((o["noise"], o["noise"])) * 40
 else:
     w, h = o["size"]
-    x, y = np.meshgrid(gt[0] + (np.arange(w) + .5) * gt[1], gt[3] + (np.arange(h) + .5) * gt[5])
+    c, l = np.meshgrid(np.arange(w) + .5, np.arange(h) + .5)
+    x, y = gt[0] + c * gt[1] + l * gt[2], gt[3] + c * gt[4] + l * gt[5]
     utm = osr.SpatialReference(); utm.ImportFromEPSG(32633)
     p = np.array(osr.CoordinateTransformation(s, utm).TransformPoints(
         np.column_stack([x.ravel(), y.ravel()])))
@@ -67,6 +68,9 @@ b = d.GetRasterBand(d.RasterCount)
 if "nodata" in o: b.SetNoDataValue(o["nodata"])
 if "unit" in o: b.SetUnitType(o["unit"])
 b.WriteArray(a)
+if "alpha" in o:
+    d.GetRasterBand(1).WriteArray(a); a = np.array(o["alpha"]); b = d.GetRasterBand(d.RasterCount)
+    b.SetColorInterpretation(gdal.GCI_AlphaBand); b.WriteArray(a)
 """
 UTM = "EPSG:32633"
 X, Y = 500000, 6650000
@@ -165,6 +169,11 @@ def zonal(layer: str, measure: str = "value", ops: str = "mean min max sum") -> 
 
 TRUE = math.degrees(math.atan(math.hypot(0.05, 0.1)))
 PLANES = {
+    "UTM, turned": {
+        "srs": UTM,
+        "gt": [497000, 17.32, 10, 6650000, 10, -17.32],
+        "size": [200, 200],
+    },
     "UTM": {"srs": UTM, "gt": [498000, 20, 0, 6652000, 0, -20], "size": [200, 200]},
     "WGS 84": {"srs": "EPSG:4326", "gt": [14.96, 0.0004, 0, 60.0, 0, -0.0002], "size": [200, 200]},
     "Web Mercator": {
@@ -214,6 +223,17 @@ def test_too_large_a_raster_for_a_slope(env: RasterEnv) -> None:
     )
     steps = [{"tool": "slope", "unit": "degree"}, contours("lines", interval=1)]
     assert "20 degrees" in env.refused(env.job(wide, steps))
+
+
+def test_a_warp_that_makes_far_more_cells(env: RasterEnv) -> None:
+    """GDAL makes squares of long, narrow cells."""
+    flat = env.raster(srs="EPSG:4326", gt=[0, 0.05, 0, 10, 0, -2.5], cells=[[1.0] * 200] * 4)
+    zone = env.source([box(0, 1, 9, 9)])
+    error = env.refused(env.job(zone, [zonal(flat, "slope_degree")]), max_pixels=2000)
+    assert "cells once it is laid out evenly on the ground" in error
+    turned = env.raster(srs=UTM, gt=[X, 1, 0, Y, 1, -1], cells=[[1.0] * 200] * 4)
+    error = env.refused(env.job(zone, [zonal(turned)]), max_pixels=2000)
+    assert "cells once it is laid out evenly on the ground" in error
 
 
 # --- Contours ---------------------------------------------------------------------------------
@@ -284,6 +304,10 @@ def test_what_contours_refuse(env: RasterEnv) -> None:
     error = env.refused(env.job(small(env, RAMP), [contours("lines", interval=0.1)]))
     assert "gives 401 levels here, and at most 200" in error
     empty = small(env, [[-1, -1], [-1, -1]], nodata=-1)
+    ramp = small(env, RAMP)
+    error = env.refused(env.job(ramp, [contours("areas", interval=10)]), max_pixels=45)
+    assert "20 cells here, and areas can be drawn from at most 18" in error
+    env.start(env.job(ramp, [contours("lines", interval=10)]), max_pixels=45)
     assert "every cell is empty" in env.refused(env.job(empty, [contours("areas", interval=1)]))
 
 
@@ -341,6 +365,82 @@ def test_the_settings_of_the_layer_count(env: RasterEnv) -> None:
     )
     (row,) = env.made(env.zones((0, 0, 200, 200)), zonal(layer))
     assert (row["v_max"], row["v_sum"]) == (3, 6)
+
+
+def test_an_empty_value_that_four_bytes_cannot_hold(
+    env: RasterEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layer = small(env, [[1, 2], [3, -99.9]], settings={"nodata": -99.9})
+    (row,) = env.made(env.zones((0, 0, 200, 200)), zonal(layer))
+    assert (row["v_min"], row["v_sum"]) == (1, 6)
+
+
+def test_a_band_beside_an_alpha_band(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its own values count, once, and what is transparent is empty."""
+    layer = small(env, [[1, 2], [3, 4]], bands=2, alpha=[[255, 255], [255, 0]])
+    places = env.zones((0, 0, 200, 200))
+    (row,) = env.made(places, zonal(layer))
+    assert (row["v_max"], row["v_sum"]) == (3, 6)
+    bands: list[Any] = []
+
+    def work(_params: Any, inputs: Mapping[str, Path], result: Path) -> ToolReport:
+        command = ["gdalinfo", "-json", str(inputs["heights"])]
+        done = subprocess.run(command, capture_output=True, check=True)  # noqa: S603
+        bands.extend(json.loads(done.stdout)["bands"])
+        python(COPY, inputs["places"], result)
+        return ToolReport({}, [])
+
+    install(monkeypatch, {"near": MANIFEST}, work)
+    env.make(places, [custom(heights=layer)])
+    assert len(bands) == 1
+
+
+# --- Across 180 degrees -----------------------------------------------------------------------
+
+
+def test_a_raster_across_180_degrees(env: RasterEnv) -> None:
+    gt = [820000, 100, 0, 1000000, 0, -100]
+    cells = [[float(c) for c in range(200)]] * 40
+    heights = env.raster(srs="EPSG:32660", gt=gt, cells=cells, unit="m")
+    for how, steps in {
+        "areas": [contours("areas", levels=[50, 150])],
+        "lines": [contours("lines", levels=[50, 97.5, 150])],
+        "slope": [{"tool": "slope", "unit": "percent"}, contours("areas", levels=[0.5])],
+    }.items():
+        layer = env.make(heights, steps)["layer_ids"][0]
+        parts = env.one(
+            sql.SQL(
+                "SELECT max(ST_XMax(d.geom) - ST_XMin(d.geom)) AS width, min(ST_XMin(d.geom)) < "
+                "-179.9 AND max(ST_XMax(d.geom)) > 179.9 AS both FROM {}, ST_Dump(geom) d"
+            ).format(env.table(layer))
+        )
+        assert parts["width"] < 1 and parts["both"], how
+    # One place on each side.
+    zones = env.source([box(179.92, 8.99, 179.98, 9.02), box(-179.98, 8.99, -179.92, 9.02)])
+    rows = env.made(zones, zonal(heights))
+    assert 0 < rows[0]["v_mean"] < 100 < rows[1]["v_mean"] < 200
+    rows = env.made(zones, zonal(heights, "slope_percent"))
+    assert [r["v_mean"] for r in rows] == pytest.approx([1, 1], rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        {"srs": "EPSG:4326", "gt": [179.6, 0.2, 0, 10, 0, -0.2]},
+        {"srs": "EPSG:3857", "gt": [19990000, 30000, 0, 1000000, 0, -30000]},
+    ],
+)
+def test_a_raster_that_goes_on_after_the_end_of_its_system(
+    env: RasterEnv, place: dict[str, Any]
+) -> None:
+    beyond = env.raster(**place, cells=[[1.0, 2, 3, 4]] * 4)
+    zone = env.source([box(-179.9, 9.3, -179.7, 9.9)])
+    for source, step in (
+        (zone, zonal(beyond)),
+        (zone, zonal(beyond, "slope_degree")),
+        (beyond, contours("areas", interval=1)),
+    ):
+        assert "goes past 180 degrees" in env.refused(env.job(source, [step]))
 
 
 # --- Chains, limits, and what is left ---------------------------------------------------------
@@ -492,6 +592,14 @@ for f in given:
 """
 
 
+FIRST = """
+import sys
+from osgeo import ogr
+opened = ogr.Open(sys.argv[1])
+print(opened.GetLayer(0).GetNextFeature().GetFID())
+"""
+
+
 def python(script: str, *args: Any) -> str:
     command = [GDAL_PYTHON, "-I", "-c", script, *map(str, args)]
     done = subprocess.run(command, capture_output=True, text=True)  # noqa: S603
@@ -528,6 +636,7 @@ def custom(name: str = "near", params: Any = None, **inputs: str) -> dict[str, A
 
 def test_a_custom_tool(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
     given: dict[str, Any] = {}
+    sent: list[int] = []
     options: list[str] = []
 
     def work(params: dict[str, Any], inputs: Mapping[str, Path], result: Path) -> ToolReport:
@@ -537,11 +646,13 @@ def test_a_custom_tool(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
             args = [tool, "-json", *(["-features"] if tool == "ogrinfo" else []), str(path)]
             done = subprocess.run(args, capture_output=True, check=True)  # noqa: S603
             given[name] = json.loads(done.stdout)
+        sent.append(int(python(FIRST, inputs["places"])))
         python(COPY, inputs["places"], result, *options)
         return ToolReport({"cells": 4}, ["Two were small."])
 
     install(monkeypatch, {"near": MANIFEST}, work)
-    places = env.source([(box(0, 0, 1, 1), *VALUES), (box(2, 0, 3, 1), *[None] * 8)], fields=FIELDS)
+    shapes = [(box(0, 0, 1, 1), *VALUES), (box(2, 0, 3, 1), *[None] * 8)]
+    places = env.source(shapes, fields=FIELDS, ids=[42, 57])
     things = env.source([("POINT(0 0)", 1)], "Point", {"geom_": "integer"})
     heights = small(env, [[1, 2], [3, 4]], nodata=4, type="Int16")
     steps = [
@@ -571,6 +682,7 @@ def test_a_custom_tool(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
         4,
     )
 
+    assert sent == [42]
     (row,) = env.features(layer)
     source = env.features(places)[0]
     assert {k: v for k, v in row.items() if k in FIELDS} == {k: source[k] for k in FIELDS}

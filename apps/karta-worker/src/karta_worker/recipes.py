@@ -512,6 +512,14 @@ def _custom_stage(
             if family != wanted["geometry"]:
                 words = {"point": "points", "line": "lines", "polygon": "areas"}
                 raise _ToolChanged(f"The tool needs {words[wanted['geometry']]} here.")
+    given = [[f.name for f in before.fields]]
+    given += [[n for n, _ in all_fields(o)] for o in layers.values() if isinstance(o, Source)]
+    for names in given:
+        if len({name.casefold() for name in names}) < len(names):
+            # Not which: whoever reads the job may not see the layer.
+            raise FieldError(
+                "Two fields here have the same name but for capitals. A tool can't tell them apart."
+            )
     try:
         params = check_params(dict(manifest), step.params)
     except ToolError as e:
@@ -859,8 +867,7 @@ def file_sql(
     for item in fields:
         if name_taken(item.name, taken):
             raise RecipeError(
-                "A layer has two fields whose names differ only in capital letters, or one with "
-                "a name of Karta's own. A tool can't read that."
+                "A layer has a field with a name that Karta uses itself. A tool can't read that."
             )
         taken.append(item.name)
         kind, column = tool_type(item.type), _col("f", item.column)
@@ -895,23 +902,25 @@ ZONE_STEP = 0.05
 
 def zones_sql(
     table: sql.Identifier,
-    bounds: Sequence[float],
+    boxes: Sequence[Sequence[float]],
     without: sql.Identifier | None = None,
 ) -> sql.Composable:
-    """The areas near a raster, cut at ``bounds``: far from it, its coordinate system may not
+    """The areas near a raster, cut at ``boxes``: far from it, its coordinate system may not
     work. ``without``: only the areas that this table of numbers has none for."""
     return sql.SQL(
-        "SELECT z.fid AS zone, z.geom FROM (SELECT f.fid, ST_CollectionExtract(ST_ClipByBox2D("
-        "ST_Segmentize(f.geom, {}), b.geom), 3) AS geom FROM {} f, "
-        "(SELECT ST_MakeEnvelope({}, 4326) AS geom) b WHERE f.geom && b.geom{}) z "
+        "SELECT z.fid AS zone, z.geom FROM (SELECT f.fid, ST_CollectionExtract(ST_Collect("
+        "ST_ClipByBox2D(ST_Segmentize(f.geom, {}), b.geom)), 3) AS geom FROM {} f "
+        "JOIN (VALUES {}) b (geom) ON f.geom && b.geom{} GROUP BY f.fid) z "
         "WHERE NOT ST_IsEmpty(z.geom) ORDER BY z.fid"
     ).format(
         _number(ZONE_STEP),
         table,
-        _list(_number(b) for b in bounds),
+        _list(
+            sql.SQL("(ST_MakeEnvelope({}, 4326))").format(_list(map(_number, box))) for box in boxes
+        ),
         sql.SQL("")
         if without is None
-        else sql.SQL(" AND NOT EXISTS (SELECT 1 FROM {} s WHERE s.fid = f.fid)").format(without),
+        else sql.SQL(" WHERE NOT EXISTS (SELECT 1 FROM {} s WHERE s.fid = f.fid)").format(without),
     )
 
 
