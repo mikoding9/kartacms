@@ -10,7 +10,7 @@ import { Card } from "../layers/shared.tsx";
 import { Alert, Button, ButtonLink, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
-import { type LayerRecipe, recipeKey, useRecipeLayers } from "./api.ts";
+import { type LayerRecipe, type RecipeLayers, recipeKey, useRecipeLayers } from "./api.ts";
 import { draftOf } from "./draft.ts";
 import { FollowField } from "./FollowField.tsx";
 import { RecipeEditor } from "./RecipeEditor.tsx";
@@ -60,11 +60,11 @@ function EditForm({
 }: {
   layer: Layer;
   stored: LayerRecipe;
-  available: ReturnType<typeof useRecipeLayers>;
+  available: RecipeLayers;
 }) {
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
-  const [first] = useState(() => draftOf(stored.recipe, available.byId));
+  const [first] = useState(() => draftOf(stored.recipe, available.byId, available.manifests));
   const form = useRecipeForm(first, available, layer.id);
   const [follow, setFollow] = useState(stored.follow);
   const [error, setError] = useState<string | null>(null);
