@@ -71,7 +71,9 @@ NO_FILE = (
 )
 UNREADABLE = "The original file of the raster could not be read. It may be damaged."
 NO_VALUES = "The raster has no values here: every cell is empty."
-NO_CONTOURS = "The contours could not be drawn."
+NO_CONTOURS = (
+    "The contours could not be drawn. Fewer levels, or a smoother or smaller raster, can help."
+)
 ENDLESS = "The raster has cells without an end to their value (infinity). Mark them as empty."
 TOO_WIDE = (
     f"The raster is wider or higher than {MAX_SLOPE_DEGREES} degrees, which is too large to work "

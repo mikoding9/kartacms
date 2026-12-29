@@ -16,20 +16,20 @@ import threading
 import time
 import uuid
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-import fake_tools
 import pytest
-from fake_tools import ToolError, ToolReport
 from psycopg import sql
 from recipe_env import Env, box, needs_database
+from test_tool_available_land import tool as tool
 
 from karta_worker import gdal
 from karta_worker.storage import Storage
 from karta_worker.tasks import recipe_run
 from karta_worker.tasks.raster_build import GDAL_PYTHON
+from karta_worker.tool_client import Tool, ToolError, ToolReport
 
 pytestmark = [
     needs_database,
@@ -429,6 +429,7 @@ def processes(word: str) -> list[str]:
 # --- Custom tools -----------------------------------------------------------------------------
 
 MANIFEST: dict[str, Any] = {
+    "name": "near",
     "version": "1.2.0",
     "title": "Near things",
     "image": "example/near:1",
@@ -473,7 +474,7 @@ ogr.UseExceptions()
 opened = ogr.Open(sys.argv[1])
 given = opened.GetLayer(0)
 d = ogr.GetDriverByName("GPKG").CreateDataSource(sys.argv[2])
-out = d.CreateLayer("anything", given.GetSpatialRef(), given.GetGeomType())
+out = d.CreateLayer("anything", given.GetSpatialRef(), given.GetGeomType(), sys.argv[3:])
 names = [f.GetName() for f in given.schema]
 for f in given.schema: out.CreateField(f)
 out.CreateField(ogr.FieldDefn("SCORE", ogr.OFTReal))
@@ -496,12 +497,36 @@ def python(script: str, *args: Any) -> str:
     return done.stdout
 
 
+Work = Callable[[dict[str, Any], Mapping[str, Path], Path], ToolReport]
+
+
+def install(
+    monkeypatch: pytest.MonkeyPatch, manifests: Mapping[str, dict[str, Any]], work: Work
+) -> None:
+    """Tools with these manifests, whose runs call ``work`` instead of a server."""
+
+    def current_tool(name: str) -> Tool:
+        if name not in manifests:
+            raise ToolError("It is gone.", stopped="tool_gone")
+        return Tool(name, "http://tool", manifests[name], "a1b2")
+
+    def run_tool(
+        tool: Tool, params: Any, inputs: Any, result: Path, *, progress: Any, **_: Any
+    ) -> ToolReport:
+        progress(0.5)
+        return work(params, inputs, result)
+
+    monkeypatch.setattr(recipe_run, "current_tool", current_tool)
+    monkeypatch.setattr(recipe_run, "run_tool", run_tool)
+
+
 def custom(name: str = "near", params: Any = None, **inputs: str) -> dict[str, Any]:
     return {"tool": "custom", "name": name, "inputs": inputs, "params": params or {}}
 
 
 def test_a_custom_tool(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
     given: dict[str, Any] = {}
+    options: list[str] = []
 
     def work(params: dict[str, Any], inputs: Mapping[str, Path], result: Path) -> ToolReport:
         given.update(params=params, names=list(inputs))
@@ -510,10 +535,10 @@ def test_a_custom_tool(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
             args = [tool, "-json", *(["-features"] if tool == "ogrinfo" else []), str(path)]
             done = subprocess.run(args, capture_output=True, check=True)  # noqa: S603
             given[name] = json.loads(done.stdout)
-        python(COPY, inputs["places"], result)
+        python(COPY, inputs["places"], result, *options)
         return ToolReport({"cells": 4}, ["Two were small."])
 
-    fake_tools.install(monkeypatch, {"near": MANIFEST}, work)
+    install(monkeypatch, {"near": MANIFEST}, work)
     places = env.source([(box(0, 0, 1, 1), *VALUES), (box(2, 0, 3, 1), *[None] * 8)], fields=FIELDS)
     things = env.source([("POINT(0 0)", 1)], "Point", {"geom_": "integer"})
     heights = small(env, [[1, 2], [3, 4]], nodata=4, type="Int16")
@@ -576,7 +601,9 @@ def test_a_custom_tool(env: RasterEnv, monkeypatch: pytest.MonkeyPatch) -> None:
         json.dumps({"version": 1, "source": places, "steps": [custom()]}),
         layer,
     )
+    options.append("FID=number")  # so that "fid" is a field like the others
     env.start(again)
+    assert [r["fid"] for r in env.features(layer)] == [7, None]
     (tool,) = env.recipe(layer)["last_run"]["tools"]
     assert (tool["step"], tool["inputs"]) == (1, {"things": None, "heights": None})
 
@@ -623,7 +650,7 @@ def test_a_result_that_cannot_be_used(
         return ToolReport({}, [])
 
     output = {"geometry": "polygon", "fields": [{"name": "score", "type": "number"}]}
-    fake_tools.install(monkeypatch, {"near": {**MANIFEST, "output": output}}, work)
+    install(monkeypatch, {"near": {**MANIFEST, "output": output}}, work)
     error = env.refused(env.job(env.source([box(0, 0, 1, 1)]), [custom()]))
     assert error.startswith("Step 1 (custom): The tool's result can't be used: ")
     assert why in error and "score" not in error
@@ -639,7 +666,7 @@ def test_a_tool_that_fails_or_is_gone(env: RasterEnv, monkeypatch: pytest.Monkey
         python(COPY, inputs["places"], result)
         return ToolReport({}, [])
 
-    fake_tools.install(monkeypatch, {"near": MANIFEST}, work)
+    install(monkeypatch, {"near": MANIFEST}, work)
     places = env.source([box(0, 0, 1, 1)])
     layer = env.make(places, [custom()])["layer_ids"][0]
     before = (env.features(layer), env.recipe(layer)["last_run"])
@@ -653,6 +680,28 @@ def test_a_tool_that_fails_or_is_gone(env: RasterEnv, monkeypatch: pytest.Monkey
     outcome[0] = ToolError("It changed.", stopped="tool_changed")
     assert again()[1] == "tool_changed"
     env.q("UPDATE karta.recipes SET stopped = NULL WHERE layer_id = %s", layer)
-    fake_tools.install(monkeypatch, {}, work)
+    install(monkeypatch, {}, work)
     assert again()[1] == "tool_gone"
     assert (env.features(layer), env.recipe(layer)["last_run"]) == before
+
+
+def test_available_land(env: RasterEnv, tool: Tool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tool of ours over HTTP: 10 by 10 km of cropland with one cell of town, as counted in
+    test_tool_available_land.py."""
+    monkeypatch.setenv("KARTA_TOOLS", f"available-land={tool.url}")
+    regions = env.source(
+        [(box(5200000, 4000000, 5210000, 4010000), "A")], fields={"name": "text"}, srid=3035
+    )
+    cells = [[40.0] * 100 for _ in range(100)]
+    cells[50][50] = 50
+    gt = [5200000, 100, 0, 4010000, 0, -100]
+    cover = env.raster(
+        srs="EPSG:3035", gt=gt, cells=cells, type="Byte", settings={"categorical": True}
+    )
+    params = {"technology": "onshore_wind", "region_field": "name"}
+    result = env.make(regions, [custom("available-land", params, landcover=cover)])
+    (row,) = env.features(result["layer_ids"][0])
+    assert (row["name"], row["available_km2"], row["p_nom_max_mw"]) == ("A", 96.83, 290.49)
+    (ran,) = env.recipe(result["layer_ids"][0])["last_run"]["tools"]
+    assert (ran["name"], ran["manifest_hash"]) == ("available-land", tool.manifest_hash)
+    assert ran["used"]["mw_per_km2"] == 3

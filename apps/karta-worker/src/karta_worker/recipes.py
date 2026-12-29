@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from karta_worker.fields import FieldError, check_name, name_taken
 from karta_worker.grants import FID_COLUMN
 from karta_worker.rules import RuleError, RuleLayer, attribute_kind, compile_rule
+from karta_worker.tool_client import ToolError, check_params
 
 __all__ = [
     "BAND",
@@ -494,9 +495,6 @@ def _custom_stage(
     manifest: Mapping[str, Any],
     columns: Any,
 ) -> Stage:
-    # Here, so that a worker without tools never loads the client.
-    from karta_worker.tool_client import ToolError, check_params
-
     declared = {str(i["name"]): i for i in manifest["inputs"]}
     first, *_ = declared
     if first in layers or any(name not in declared for name in layers):

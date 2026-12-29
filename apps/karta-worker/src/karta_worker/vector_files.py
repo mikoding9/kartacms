@@ -375,6 +375,9 @@ def misfits(info: Mapping[str, Any], fields: Mapping[str, str]) -> str | None:
     for field in info["layers"][0].get("fields") or []:
         kind = "Boolean" if field.get("subType") == "Boolean" else str(field.get("type"))
         found[str(field["name"]).lower()] = kind
+    # A tool that writes the field "fid" without a thought makes the file's own numbers of it.
+    number = str(info["layers"][0].get("fidColumnName") or "fid").lower()
+    found.setdefault(number, "Integer64")
     for name, kind in fields.items():
         there = found.get(name.lower())
         if there is None:

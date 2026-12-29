@@ -7,7 +7,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-import fake_tools
 import psycopg
 import pytest
 from psycopg import sql
@@ -97,7 +96,6 @@ def test_the_shared_cases_have_names_of_their_own() -> None:
 def test_the_shared_cases_with_rasters_and_tools(
     case: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake_tools.install(monkeypatch, MORE["tools"], lambda *_: None)
     ids = {name: str(uuid.uuid5(uuid.NAMESPACE_URL, name)) for name in MORE["layers"]}
     monkeypatch.setattr(f"{__name__}.IDS", ids)
     recipe = read_recipe(with_ids(case["recipe"]))

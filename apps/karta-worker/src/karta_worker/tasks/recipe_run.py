@@ -60,6 +60,7 @@ from karta_worker.layer_data import (
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.recipe_raster import (
     DEFAULT_MAX_PIXELS,
+    NO_CONTOURS,
     NO_FILE,
     Grid,
     RasterWork,
@@ -85,6 +86,13 @@ from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks.export import sql_argument
 from karta_worker.tasks.vector_ingest import table_name
+from karta_worker.tool_client import (
+    Tool,
+    ToolError,
+    current_tool,
+    run_tool,
+)
+from karta_worker.tool_client import max_bytes_from_env as tool_bytes_from_env
 from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
@@ -572,7 +580,7 @@ class _RecipeRun(TableRun):
         # `created` keeps the place: a table's number comes from it. Dropping twice is harmless.
 
     def _steps(
-        self, conn: psycopg.Connection, plan: Plan, tools: Mapping[str, Any]
+        self, conn: psycopg.Connection, plan: Plan, tools: Mapping[str, Tool]
     ) -> tuple[_Table, list[int], int]:
         """The table after the last step, the count after each (0 while there is a raster),
         and how many were repaired."""
@@ -732,8 +740,7 @@ class _RecipeRun(TableRun):
         many shapes were repaired. ``levels`` and ``cells``: for contours as areas."""
 
         def wrong(why: str) -> RecipeError:
-            what = "The tool's result can't be used" if theirs else "The contours can't be used"
-            return RecipeError(f"{what}: {why}")
+            return RecipeError(f"The tool's result can't be used: {why}" if theirs else NO_CONTOURS)
 
         config = vector_files.LOCAL_CONFIG
         args = vector_files.ogrinfo_args(str(path), "GPKG", config)
@@ -836,14 +843,11 @@ class _RecipeRun(TableRun):
 
     # --- Custom tools (D-255) ---
 
-    def _custom_tools(self, recipe: Recipe) -> dict[str, Any]:
+    def _custom_tools(self, recipe: Recipe) -> dict[str, Tool]:
         """The tools of the recipe with the manifests they have now, by name."""
-        tools: dict[str, Any] = {}
+        tools: dict[str, Tool] = {}
         for number, step in enumerate(recipe.steps, 1):
             if isinstance(step, CustomStep) and step.name not in tools:
-                # Here, so that a worker without tools never loads the client.
-                from karta_worker.tool_client import ToolError, current_tool
-
                 try:
                     tools[step.name] = current_tool(step.name)
                 except ToolError as e:
@@ -856,12 +860,10 @@ class _RecipeRun(TableRun):
         before: Stage,
         stage: Stage,
         table: _Table,
-        tool: Any,
+        tool: Tool,
         number: int,
         progress: Callable[[float], None],
     ) -> tuple[_Table, int]:
-        from karta_worker.tool_client import ToolError, max_bytes_from_env, run_tool
-
         names = (vector_files.FILE_KEY, vector_files.FILE_GEOMETRY)
         folder = self.tmp / f"step-{number}"
         folder.mkdir()
@@ -898,7 +900,7 @@ class _RecipeRun(TableRun):
                 stop=self.should_stop,
                 remaining=self.remaining,
                 progress=progress,
-                max_bytes=max_bytes_from_env(),
+                max_bytes=tool_bytes_from_env(),
             )
         except ToolError as e:
             raise RecipeError(str(e), stopped=e.stopped) from e
