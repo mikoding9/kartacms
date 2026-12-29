@@ -39,6 +39,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
 - SELECT, INSERT, UPDATE and DELETE on `attachments` (D-186): it adds those that come from a zip (D-190);
 - SELECT, UPDATE and DELETE on `attachment_imports`, all of these and INSERT on `attachment_import_files`, and DELETE on `uploads`, for the zips (D-190);
+- SELECT, INSERT and UPDATE on `recipes`, SELECT, INSERT and DELETE on `recipe_sources`, INSERT on `layer_schedules`, and SELECT and DELETE on `kept_layers`, for layers made from others (D-253). Whether a person may use a layer it asks the function `karta.recipe_may_use`, since it can't read accounts;
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
 
@@ -46,9 +47,9 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 It runs at most `KARTA_WORKER_SLOTS` tasks at once (`slots.py`, D-210); some tasks have a lower limit of their own over all workers, such as exports. A job waits up to 24 hours for its turn (`waiting.py`, D-215): every task that a job row starts sets `schedule_timeout=WAIT_LIMIT`, because Hatchet drops a run after 5 minutes otherwise. The scheduled tasks keep those 5 minutes.
 
-Building map tiles and preparing an image are heavy: each takes two fifths of the slots, so a worker runs two of them at once and keeps places for small jobs (`heavy_slot_cost`, D-239). Hatchet knows one cost for each task, so all workers of an installation need the same `KARTA_WORKER_SLOTS`. When a worker dies with such a task, Hatchet starts it at most twice more; then the check for lost jobs marks the job as failed.
+Building map tiles, preparing an image and making a layer from others are heavy: each takes two fifths of the slots, so a worker runs two of them at once and keeps places for small jobs (`heavy_slot_cost`, D-239). Hatchet knows one cost for each task, so all workers of an installation need the same `KARTA_WORKER_SLOTS`. When a worker dies with such a task, Hatchet starts it at most twice more; then the check for lost jobs marks the job as failed.
 
-Loads (`vector_ingest`, `raster_build`) have a fair share (`loads.py`, D-223): Hatchet runs `KARTA_USER_LOAD_CONCURRENCY` of each for one person at once. The key is `additional_metadata.person`, which `karta-app` sends beside the payload (`jobs/loads.ts`). As they wait for the person's own earlier ones too, they may wait 72 hours.
+Loads (`vector_ingest`, `raster_build`, `recipe_run`) have a fair share (`loads.py`, D-223): Hatchet runs `KARTA_USER_LOAD_CONCURRENCY` of each for one person at once. The key is `additional_metadata.person`, which `karta-app` sends beside the payload (`jobs/loads.ts`). As they wait for the person's own earlier ones too, they may wait 72 hours.
 
 - `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
 - Loading data gets a longer limit, `KARTA_DB_LOAD_STATEMENT_TIMEOUT` (default `1h`). `ogr2ogr` gets it through `PGOPTIONS`, and its password through `PGPASSWORD`, never on the command line.
@@ -71,6 +72,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 - **A publisher's replace** has `keep_row_rules` in its payload: when the new data lacks a column that a row rule uses, the job fails and the layer is untouched, even with `allow_dropped_columns` (D-169). A schedule's replace also has `refuse_empty`: it fails when the new table has no rows and the old one has some (D-176).
 - **A replace of a layer with attachments** fails with their number and leaves the layer as it was, unless the payload has `drop_attachments` (D-186). It counts them in the swap's transaction, under the layer's lock, which adding one takes too. With `drop_attachments` all of the layer's attachments are marked deleted, by whoever started the job, and the result has `attachments_removed`. `karta_worker/attachments.py` says which attachments are a layer's own and count; the server has the same rule. One whose file hasn't come 15 minutes after it was added, when its upload address ends, doesn't count.
 - **Build**: inserts the `builds` row, marks the previous build superseded, and sets `layers.current_build_id` and `mode = 'published'`, without bumping the revision. A vector build also records `source_table`, the table it read, which may no longer be the layer's when a replace came between (D-186). NOTIFY `{"entity": "layer", "id": ..., "action": "update"}` (D-078).
+- **Recipe** (`recipe_run`, D-253): registers the new layer with its style, permissions, recipe, sources and schedule, or swaps the table of the layer that is there as a re-ingest does. See the [notes](#tasks).
 - **Empty layer** (`layer_create`, D-179): makes the table in WGS84 with its key, spatial index and grants, and the layer through `karta.register_layer`, with the team's permissions, in one transaction.
 - **Field change** (`layer_fields`, D-178): see [below](#field-changes-d-178).
 - **Sprite build**: sets the sprite set's `storage_prefix` and bumps its `revision`. NOTIFY `{"entity": "sprite_set", "id": ..., "action": "update"}`.
@@ -106,6 +108,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Reading a zip of photos | | Zip in storage | The list of its files, with the names a field may give them (D-190) | `karta-app`, when the zip has arrived |
 | Import of photos | Pillow | The same zip, and the feature `karta-app` chose for each file | As for one attachment, many times (D-190) | `karta-app`, when the preview is accepted |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump; the cleanup does it for all layers |
+| Recipe | PostGIS | The layers it names | New table in `karta_data`, as a new layer or as the new data of one (D-253) | `karta-app`, when someone asks or a source has changed |
 | Empty layer | | | New table in `karta_data`, registered as a layer (D-179) | `karta-app` |
 | Field change | | The layer's catalogue rows | One column of its table, and what names it (D-178) | `karta-app` |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
@@ -114,6 +117,16 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Glyph build | build_pbf_glyphs | Uploaded font | Glyph files in storage | `karta-app` |
 
 Notes:
+
+- Recipe (D-253, `tasks/recipe_run.py`, SQL in `recipes.py`):
+  - Each step fills an unlogged table in `karta_data`, and the one before is dropped once it was read. A run that ends in any way leaves none behind.
+  - The number of features, the size and the time are checked on the way. PostgreSQL's just-in-time compiler is off, and a cancelled job stops its query.
+  - Buffers and "near" are measured on the spheroid, in metres. The result is in WGS84. Areas and lines are stored as their Multi types.
+  - Features without a shape are left out. Shapes that aren't valid are repaired first, and the job says how many.
+  - A join keeps each feature once. What it takes comes from the match with the largest overlap for two layers of areas, otherwise from the nearest; between equals, from the one with the lowest key.
+  - The transaction that stores the result locks the sources and asks again whether they are there, have no row rule and are open to the recipe's owner. If not, a layer that exists keeps its data and its recipe is marked as stopped.
+  - Errors name the step ("Step 3 (clip): …"), and never a source layer or its fields.
+  - The replaced table goes after about 10 minutes: the cleanup drops it, or the next run of the same recipe.
 
 - Tile-cache purge (D-076):
   - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when someone who manages it empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
@@ -241,6 +254,7 @@ flowchart TB
     sprite["Sprite build<br/>spreet"]
     glyph["Glyph build<br/>build_pbf_glyphs"]
     attachment["Attachment<br/>Pillow, in its own process"]
+    recipe["Recipe<br/>PostGIS"]
   end
   pg[("PostgreSQL + PostGIS")]
   s3[("S3-compatible storage")]
@@ -248,6 +262,7 @@ flowchart TB
   runner -->|"runs"| tasks
   runner -->|"job status, results, as karta_worker"| pg
   ingest -->|"loads table into karta_data,<br/>inserts layer and starting style"| pg
+  recipe -->|"reads layers, writes a table<br/>and its layer"| pg
   tiles -->|"inserts build, swaps current_build_id"| pg
   droptable -->|"drops table in karta_data"| pg
   tiles -->|"reads layer"| pg
