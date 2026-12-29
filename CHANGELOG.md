@@ -17,6 +17,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
 
+### Fixed
+
+- A database connection that is lost in the middle of a request, such as when PostgreSQL restarts, no longer ends the whole of karta-app. Only that request fails.
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

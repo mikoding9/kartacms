@@ -390,7 +390,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       });
     });
 
-    it("outlives a connection that is lost while it stores a tile", async () => {
+    it("serves a tile whose connection is lost while it is stored", async () => {
       await registry.update(id("points"), { mode: "cached" }, null);
       const layer = await cached("points");
       await clearCache();
@@ -404,7 +404,6 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
           [id("points"), await revision("points"), ...BERLIN],
         );
         const drawing = service.tile(layer, ...BERLIN);
-        // Without a listener on the connection, this would end the process.
         await expect
           .poll(async () => {
             const { rows } = await testDb.query(
@@ -420,6 +419,18 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         await blocker.end();
       }
       expect((await service.tile(layer, ...BERLIN))?.cache).toBe("miss");
+    });
+
+    it("outlives a connection that is lost between two queries of a request", async () => {
+      const client = await db.$client.connect();
+      const lost = new Promise((resolve) => client.once("end", resolve));
+      const { rows } = await client.query("select pg_backend_pid() as pid");
+      // Without a listener on the connection, this would end the process.
+      await testDb.query("superuser", "select pg_terminate_backend($1)", [rows[0].pid]);
+      await lost;
+      await expect(client.query("select 1")).rejects.toThrow();
+      client.release(true);
+      expect((await db.execute<{ n: number }>("select 1 as n")).rows[0]?.n).toBe(1);
     });
 
     it("answers undefined for a layer deleted since the catalog loaded", async () => {
