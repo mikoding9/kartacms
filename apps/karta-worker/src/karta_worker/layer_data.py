@@ -20,6 +20,7 @@ import psycopg
 from psycopg import sql
 
 from karta_worker import attachment_imports, attachments, grants, messages
+from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
 from karta_worker.job_run import JobRun, Stopped
 from karta_worker.plain_tables import why_not_plain
@@ -33,6 +34,7 @@ __all__ = [
     "EMPTY_REFUSED",
     "FAMILY_WORDS",
     "REPLACE_HINT",
+    "RETIRED_SQL",
     "RETIRE_SQL",
     "ROW_RULES_KEPT",
     "Misfit",
@@ -41,6 +43,7 @@ __all__ = [
     "attachments_message",
     "check_fit",
     "column_changes",
+    "drop_retired",
     "family_mismatch_message",
     "misfit_message",
     "style_warnings",
@@ -193,6 +196,50 @@ RETIRE_SQL = """
 INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id)
 VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING
 """
+
+
+# Past the grace period and unused. A made layer gets a new table with every run, so its old
+# ones go after RECIPE_GRACE_MINUTES (D-253): no address that lasts names a table, and every
+# karta-app asks for the layer again within a minute.
+RECIPE_GRACE_MINUTES = 10
+_TABLE_UNUSED = """
+NOT EXISTS (
+  SELECT 1 FROM karta.layers l
+  WHERE l.source_schema = r.schema_name AND l.source_table = r.table_name
+)
+"""
+RETIRED_SQL = f"""
+SELECT r.table_name FROM karta.retired_tables r
+WHERE r.schema_name = %(schema)s
+  AND (r.retired_at <= now() - make_interval(secs => %(grace)s)
+    OR r.retired_at <= now() - interval '{RECIPE_GRACE_MINUTES} minutes'
+      AND EXISTS (SELECT 1 FROM karta.recipes c WHERE c.layer_id = r.layer_id))
+  AND {_TABLE_UNUSED}
+  AND (%(layers)s::uuid[] IS NULL OR r.layer_id = ANY(%(layers)s::uuid[]))
+ORDER BY r.retired_at
+"""  # noqa: S608 (fixed text, no input)
+DELETE_RETIRED_SQL = f"""
+DELETE FROM karta.retired_tables r
+WHERE r.schema_name = %s AND r.table_name = %s AND {_TABLE_UNUSED}
+"""  # noqa: S608 (fixed text, no input)
+
+
+def drop_retired(db: Database, name: str) -> bool:
+    """Drop a retired table of the data schema, unless a layer points at it again. False too
+    when somebody still reads it: a later cleanup tries again."""
+    schema = db.data_schema
+    try:
+        # The row and the table go in one transaction.
+        with db.transaction() as conn:
+            conn.execute("SELECT set_config('lock_timeout', '2s', true)")
+            if not conn.execute(DELETE_RETIRED_SQL, (schema, name)).rowcount:
+                return False
+            conn.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(schema, name)))
+    except psycopg.errors.LockNotAvailable:
+        log.info("retired table %s.%s is in use; it is dropped later", schema, name)
+        return False
+    log.info("dropped retired table %s.%s", schema, name)
+    return True
 
 
 @dataclass(slots=True)

@@ -36,6 +36,28 @@ ALTER TABLE "karta"."recipes" ADD CONSTRAINT "recipes_owner_id_users_id_fk" FORE
 CREATE INDEX "kept_layers_owner_id_idx" ON "karta"."kept_layers" USING btree ("owner_id");--> statement-breakpoint
 CREATE INDEX "recipe_sources_source_layer_id_idx" ON "karta"."recipe_sources" USING btree ("source_layer_id");--> statement-breakpoint
 CREATE INDEX "recipes_owner_id_idx" ON "karta"."recipes" USING btree ("owner_id");--> statement-breakpoint
+-- Hand-written: whether a recipe may still use a layer with the rights of a person, for the
+-- worker, which can't read accounts (D-253). The same answer as readSources in
+-- apps/karta-app/server/src/recipes/rights.ts: an admin always; anyone else if the layer is
+-- public, or a team of theirs reads all of it and exports it.
+CREATE FUNCTION karta.recipe_may_use(person uuid, layer uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM karta.users u WHERE u.id = person AND u.status = 'active'
+      AND (u.role = 'admin'
+        OR EXISTS (SELECT 1 FROM karta.layers l WHERE l.id = layer AND l.visibility = 'public')
+        OR EXISTS (
+          SELECT 1 FROM karta.permissions e
+          JOIN karta.permissions r ON r.team_id = e.team_id AND r.layer_id = e.layer_id
+            AND r.action = 'read' AND r.row_filter IS NULL
+          JOIN karta.team_members m ON m.team_id = e.team_id AND m.user_id = person
+          WHERE e.layer_id = layer AND e.action = 'export'))
+  );
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION karta.recipe_may_use(uuid, uuid) FROM PUBLIC;
+--> statement-breakpoint
 -- Hand-written: the worker makes the layer, its recipe and its schedule in the transaction
 -- that completes the job (D-253). Only where the role exists (D-050).
 DO $$
@@ -45,6 +67,7 @@ BEGIN
     GRANT SELECT, INSERT, DELETE ON karta.recipe_sources TO karta_worker;
     GRANT INSERT ON karta.layer_schedules TO karta_worker;
     GRANT SELECT, DELETE ON karta.kept_layers TO karta_worker;
+    GRANT EXECUTE ON FUNCTION karta.recipe_may_use(uuid, uuid) TO karta_worker;
   END IF;
 END
 $$;

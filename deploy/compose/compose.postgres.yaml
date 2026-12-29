@@ -9,7 +9,11 @@ services:
   postgres:
     # Multi-arch PostgreSQL + PostGIS (postgis/postgis is amd64 only), D-147.
     image: ${KARTA_POSTGRES_IMAGE:-imresamu/postgis:18-3.6.1-alpine3.23@sha256:10a1b2f0af51c34166a8530e2fcb4b3335415f34ec95c8d3a3bb8e06031b2ae8}
+    # The image's own start, with a limit on the memory of each process (D-253).
+    entrypoint: ["bash", "/karta/start.sh"]
+    command: ["postgres"]
     environment:
+      KARTA_POSTGRES_PROCESS_MEMORY: ${KARTA_POSTGRES_PROCESS_MEMORY:-}
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
       KARTA_OWNER_DB_PASSWORD: ${KARTA_OWNER_DB_PASSWORD}
@@ -21,6 +25,7 @@ services:
       - postgres-data:/var/lib/postgresql
       - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
       - ./deploy/postgres/setup.sql:/karta/setup.sql:ro
+      - ./deploy/postgres/start.sh:/karta/start.sh:ro
     # Bound to 127.0.0.1 by default. To reach it from another machine, set
     # KARTA_BIND_ADDRESS to a private-network address: there is no TLS.
     ports:

@@ -7,6 +7,7 @@ as the other database tests of the worker. No GDAL, no storage, no Hatchet.
 from __future__ import annotations
 
 import math
+import random
 import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -16,6 +17,8 @@ from typing import Any
 import pytest
 from psycopg import sql
 from recipe_env import Env, box, geodesic, needs_database
+
+from karta_worker import recipes
 
 pytestmark = needs_database
 
@@ -372,6 +375,81 @@ def test_select_near_across_the_180th_meridian(env: Env) -> None:
     here = env.source(["POINT(179.999 0)"], "Point")
     there = env.source(["POINT(-179.999 0)"], "Point")
     assert fids(env.made(there, select(here, "near", distance=230))) == [1]
+
+
+def ring(corners: list[tuple[float, float]]) -> str:
+    return "(" + ",".join(f"{x!r} {y!r}" for x, y in [*corners, corners[0]]) + ")"
+
+
+def around(x: float, y: float, size: float, n: int) -> list[tuple[float, float]]:
+    turns = [2 * math.pi * i / n for i in range(n)]
+    return [(x + size * math.cos(t), y + size * math.sin(t)) for t in turns]
+
+
+def large_shapes() -> dict[str, list[str]]:
+    """With more corners than are measured to at once. Those with long edges at 60 north are
+    where the map's straight line and the spheroid's are far apart: 100 m to 10 km."""
+    coast = around(10, 60, 2, 1000)
+    long_edges = [*coast[:501], (4, 57), (16, 57)]
+    zigzag = [(8 + i / 100, 60 + (i % 2) / 50) for i in range(300)]
+    return {
+        "area": [f"POLYGON({ring(coast)})"],
+        "with a hole": [f"POLYGON({ring(coast)},{ring(around(10, 60, 1.5, 700))})"],
+        "long edges": [f"POLYGON({ring(long_edges)})"],
+        "in degrees": [
+            f"POLYGON({ring([*[(8 + i, 58) for i in range(5)], *around(10, 60, 0.4, 400)[:201]])})"
+        ],
+        "line": ["LINESTRING(" + ",".join(f"{x!r} {y!r}" for x, y in zigzag) + ",14 58)"],
+        "points": ["MULTIPOINT(" + ",".join(f"{x!r} {y!r}" for x, y in coast) + ")"],
+        "several": [
+            f"MULTIPOLYGON(({ring(coast)}),({ring(around(14, 60, 0.3, 129))}))",
+            f"POLYGON({ring(around(12.4, 60, 0.5, 64))})",
+            f"GEOMETRYCOLLECTION(POLYGON({ring(around(7, 58.5, 0.2, 200))}),POINT(6.5 61.5))",
+        ],
+    }
+
+
+@pytest.mark.parametrize("name", list(large_shapes()))
+def test_near_a_large_shape_is_measured_to_all_of_it(
+    env: Env, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The same features as when each is measured to the whole shape."""
+    pick = random.Random(5)  # noqa: S311
+    spots = [(pick.uniform(5, 15), pick.uniform(56.5, 63)) for _ in range(1500)]
+    here = [f"POINT({x!r} {y!r})" for x, y in spots]
+    here += [f"LINESTRING({x!r} {y!r},{x + 0.7!r} {y + 0.1!r})" for x, y in spots[:200]]
+    here += [box(x, y, x + 0.4, y + 0.2) for x, y in spots[:200]]
+    here += [box(5, 56, 15, 64)]  # around everything
+    source = env.source(here, "Geometry")
+    points = env.source(here[:1500], "Point")
+    other = env.source(large_shapes()[name], "Geometry")
+    valid = sql.SQL("SELECT bool_and(ST_IsValid(geom)) AS v FROM {}").format(env.table(other))
+    assert env.one(valid)["v"], "or it is repaired first"
+    whole = sql.SQL(
+        "SELECT f.karta_fid AS fid, count(o.*) AS n, min(o.karta_fid) AS first FROM {} f "
+        "LEFT JOIN {} o ON ST_DWithin(f.geom::geography, o.geom::geography, %s) "
+        "GROUP BY 1 ORDER BY 1"
+    )
+    for distance in (3, 400, 30_000):
+        for layer in (source, points):
+            right = env.q(whole.format(env.table(layer), env.table(other)), distance)
+            near = [r["fid"] for r in right if r["n"]]
+            assert fids(env.made(layer, select(other, "near", distance=distance))) == near
+            stats = [{"op": "count", "as": "n"}]
+            rows = env.made(layer, join(other, "near", distance=distance, stats=stats))
+            assert [r["n"] for r in rows] == [r["n"] for r in right]
+    assert len(near) > 20
+    # The nearest of several, as when nothing is taken apart.
+    take = [{"field": "id", "as": "id"}]
+    numbered = env.source(
+        [(shape, i) for i, shape in enumerate([*large_shapes()[name], box(8, 57, 9, 57.5)])],
+        "Geometry",
+        {"id": "integer"},
+    )
+    step = join(numbered, "near", distance=50_000, take=take)
+    quick = env.made(points, step)
+    monkeypatch.setattr(recipes, "NEAR_CORNERS", 10**9)
+    assert env.made(points, step) == quick
 
 
 # --- Join ----------------------------------------------------------------------------------

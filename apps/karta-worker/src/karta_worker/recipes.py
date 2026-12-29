@@ -42,7 +42,10 @@ __all__ = [
     "Source",
     "Stage",
     "geometry_family",
+    "is_near",
+    "large_sql",
     "mask_sql",
+    "near_sql",
     "plan",
     "read_recipe",
     "read_sql",
@@ -521,12 +524,93 @@ def mask_sql(other: sql.Identifier) -> sql.Composable:
     ).format(sql.Literal(MASK_VERTICES), other)
 
 
+NEAR_CORNERS = 128
+"""A shape with more is slow to measure to as a whole."""
+_NEAR_RUN = 64
+
+
+def is_near(stage: Stage) -> bool:
+    return isinstance(stage.step, _Related) and stage.step.relation == "near"
+
+
+def large_sql(other: sql.Identifier) -> sql.Composable:
+    return sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE ST_NPoints(geom) > {}) AS large").format(
+        other, sql.Literal(NEAR_CORNERS)
+    )
+
+
+def near_sql(other: sql.Identifier, distance: float) -> sql.Composable:
+    """The other layer's shapes in parts that are quick to measure to: ``part_of``, ``geom``
+    and ``inside``.
+
+    A line, or the border of an area, is taken apart at corners it has. A new corner, as
+    ST_Subdivide makes them, would move the edge: on the spheroid the way between two corners
+    is not the straight line on the map, and for an edge of one degree at 60 degrees north
+    the two are 100 m apart. So every distance stays what it was.
+
+    Of an area ``inside`` has the whole, for what lies in it and far from its border. That
+    test is on the map, so it is right only where the two ways are nearer to one another than
+    the distance; an area with an edge too long for that stays whole. The bound is twice
+    L² tan(latitude) / 4R, what the two ways can be apart at most.
+    """
+    return sql.SQL(
+        "WITH small AS (SELECT o.fid AS part_of, o.geom FROM {other} o "
+        "WHERE ST_NPoints(o.geom) <= {corners}), "
+        "d AS MATERIALIZED (SELECT row_number() OVER () AS id, o.fid AS part_of, d.geom, "
+        "ST_NPoints(d.geom) > {corners} AS large FROM {other} o CROSS JOIN LATERAL "
+        "ST_Dump(o.geom) d WHERE ST_NPoints(o.geom) > {corners}), "
+        "l AS (SELECT d.id, d.part_of, 0 AS ring, d.geom FROM d "
+        "WHERE d.large AND ST_Dimension(d.geom) = 1 "
+        "UNION ALL SELECT d.id, d.part_of, r.path[1], ST_ExteriorRing(r.geom) FROM d "
+        "CROSS JOIN LATERAL ST_DumpRings(d.geom) r WHERE d.large AND ST_Dimension(d.geom) = 2), "
+        "p AS MATERIALIZED (SELECT l.id, l.part_of, l.ring, p.path[1] - 1 AS n, p.geom, "
+        "lead(p.geom) OVER (PARTITION BY l.id, l.ring ORDER BY p.path[1]) AS next "
+        "FROM l CROSS JOIN LATERAL ST_DumpPoints(l.geom) p), "
+        "e AS (SELECT p.id, bool_and(abs(ST_X(p.geom) - ST_X(p.next)) < 10 AND "
+        "ST_DistanceSphere(p.geom, p.next) ^ 2 * "
+        "tan(radians(greatest(abs(ST_Y(p.geom)), abs(ST_Y(p.next))))) "
+        "< 2 * 6356752 * {distance}) AS short FROM p WHERE p.next IS NOT NULL GROUP BY p.id), "
+        "w AS (SELECT d.id, d.part_of, d.geom, d.large AND (ST_Dimension(d.geom) = 1 OR e.short) "
+        "AS cut FROM d LEFT JOIN e USING (id)) "
+        "SELECT part_of, geom, false AS inside FROM small "
+        "UNION ALL SELECT part_of, geom, false FROM w WHERE NOT cut "
+        "UNION ALL SELECT part_of, geom, true FROM w WHERE cut AND ST_Dimension(geom) = 2 "
+        # A corner where two runs meet belongs to both.
+        "UNION ALL SELECT p.part_of, ST_MakeLine(p.geom ORDER BY p.n), false "
+        "FROM p JOIN w ON w.id = p.id AND w.cut CROSS JOIN LATERAL (SELECT p.n / {run} AS run "
+        "UNION ALL SELECT p.n / {run} - 1 WHERE p.n % {run} = 0 AND p.n > 0) r "
+        "GROUP BY p.id, p.part_of, p.ring, r.run HAVING count(*) > 1"
+    ).format(
+        other=other,
+        corners=sql.Literal(NEAR_CORNERS),
+        run=sql.Literal(_NEAR_RUN),
+        distance=_number(distance),
+    )
+
+
+def _near_parts(before: Stage, step: Any, parts: sql.Identifier) -> list[sql.Composable]:
+    """What finds the parts within the distance of ``f``: two queries on ``p``."""
+    # A corner of f is the same on the map and on the spheroid; its edges are not.
+    inner = sql.SQL("f.geom" if before.family == "point" else "ST_Points(f.geom)")
+    return [
+        sql.SQL("FROM {} p WHERE NOT p.inside AND {}").format(
+            parts, _within_distance("p", step.distance)
+        ),
+        sql.SQL("FROM {} p WHERE p.inside AND ST_Intersects({}, p.geom)").format(parts, inner),
+    ]
+
+
 def step_sql(
-    before: Stage, stage: Stage, table: sql.Identifier, other: sql.Identifier | None
+    before: Stage,
+    stage: Stage,
+    table: sql.Identifier,
+    other: sql.Identifier | None,
+    parts: sql.Identifier | None = None,
 ) -> sql.Composable:
     """The statement of a step on ``table``, the result of the one before.
 
     ``other`` is the other layer's working table; for clip and erase that of its pieces.
+    ``parts``, for near only: its shapes in parts (:func:`near_sql`), where that pays.
     """
     step = stage.step
     kept = _carry("f", before.fields)
@@ -555,18 +639,21 @@ def step_sql(
         case ClipStep() | EraseStep():
             return _cut_sql(before, table, other, erase=isinstance(step, EraseStep))
         case SelectStep():
-            return sql.SQL(
-                "SELECT f.fid, f.geom{kept} FROM {table} f WHERE {no}EXISTS "
-                "(SELECT 1 FROM {other} o WHERE {relation})"
-            ).format(
+            found = (
+                [sql.SQL("FROM {} o WHERE {}").format(other, _relation(step))]
+                if parts is None
+                else _near_parts(before, step, parts)
+            )
+            return sql.SQL("SELECT f.fid, f.geom{kept} FROM {table} f WHERE {no}({found})").format(
                 kept=kept,
                 table=table,
                 no=sql.SQL("NOT " if step.keep == "others" else ""),
-                other=other,
-                relation=_relation(step),
+                found=sql.SQL(" OR ").join(
+                    [sql.SQL("EXISTS (SELECT 1 {})").format(part) for part in found]
+                ),
             )
         case JoinStep():
-            return _join_sql(before, stage, table, other)
+            return _join_sql(before, stage, table, other, parts)
         case DissolveStep():
             return _dissolve_sql(before, stage, table)
     raise AssertionError(step)  # pragma: no cover
@@ -579,11 +666,15 @@ _RELATIONS = {
 }
 
 
+def _within_distance(alias: str, distance: float) -> sql.Composable:
+    return sql.SQL("ST_DWithin(f.geom::geography, {}::geography, {})").format(
+        _col(alias, "geom"), _number(distance)
+    )
+
+
 def _relation(step: Any) -> sql.Composable:
     if step.relation == "near":
-        return sql.SQL("ST_DWithin(f.geom::geography, o.geom::geography, {})").format(
-            _number(step.distance)
-        )
+        return _within_distance("o", step.distance)
     return _RELATIONS[step.relation]
 
 
@@ -628,18 +719,31 @@ def _cut_sql(
 
 
 def _join_sql(
-    before: Stage, stage: Stage, table: sql.Identifier, other: sql.Identifier
+    before: Stage,
+    stage: Stage,
+    table: sql.Identifier,
+    other: sql.Identifier,
+    parts: sql.Identifier | None,
 ) -> sql.Composable:
     step = stage.step
     taken = stage.made[: len(step.take)]
     stats = stage.made[len(step.take) :]
-    parts = [
+    query = [
         sql.SQL("SELECT f.fid, f.geom{}").format(_carry("f", before.fields)),
         sql.Composed([sql.SQL(", {} AS {}").format(e, sql.Identifier(c)) for c, e in taken]),
         sql.Composed([sql.SQL(", s.{}").format(sql.Identifier(c)) for c, _ in stats]),
         sql.SQL(" FROM {} f").format(table),
     ]
-    relation = _relation(step)
+    if parts is None:
+        matches = sql.SQL("{} o WHERE {}").format(other, _relation(step))
+    else:
+        # However many parts of a shape are near, UNION gives it once.
+        matches = sql.SQL("({}) m JOIN {} o ON o.fid = m.part_of").format(
+            sql.SQL(" UNION ").join(
+                [sql.SQL("SELECT p.part_of {}").format(p) for p in _near_parts(before, step, parts)]
+            ),
+            other,
+        )
     if taken:
         distance = (
             sql.SQL("round(ST_Distance(f.geom::geography, o.geom::geography)::numeric, 3)")
@@ -648,24 +752,23 @@ def _join_sql(
         )
         # Rounded to a square centimetre and a millimetre: beyond that a difference is
         # the arithmetic's, and the lower feature id decides. Worked out only for a choice.
-        parts.append(
+        query.append(
             sql.SQL(
                 " LEFT JOIN LATERAL (SELECT o.* FROM (SELECT o.*, count(*) OVER () AS n "
-                "FROM {other} o WHERE {relation}) o ORDER BY "
+                "FROM {matches}) o ORDER BY "
                 "CASE WHEN o.n > 1 AND ST_Dimension(f.geom) = 2 AND ST_Dimension(o.geom) = 2 "
                 "THEN round(ST_Area(ST_Intersection(f.geom, o.geom)::geography)::numeric, 4) END "
                 "DESC NULLS LAST, CASE WHEN o.n > 1 THEN {distance} END, o.fid LIMIT 1) b ON true"
-            ).format(other=other, relation=relation, distance=distance)
+            ).format(matches=matches, distance=distance)
         )
     if stats:
-        parts.append(
-            sql.SQL(" LEFT JOIN LATERAL (SELECT {} FROM {} o WHERE {}) s ON true").format(
+        query.append(
+            sql.SQL(" LEFT JOIN LATERAL (SELECT {} FROM {}) s ON true").format(
                 _list(sql.SQL("{} AS {}").format(e, sql.Identifier(c)) for c, e in stats),
-                other,
-                relation,
+                matches,
             )
         )
-    return sql.Composed(parts)
+    return sql.Composed(query)
 
 
 UNION_CHUNK = 500

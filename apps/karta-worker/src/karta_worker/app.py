@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> None:
         loads.at_once_from_env()
         recipe_run.max_features_from_env()
         recipe_run.timeout_from_env()
+        recipe_run.max_bytes_from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 

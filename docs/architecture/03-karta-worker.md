@@ -39,6 +39,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
 - SELECT, INSERT, UPDATE and DELETE on `attachments` (D-186): it adds those that come from a zip (D-190);
 - SELECT, UPDATE and DELETE on `attachment_imports`, all of these and INSERT on `attachment_import_files`, and DELETE on `uploads`, for the zips (D-190);
+- EXECUTE on `karta.recipe_may_use(person, layer)`, which says whether the owner of a recipe may still use a layer, without showing the worker any account (D-253);
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
 
@@ -150,7 +151,7 @@ Notes:
   - Tiles: GDAL's MBTiles driver, then `gdaladdo` (average for imagery, nearest for palettes and data), then the `pmtiles` package. Below GDAL's lowest level, the worker cuts the remaining levels itself, down to where the raster is 8 pixels across (D-107). Imagery is WebP at quality 90; data and palette tiles are PNG, because the MBTiles driver has no lossless WebP. The format is recorded in `layers.raster.tileFormat`.
   - Both files get new keys, `builds/<layer id>/<build id>.tif` and `.pmtiles`. A new upload's completing transaction creates the layer (published, private), its starting style with the colour stops mapped to the band's values, and the build. A reprocess swaps the build and bumps the revision; it replaces the default style only when the tiles change between pictures and values. Result `{layer_ids, layer_id, build_id, kind}`.
   - A failure or cancel deletes both files and changes nothing.
-- Since Milestone 16 the cleanup also drops tables a re-ingest retired (`karta.retired_tables`), once they are older than the grace period and no layer points at them (D-117).
+- Since Milestone 16 the cleanup also drops tables a re-ingest retired (`karta.retired_tables`), once they are older than the grace period and no layer points at them (D-117). Those of a layer made by a recipe go after ten minutes, and a run drops the old ones of its own layer first (D-253): every run leaves one, and no signed address points at a table.
 - How the cleanup is built (Milestone 7, `tasks/cleanup.py`, D-081):
   - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`; `off` for none, any other value must have five fields). How `off` takes effect is under **Schedules** below. One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
   - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` (or `.tif`, Milestone 12) with no `builds` row, whose last-modified time is older than the grace period.

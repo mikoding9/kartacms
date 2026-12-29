@@ -5,18 +5,20 @@
    one the result doesn't have.
 2. Check the recipe against them (:mod:`karta_worker.recipes`).
 3. Run the steps, each into an unlogged table of its own in the data schema; the one
-   before is dropped as soon as it was read. After each step the limits are checked.
+   before is dropped as soon as it was read. Each is made empty first and watched while it
+   is filled, so that one that grows too large is stopped on the way (``_run``).
 4. Write the result into a logged table, then its key, index and statistics.
 5. One transaction (D-049): lock the sources ``FOR SHARE`` in the order of their ids; check
-   again that each is there and has no row rule; then lock the made layer and its recipe;
-   register the new layer with its style, permissions, recipe and schedule, or swap the
-   new data in (``TableRun.swap``); complete the job.
+   again that each is there, has no row rule and is open to the recipe's owner; then lock
+   the made layer and its recipe; register the new layer with its style, permissions,
+   recipe and schedule, or swap the new data in (``TableRun.swap``); complete the job.
 
 Whoever stores a row rule or deletes a layer must lock its row for that (``FOR UPDATE``):
 then either this transaction sees the rule, or the rule's sees the made layer.
 
 A failed or cancelled run drops its tables and changes nothing else, but for one thing: if
-a source is gone or has a row rule, the recipe of a layer that exists is ``stopped``.
+a source is gone, has a row rule or is closed to the owner, the recipe of a layer that
+exists is ``stopped``.
 Errors never name a source layer: whoever sees the made layer may not see that one.
 """
 
@@ -42,7 +44,15 @@ from karta_job_types import RecipeRunJob
 from karta_worker import grants, loads, messages, recipes, teams
 from karta_worker.db import Database
 from karta_worker.job_run import Stopped
-from karta_worker.layer_data import FAMILY_WORDS, Misfit, NewData, TableRun
+from karta_worker.layer_data import (
+    FAMILY_WORDS,
+    RECIPE_GRACE_MINUTES,
+    RETIRED_SQL,
+    Misfit,
+    NewData,
+    TableRun,
+    drop_retired,
+)
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.recipes import Plan, Recipe, RecipeError, Source, Stage
 from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
@@ -57,7 +67,9 @@ TASK_NAME = "recipe_run"
 MAX_FEATURES_ENV = "KARTA_RECIPE_MAX_FEATURES"
 TIMEOUT_ENV = "KARTA_RECIPE_TIMEOUT_SECONDS"
 DEFAULT_MAX_FEATURES = 1_000_000
-DEFAULT_TIMEOUT_SECONDS = 3600
+DEFAULT_TIMEOUT_SECONDS = 900
+MAX_BYTES_ENV = "KARTA_RECIPE_MAX_BYTES"
+DEFAULT_MAX_BYTES = 10 * 1024**3
 MAX_CHAIN = 10
 """Layers made from made layers."""
 TEAM_ACTIONS = ("read", "export", "manage")
@@ -77,6 +89,19 @@ TOO_LARGE = (
     "The result is larger than the storage you have left. Make it smaller, for example with a "
     "filter, or delete something you no longer need."
 )
+TOO_MUCH = (
+    "This would write more than one recipe may. Use fewer features, fields or steps, or "
+    f"{messages.more_time(MAX_BYTES_ENV)}."
+)
+NO_ACCESS = (
+    "The person whose rights this recipe uses can't use this layer any more. Someone who can "
+    "has to run the recipe, or choose another layer."
+)
+TOO_COMPLEX = (
+    "The shapes are too complex to {verb}: they cross one another too often for the database's "
+    "memory. Use fewer or simpler ones, for example with a filter before this step."
+)
+CHANGED = "A layer that is read got new data during the run. Run the recipe again."
 TOO_SLOW = (
     "Making the layer took too long and was stopped. Make the recipe smaller, for example with "
     f"a filter as its first step, or {messages.more_time(TIMEOUT_ENV)}."
@@ -98,6 +123,11 @@ def max_features_from_env(env: Mapping[str, str] | None = None) -> int:
     return _whole_number(MAX_FEATURES_ENV, DEFAULT_MAX_FEATURES, 1, env)
 
 
+def max_bytes_from_env(env: Mapping[str, str] | None = None) -> int:
+    """``KARTA_RECIPE_MAX_BYTES``: the most that one table of a run may hold."""
+    return _whole_number(MAX_BYTES_ENV, DEFAULT_MAX_BYTES, 1, env)
+
+
 def timeout_from_env(env: Mapping[str, str] | None = None) -> int:
     return _whole_number(TIMEOUT_ENV, DEFAULT_TIMEOUT_SECONDS, 60, env)
 
@@ -109,6 +139,7 @@ class RecipeDeps:
     styles: dict[str, dict[str, Any]]
     max_features: int = DEFAULT_MAX_FEATURES
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    max_bytes: int = DEFAULT_MAX_BYTES
     queue: JobQueue | None = None
     """Enqueues the rebuild of a published layer (D-118)."""
 
@@ -121,6 +152,7 @@ class RecipeDeps:
             styles=load_starting_styles(),
             max_features=max_features_from_env(),
             timeout_seconds=timeout_from_env(),
+            max_bytes=max_bytes_from_env(),
             queue=JobQueue(lambda: db.connect(), run_task),
         )
 
@@ -130,7 +162,8 @@ SELECT l.id::text AS id, l.title, l.kind::text AS kind, l.source_type::text AS s
   l.source_schema, l.source_table, l.geometry_column, l.geometry_type, l.srid, l.primary_key,
   l.attributes, l.revision,
   EXISTS (SELECT 1 FROM karta.permissions p
-          WHERE p.layer_id = l.id AND p.row_filter IS NOT NULL) AS has_rule
+          WHERE p.layer_id = l.id AND p.row_filter IS NOT NULL) AS has_rule,
+  karta.recipe_may_use(%s, l.id) AS allowed
 FROM karta.layers l WHERE l.id = ANY(%s::uuid[])
 """
 # How long the longest chain of made layers above these is, and whether one is this layer.
@@ -236,6 +269,7 @@ class _RecipeRun(TableRun):
         plan = recipes.plan(recipe, sources)
         state = {layer_id: int(row["revision"]) for layer_id, row in rows.items()}
         self.drop_leftovers()
+        self._drop_old_tables()
         self.check_stop()
 
         with self.db.connect(load=True) as conn:
@@ -267,18 +301,35 @@ class _RecipeRun(TableRun):
             self._enqueue(rebuild, self.deps.queue)
         return result
 
+    def _drop_old_tables(self) -> None:
+        """What earlier runs of this recipe left behind: pressing Run often fills no disk."""
+        if self.layer_id is None:
+            return
+        grace = RECIPE_GRACE_MINUTES * 60
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                RETIRED_SQL, {"schema": self.schema, "grace": grace, "layers": [self.layer_id]}
+            ).fetchall()
+        for row in rows:
+            drop_retired(self.db, str(row["table_name"]))
+
     # --- The layers it reads ---
 
     def _check_sources(self, conn: psycopg.Connection, recipe: Recipe) -> dict[str, dict[str, Any]]:
         """The sources' rows by id. Asked twice: before the run, and under their locks."""
         wanted = recipe.layers()
-        rows = {r["id"]: r for r in conn.execute(_SOURCES_SQL, (wanted,)).fetchall()}
+        rows = {
+            r["id"]: r
+            for r in conn.execute(_SOURCES_SQL, (self.payload.owner_id, wanted)).fetchall()
+        }
         for layer_id in wanted:
             row = rows.get(layer_id)
             if row is None:
                 raise _of_layer(recipe, layer_id, SOURCE_GONE, stopped="source_gone")
             if row["has_rule"]:
                 raise _of_layer(recipe, layer_id, ROW_RULE, stopped="row_rule")
+            if not row["allowed"]:
+                raise _of_layer(recipe, layer_id, NO_ACCESS, stopped="no_access")
             if (
                 row["kind"] != "vector"
                 or row["source_type"] not in ("upload", "postgis_table")
@@ -343,24 +394,45 @@ class _RecipeRun(TableRun):
         except psycopg.Error:  # pragma: no cover (not on every system)
             log.info("job %s: PostgreSQL can't watch this connection", self.job_id)
 
-    def _run(self, conn: psycopg.Connection, statement: sql.Composable) -> int:
-        """Run a long statement; a cancel or the end of the time stops it. Its row count."""
+    def _run(
+        self,
+        conn: psycopg.Connection,
+        statement: sql.Composable,
+        *,
+        fills: sql.Identifier | None = None,
+        most: int = 0,
+    ) -> int:
+        """Run a long statement; a cancel or the end of the time stops it, and so does the
+        table it ``fills`` when that holds more than ``most`` bytes. Its row count."""
         ended = threading.Event()
         why: list[str] = []
 
         def watch() -> None:
-            while not ended.wait(WATCH_SECONDS):
-                try:
-                    if self.should_stop():
-                        why.append("stop")
-                    elif self.deadline_passed():
-                        why.append("time")
-                    if why:
-                        conn.cancel_safe(timeout=10)
-                        return
-                except Exception:
-                    why.clear()
-                    log.exception("job %s: could not look after its statement", self.job_id)
+            looking: psycopg.Connection | None = None
+            try:
+                while not ended.wait(WATCH_SECONDS):
+                    try:
+                        if self.should_stop():
+                            why.append("stop")
+                        elif self.deadline_passed():
+                            why.append("time")
+                        elif fills is not None:
+                            if looking is None:
+                                looking = self.db.connect()
+                            if _size(looking, fills) > most:
+                                why.append("size")
+                        if why:
+                            conn.cancel_safe(timeout=10)
+                            return
+                    except Exception:
+                        why.clear()
+                        if looking is not None:
+                            looking.close()
+                            looking = None
+                        log.exception("job %s: could not look after its statement", self.job_id)
+            finally:
+                if looking is not None:
+                    looking.close()
 
         watcher = threading.Thread(target=watch, name=f"recipe-{self.job_id}", daemon=True)
         watcher.start()
@@ -375,6 +447,8 @@ class _RecipeRun(TableRun):
             watcher.join()
         if why == ["stop"]:
             raise Stopped
+        if why == ["size"]:
+            raise RecipeError(self._too_large(most))
         if why or failure is not None:
             raise RecipeError(TOO_SLOW) from failure
         return rows
@@ -386,8 +460,29 @@ class _RecipeRun(TableRun):
             return True
         return False
 
-    def _table(self, conn: psycopg.Connection, statement: sql.Composable, *, kept: bool) -> _Table:
-        """A new table from a query, with the job's comment, so that a later attempt finds it."""
+    def _most_bytes(self, *, own: bool) -> int:
+        """What a table may hold. What is only read doesn't count against the person's
+        storage: a filter or a merge may make a small layer from a large one."""
+        limits = [self.deps.max_bytes]
+        if own and self.payload.max_bytes is not None:
+            limits.append(self.payload.max_bytes)
+        return min(limits)
+
+    def _too_large(self, most: int) -> str:
+        return TOO_MUCH if most == self.deps.max_bytes else TOO_LARGE
+
+    def _table(
+        self,
+        conn: psycopg.Connection,
+        statement: sql.Composable,
+        *,
+        kept: bool = False,
+        own: bool = False,
+    ) -> _Table:
+        """A new table from a query, with the job's comment, so that a later attempt finds it.
+
+        It is made empty first, so that its size can be seen while it is filled. ``own``: it
+        is a result, which counts against the person's storage."""
         base = self.payload.title if kept and self.payload.title else "made layer"
         index = len(self.created)
         for n in range(100):
@@ -403,15 +498,20 @@ class _RecipeRun(TableRun):
             raise RecipeError("No free table name was found.")
         self.created.append(name)  # before the statement, so a failure drops it too
         with conn.transaction():
-            rows = self._run(
-                conn,
-                sql.SQL("CREATE {}TABLE {} AS {}").format(
+            conn.execute(
+                sql.SQL("CREATE {}TABLE {} AS {} WITH NO DATA").format(
                     sql.SQL("" if kept else "UNLOGGED "), table, statement
-                ),
+                )
             )
             conn.execute(
                 sql.SQL("COMMENT ON TABLE {} IS {}").format(table, sql.Literal(self.comment))
             )
+        rows = self._run(
+            conn,
+            sql.SQL("INSERT INTO {} {}").format(table, statement),
+            fills=table,
+            most=self._most_bytes(own=own),
+        )
         return _Table(name, table, rows)
 
     def _drop(self, table: _Table) -> None:
@@ -423,8 +523,8 @@ class _RecipeRun(TableRun):
         most = self.deps.max_features
         total = len(plan.stages) + 1
         with _step(0, plan.stages[0]):
-            table = self._table(conn, recipes.read_sql(plan.stages[0], most + 1), kept=False)
-            self._check_size(conn, table, last=len(plan.stages) == 1)
+            table = self._table(conn, recipes.read_sql(plan.stages[0], most + 1))
+            self._check_size(conn, table, own=len(plan.stages) == 1)
             repaired = self._repaired(conn, table)
         counts = [table.rows]
         self.job.progress(1 / total, force=True)
@@ -432,29 +532,34 @@ class _RecipeRun(TableRun):
             before = plan.stages[number - 1]
             with _step(number, stage):
                 self.check_stop()
-                other = None
+                other = parts = None
                 if stage.source is not None:
-                    other, mended = self._other(conn, stage)
+                    other, parts, mended = self._other(conn, stage)
                     repaired += mended
                     self._run(conn, sql.SQL("ANALYZE {}").format(table.sql))
                 statement = recipes.step_sql(
-                    before, stage, table.sql, None if other is None else other.sql
+                    before,
+                    stage,
+                    table.sql,
+                    None if other is None else other.sql,
+                    None if parts is None else parts.sql,
                 )
                 # No step makes more features than it gets, but the limit is every step's.
                 limited = sql.SQL("{} LIMIT {}").format(statement, sql.Literal(most + 1))
-                after = self._table(conn, limited, kept=False)
-                self._drop(table)
-                if other is not None:
-                    self._drop(other)
+                after = self._table(conn, limited, own=True)
+                for used in (table, other, parts):
+                    if used is not None:
+                        self._drop(used)
                 table = after
-                self._check_size(conn, table, last=True)
+                self._check_size(conn, table, own=True)
             counts.append(table.rows)
             self.job.progress((number + 1) / total, force=True)
         return table, counts, repaired
 
-    def _other(self, conn: psycopg.Connection, stage: Stage) -> tuple[_Table, int]:
-        """The other layer of a step, ready to be joined: repaired, indexed, analysed."""
-        other = self._table(conn, recipes.read_sql(stage, self.deps.max_features + 1), kept=False)
+    def _other(self, conn: psycopg.Connection, stage: Stage) -> tuple[_Table, _Table | None, int]:
+        """The other layer of a step, ready to be joined: repaired, indexed, analysed. With
+        its shapes in parts, for near with a large one, and how many were repaired."""
+        other = self._table(conn, recipes.read_sql(stage, self.deps.max_features + 1))
         if other.rows > self.deps.max_features:
             raise RecipeError(
                 f"The layer it uses has more than {self.deps.max_features:,} features. Use fewer "
@@ -462,18 +567,31 @@ class _RecipeRun(TableRun):
             )
         repaired = self._repaired(conn, other)
         if stage.tool in ("clip", "erase"):
-            pieces = self._table(conn, recipes.mask_sql(other.sql), kept=False)
+            pieces = self._table(conn, recipes.mask_sql(other.sql))
             self._drop(other)
             other = pieces
-        near = getattr(stage.step, "relation", None) == "near"
-        self._run(
-            conn,
-            sql.SQL("CREATE INDEX ON {} USING gist ({})").format(
-                other.sql, sql.SQL("(geom::geography)" if near else "geom")
-            ),
-        )
-        self._run(conn, sql.SQL("ANALYZE {}").format(other.sql))
-        return other, repaired
+        near, parts = recipes.is_near(stage), None
+        if near and conn.execute(recipes.large_sql(other.sql)).fetchone()["large"]:
+            parts = self._table(conn, recipes.near_sql(other.sql, stage.step.distance))
+            indexes = [
+                (parts, "gist ((geom::geography)) WHERE NOT inside"),
+                (parts, "gist (geom) WHERE inside"),
+                (other, "btree (fid)"),
+            ]
+        else:
+            indexes = [(other, "gist ((geom::geography))" if near else "gist (geom)")]
+        for table, index in indexes:
+            self._run(
+                conn,
+                sql.SQL("CREATE INDEX ON {} USING {}").format(
+                    table.sql,
+                    sql.SQL(index),  # type: ignore[arg-type]
+                ),
+            )
+        for used in (other, parts):
+            if used is not None:
+                self._run(conn, sql.SQL("ANALYZE {}").format(used.sql))
+        return other, parts, repaired
 
     def _repaired(self, conn: psycopg.Connection, table: _Table) -> int:
         row = conn.execute(
@@ -481,20 +599,17 @@ class _RecipeRun(TableRun):
         ).fetchone()
         return int(row["n"])
 
-    def _check_size(self, conn: psycopg.Connection, table: _Table, *, last: bool) -> int:
-        """The limits, after a step. The bytes of what is only read don't count: a filter or
-        a merge may make a small layer from a large one."""
+    def _check_size(self, conn: psycopg.Connection, table: _Table, *, own: bool) -> int:
+        """The limits, after a step."""
         if table.rows > self.deps.max_features:
             raise RecipeError(
                 f"There are more than {self.deps.max_features:,} features here. Use a smaller "
                 f"layer, or {messages.more_time(MAX_FEATURES_ENV)}."
             )
-        size = conn.execute(
-            "SELECT pg_total_relation_size(%s::regclass) AS n", (table.sql.as_string(conn),)
-        ).fetchone()["n"]
-        if last and self.payload.max_bytes is not None and size > self.payload.max_bytes:
-            raise RecipeError(TOO_LARGE)
-        return int(size)
+        size, most = _size(conn, table.sql), self._most_bytes(own=own)
+        if size > most:
+            raise RecipeError(self._too_large(most))
+        return size
 
     def _result(self, conn: psycopg.Connection, plan: Plan, last: _Table) -> tuple[str, int]:
         """The layer's own table: logged, its key and index made after the rows."""
@@ -511,7 +626,10 @@ class _RecipeRun(TableRun):
                 ).fetchone()
                 geometry_type = "MultiPoint" if row["m"] else "Point"
             table = self._table(
-                conn, recipes.result_sql(plan.stages[-1], last.sql, geometry_type), kept=True
+                conn,
+                recipes.result_sql(plan.stages[-1], last.sql, geometry_type),
+                kept=True,
+                own=True,
             )
             self._drop(last)
             key = sql.Identifier(grants.FID_COLUMN)
@@ -535,7 +653,7 @@ class _RecipeRun(TableRun):
                 sql.SQL("ANALYZE {}").format(table.sql),
             ):
                 self._run(conn, statement)
-            size = self._check_size(conn, table, last=True)
+            size = self._check_size(conn, table, own=True)
         return table.name, size
 
     # --- The catalogue ---
@@ -647,6 +765,11 @@ class _Made:
     bytes: int
 
 
+def _size(conn: psycopg.Connection, table: sql.Identifier) -> int:
+    query = "SELECT pg_total_relation_size(%s::regclass) AS n"
+    return int(conn.execute(query, (table.as_string(conn),)).fetchone()["n"])
+
+
 def _of_layer(
     recipe: Recipe, layer_id: str, message: str, *, stopped: str | None = None
 ) -> RecipeError:
@@ -691,16 +814,13 @@ _REASONS: tuple[tuple[type[psycopg.Error], str], ...] = (
         "Karta may no longer read the layer's table. Ask whoever runs the database to allow it "
         "again.",
     ),
-    (errors.UndefinedTable, messages.TABLE_GONE),
+    # It was there when the run began.
+    (errors.UndefinedTable, CHANGED),
     (errors.UndefinedColumn, messages.COLUMN_GONE),
     (errors.NumericValueOutOfRange, "A number is too large to be added up."),
     (
         errors.DiskFull,
         "The database's disk is full. Ask whoever runs this server to make room.",
-    ),
-    (
-        errors.OutOfMemory,
-        "The shapes are too large for the database's memory. Use fewer or simpler ones.",
     ),
     # PostGIS and its libraries raise these for a shape they can't work with.
     (
@@ -725,6 +845,11 @@ def _step(number: int, stage: Stage) -> Iterator[None]:
     except RecipeError as e:
         raise named(str(e)) from e
     except psycopg.Error as e:
+        if isinstance(e, errors.OutOfMemory) or "bad_alloc" in str(e):
+            # GEOS computes in memory of its own; the bundled PostgreSQL limits it.
+            log.warning("recipe step %d (%s): %s", number, stage.tool, e)
+            verb = {"dissolve": "merge", "clip": "cut", "erase": "cut", "buffer": "surround"}
+            raise named(TOO_COMPLEX.format(verb=verb.get(stage.tool, "work with"))) from e
         for kind, message in _REASONS:
             if isinstance(e, kind):
                 log.warning("recipe step %d (%s): %s", number, stage.tool, e)
