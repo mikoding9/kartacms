@@ -891,7 +891,13 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
 
     it("shows the steps' counts in the job to those who can open the source", async () => {
       const [open, secret] = [await layer(), await layer([])];
-      const result = JSON.stringify({ step_counts: [4711, 3], repaired: 12, bytes: 5 });
+      const result = JSON.stringify({
+        step_counts: [4711, 3],
+        repaired: 12,
+        small_areas: 2,
+        height_unit_assumed: true,
+        bytes: 5,
+      });
       const jobOf = async (source: string) => {
         const [job] = await sql(
           `insert into karta.jobs (type, status, layer_id, payload, result, finished_at)

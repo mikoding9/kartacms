@@ -372,7 +372,12 @@ describe.skipIf(!adminUrl)("rasters and custom tools in recipes (integration)", 
     });
 
     interface View {
-      usedTools: { params: object; inputs: Record<string, string | null>; used: object }[];
+      usedTools: {
+        params: object;
+        inputs: Record<string, string | null>;
+        used: object;
+        notes: string[];
+      }[];
       sources: { id: string; readable: boolean }[];
       lastRun: unknown;
     }
@@ -399,6 +404,68 @@ describe.skipIf(!adminUrl)("rasters and custom tools in recipes (integration)", 
       for (const word of [secret, "region", "4711", "West"]) expect(text).not.toContain(word);
       expect(json.usedTools[0]?.inputs.parks).toBe(json.sources[1]?.id);
       expect(json.lastRun).toBeNull();
+    });
+
+    it("say nothing to those who may see a source only in part, or that is gone", async () => {
+      const [source, other] = [await layer(), await layer()];
+      const id = await made(from(source, parts({ parks: other })), {
+        last_run: lastRun({ parks: other }),
+        step_counts: "[815, 3]",
+      });
+      const [job] = await sql(
+        `insert into karta.jobs (type, status, layer_id, payload, result, finished_at)
+         values ('recipe_run', 'succeeded', $1, $2, $3, now()) returning id`,
+        [
+          id,
+          JSON.stringify({ recipe: from(source, parts({ parks: other })), owner_id: mia.id }),
+          JSON.stringify({ step_counts: [815, 3], small_areas: 2, repaired: 5, bytes: 9 }),
+        ],
+      );
+      const seen = async (user = mia) => {
+        const { json } = await ask<View & { stepCounts: number[] }>(
+          user,
+          "GET",
+          `/layers/${id}/recipe`,
+        );
+        const [tool] = json.usedTools;
+        const one = await ask<{ job: { result: object } }>(user, "GET", `/jobs/${job.id}`);
+        return {
+          tool: [tool?.params, tool?.used, tool?.notes],
+          counts: json.stepCounts,
+          result: one.json.job.result,
+        };
+      };
+      const all = {
+        tool: [{ which: "region" }, { cell_m: 4711 }, ["West was left out."]],
+        counts: [815, 3],
+        result: { step_counts: [815, 3], small_areas: 2, repaired: 5, bytes: 9 },
+      };
+      const silent = [{}, {}, []];
+      const rule = (layerId: string, filter: string | null) =>
+        sql(
+          "update karta.permissions set row_filter = $2 where layer_id = $1 and action = 'read'",
+          [layerId, filter],
+        );
+      const RULE = '{"col":"name","op":"eq","value":"x"}';
+      expect(await seen()).toEqual(all);
+
+      await rule(other, RULE);
+      expect(await seen()).toEqual({
+        tool: silent,
+        counts: [815, 3],
+        result: { step_counts: [815, 3], small_areas: 2, bytes: 9 },
+      });
+      expect(await seen(admin)).toEqual(all);
+      await rule(other, null);
+
+      await rule(source, RULE);
+      expect(await seen()).toEqual({ tool: silent, counts: [], result: { bytes: 9 } });
+      expect(await seen(admin)).toEqual(all);
+      await rule(source, null);
+
+      await sql("delete from karta.layers where id = $1", [other]);
+      expect((await seen()).tool).toEqual(silent);
+      expect(await seen(admin)).toEqual(all);
     });
 
     it("say nothing any more once the recipe is another one", async () => {

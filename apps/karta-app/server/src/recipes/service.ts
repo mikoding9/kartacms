@@ -21,7 +21,7 @@ import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { lastErrorOf } from "../jobs/tool-words.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
-import { mayReadLayerSql } from "../permissions/managed.js";
+import { mayReadLayerSql, readsWithoutRulesSql } from "../permissions/managed.js";
 import { refuseOpenJobs } from "../registry/open-jobs.js";
 import { wantRun } from "../schedules/want.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
@@ -163,6 +163,7 @@ export function createRecipeService(
         title: l.title,
         revision: l.revision,
         readable: mayReadLayerSql(sql`${l}.id`, user.id),
+        whole: readsWithoutRulesSql(sql`${l}.id`, user.id),
       })
       .from(l)
       .where(inArray(l.id, ids));
@@ -192,6 +193,7 @@ export function createRecipeService(
       .select()
       .from(schema.layerSchedules)
       .where(eq(schema.layerSchedules.layerId, row.layerId));
+    const ruled = (id: string) => !user.isAdmin && byId.get(id)?.whole === false;
     const running = run !== undefined && (run.runId !== null || run.runRequestedAt !== null);
     const status = running ? "running" : (run?.lastStatus ?? null);
     return {
@@ -203,9 +205,13 @@ export function createRecipeService(
       owner: personRef(row.ownerId),
       madeAt: row.madeAt,
       // The first is how many features the source has, and the others follow from it.
-      stepCounts: hidden.has(row.recipe.source) ? [] : row.stepCounts,
+      stepCounts: hidden.has(row.recipe.source) || ruled(row.recipe.source) ? [] : row.stepCounts,
       bytes: row.bytes,
-      usedTools: shownTools(row.lastRun, hidden),
+      usedTools: shownTools(
+        row.lastRun,
+        hidden,
+        user.isAdmin || ids.every((id) => byId.get(id)?.whole),
+      ),
       lastRun:
         run && status
           ? {

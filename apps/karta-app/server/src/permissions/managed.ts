@@ -190,6 +190,15 @@ export const mayReadLayerSql = (layerId: SQL | PgColumn, userId: string): SQL<bo
   sql<boolean>`(${isActiveAdmin(userId)} or ${readsLayerSql(layerId, userId)})`;
 
 /**
+ * Whether what was worked out from all rows of the layer may be shown to the person: they
+ * read it, and nobody has a row rule on it, or they are an admin.
+ */
+export const readsWithoutRulesSql = (layerId: SQL | PgColumn, userId: string): SQL<boolean> =>
+  sql<boolean>`(${isActiveAdmin(userId)} or (${readsLayerSql(layerId, userId)}
+    and not exists (select 1 from ${schema.permissions} nrp
+      where nrp.layer_id = ${outer(layerId)} and nrp.row_filter is not null)))`;
+
+/**
  * Whether the person could open this one layer, which isn't public, to everyone
  * (D-170): `mapPublishableSql` for a single layer, and for admins too.
  */

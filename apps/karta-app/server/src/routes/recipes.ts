@@ -227,7 +227,7 @@ const RecipeSchema = named(
     madeAt: Timestamp.meta({ description: "When the present data was made." }),
     stepCounts: z.array(z.number().int()).meta({
       description:
-        "How many features there were in the source and after each step. Empty when the caller can't open the source.",
+        "How many features there were in the source and after each step. Empty when the caller can't open the source, or a team has a row rule on it and the caller is no admin.",
     }),
     bytes: z.number().int().meta({ description: "The size of the data." }),
     usedTools: z
@@ -250,7 +250,7 @@ const RecipeSchema = named(
       )
       .meta({
         description:
-          "The custom tools that made the present data. `used` and `notes` are what the tool reports itself: Karta doesn't check them, and they are plain text. When the caller can't open all layers of the recipe, `params`, `used` and `notes` are empty.",
+          "The custom tools that made the present data. `used` and `notes` are what the tool reports itself: Karta doesn't check them, and they are plain text. `params`, `used` and `notes` are empty when the caller can't open all layers of the recipe, and, but for admins, when one is gone or a team has a row rule on it.",
       }),
     lastRun: z
       .strictObject({

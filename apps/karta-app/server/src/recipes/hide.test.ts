@@ -190,7 +190,7 @@ describe("hideLayers", () => {
   });
 });
 
-it("leaves out what a tool reported when a layer is hidden", () => {
+it("leaves out what a tool reported from those who may not see it", () => {
   const lastRun = {
     tools: [
       {
@@ -206,11 +206,11 @@ it("leaves out what a tool reported when a layer is hidden", () => {
       },
     ],
   };
-  expect(shownTools(lastRun, new Map())).toMatchObject([
+  expect(shownTools(lastRun, new Map(), true)).toMatchObject([
     { manifestHash: "h", params: { field: "secret" }, used: { secret: 1 }, notes: ["secret"] },
   ]);
-  const seen = shownTools(lastRun, new Map([["other", "shown"]]));
+  const seen = shownTools(lastRun, new Map([["other", "shown"]]), false);
   expect(JSON.stringify(seen)).not.toContain("secret");
   expect(seen[0]?.inputs).toEqual({ cover: "shown", roads: null });
-  expect(shownTools(null, new Map())).toEqual([]);
+  expect(shownTools(null, new Map(), true)).toEqual([]);
 });
