@@ -127,6 +127,31 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
   });
 
+  it("deletes what cleanups and purges that went well recorded over 30 days ago (D-247)", async () => {
+    const layer = await newLayer(await newUpload(), "Rivers");
+    const job = async (type: string, status: string, days: number, layerId: string | null = null) =>
+      (
+        await one(
+          `insert into karta.jobs (type, status, payload, layer_id, finished_at)
+           values ($1, $2, '{}', $3, now() - make_interval(days => $4)) returning id`,
+          [type, status, layerId, days],
+        )
+      ).id;
+    await job("cleanup", "succeeded", 31);
+    await job("tile_cache_purge", "succeeded", 31);
+    await job("tile_cache_purge", "succeeded", 400, layer);
+    const kept = [
+      await job("cleanup", "succeeded", 29),
+      await job("cleanup", "failed", 31),
+      await job("vector_ingest", "succeeded", 400, layer),
+      await job("export", "succeeded", 400),
+    ];
+    expect(await jobs.deleteOld()).toBe(3);
+    expect(await jobs.deleteOld()).toBe(0);
+    const { rows } = await testDb.query("superuser", "select id from karta.jobs");
+    expect(rows.map((r) => r.id).sort()).toEqual(kept.sort());
+  });
+
   describe("the lock", () => {
     it("is held by one at a time, and free again after its release", async () => {
       const lock = advisoryLock(testDb.urlFor("karta_app"));

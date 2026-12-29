@@ -12,6 +12,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **Less housekeeping.** The hourly cleanup now also deletes expired tiles of the tile cache, so the sweep every 15 minutes is gone, with its setting `KARTA_TILE_CACHE_SWEEP_CRON`. Expired tiles are still never served; they stay on the disk up to 45 minutes longer. With `KARTA_CLEANUP_CRON=off`, or a rare cleanup, they stay longer. The records of cleanups and tile purges that went well are deleted after 30 days (D-247).
+- A file that can't be deleted no longer holds up the rest of a cleanup.
 - **Links in a map's texts can stay on your Karta:** `/m/storms` and `#filter=…` work in its description, text blocks and popup texts, where they were dropped. A button and a picture take a bare `#filter=…` too. It changes the filters of the map in place. Values of the data still link to full web addresses only.
 - The API description and the guides say how a program reads a private layer through a public map: `?map=<the map's slug>`.
 - `PATCH /api/maps/{id}` with `visibility` still answers 400, and now says where to send it.
