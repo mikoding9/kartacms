@@ -1611,7 +1611,7 @@ Reason: with four roles, lists of exceptions kept beside the routes would soon d
 
 <a id="d-172"></a>
 **D-172. A personal API key works on `/api`, to read, or to read and write, within its user's rights. Partly supersedes [D-072](#d-072) and [D-125](#d-125).**
-*Partly superseded by [D-235](#d-235): a key that writes sets a map's thumbnail too.*
+*Partly superseded by [D-235](#d-235): a key that writes sets a map's thumbnail too; and by [D-252](#d-252): it sends pictures for a map's page.*
 - **An access level, chosen when the key is made and fixed after.** `read`, the default and what every earlier key is, reads tiles and features as before, and layers, maps, features, styles, uploads, exports and jobs on `/api`. `write` also changes them. A write key must expire, at most one year after it is made.
 - **Never with a key, an admin's included:** people, teams, permissions, map shares, making things public or private, API keys, the account and passwords, settings and the audit log. A key that leaks then can't make access that outlives it, or open data to others. The same holds where another change would do it on the side: with a key, a save can't put a layer on a public map that the map doesn't already open, unless the layer is public; can't confirm a share's new layers (`grantLayers`); and no change can drop a row rule or grant whole-layer read.
 - **Only `Authorization: Bearer`.** `?api_key=` is refused on `/api`, because addresses end up in logs. A request with a key uses the key alone, whatever cookies it carries. Map keys still work on `/api` only for the token exchange.
@@ -2736,6 +2736,16 @@ Reason: on the development stack none of 544 sweeps in a week found anything, an
 - **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
 
 Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
+
+<a id="d-252"></a>
+**D-252. An API key that writes may send pictures for a map's page. Partly supersedes [D-172](#d-172).**
+
+- **What opens:** `POST /api/maps/{id}/images`, with a `write` key, for the maps its user may work on at that moment. A `read` key is refused. Such a key could already save the page's design ([D-203](#d-203)), but not send a picture for it.
+- **What a leaked key gains:** it can put a picture of its choice on a map that its user may edit, also one that is public already, and use up its user's storage. It opens no data, makes nothing public and makes no access that outlives it, which is what D-172 guards.
+- **What limits it:** PNG, JPEG and WebP only, at most 2 MB each; 60 waiting or in use for one map; the user's storage limit, where one is set. A picture that nothing names is deleted after a day. The key ends within a year, and revoking it counts at once.
+- **Not in the audit log:** sending a picture leaves no entry, with a session either.
+
+Reason: without it, no script or agent can finish a designed page that has a picture.
 
 <a id="d-246"></a>
 **D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**

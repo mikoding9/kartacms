@@ -41,11 +41,12 @@ If you are that person: make a key with **Read and write** under **API keys**, a
 | `GET /api/basemaps`, `GET /api/fonts` | What a map can lie on; the fonts for labels |
 | `POST /api/maps` | Make an empty map: `{"title": "…"}` |
 | `GET /api/maps/{id}`, `PUT /api/maps/{id}` | Read a map; save all of it |
+| `POST /api/maps/{id}/images` | Send a picture for the page: PNG, JPEG or WebP, at most 2 MB |
 | `GET /pub/maps/{slug}/data/{block}` | What a number, chart or filter of a saved map shows |
 
 `/api/agents/openapi.json` on the server describes these calls and every setting, in less than 100 KB.
 
-The examples need `bash`, `curl` and `jq`. Set the address and the key where no log keeps them:
+The examples need `bash`, `curl`, `jq` and, for a picture, `python3`. Set the address and the key where no log keeps them:
 
 ```sh
 export KARTA_URL=https://maps.example.org
@@ -60,7 +61,7 @@ set -euo pipefail
 # api PATH [CURL OPTIONS]: one call. If it is refused, the reason goes to stderr.
 api() {
   local answer
-  answer=$(curl -sS --fail-with-body -H "Content-Type: application/json" \
+  answer=$(curl -sS --fail-with-body -H "Content-Type: ${TYPE:-application/json}" \
     -K <(printf 'header = "Authorization: Bearer %s"\n' "$KARTA_KEY") \
     "$KARTA_URL$1" "${@:2}") || { echo "$1: $answer" >&2; return 1; }
   printf '%s\n' "$answer"
@@ -254,20 +255,41 @@ api "/pub/maps/$slug/data/countries" | jq .
 
 ## Example 3: a designed page
 
-One finding, told with words, saved views and a chart. First find it and count it: here, how many of the deep earthquakes began near Fiji and Tonga. You can't send a picture for the page with a key: a person can add one in the editor.
+One finding, told with words, a picture and saved views. First find it and count it: here, how many of the deep earthquakes began near Fiji and Tonga. The picture is drawn from the same rows: a cut through the ground, from west to east. Any PNG, JPEG or WebP will do.
 
 ```bash title="page.sh"
 . ./karta.sh
 quakes=$(layer earthquakes depth_km)
+deep=$(api "/api/layers/$quakes/items/count" -G --data-urlencode "filter=depth = 'Deep'" | jq .count)
 
-# deep [CURL OPTIONS]: how many of the deep ones match.
-deep() { api "/api/layers/$quakes/items/count" -G --data-urlencode "filter=depth = 'Deep'" "$@" | jq .count; }
+# A box can't cross the 180th meridian, so there are two. A page has 200 rows at most; follow `next` for more.
+for box in 170,-30,180,-12 -180,-30,-170,-12; do
+  api "/api/layers/$quakes/items?limit=200&bbox=$box" | jq -c '.items[] | [.bbox[0], .properties.depth_km]'
+done > rows.txt
+near=$(jq -s 'map(select(.[1] >= 300)) | length' rows.txt)
 
-# A box can't cross the 180th meridian, so there are two.
-all=$(deep)
-near=$(($(deep -d bbox=170,-30,180,-12) + $(deep -d bbox=-180,-30,-170,-12)))
+python3 - rows.txt cut.png <<'PY'
+import json, struct, sys, zlib
+W, H, R = 640, 260, 5
+pixels = bytearray(W * H * 4)
+for line in open(sys.argv[1]):
+    lon, depth = json.loads(line)
+    cx, cy = (lon % 360 - 170) / 20 * W, 8 + depth / 700 * (H - 16)
+    colour = (255, 209, 102) if depth >= 300 else (199, 125, 186) if depth >= 70 else (124, 141, 191)
+    for y in range(max(0, int(cy - R)), min(H, int(cy + R) + 2)):
+        for x in range(max(0, int(cx - R)), min(W, int(cx + R) + 2)):
+            alpha = round(255 * min(1, max(0, R + 0.5 - ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5)))
+            at = (y * W + x) * 4
+            if alpha > pixels[at + 3]:
+                pixels[at:at + 4] = bytes((*colour, alpha))
+part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+rows = b"".join(b"\0" + pixels[y * W * 4:(y + 1) * W * 4] for y in range(H))
+open(sys.argv[2], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0))
+    + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+PY
 
 map=$(new_map "Deep under Fiji")
+picture=$(TYPE=image/png api "/api/maps/$map/images" --data-binary @cut.png | jq -r .image)
 
 save_map "$map" <<JSON
 {
@@ -313,7 +335,10 @@ save_map "$map" <<JSON
       { "id": "story", "place": "dock-left", "width": 360, "blocks": [
         { "id": "title", "type": "title", "size": "xl" },
         { "id": "intro", "type": "text" },
-        { "id": "finding", "type": "text", "text": "**$near of the $all deep earthquakes** in this data began here. Deep means 300 km and more below the ground." },
+        { "id": "finding", "type": "text", "text": "**$near of the $deep deep earthquakes** in this data began here. Deep means 300 km and more below the ground." },
+        { "id": "cut", "type": "picture", "image": "$picture",
+          "alt": "Earthquakes near Fiji and Tonga, seen from the side: the further west, the deeper many of them began" },
+        { "id": "cut-text", "type": "text", "text": "The ground from the side, west to east. The top is the surface, the bottom 700 km down." },
         { "id": "places", "type": "views", "heading": "Compare", "direction": "row" },
         { "id": "legend", "type": "legend" },
         { "id": "depths", "type": "chart", "form": "bars", "heading": "How many, in view",
