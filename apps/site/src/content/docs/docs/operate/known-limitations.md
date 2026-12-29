@@ -25,8 +25,12 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - A file with several tables needs the table's name, typed by hand, when it replaces a layer's data.
 - One export holds one layer. Remote layers cannot be exported.
 - Rasters in NetCDF or HDF are refused. A new raster layer cannot be made from a web address.
+- A [layer made from other layers](/docs/guides/make-a-layer-from-other-layers/) has no preview before it is made. Its steps work on vector data only.
+- Such a layer keeps all its rows when a source gets a row rule later. Karta names it before the rule is saved.
+- A renamed field in a source stops the recipe that uses it, until someone edits the recipe.
+- A layer made from a registered table sees changes by other programs only after that table's layer is refreshed.
 - Field rules guide the form. A replaced file can bring values that break them.
-- The storage limit counts the files people send. Tables, tiles and exports come on top: plan for 3 to 5 times the files.
+- The storage limit counts the files people send, and layers they make from other layers. A person can pass it once, by at most one such layer. Other tables, tiles and exports come on top: plan for 3 to 5 times the files.
 
 ## Serving
 

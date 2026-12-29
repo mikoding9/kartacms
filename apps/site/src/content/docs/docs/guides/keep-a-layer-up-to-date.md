@@ -24,6 +24,10 @@ The new file replaces everything. Edits made in Karta are lost when the file at 
 
 There is no address to give. Karta reads the table's columns again on the schedule, and builds the file again if the layer is published. This is how a published layer follows changes that other programs make.
 
+## A layer made from other layers
+
+It [follows its sources](/docs/guides/make-a-layer-from-other-layers/#keep-it-current) by itself. You can set times too, under **Made from**.
+
 ## When it fails
 
 - The layer keeps its data. The reason shows on the layer and in the bell of the people who manage it.
