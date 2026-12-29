@@ -69,7 +69,6 @@ from karta_worker import (
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns  # noqa: F401 (tests)
-from karta_worker.jobs import safe_error
 from karta_worker.layer_data import (  # noqa: F401 (what a re-ingest says, by its old names)
     EMPTY_REFUSED,
     REPLACE_HINT,
@@ -88,6 +87,23 @@ from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.untrusted_zip import Member, ZipRefused, list_members
+from karta_worker.vector_files import (  # noqa: F401 (some for the tests, by their old names)
+    CSV_NO_COORDINATES,
+    CSV_OPEN_OPTIONS,
+    CSV_PROJECTED,
+    FORMAT_NAMES,
+    IngestError,
+    LayerPlan,
+    boolean_default,
+    flat_geometry_type,
+    gdal_message,
+    looks_projected,
+    ogrinfo_args,
+    open_option_args,
+    plan_layers,
+    source_layer_args,
+    unreadable,
+)
 from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
@@ -110,38 +126,12 @@ INPUT_DRIVERS: dict[str, str] = {
     ".kml": "KML",
     ".kmz": "KML",  # through /vsizip/, on its doc.kml (D-119)
 }
-FORMAT_NAMES: dict[str, str] = {
-    "GPKG": "GeoPackage",
-    "GeoJSON": "GeoJSON",
-    "FlatGeobuf": "FlatGeobuf",
-    "ESRI Shapefile": "Shapefile",
-    "CSV": "CSV",
-    "KML": "KML",
-}
 UNSUPPORTED_FORMAT = (
     f"{APP_NAME} cannot load this kind of file. Upload a GeoPackage (.gpkg), GeoJSON "
     "(.geojson, .json), FlatGeobuf (.fgb), a zipped Shapefile (.zip), a CSV file (.csv) "
     "or a KML file (.kml, .kmz)."
 )
 
-# Input open options for CSV (D-119), on ogrinfo and ogr2ogr alike: coordinate
-# columns found without case and not kept, types detected, empty text is null.
-CSV_OPEN_OPTIONS = (
-    "X_POSSIBLE_NAMES=lon*,lng,long*,x,easting",
-    "Y_POSSIBLE_NAMES=lat*,y,northing",
-    "GEOM_POSSIBLE_NAMES=wkt,geom*,the_geom",
-    "KEEP_GEOM_COLUMNS=NO",
-    "AUTODETECT_TYPE=YES",
-    "EMPTY_STRING_AS_NULL=YES",
-)
-CSV_NO_COORDINATES = (
-    'No coordinate columns were found in "{file}". Name them lat and lon (or '
-    "latitude/longitude, x/y, easting/northing), or put WKT geometries in a column named wkt."
-)
-CSV_PROJECTED = (
-    "The coordinates look projected, not longitude and latitude. Upload the file again and "
-    "choose its coordinate system."
-)
 CSV_NO_ROWS = (
     "No row of the file has coordinates. Check its coordinate columns, then upload it again."
 )
@@ -165,10 +155,6 @@ _NOT_UTF8 = re.compile(r'invalid byte sequence for encoding "UTF8"|Non UTF-8 con
 # Progress: detecting layers, then loading (by feature count), then completing.
 PROBE_DONE = 0.05
 LOAD_DONE = 0.95
-
-
-class IngestError(Exception):
-    """A failure with a message for people (stored in jobs.error and uploads.error)."""
 
 
 # --- Names and titles ----------------------------------------------------------------
@@ -280,13 +266,6 @@ def zip_shapefiles(names: list[str]) -> list[str]:
     return sorted(found)
 
 
-def unreadable(driver: str) -> str:
-    return (
-        f"The file could not be read as {FORMAT_NAMES[driver]}. It may be damaged, or of "
-        "another kind. Save it again, for example as GeoPackage, and upload that."
-    )
-
-
 def list_zip(storage: Storage, key: str) -> list[Member]:
     """The members of a zip in storage: reads only its directory, and not more than is sane."""
     try:
@@ -296,120 +275,6 @@ def list_zip(storage: Storage, key: str) -> list[Member]:
 
 
 # --- Layers ----------------------------------------------------------------------------
-
-
-@dataclass(slots=True)
-class LayerPlan:
-    source: str
-    """The GDAL path to open, e.g. ``/vsis3/b/k`` or ``/vsizip//vsis3/b/k/x.shp``."""
-    source_layer: str | None
-    driver: str
-    name: str
-    """The layer name in the file."""
-    geometry_type: str
-    feature_count: int | None
-    assign_srs: str | None = None
-    base: str = ""
-    skipped: int = 0
-    """CSV: rows without coordinates, deleted after the load."""
-    title: str = ""
-    table: str = ""
-    read_as: str | None = None
-    """CSV: the encoding guessed for a file that is not UTF-8 (``windows-1252``)."""
-    drop_defaults: bool = False
-    """The table is made without the defaults of the file's columns."""
-
-
-def flat_geometry_type(geometry_type: str) -> str:
-    """The 2D type: ``PointZ`` -> ``Point``, ``LineString25D`` -> ``LineString``."""
-    return re.sub(r"\s*(?:ZM|Z|M|25D)$", "", geometry_type) or geometry_type
-
-
-def looks_projected(extent: Any) -> bool:
-    """An extent ``[minx, miny, maxx, maxy]`` outside longitude and latitude ranges."""
-    if not isinstance(extent, list) or len(extent) != 4:
-        return False
-    try:
-        minx, miny, maxx, maxy = (float(v) for v in extent)
-    except TypeError, ValueError:
-        return False
-    return (
-        min(minx, maxx) < -180
-        or max(minx, maxx) > 180
-        or min(miny, maxy) < -90
-        or (max(miny, maxy) > 90)
-    )
-
-
-def plan_layers(
-    info: dict[str, Any],
-    *,
-    source: str,
-    driver: str,
-    filename: str = "",
-    csv_srs: str | None = None,
-) -> list[LayerPlan]:
-    """The layers with geometry in an ``ogrinfo -json`` report, checked (D-059, D-119).
-
-    ``csv_srs`` is the coordinate system the uploader chose for a CSV file
-    (``EPSG:3857``); without it a CSV is longitude and latitude.
-    """
-    if info.get("driverShortName") != driver:
-        raise IngestError(f"The file is not a {FORMAT_NAMES.get(driver, driver)} file.")
-    plans = []
-    for layer in info.get("layers") or []:
-        name = str(layer.get("name") or "")
-        fields = layer.get("geometryFields") or []
-        if not fields:
-            if driver == "CSV":
-                raise IngestError(CSV_NO_COORDINATES.format(file=filename or name))
-            continue  # an attribute table without geometry cannot be a layer
-        geom = fields[0]
-        crs = geom.get("coordinateSystem")
-        assign = None
-        if not crs or not (crs.get("wkt") or crs.get("projjson")):
-            if driver == "CSV":
-                if csv_srs is None and looks_projected(geom.get("extent")):
-                    raise IngestError(CSV_PROJECTED)
-                assign = csv_srs or "EPSG:4326"
-            elif driver == "GeoJSON":
-                assign = "EPSG:4326"  # GeoJSON is WGS84 by definition (RFC 7946)
-            elif driver == "ESRI Shapefile":
-                raise IngestError(
-                    f'Layer "{name}" has no coordinate reference system: put the '
-                    "Shapefile's .prj file in the zip and upload it again."
-                )
-            else:
-                raise IngestError(
-                    f'Layer "{name}" has no coordinate reference system. Set one in the '
-                    "file and upload it again."
-                )
-        count = layer.get("featureCount")
-        geometry_type = str(geom.get("type") or "Unknown")
-        if driver == "KML":
-            geometry_type = flat_geometry_type(geometry_type)  # loaded with -dim XY
-        plans.append(
-            LayerPlan(
-                source=source,
-                source_layer=None if driver == "ESRI Shapefile" else name,
-                driver=driver,
-                name=name,
-                geometry_type=geometry_type,
-                feature_count=count if isinstance(count, int) and count >= 0 else None,
-                assign_srs=assign,
-                drop_defaults=boolean_default(layer),
-            )
-        )
-    return plans
-
-
-def boolean_default(layer: Mapping[str, Any]) -> bool:
-    """Whether a true/false column has a default. GDAL writes it as the file has it, and
-    PostgreSQL refuses ``BOOLEAN DEFAULT 1``. The rows have their values without it."""
-    return any(
-        field.get("subType") == "Boolean" and field.get("defaultValue") is not None
-        for field in layer.get("fields") or []
-    )
 
 
 def name_layers(plans: list[LayerPlan], filename: str) -> None:
@@ -482,41 +347,6 @@ def choose_plan(plans: list[LayerPlan], source_table: str | None) -> LayerPlan:
 # --- Tool arguments ---------------------------------------------------------------------
 
 
-def open_option_args(driver: str) -> list[str]:
-    """``-oo`` input open options for the driver (CSV only)."""
-    if driver != "CSV":
-        return []
-    return [arg for option in CSV_OPEN_OPTIONS for arg in ("-oo", option)]
-
-
-def ogrinfo_args(source: str, driver: str, config: dict[str, str]) -> list[str]:
-    return [
-        "ogrinfo",
-        *gdal.config_args(config),
-        "-if",
-        driver,
-        *open_option_args(driver),
-        "-ro",
-        "-json",
-        "-so",
-        "-nomd",
-        source,
-    ]
-
-
-def source_layer_args(name: str) -> list[str]:
-    """What tells ogr2ogr to read one layer of the source.
-
-    The name comes from the file. ogr2ogr takes a word that starts with a dash as an
-    option, and has no ``--`` to end them, so such a layer is named inside a query, which
-    gives the same features, fields and geometry type.
-    """
-    if not name.startswith("-"):
-        return [name]
-    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
-    return ["-dialect", "OGRSQL", "-sql", f'SELECT * FROM "{quoted}"']  # noqa: S608
-
-
 def ogr2ogr_args(
     plan: LayerPlan,
     *,
@@ -573,20 +403,6 @@ def ogr2ogr_args(
     if plan.drop_defaults:
         args.append("-unsetDefault")  # of all columns: GDAL can't leave out one
     return args
-
-
-_GDAL_ERROR = re.compile(r"^ERROR \d+:\s*(.+)$", re.MULTILINE)
-_REMOTE_PATH = re.compile(r"/vsi(?:zip|s3)/\S*")
-
-
-def gdal_message(stderr: str, filename: str, local: str | None = None) -> str:
-    """The first GDAL error line, without storage paths or the worker's own, for people."""
-    match = _GDAL_ERROR.search(stderr)
-    text = match.group(1) if match else (stderr.strip().splitlines() or [""])[-1]
-    if local:
-        text = text.replace(local, filename)
-    text = _REMOTE_PATH.sub(filename, text).strip(" `'")
-    return safe_error(text, limit=300)
 
 
 # --- The task --------------------------------------------------------------------------
