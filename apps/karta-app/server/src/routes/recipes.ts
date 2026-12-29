@@ -21,6 +21,12 @@ const RecipeJson = z.record(z.string(), z.unknown()).meta({
     '- `{tool: "select", layer, where?, relation, distance?, keep: "matching" | "others"}`: keeps whole features by where they lie.',
     '- `{tool: "join", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.',
     '- `{tool: "dissolve", by: [field], stats?}`: merges the features with the same values.',
+    '- `{tool: "slope", unit: "degree" | "percent"}`: the steepness of a raster of heights.',
+    `- \`{tool: "contours", interval | levels, as: "lines" | "areas"}\`: lines of equal value of a raster, with the field \`level\`, or the areas between them, with \`level_min\` and \`level_max\`. \`levels\` has at most ${RECIPE_LIMITS.levels} rising values.`,
+    '- `{tool: "zonal", layer, measure: "value" | "slope_degree" | "slope_percent", stats: [{op: "mean" | "min" | "max" | "sum", as}]}`: adds numbers over the cells of a raster layer that lie in each area.',
+    '- `{tool: "custom", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.',
+    "",
+    "The source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.",
     "",
     `\`relation\` is \`intersects\`, \`within\`, \`contains\` or \`near\`, which needs \`distance\` in metres. \`op\` is \`count\`, \`sum\`, \`avg\`, \`min\` or \`max\`. \`as\` names the new field. A recipe uses at most ${RECIPE_LIMITS.sources} layers.`,
   ].join("\n"),
@@ -131,6 +137,8 @@ export function recipeRoutes(
     return c.body(null, 204);
   });
 
+  routes.get("/tools", async (c) => c.json({ tools: await service().tools() }));
+
   routes.get("/layers/:id/made-layers", async (c) =>
     c.json({ layers: await service().madeFrom(c.req.param("id"), c.var.user) }),
   );
@@ -141,12 +149,13 @@ export function recipeRoutes(
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
 const Family = z.enum(["point", "line", "polygon"]).nullable().meta({
-  description: "Null: mixed, or not known.",
+  description: "Null: mixed, not known, or a raster.",
 });
 const CheckSchema = z.strictObject({
   steps: z
     .array(
       z.strictObject({
+        kind: z.enum(["vector", "raster"]),
         geometryFamily: Family,
         fields: z.array(
           z.strictObject({
@@ -154,6 +163,9 @@ const CheckSchema = z.strictObject({
             type: z.string().meta({ description: "Of PostgreSQL." }),
           }),
         ),
+        categorical: z.literal(true).optional().meta({
+          description: "A raster of class codes, which only a custom tool can use.",
+        }),
       }),
     )
     .meta({
@@ -201,10 +213,13 @@ const RecipeSchema = named(
     ),
     current: z.boolean().meta({ description: "No source has changed, and none is gone." }),
     follow: Follow,
-    stopped: z.enum(["row_rule", "source_gone", "no_access"]).nullable().meta({
-      description:
-        "Why it is no longer made again by itself: `row_rule` (a team has a row rule on a source), `source_gone` (a source was deleted), `no_access` (the person whose rights it uses can't use a source any more, or was deleted). Someone with the rights starts it again by saving it or running it.",
-    }),
+    stopped: z
+      .enum(["row_rule", "source_gone", "no_access", "tool_gone", "tool_changed"])
+      .nullable()
+      .meta({
+        description:
+          "Why it is no longer made again by itself: `row_rule` (a team has a row rule on a source), `source_gone` (a source was deleted), `no_access` (the person whose rights it uses can't use a source any more, or was deleted), `tool_gone` (a custom tool is no longer installed), `tool_changed` (a custom tool has changed, and the recipe no longer fits it). Someone with the rights starts it again by saving it or running it.",
+      }),
     owner: Person.nullable().meta({
       description:
         "Whose rights the runs use, and whose storage the data counts for: who made it, saved it or ran it last.",
@@ -215,6 +230,28 @@ const RecipeSchema = named(
         "How many features there were in the source and after each step. Empty when the caller can't open the source.",
     }),
     bytes: z.number().int().meta({ description: "The size of the data." }),
+    usedTools: z
+      .array(
+        z.strictObject({
+          step: z.number().int().meta({ description: "The step's number, from 1." }),
+          name: z.string(),
+          version: z.string(),
+          image: z.string().nullable(),
+          manifestHash: z.string(),
+          params: z.record(z.string(), z.unknown()).meta({ description: "With the defaults." }),
+          inputs: z.record(z.string(), Uuid.nullable()).meta({
+            description: "The layer of each input but the first; null: not given.",
+          }),
+          used: z.record(z.string(), z.unknown()).meta({
+            description: "The values it says that it worked with.",
+          }),
+          notes: z.array(z.string()),
+        }),
+      )
+      .meta({
+        description:
+          "The custom tools that made the present data. `used` and `notes` are what the tool reports itself: Karta doesn't check them, and they are plain text. When the caller can't open all layers of the recipe, `params`, `used` and `notes` are empty.",
+      }),
     lastRun: z
       .strictObject({
         status: z.enum(schema.scheduleStatus.enumValues),
@@ -230,6 +267,26 @@ const RecipeSchema = named(
       }),
   }),
 );
+
+const ToolSchema = z.strictObject({
+  name: z.string().meta({ description: "What a recipe's step calls it." }),
+  title: z.string(),
+  description: z.string().nullable(),
+  version: z.string().nullable(),
+  image: z.string().nullable().meta({
+    description: "The image it runs from, as the operator states it. Karta can't verify it.",
+  }),
+  state: z.enum(["ok", "unreachable", "invalid"]).meta({
+    description:
+      "`unreachable`: it didn't answer when Karta last asked. `invalid`: what it says about itself is wrong.",
+  }),
+  message: z.string().nullable().meta({ description: "Why it can't be used, for people." }),
+  seenAt: Timestamp.nullable().meta({ description: "When it last answered." }),
+  manifest: z.record(z.string(), z.unknown()).nullable().meta({
+    description:
+      "Its inputs, parameters and result, as packages/schemas/tools/tool_manifest.schema.json defines them. The last good one; null when there never was one.",
+  }),
+});
 
 const LAYER_ID = { id: "The layer's id." };
 const unavailable: ErrorDoc = {
@@ -293,7 +350,7 @@ export const recipeDocs: RouteDoc[] = [
     tag: "Recipes",
     summary: "Make a layer from other layers",
     description:
-      "Queues a `recipe_run` job that makes a private, live layer with the starting style (D-253). The sources are vector layers from an upload or a registered table, and the caller needs to read and export all of each. A layer on which any team has a row rule can't be one. To make the layer again on a schedule, set it once the layer is there (`PUT /layers/{id}/schedule`, without `url`).",
+      "Queues a `recipe_run` job that makes a private, live layer with the starting style (D-253). The sources are vector layers from an upload or a registered table, and uploaded rasters of values whose original file is still there, and the caller needs to read and export all of each. A layer on which any team has a row rule can't be one. To make the layer again on a schedule, set it once the layer is there (`PUT /layers/{id}/schedule`, without `url`).",
     auth: "publisher",
     stability: "experimental",
     body: CreateBody,
@@ -334,6 +391,24 @@ export const recipeDocs: RouteDoc[] = [
       { status: 422, code: "team_not_found", when: "An admin's `teamId` is no team." },
       unavailable,
     ],
+  },
+  {
+    method: "get",
+    path: "/tools",
+    operationId: "listTools",
+    tag: "Recipes",
+    summary: "List the custom tools",
+    description:
+      "The tools that the operator of this Karta installed, for the `custom` step of a recipe. Titles, descriptions and everything in `manifest` are the tool's own words: plain text, not checked by Karta. Empty on most servers.",
+    auth: "publisher",
+    stability: "experimental",
+    responses: {
+      200: {
+        description: "The tools, by name.",
+        schema: z.strictObject({ tools: z.array(ToolSchema) }),
+      },
+    },
+    errors: [unavailable],
   },
   {
     method: "get",

@@ -205,6 +205,7 @@ function resultFor(user: JobUser | undefined, { result, seesCounts }: SeenJob): 
   if (!seesCounts) {
     delete left.step_counts;
     delete left.repaired;
+    delete left.small_areas;
   }
   return left;
 }

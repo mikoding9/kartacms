@@ -192,7 +192,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
     it("serves clients of the versions before, too", async () => {
       const client = await connect(key, { legacy: true });
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(15);
+      expect(tools).toHaveLength(16);
       expect((await use(client, "list_layers")).layers).toMatchObject([{ id: layerId }]);
     });
 
