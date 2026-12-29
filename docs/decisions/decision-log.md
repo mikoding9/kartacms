@@ -2797,6 +2797,18 @@ Reason: "schools within 2 km of a flood zone" is a layer that people make in a d
 
 Reason: a new part of the API is better after somebody has used it. With only `stable` and `internal`, we had to promise it before that, or hide it from the people who could tell us.
 
+<a id="d-257"></a>
+**D-257. Sign-in cookies are bound to the exact host. Refines [D-045](#d-045).**
+
+- **Over HTTPS the three sign-in cookies carry the `__Host-` prefix:** `__Host-karta.session_token`, `__Host-karta.state` (a sign-in through the provider, [D-137](#d-137)) and `__Host-karta.dont_remember`. A browser takes such a cookie only with `Secure`, `Path=/` and no `Domain`. So only the installation's own host can set it, and no other host can put a cookie of that name before it.
+- **Over plain HTTP nothing changes:** `better-auth.session_token` and the others, without `Secure`. Browsers refuse both prefixes there.
+- **No setting.** It follows the scheme of `KARTA_PUBLIC_APP_URL`, as `Secure` did.
+- **How:** better-auth's own switch gives `__Secure-`. It is off, and the prefix is part of the cookie's name (`cookieSettings` in `src/auth/auth.ts`). A test reads the `Set-Cookie` headers.
+- **What it does not solve:** a host under the same parent domain can still fill the browser's cookie jar for that domain until the installation's cookies fall out, which signs people out. No name stops that. Only a parent domain on the Public Suffix List does, or no shared parent domain.
+- **The cost:** after the upgrade everyone signs in once more, since the old cookie is no longer read. Scripts that keep the cookies they are sent go on working; one that builds the name itself must follow. API keys are not affected.
+
+Reason: an installation that shares a parent domain with other sites must not have its session replaced or shadowed by a cookie set from a sibling host. `__Secure-` allows a `Domain`, so any HTTPS host under the parent domain could set a cookie of the same name for all of them: with a wrong value it signs people out for good, and with the value of the attacker's own session it puts them into the attacker's account. `__Host-` does not allow a `Domain`.
+
 <a id="d-260"></a>
 **D-260. An operator can add custom tools: small HTTP services beside the worker, each a step of a recipe. Experimental. Extends [D-253](#d-253).**
 
@@ -2846,14 +2858,3 @@ Reason: where the ground is flat enough is among the first questions of siting, 
 - **Only the panel reads and writes files,** at most 1 MB. The server never sees one, so there is no route for it.
 
 Reason: a good recipe is useful to others with the same kind of data. A folder of such files is all that a toolbox for a field of work needs.
-<a id="d-257"></a>
-**D-257. Sign-in cookies are bound to the exact host. Refines [D-045](#d-045).**
-
-- **Over HTTPS the three sign-in cookies carry the `__Host-` prefix:** `__Host-karta.session_token`, `__Host-karta.state` (a sign-in through the provider, [D-137](#d-137)) and `__Host-karta.dont_remember`. A browser takes such a cookie only with `Secure`, `Path=/` and no `Domain`. So only the installation's own host can set it, and no other host can put a cookie of that name before it.
-- **Over plain HTTP nothing changes:** `better-auth.session_token` and the others, without `Secure`. Browsers refuse both prefixes there.
-- **No setting.** It follows the scheme of `KARTA_PUBLIC_APP_URL`, as `Secure` did.
-- **How:** better-auth's own switch gives `__Secure-`. It is off, and the prefix is part of the cookie's name (`cookieSettings` in `src/auth/auth.ts`). A test reads the `Set-Cookie` headers.
-- **What it does not solve:** a host under the same parent domain can still fill the browser's cookie jar for that domain until the installation's cookies fall out, which signs people out. No name stops that. Only a parent domain on the Public Suffix List does, or no shared parent domain.
-- **The cost:** after the upgrade everyone signs in once more, since the old cookie is no longer read. Scripts that keep the cookies they are sent go on working; one that builds the name itself must follow. API keys are not affected.
-
-Reason: an installation that shares a parent domain with other sites must not have its session replaced or shadowed by a cookie set from a sibling host. `__Secure-` allows a `Domain`, so any HTTPS host under the parent domain could set a cookie of the same name for all of them: with a wrong value it signs people out for good, and with the value of the attacker's own session it puts them into the attacker's account. `__Host-` does not allow a `Domain`.
