@@ -675,7 +675,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
 - kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying the user, their team ids, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token carries no teams and is never an admin token. A token keeps its teams until it expires. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
 - The token-signing secret (`KARTA_TILE_TOKEN_SECRET`) is one env value shared by all replicas. A second, previous value (`KARTA_TILE_TOKEN_PREVIOUS_SECRET`) is accepted for verification only, so the secret can be rotated without invalidating live tokens. Lifetime: `KARTA_TILE_TOKEN_TTL_SECONDS`, 300 by default.
 - Sign-in through one provider (D-137, D-194) is another way to obtain the same session; see Single sign-on below.
-- Session cookies set the `Secure` flag only when the public app URL is HTTPS.
+- Sign-in cookies are bound to the exact host when the public app URL is HTTPS (D-257, `cookieSettings` in `src/auth/auth.ts`): `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, each with `Secure`, `Path=/` and no `Domain`. Over plain HTTP they keep better-auth's names (`better-auth.session_token`…) without `Secure`. Nothing in Karta reads a cookie by its name; better-auth does.
 
 ### Single sign-on (D-137, D-167, D-194)
 

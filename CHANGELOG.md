@@ -27,6 +27,13 @@ Layers from rasters, recipes to share, and custom tools.
 ### Changed
 
 - **Several messages at once are a stack.** The newest is in front, and closing it shows the one before. Point at the stack to see up to three. They used to stand above each other and could cover the buttons of an open window.
+### Upgrading from 0.12.0
+
+- **Everyone signs in once more** on an installation served over HTTPS: the sign-in cookie has a new name, and the old one is no longer read (D-257). API keys go on working. A script that signs in and keeps the cookies it is sent needs no change; one that builds the cookie's name itself must use the new one. Installations on plain HTTP are not affected.
+
+### Changed
+
+- **Sign-in cookies are bound to the exact host** (D-257). Over HTTPS they are now named `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, in place of `__Secure-better-auth.…`. A browser takes such a cookie only from the host itself, so another site under the same parent domain can no longer replace someone's session or sign them out. Operators with several installations under one parent domain: see [the operations guide](docs/operations.md#several-installations-under-one-parent-domain).
 
 ## [0.12.0] - 2026-12-29
 
