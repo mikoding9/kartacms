@@ -35,7 +35,11 @@ export interface RecipeRunJob {
    */
   follow?: boolean;
   /**
-   * The most the result may take, from the person's storage limit (D-196). Absent: no limit.
+   * The most the result may take, from the person's storage limit (D-196) or the installation's (D-263), whichever leaves less. Absent: no limit.
    */
   max_bytes?: number;
+  /**
+   * Whose limit max_bytes comes from, so that a result that is too large says which one was in the way. Absent: the person's.
+   */
+  max_bytes_of?: "installation";
 }

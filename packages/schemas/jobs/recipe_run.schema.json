@@ -41,9 +41,14 @@
       "type": "boolean"
     },
     "max_bytes": {
-      "description": "The most the result may take, from the person's storage limit (D-196). Absent: no limit.",
+      "description": "The most the result may take, from the person's storage limit (D-196) or the installation's (D-263), whichever leaves less. Absent: no limit.",
       "type": "integer",
       "minimum": 0
+    },
+    "max_bytes_of": {
+      "description": "Whose limit max_bytes comes from, so that a result that is too large says which one was in the way. Absent: the person's.",
+      "type": "string",
+      "enum": ["installation"]
     }
   },
   "required": ["job_id", "recipe", "owner_id"],

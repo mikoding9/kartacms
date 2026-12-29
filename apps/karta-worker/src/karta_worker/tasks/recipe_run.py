@@ -123,6 +123,11 @@ TOO_LARGE = (
     "The result is larger than the storage you have left. Make it smaller, for example with a "
     "filter, or delete something you no longer need."
 )
+TOO_LARGE_FOR_ALL = (
+    "The result is larger than the storage that this installation has left, for all its "
+    "people together. Make it smaller, for example with a filter, or delete files that are "
+    "no longer needed."
+)
 TOO_MUCH = (
     "This would write more than one recipe may. Use fewer features, fields or steps, or "
     f"{messages.more_time(MAX_BYTES_ENV)}."
@@ -524,7 +529,10 @@ class _RecipeRun(TableRun):
         return min(limits)
 
     def _too_large(self, most: int) -> str:
-        return TOO_MUCH if most == self.deps.max_bytes else TOO_LARGE
+        if most == self.deps.max_bytes:
+            return TOO_MUCH
+        # Whose limit it was (D-263): karta-app says so when it is the installation's.
+        return TOO_LARGE_FOR_ALL if self.payload.max_bytes_of is not None else TOO_LARGE
 
     def _table(
         self,

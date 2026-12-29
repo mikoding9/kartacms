@@ -10,7 +10,7 @@ import { setupDatabase } from "../db/setup.js";
 import { createSourceReader, databaseSources } from "../metrics/database.js";
 import { metricsText } from "../metrics/text.js";
 import { API_GROUP } from "../openapi/groups.js";
-import { bytesLeft } from "../recipes/retry.js";
+import { bytesLeft, roomFields } from "../recipes/retry.js";
 import {
   addUploadLayer,
   givePermission,
@@ -353,9 +353,17 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
       1000 - used + 400,
     );
     expect(await bytesLeft(db, options, ada.id, "self", undefined)).toBe(1000 - used);
+    // The job is told whose limit it is, so that a result too large can say so.
+    expect(await roomFields(db, options, ada.id, "recipe", undefined)).toEqual({
+      max_bytes: 1000 - used,
+      max_bytes_of: "installation",
+    });
     options.userStorageMaxBytes = 100;
     // The smaller of the two: the person's own, of which 50 are the kept layer.
     expect(await bytesLeft(db, options, quin.id, "self", undefined)).toBe(25);
+    expect(await roomFields(db, options, quin.id, "self", undefined)).toEqual({ max_bytes: 25 });
+    options.storageMaxBytes = undefined;
+    expect(await roomFields(db, options, ada.id, "self", undefined)).toEqual({});
     leave(used);
     await expect(bytesLeft(db, options, ada.id, "recipe", undefined)).rejects.toMatchObject({
       code: "installation_storage_limit",

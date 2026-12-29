@@ -28,7 +28,7 @@ const stats: StatsService = {
     styleCalls.push(ids);
     return ids.length * 2;
   },
-  admin: async () => ({ users: 4, storageBytes: 1234, jobs: { running: 1, failed24h: 2 } }),
+  admin: async () => ({ users: 4, jobs: { running: 1, failed24h: 2 } }),
   // Only the publisher has done anything.
   firstSteps: async (id) => ({
     data: id === PUBLISHER.id,
@@ -71,7 +71,6 @@ describe("GET /api/stats (D-145)", () => {
       maps: 3,
       styles: 6,
       users: 4,
-      storageBytes: 1234,
       jobs: { running: 1, failed24h: 2 },
       firstSteps: { data: false, style: false, map: false, share: false },
     });
@@ -85,7 +84,6 @@ describe("GET /api/stats (D-145)", () => {
       maps: 1,
       styles: 2,
       users: null,
-      storageBytes: null,
       jobs: null,
       firstSteps: null,
     });
@@ -109,7 +107,6 @@ describe("GET /api/stats (D-145)", () => {
     expect(await res.json()).toMatchObject({
       styles: 0,
       users: null,
-      storageBytes: null,
       jobs: null,
       firstSteps: null,
     });

@@ -55,7 +55,8 @@ export const KINDS = ["uploads", "attachments", "map_pictures", "made_layers"] a
 export type Kind = (typeof KINDS)[number];
 
 /**
- * Everything that counts: rows of `person`, `kind` and `size`.
+ * Everything that counts: rows of `person`, `kind` and `size`; for all, one row for each
+ * table, with no person.
  *
  * An import's row corrects what its zip counts as an upload, so it can be negative.
  *
@@ -69,23 +70,33 @@ function countedSql(whose: Whose): SQL {
       : whose === "each"
         ? sql`${column} is not null`
         : sql`${column} = ${whose}::uuid`;
+  // For all, each table is added up by itself: PostgreSQL then reads the large ones with
+  // several workers, which it doesn't do for rows that pass through the union one by one.
+  const row = (person: SQL, kind: Kind, size: SQL) =>
+    whose === "all"
+      ? sql`null::uuid as person, ${sql.raw(`'${kind}'`)} as kind, coalesce(sum(${size}), 0) as size`
+      : sql`${person} as person, ${sql.raw(`'${kind}'`)} as kind, ${size} as size`;
   return sql`
-      select u.counts_for as person, 'uploads' as kind, u.size from ${schema.uploads} u
+      select ${row(sql`u.counts_for`, "uploads", sql`u.size`)} from ${schema.uploads} u
       where ${of(sql`u.counts_for`)} and u.status <> 'aborted'
       union all
-      select a.created_by, 'attachments', a.size from ${schema.attachments} a
+      select ${row(sql`a.created_by`, "attachments", sql`a.size`)} from ${schema.attachments} a
       where ${of(sql`a.created_by`)}
       union all
-      select p.created_by, 'map_pictures', p.size from ${schema.mapImages} p
+      select ${row(sql`p.created_by`, "map_pictures", sql`p.size`)} from ${schema.mapImages} p
       where ${of(sql`p.created_by`)}
       union all
-      select r.owner_id, 'made_layers', r.bytes from ${schema.recipes} r
+      select ${row(sql`r.owner_id`, "made_layers", sql`r.bytes`)} from ${schema.recipes} r
       where ${of(sql`r.owner_id`)}
       union all
-      select k.owner_id, 'made_layers', k.bytes from ${schema.keptLayers} k
+      select ${row(sql`k.owner_id`, "made_layers", sql`k.bytes`)} from ${schema.keptLayers} k
       where ${of(sql`k.owner_id`)}
       union all
-      select i.created_by, 'uploads', greatest(zip.size - added.size, coming.size) - zip.size
+      select ${row(
+        sql`i.created_by`,
+        "uploads",
+        sql`greatest(zip.size - added.size, coming.size) - zip.size`,
+      )}
       from ${schema.attachmentImports} i
       left join ${schema.uploads} z on z.id = i.upload_id and z.status <> 'aborted'
       cross join lateral (select coalesce(z.size, 0) as size) zip

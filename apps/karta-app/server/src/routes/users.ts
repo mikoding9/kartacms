@@ -568,7 +568,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "How much you store",
     description:
-      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.",
+      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263).",
     auth: "user",
     stability: "stable",
     responses: {
@@ -599,7 +599,7 @@ export const userDocs: RouteDoc[] = [
             .optional()
             .meta({
               description:
-                "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. Left out where the installation has no limit.",
+                "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. **Left out, not `null`, where the installation has no limit:** read a missing `installation` as no limit for the installation. So an installation without the setting answers as it did before the field came.",
             }),
         }),
       },

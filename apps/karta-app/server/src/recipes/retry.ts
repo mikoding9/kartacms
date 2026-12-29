@@ -53,21 +53,30 @@ export async function refuseSecondRun(
   );
 }
 
+/** What a run's payload says of the room it has: nothing without a limit. */
+export interface RoomFields {
+  max_bytes?: number;
+  /** Only when it is the installation's limit that leaves less (D-263). */
+  max_bytes_of?: "installation";
+}
+
 /**
- * The most bytes that a layer made for this person may take: what is left of their storage
- * limit and of the installation's (D-263), and what the layer takes now. Undefined without
- * a limit; 409 storage_limit or installation_storage_limit when nothing is left.
+ * The most bytes that a layer made for this person may take, for the job's payload: what is
+ * left of their storage limit and of the installation's (D-263), and what the layer takes
+ * now. Empty without a limit; 409 storage_limit or installation_storage_limit when nothing
+ * is left.
  */
-export async function bytesLeft(
+export async function roomFields(
   tx: DbOrTx,
   storage: StorageLimit,
   userId: string,
   reader: Reader,
   current: Pick<typeof schema.recipes.$inferSelect, "ownerId" | "bytes"> | undefined,
-): Promise<number | undefined> {
+): Promise<RoomFields> {
   const rooms = await roomsOf(tx, storage, userId);
-  if (!rooms) return undefined;
+  if (!rooms) return {};
   let left = Infinity;
+  let ofInstallation = false;
   if (rooms.person) {
     const used = rooms.person.used - (current?.ownerId === userId ? current.bytes : 0);
     const full = refusal({ ...rooms.person, used: used + 1 }, 1, reader);
@@ -79,9 +88,20 @@ export async function bytesLeft(
     const used = rooms.installation.used - (current?.bytes ?? 0);
     const full = installationRefusal({ ...rooms.installation, used: used + 1 }, 1, reader);
     if (full) throw full;
+    ofInstallation = rooms.installation.limit - used < left;
     left = Math.min(left, rooms.installation.limit - used);
   }
-  return Math.max(0, Math.floor(left));
+  return {
+    max_bytes: Math.max(0, Math.floor(left)),
+    ...(ofInstallation ? { max_bytes_of: "installation" as const } : {}),
+  };
+}
+
+/** The same as a number; undefined without a limit. */
+export async function bytesLeft(
+  ...args: Parameters<typeof roomFields>
+): Promise<number | undefined> {
+  return (await roomFields(...args)).max_bytes;
 }
 
 /**
@@ -93,7 +113,7 @@ export async function payloadAgain(
   storage: StorageLimit,
   payload: unknown,
 ): Promise<Record<string, unknown>> {
-  const { max_bytes: _, ...rest } = payload as Record<string, unknown>;
+  const { max_bytes: _, max_bytes_of: __, ...rest } = payload as Record<string, unknown>;
   const { owner_id: ownerId, team_id: teamId, recipe } = rest;
   if (typeof ownerId !== "string") {
     throw new ApiError(409, "job_not_retryable", "Make the layer again instead.");
@@ -105,6 +125,5 @@ export async function payloadAgain(
   const chain = await chainProblem(tx, recipeLayers(recipe), undefined);
   if (chain) assertValid([chain]);
   await refuseSecondRun(tx, storage, ownerId);
-  const maxBytes = await bytesLeft(tx, storage, ownerId, "self", undefined);
-  return { ...rest, ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}) };
+  return { ...rest, ...(await roomFields(tx, storage, ownerId, "self", undefined)) };
 }

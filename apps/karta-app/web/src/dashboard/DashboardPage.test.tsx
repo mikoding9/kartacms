@@ -31,12 +31,11 @@ const ADMIN_STATS: Stats = {
   maps: 1,
   styles: 4,
   users: 2,
-  storageBytes: 5 * 1024 * 1024,
   jobs: { running: 1, failed24h: 1 },
   firstSteps: { data: true, style: false, map: true, share: false },
 };
 /** What a publisher gets: the admin figures are null. */
-const PUBLISHER_STATS: Stats = { ...ADMIN_STATS, users: null, storageBytes: null, jobs: null };
+const PUBLISHER_STATS: Stats = { ...ADMIN_STATS, users: null, jobs: null };
 /** What anyone else gets, who has no first steps either. */
 const VIEWER_STATS: Stats = { ...PUBLISHER_STATS, firstSteps: null };
 
@@ -148,7 +147,8 @@ describe("DashboardPage (D-145)", () => {
       "href",
       "/jobs?status=failed",
     );
-    expect(within(figures).getByRole("link", { name: /Storage used/ })).toBeInTheDocument();
+    // One number for what is stored: the Storage card has it (D-263), no tile beside it.
+    expect(within(figures).queryByText(/Storage/)).toBeNull();
 
     const attention = screen.getByRole("region", { name: "Needs attention" });
     expect(await within(attention).findByText("The file has no layers.")).toBeInTheDocument();
@@ -472,6 +472,14 @@ describe("DashboardPage (D-145)", () => {
 describe("dashboard helpers", () => {
   it("leaves admin tiles out when the figures are null", () => {
     expect(tilesFor(VIEWER_STATS).map((t) => t.label)).toEqual(["Layers", "Maps", "Styles"]);
+    expect(tilesFor(ADMIN_STATS).map((t) => t.label)).toEqual([
+      "Layers",
+      "Maps",
+      "Styles",
+      "Users",
+      "Running jobs",
+      "Failed in 24 h",
+    ]);
     expect(tilesFor(ADMIN_STATS).find((t) => t.label === "Failed in 24 h")?.alert).toBe(true);
   });
 

@@ -1280,9 +1280,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       const [before, all] = [await stats("outsider"), await stats("admin")];
       await newThings();
       expect(await stats("outsider")).toEqual(before);
-      expect(before).toMatchObject({ users: null, storageBytes: null, jobs: null });
+      expect(before).toMatchObject({ users: null, jobs: null });
       const after = await stats("admin");
-      for (const figure of ["layers", "maps", "styles", "storageBytes"]) {
+      for (const figure of ["layers", "maps", "styles"]) {
         expect(after[figure], figure).toBeGreaterThan(all[figure] as number);
       }
     });

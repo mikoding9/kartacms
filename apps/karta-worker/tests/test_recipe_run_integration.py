@@ -241,6 +241,10 @@ def test_the_limit_of_bytes(env: Env) -> None:
     error = env.refused(env.job(source, [BUFFER], max_bytes=20_000))
     assert error == f"Step 1 (buffer): {recipe_run.TOO_LARGE}"
     assert env.refused(env.job(source, [], max_bytes=0)).startswith("The source layer: The result")
+    # Whose limit it was (D-263): the installation's, when karta-app says so.
+    full = env.job(source, [BUFFER], max_bytes=20_000, max_bytes_of="installation")
+    assert env.refused(full) == f"Step 1 (buffer): {recipe_run.TOO_LARGE_FOR_ALL}"
+    assert "this installation" in recipe_run.TOO_LARGE_FOR_ALL
 
 
 def test_the_limit_of_time(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,7 +11,7 @@
  * - It isn't an edit of the feature: no edit log, no new revision.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { structuralEditBlock } from "../data/editable.js";
 import { hasPlainTable } from "../data/plain-tables.js";
 import { featureIdInfo, keyParam, keyText, parseKey, source } from "../data/query.js";
@@ -495,13 +495,4 @@ export function createAttachmentService(
       return { count: sum?.count ?? 0, bytes: Number(sum?.bytes ?? 0) };
     },
   };
-}
-
-/** The bytes attachments take in storage, for the dashboard: deleted ones too, until they go. */
-export async function storedBytes(db: Db): Promise<number> {
-  const [sum] = await db
-    .select({ bytes: sql<string>`coalesce(sum(${a.size} + ${a.versionsSize}), 0)` })
-    .from(a)
-    .where(inArray(a.status, ["processing", "ready"]));
-  return Number(sum?.bytes ?? 0);
 }

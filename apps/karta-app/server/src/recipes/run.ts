@@ -12,7 +12,7 @@ import { uploadRights } from "../uploads/access.js";
 import type { StorageLimit } from "../uploads/limit.js";
 import { checkReplace } from "../uploads/service.js";
 import { madeTooOften, type Stopped } from "./made.js";
-import { bytesLeft, mustWait } from "./retry.js";
+import { mustWait, roomFields } from "./retry.js";
 import { type Judged, judge } from "./rights.js";
 
 export type RecipeRow = typeof schema.recipes.$inferSelect;
@@ -93,7 +93,7 @@ export async function recordRun(
   await checkReplace(tx, layerId, "vector", { ofRecipe: true });
   if (await madeTooOften(tx, layerId)) return { later: true };
   if (await mustWait(tx, storage, ownerId)) return { later: true };
-  const maxBytes = await bytesLeft(tx, storage, ownerId, "recipe", recipe);
+  const room = await roomFields(tx, storage, ownerId, "recipe", recipe);
   const job = await jobs.record(tx, {
     type: "recipe_run",
     layerId,
@@ -101,7 +101,7 @@ export async function recordRun(
       recipe: judged.recipe as unknown as Record<string, unknown>,
       layer_id: layerId,
       owner_id: ownerId,
-      ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+      ...room,
     },
   });
   return { job };

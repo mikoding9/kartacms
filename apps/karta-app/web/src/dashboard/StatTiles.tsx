@@ -1,16 +1,7 @@
 import type { IconType } from "react-icons";
-import {
-  LuCircleAlert,
-  LuDatabase,
-  LuLayers,
-  LuLoader,
-  LuMap,
-  LuPalette,
-  LuUsers,
-} from "react-icons/lu";
+import { LuCircleAlert, LuLayers, LuLoader, LuMap, LuPalette, LuUsers } from "react-icons/lu";
 import { Link } from "wouter";
 import { SkeletonBar } from "../ui/skeleton.tsx";
-import { formatBytes } from "../uploads/uploadFile.ts";
 import type { Stats } from "./types.ts";
 
 interface Tile {
@@ -37,14 +28,6 @@ export function tilesFor(stats: Stats): Tile[] {
       value: number(stats.users),
       icon: LuUsers,
       href: "/access/users",
-    });
-  }
-  if (stats.storageBytes !== null) {
-    tiles.push({
-      label: "Storage used",
-      value: formatBytes(stats.storageBytes),
-      icon: LuDatabase,
-      href: "/files/uploads",
     });
   }
   if (stats.jobs) {

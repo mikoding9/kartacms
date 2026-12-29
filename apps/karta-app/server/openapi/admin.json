@@ -33577,7 +33577,7 @@
           "Account"
         ],
         "summary": "How much you store",
-        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263).\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -33626,7 +33626,7 @@
                       "description": "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`."
                     },
                     "installation": {
-                      "description": "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. Left out where the installation has no limit.",
+                      "description": "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. **Left out, not `null`, where the installation has no limit:** read a missing `installation` as no limit for the installation. So an installation without the setting answers as it did before the field came.",
                       "type": "object",
                       "properties": {
                         "used": {
@@ -37900,7 +37900,7 @@
           "Account"
         ],
         "summary": "Dashboard figures",
-        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users and jobs, and for admins and publishers which first steps they have done. What is stored: `GET /api/storage` (D-263).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-stability-level": "internal",
         "responses": {
           "200": {
@@ -50276,19 +50276,6 @@
             ],
             "description": "All users; null for non-admins."
           },
-          "storageBytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Uploads, current builds, exports and attachments in storage, in bytes; null for non-admins."
-          },
           "jobs": {
             "anyOf": [
               {
@@ -50358,7 +50345,6 @@
           "maps",
           "styles",
           "users",
-          "storageBytes",
           "jobs",
           "firstSteps"
         ]
