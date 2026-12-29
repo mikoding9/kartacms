@@ -239,6 +239,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
         fields: ["name"],
         filter: "region = 'East'",
       });
+      expect(rows.matching).toBe(1);
       expect(rows.rows).toMatchObject([{ geometryType: "Point", properties: { name: "B" } }]);
       expect(Object.keys(rows.rows[0].properties)).toEqual(["name"]);
 
@@ -252,7 +253,10 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       const made = await use(one, "create_map", { title: "Two places", layerIds: [layerId] });
       expect(made).toMatchObject({
         visibility: "private",
-        address: `${TEST_APP_URL}/maps/${made.id}`,
+        addresses: {
+          page: `${TEST_APP_URL}/m/${made.slug}`,
+          editor: `${TEST_APP_URL}/maps/${made.id}`,
+        },
       });
       const saved = await use(two, "save_map", {
         mapId: made.id,
@@ -384,6 +388,9 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
   describe("what no tool does", () => {
     it("changes a public map or a style it shows, but copies it", async () => {
       const client = await connect(key);
+      // Of its own: other tests show theirs to the public.
+      const { id: layerId } = await addUploadLayer(testDb);
+      await givePermission(testDb, team.id, layerId, ["read", "write", "manage"]);
       const { style } = await use(client, "save_style", { layerId, name: "Shown", spec: DOTS });
       const { id: mapId, revision } = await use(client, "create_map", {
         title: "Open",
@@ -406,10 +413,26 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       expect(await use(client, "save_style", changeStyle)).toMatchObject({
         error: "style_is_public",
       });
+      // One that the map doesn't show, but /ogc gives to anyone.
+      const { style: other } = await use(client, "save_style", {
+        layerId,
+        name: "Not shown",
+        spec: DOTS,
+      });
+      const changeOther = { layerId, styleId: other.id, spec: DOTS };
+      expect((await use(client, "save_style", changeOther)).error).toBe("style_is_public");
       const copy = await use(client, "create_map", { copyOf: mapId });
       expect(copy).toMatchObject({ visibility: "private", layers: [{ styleId: style.id }] });
       expect(copy.id).not.toBe(mapId);
       expect(await use(client, "get_map", { mapId })).toMatchObject({ title: "Open" });
+
+      await sql("update karta.maps set visibility = 'private' where id = $1", [mapId]);
+      // The catalog hears of it a moment later.
+      const refused = async () => (await use(client, "save_style", changeOther)).error;
+      await expect.poll(refused).toBeUndefined();
+      await sql("update karta.layers set visibility = 'public' where id = $1", [layerId]);
+      await expect.poll(refused).toBe("style_is_public");
+      await sql("delete from karta.layers where id = $1", [layerId]);
     });
 
     it("tells a layer that is hidden from one that doesn't exist", async () => {

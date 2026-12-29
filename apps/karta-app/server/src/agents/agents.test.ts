@@ -1,6 +1,8 @@
 /** What an AI agent is given (D-244): `/llms.txt`, the guide and the short API description. */
+import { PageBlockSchema } from "@karta/job-types/map-design";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { API_GROUP, PUB_GROUP } from "../openapi/groups.js";
 import { agentRoutes } from "../routes/agents.js";
 import { AGENT_OPERATIONS, agentDocument } from "./document.js";
@@ -61,6 +63,37 @@ describe("the guide", () => {
       .map(([, method = "", path = ""]) => ({ method: method.toLowerCase(), path }))
       .filter(({ method, path }) => !doc.paths[path]?.[method]);
     expect(unknown).toEqual([]);
+  });
+});
+
+describe("the guide's table of blocks", () => {
+  it("names each type of block with all its settings, and no others", () => {
+    const [, table = ""] = agentGuide().split("| `type` | Must have | May have |");
+    const said =
+      table
+        .split("\n\n")[0]
+        ?.split("\n")
+        .filter((line) => /^\| `/.test(line)) ?? [];
+    const { oneOf = [] } = z.toJSONSchema(PageBlockSchema, { io: "input" }) as {
+      oneOf?: { properties: Record<string, { const?: string }>; required: string[] }[];
+    };
+    const blocks = oneOf.filter(({ properties }) => properties.type?.const !== "closed");
+    expect(blocks.length).toBeGreaterThan(10);
+    for (const { properties, required } of blocks) {
+      const type = properties.type?.const ?? "";
+      const [types = "", must = "", may = ""] =
+        said
+          .find((line) => line.split("|")[1]?.includes(`\`${type}\``))
+          ?.split("|")
+          .slice(1) ?? [];
+      expect(types, type).not.toBe("");
+      for (const name of Object.keys(properties)) {
+        if (["id", "type", "show", "look"].includes(name)) continue;
+        expect(required.includes(name) ? must : must + may, `${type}.${name}`).toContain(
+          `\`${name}\``,
+        );
+      }
+    }
   });
 });
 

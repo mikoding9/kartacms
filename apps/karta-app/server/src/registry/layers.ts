@@ -433,6 +433,8 @@ export const uploadChanged = () =>
     "The layer's data has been replaced since. Reload and try again.",
   );
 
+const MAX_SLUG = 60;
+
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
 export function slugify(text: string, fallback = "layer"): string {
   const slug = text
@@ -440,10 +442,12 @@ export function slugify(text: string, fallback = "layer"): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/, "");
-  return slug || fallback;
+    .replace(/^-+|-+$/g, "");
+  if (slug.length <= MAX_SLUG) return slug || fallback;
+  // At the end of a word, unless the last one is very long.
+  const cut = slug.slice(0, MAX_SLUG + 1);
+  const end = cut.lastIndexOf("-");
+  return cut.slice(0, end > MAX_SLUG / 2 ? end : MAX_SLUG).replace(/-+$/, "");
 }
 
 /** "places" taken → "places-2", and so on. */

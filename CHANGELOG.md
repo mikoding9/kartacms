@@ -33,6 +33,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
+- The address that Karta makes from a long title ends after a whole word.
 - On a phone, an open popup lies over the map's buttons, and the map moves until all of the popup shows. Before, the buttons covered its title, or it ran off the edge.
 - Numbers stored in 4 bytes show as they were written, such as 5.2 instead of 5.199999809265137.
 - A popup's close button no longer lies over a short text of your own.

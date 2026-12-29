@@ -9,7 +9,7 @@ const fill = (text: string, properties: Record<string, unknown>) =>
 /** As the popup shows it. */
 function draw(text: string, properties: Record<string, unknown>): HTMLElement {
   const element = document.createElement("div");
-  const nodes = renderMarkdown(fill(text, properties));
+  const nodes = renderMarkdown(fill(text, properties), { linksHere: true });
   if (nodes) element.append(nodes);
   document.body.append(element);
   return element;
@@ -39,6 +39,9 @@ describe("an author's text with a feature's values (D-206)", () => {
       "https://example.org/a%20b?c=%281%29",
     );
     expect(link({ url: "javascript:alert(1)" })).toBeNull();
+    // On this site only where the author says so.
+    for (const url of ["/api/me", " /m/other", "#filter=%7B%7D"]) expect(link({ url })).toBeNull();
+    expect(link({ id: 7 }, "[more](/m/other?id={id})")).toBe("/m/other?id=7");
     // Not an address: with what follows it, it can't be one the author meant.
     expect(link({ url: "https://a.org) [x](javascript:alert(1)" }) ?? "").not.toMatch(/^java/);
     expect(document.querySelectorAll("a[href^=java]")).toHaveLength(0);
