@@ -583,6 +583,7 @@ export function ConfirmDialog({
   busy = false,
   confirmDisabled = false,
   finalFocus,
+  focusCancel = false,
   onConfirm,
   alternative,
 }: {
@@ -600,14 +601,18 @@ export function ConfirmDialog({
   confirmDisabled?: boolean;
   /** Where the focus goes as it closes, when what opened it is gone; true: back to that. */
   finalFocus?: (() => HTMLElement | null | boolean) | undefined;
+  /** Start on Cancel, also when the text has a control of its own that comes and goes. */
+  focusCancel?: boolean | undefined;
   onConfirm: () => void;
 }) {
+  const cancel = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 bg-black/30" />
         <AlertDialog.Popup
           {...(finalFocus && { finalFocus })}
+          {...(focusCancel && { initialFocus: cancel })}
           className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl"
         >
           <AlertDialog.Title className="text-base font-semibold text-neutral-900">
@@ -645,7 +650,7 @@ export function ConfirmDialog({
             </div>
           ) : (
             <div className="mt-5 flex justify-end gap-2">
-              <AlertDialog.Close render={<Button variant="secondary" />}>
+              <AlertDialog.Close render={<Button ref={cancel} variant="secondary" />}>
                 {cancelLabel}
               </AlertDialog.Close>
               <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={onConfirm}>

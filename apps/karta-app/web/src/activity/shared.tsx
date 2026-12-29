@@ -245,6 +245,18 @@ export function excerpt(text: string | null, length = 80): string {
   return line.length > length ? `${line.slice(0, length - 1).trimEnd()}…` : line;
 }
 
+/** "Dec 30, 10:00": a time in little room, where the year goes without saying. */
+export function formatShortDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function Time({ iso }: { iso: string | null }) {
   if (!iso) return <span>—</span>;
   return <time dateTime={iso}>{formatDateTime(iso)}</time>;

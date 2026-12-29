@@ -961,7 +961,7 @@ export const uploads = karta.table(
     // chosen so by an admin, or the team is gone.
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
     // The layer whose schedule fetched it (D-176); null: a person uploaded it.
-    // Only these are ever deleted by themselves. No foreign key: it says who
+    // These have their own rules for when they go. No foreign key: it says who
     // made the file, also when the layer is gone.
     scheduleLayerId: uuid("schedule_layer_id"),
     // The zip of an import of photos (D-190): not data, and never listed as a file.
@@ -970,6 +970,11 @@ export const uploads = karta.table(
     // other file. `loading` until its map is made, once; `removing` once its removal
     // has begun, which may stay so while another map uses one of its layers.
     sample: text("sample").$type<SampleState>(),
+    // Since when the clean-up has found that no layer uses the file and it is no earlier
+    // file of a living layer (D-258); null: otherwise, or the clean-up has not looked yet.
+    unusedSince: timestamp("unused_since", { withTimezone: true }),
+    // Since when the clean-up has found it to be an earlier file of a living layer.
+    earlierSince: timestamp("earlier_since", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [

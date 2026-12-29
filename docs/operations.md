@@ -234,6 +234,32 @@ A live tile is a query in PostgreSQL. With the default of 10 database connection
 - For a layer that many people read, choose cached or published mode. A large layer says so itself on its page.
 - `KARTA_DB_POOL_MAX` raises the number of connections, where PostgreSQL has cores to spare. On a server with fewer cores, the live tiles a second fall with them.
 
+## Uploaded files and the room they take
+
+kartaCMS keeps the file of every upload, so that the data can be loaded again and downloaded. A file takes room in the bucket, under `uploads/`, and counts against the storage limit of the person who sent it (`KARTA_USER_STORAGE_MAX_BYTES`).
+
+**When a file goes by itself**
+
+- An upload that was never completed is aborted a day after its last change.
+- A schedule keeps the present file and the one before.
+- After someone replaces a layer's data, the present file and the one before stay. An older one is deleted a day after the replace that pushed it out: the grace period of replaced builds, `KARTA_BUILD_GRACE_PERIOD`. After the upgrade to the version that began this, nothing is deleted for that period.
+- Deleting a layer in the panel deletes its file too, unless the person unticks the box. Through the API the file stays unless the request names it (`deleteUpload`).
+
+**What stays, and counts, until someone deletes it:** the file of a layer that was deleted without it, and a file whose load failed or was cancelled. These are the files that no layer uses. Files › Uploads lists them with the filter **No layer uses it**, says how much they hold and whose storage they count for, and deletes them one by one or all that are ticked.
+
+**The file before the present one** counts too, but is not one of them: the list shows it as **Earlier file of** its layer. It can be deleted by hand. It becomes a file that no layer uses when its layer is deleted.
+
+**`KARTA_UNUSED_UPLOAD_DAYS`** deletes such a file once nothing has used it for so many days. It is unset by default: nothing is deleted. Where it is set, the panel tells people after how many days such files are deleted. Set it in `.env`, for example to `30`, and run `docker compose up -d`.
+
+- The days count from when the file was last used, not from when it was uploaded. For files that were unused before the upgrade to the version with this setting, they count from that upgrade.
+- A failed load can be retried until its file goes. Each retry starts the count again.
+- The replica with the role `background` does it, every 10 minutes, and writes a line to its log for each file: `Deleted upload <id>: no layer had used it for 30 days.`
+- Files that a schedule fetched, the zips of photo imports and the sample data are not touched by it.
+
+**Other things hold more room than the uploads:** the tile files and rasters built from them, the tables in PostgreSQL, exports until they expire, and photos. Plan for 3 to 5 times the uploaded files.
+
+**Not found by anything:** an object under `uploads/` that has no record, which a crash between two steps can leave. Compare the bucket with `karta.uploads.storage_key` if the numbers do not add up.
+
 ## Storage keys
 
 karta-app, karta-worker and the backup can each have a storage key of their own, with the least rights that its work needs (D-221). A fresh install with the bundled RustFS has them. One key for everything goes on working.

@@ -21,6 +21,14 @@ import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "
 const ListQuery = z.strictObject({
   status: anyOf(UPLOAD_STATUSES, "uploads with this status").optional(),
   q: Search("the filename").optional(),
+  unused: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional()
+    .meta({
+      description:
+        "`true`: only stored files that no layer uses and no job reads (D-258), which can be deleted. Files that a schedule fetched and the sample data are never among them. `false`: the others.",
+    }),
   sort: sortParam(UPLOAD_SORTS, "-created").optional(),
   limit: Limit.optional(),
   offset: Offset.optional(),
@@ -231,6 +239,31 @@ const ShownUploadSchema = named(
       description:
         "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running.",
     }),
+    mine: z.boolean().meta({
+      description: "It counts for the caller's own storage (`GET /api/me/storage`).",
+    }),
+    layers: z.array(LayerRefSchema).meta({
+      description:
+        "The first two layers that use it, of those the caller reads. `GET /api/uploads/{id}` lists them all.",
+    }),
+    layerCount: z.number().int().meta({
+      description: "How many layers use it, whether or not the caller reads them.",
+    }),
+    earlierOf: z
+      .strictObject({
+        layer: LayerRefSchema.nullable().meta({
+          description: "The layer. Null: one the caller doesn't read.",
+        }),
+        deletedAfter: Timestamp.nullable().meta({
+          description:
+            "When the clean-up deletes the file at the earliest. Null: it is the file before the present one, which is kept while the layer is there.",
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          "Set when the file is an earlier file of a layer whose data was replaced since (D-258). The present file and the one before are kept; older ones are deleted after `KARTA_BUILD_GRACE_PERIOD`. Such a file is not counted as one that no layer uses, and it can be deleted by hand.",
+      }),
   }),
 );
 
@@ -370,7 +403,17 @@ export const uploadDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The page of uploads, and how many match.",
-        schema: z.strictObject({ uploads: z.array(ShownUploadSchema), total: Total }),
+        schema: z.strictObject({
+          uploads: z.array(ShownUploadSchema),
+          total: Total,
+          totalSize: z.number().int().meta({
+            description:
+              "Bytes of the files that match, before paging. An aborted upload has no file and adds nothing.",
+          }),
+          ownSize: z.number().int().meta({
+            description: "Of `totalSize`: the bytes that count for the caller's own storage.",
+          }),
+        }),
       },
     },
   },

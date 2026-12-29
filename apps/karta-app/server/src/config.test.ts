@@ -192,6 +192,22 @@ describe("loadConfig", () => {
     expect(limit("200000000")).toBe(200_000_000);
     expect(() => limit("0")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
     expect(() => limit("200MB")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    // The worker's setting, read the worker's way (D-258).
+    expect(config.buildGraceSeconds).toBe(24 * 3600);
+    const grace = (value: string) =>
+      loadConfig({ ...base, KARTA_BUILD_GRACE_PERIOD: value }).buildGraceSeconds;
+    expect([grace("90"), grace("5m"), grace("2 h"), grace("3d"), grace("45s")]).toEqual([
+      90, 300, 7200, 259_200, 45,
+    ]);
+    expect(() => grace("soon")).toThrow(/KARTA_BUILD_GRACE_PERIOD/);
+    expect(config.unusedUploadDays).toBeUndefined();
+    const days = (value: string) =>
+      loadConfig({ ...base, KARTA_UNUSED_UPLOAD_DAYS: value }).unusedUploadDays;
+    expect(days("")).toBeUndefined();
+    expect(days("0")).toBeUndefined();
+    expect(days("30")).toBe(30);
+    expect(() => days("-1")).toThrow(/KARTA_UNUSED_UPLOAD_DAYS/);
+    expect(() => days("1.5")).toThrow(/KARTA_UNUSED_UPLOAD_DAYS/);
     expect(config.userUnfinishedLoads).toBe(100);
     const loads = (value: string) =>
       loadConfig({ ...base, KARTA_USER_UNFINISHED_LOADS: value }).userUnfinishedLoads;

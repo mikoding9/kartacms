@@ -59,11 +59,13 @@ describe("the task for Hatchet", () => {
 });
 
 describe("the clean-up of uploads", () => {
-  it("is three passes, which end when the process stops", async () => {
+  it("is five passes, which end when the process stops", async () => {
     const uploads = {
       abortAbandoned: vi.fn(async () => 0),
       deleteLateFiles: vi.fn(async () => 0),
       deleteLeftScheduled: vi.fn(async () => 0),
+      deleteReplaced: vi.fn(async () => 0),
+      deleteUnused: vi.fn(async () => 0),
     };
     const { signal } = new AbortController();
     for (const pass of Object.values(uploadCleanup(uploads))) await pass(signal);
@@ -73,6 +75,9 @@ describe("the clean-up of uploads", () => {
     });
     expect(uploads.deleteLateFiles).toHaveBeenCalledExactlyOnceWith({ signal });
     expect(uploads.deleteLeftScheduled).toHaveBeenCalledExactlyOnceWith({ signal });
+    // D-258.
+    expect(uploads.deleteReplaced).toHaveBeenCalledExactlyOnceWith({ signal });
+    expect(uploads.deleteUnused).toHaveBeenCalledExactlyOnceWith({ signal });
   });
 });
 

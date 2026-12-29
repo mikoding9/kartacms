@@ -185,7 +185,7 @@ const UpdateBody = z.strictObject({
 const DeleteQuery = z.strictObject({
   deleteUpload: z.uuid().optional().meta({
     description:
-      "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer is then 200 and says whether the file was deleted.",
+      "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer then says whether the file was deleted. Without it the file is kept, for as long as files that no layer uses are kept (D-258).",
   }),
 });
 
@@ -1438,7 +1438,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Delete a layer",
     description:
-      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).",
+      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156): the panel names it unless the person asks to keep the file. A file that no layer uses can be deleted later with `DELETE /api/uploads/{id}`, and goes by itself after `KARTA_UNUSED_UPLOAD_DAYS` days where that is set (D-258).",
     auth: "manage",
     stability: "stable",
     keyRefused: "With an admin's API key, when a team has a row rule on the layer.",

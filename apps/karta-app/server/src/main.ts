@@ -200,6 +200,8 @@ async function main(): Promise<void> {
   const { userStorageMaxBytes } = config;
   const uploads = createUploadService(db, storage, jobs, {
     maxBytes: config.uploadMaxBytes,
+    unusedUploadDays: config.unusedUploadDays,
+    replacedGraceSeconds: config.buildGraceSeconds,
     userStorageMaxBytes,
     log,
   });
@@ -369,6 +371,7 @@ async function main(): Promise<void> {
         hashPassword: async (password) => (await auth.$context).password.hash(password),
         mailer,
         userStorageMaxBytes,
+        unusedUploadDays: config.unusedUploadDays,
         audit,
       }),
       // Deleting a person with their data (D-197), through the services above.

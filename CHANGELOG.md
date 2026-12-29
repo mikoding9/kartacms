@@ -15,6 +15,10 @@ Layers from rasters, recipes to share, and custom tools.
 - **Take the new files in `deploy/`.** `compose.tool-available-land.yaml` is new, and the worker's file passes the new settings on.
 - New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), and for custom tools `KARTA_TOOLS` (none) and `KARTA_TOOL_MAX_BYTES` (2 GiB). If you use tools, every worker needs the same `KARTA_TOOLS`.
 - Without custom tools, nothing new runs on your server.
+- **The first start runs migration 0071,** which adds two columns.
+- **Earlier files of replaced data are deleted, from a day after the upgrade.** For each layer whose data was replaced by hand more than once, the present file and the one before stay. Older ones that no other layer uses are deleted a day after the upgrade (`KARTA_BUILD_GRACE_PERIOD`, 24 hours by default). Download any you still need before then (Files › Uploads). Later, such a file goes a day after the replace that pushed it out.
+- **Deleting a layer in the panel now deletes its file too,** unless you untick the box. The API is unchanged: `DELETE /api/layers/{id}` keeps the file unless `deleteUpload` names it.
+- New setting, optional: `KARTA_UNUSED_UPLOAD_DAYS`. Take the new `deploy/compose/compose.app.yaml`, which passes it on.
 
 ### Added
 
@@ -24,16 +28,22 @@ Layers from rasters, recipes to share, and custom tools.
 - **Custom tools, experimental** (D-260). An operator can add calculations of their own as steps of a recipe. A tool runs in a container beside the worker, without internet and without Karta's passwords. **Settings › Tools** lists the installed ones for admins, and **Made from** shows what a tool was given and what it reported. How tools work can change in any release.
 - **The first custom tool, `available-land`:** how much land in each region could hold wind or solar parks, and how many megawatts at most. It is an upper limit, not a forecast, and its results for wind and solar can't be added. Each release has its image, and it is off unless you add it. Its code is under the MIT licence.
 - In the API, all **experimental**: the recipe steps `slope`, `contours`, `zonal` and `custom`, `GET /api/tools`, and `usedTools` in a layer's recipe. The MCP server has a new tool, `list_custom_tools`, and `make_layer` takes the new steps.
-
-### Added
-
 - **Remove one instance from a shared PostgreSQL server** (D-255): `scripts/db-setup.sh --remove-instance NAME` drops the database `NAME` and its three logins, as `--instance` made them. It asks you to type the name, or takes `--confirm NAME` where there is no terminal. It refuses a name that is not an instance, and refuses while anyone is connected to the database. The groups and the other instances stay, as do the instance's files in storage and its Hatchet tenant. [Operations](docs/operations.md#remove-an-instance-from-a-shared-postgresql-server) has the steps.
 - **Several instances of Karta on one Hatchet Lite, each in a tenant of its own** (D-256). `deploy/hatchet/create-token.sh --tenant NAME` finds or makes the tenant and prints a token for it, or writes it into the instance's `.env` with `--env-file PATH`. A token reaches its own tenant only. `--remove-tenant NAME` revokes the tenant's tokens and removes it. Without these options the script works as before. `scripts/smoke/two-tenants.sh` checks two whole instances on one Hatchet Lite.
+- **A setting for how long a file that no layer uses is kept** (D-258): `KARTA_UNUSED_UPLOAD_DAYS`, unset by default, so such files are kept as before. With a number, Karta deletes the file of a deleted layer, a file whose load failed and the like once nothing has used it for so many days, counted from when it was last used. A failed load can be retried until then. The file before the present one of a layer that is still there is never deleted by it. The panel says after how many days such files go.
+- **Files › Uploads shows what can go.** A column names the layers that use each file, or says that it is an earlier file of a layer whose data was replaced, or that nothing uses it; another says who uploaded it. The filter **No layer uses it** lists the files that nothing needs, and the page says how much they hold, how much of that counts for you, and after how many days such files are deleted where the setting is on. The question before a delete names the number of files and their size, and the ticked files that are in use and stay.
+- The API: `GET /api/uploads` takes `unused` and answers `totalSize` and `ownSize`; each upload says `mine`, `layers`, `layerCount` and `earlierOf`. `GET /api/me/storage` answers `unused` and `unusedDays`.
 
 ### Changed
 
 - **Several messages at once are a stack.** The newest is in front, and closing it shows the one before. Point at the stack to see up to three. They used to stand above each other and could cover the buttons of an open window.
 - **Sign-in cookies are bound to the exact host** (D-257). Over HTTPS they are now named `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, in place of `__Secure-better-auth.…`. A browser takes such a cookie only from the host itself, so another site under the same parent domain can no longer replace someone's session or sign them out. Operators with several installations under one parent domain: see [the operations guide](docs/operations.md#several-installations-under-one-parent-domain).
+- **Deleting a layer deletes its uploaded file too, in the panel** (D-258, changes D-156). The box in the dialog is ticked; untick it to keep the file. Deleting several layers at once has the same box. A file that another layer or a job still uses is kept.
+- **After a layer's data is replaced, Karta keeps the present file and the one before.** Older files of the layer are deleted by the clean-up a day later (`KARTA_BUILD_GRACE_PERIOD`), as a schedule's files already were.
+
+### Fixed
+
+- `scripts/prod-smoke.sh` deletes the files it uploads, and checks at the end that none is left. Before, each run with `SMOKE_UPLOAD=multipart` left a file of about 70 MiB. Files that earlier runs left are listed in Files › Uploads with the filter **No layer uses it**.
 
 ### Fixed
 

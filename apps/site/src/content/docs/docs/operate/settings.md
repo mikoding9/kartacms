@@ -83,6 +83,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 |---|---|---|
 | `KARTA_UPLOAD_MAX_BYTES` | 2 GB | One uploaded file |
 | `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs, and the tables of layers they make from other layers. Admins have no limit |
+| `KARTA_UNUSED_UPLOAD_DAYS` | Kept for ever | Days an uploaded file that no layer uses is kept: the file of a deleted layer, or one whose load failed. Counted from when it was last used. An earlier file of a layer that is still there is not one of them |
 | `KARTA_USER_UNFINISHED_LOADS` | 100 | Files of one person that can wait to be loaded or be loading |
 | `KARTA_USER_LOAD_CONCURRENCY` | 4 | Files of one person that load at once, vector files and rasters each. The others wait their turn |
 | `KARTA_ATTACHMENT_MAX_BYTES` | 20 MB | One photo or PDF. At most 200 MB |
@@ -127,7 +128,7 @@ Experimental: these can change in any version. [Add a custom tool](/docs/operate
 |---|---|---|
 | `KARTA_EDIT_HISTORY_DAYS` | 365 | The history of feature edits. `0` keeps it forever |
 | `KARTA_AUDIT_RETENTION_DAYS` | 365 | The audit log. `0` keeps it forever |
-| `KARTA_BUILD_GRACE_PERIOD` | `24h` | How long the file of a replaced build stays |
+| `KARTA_BUILD_GRACE_PERIOD` | `24h` | How long the file of a replaced build stays, and an earlier file of replaced data that is older than the one before |
 
 ## Outbound requests
 

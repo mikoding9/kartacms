@@ -56,6 +56,7 @@ import {
   type StorageLimit,
   sizeText,
 } from "./limit.js";
+import { earlierFiles, earlierUpload, replacedUpload, unusedUpload } from "./unused.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
 /** A reference to a layer (D-111): the rest is at `GET /api/layers/:id`. */
@@ -129,6 +130,10 @@ const PENDING_AT_MOST_MS = 7 * 24 * 60 * 60_000;
 /** How long after an abort its late files are still looked for, and how often each process does. */
 const LATE_FILE_WINDOW_MS = 7 * 24 * 60 * 60_000;
 const LATE_FILE_DELETES = 3;
+/** The grace period of replaced builds (rule 7), for earlier files of replaced data (D-258). */
+const REPLACED_GRACE_SECONDS = 24 * 60 * 60;
+/** Earlier files of replaced data that one round deletes at most. */
+const REPLACED_PER_ROUND = 50;
 /**
  * Transactions that wait for storage, at a time. Each holds a connection of the
  * pool's 10, for as long as storage takes to answer.
@@ -173,7 +178,22 @@ export interface ShownUpload extends UploadJson {
   canDownload: boolean;
   /** What keeps it from being deleted; null: nothing. */
   inUse: "layer" | "job" | null;
+  /** It counts for the caller's own storage (D-196). */
+  mine: boolean;
+  /** The first layers that use it, of those the caller reads; `layerCount` counts all. */
+  layers: LayerRef[];
+  layerCount: number;
+  /** It is an earlier file of a layer whose data was replaced (D-258); null: it is not. */
+  earlierOf: {
+    /** Null: a layer the caller doesn't read. */
+    layer: LayerRef | null;
+    /** When the clean-up deletes it at the earliest; null: it is the one before, and stays. */
+    deletedAfter: Date | null;
+  } | null;
 }
+
+/** How many layers a listed upload names. */
+const SHOWN_LAYERS = 2;
 
 export function uploadToJson(u: UploadRow, team: UploadJson["team"]): UploadJson {
   return {
@@ -633,8 +653,23 @@ export interface UploadService {
    * schedule any more, as `tidyScheduled` does. The file in use stays.
    */
   deleteLeftScheduled(options?: { signal?: AbortSignal | undefined }): Promise<number>;
+  /**
+   * Deletes the earlier files of layers whose data was replaced (D-258): of the files
+   * loaded into a living layer, the present one and the one before stay. Never a file
+   * that `delete` would keep. Resolves to how many it deleted.
+   */
+  deleteReplaced(options?: { signal?: AbortSignal | undefined }): Promise<number>;
+  /**
+   * Writes down since when no layer and no job has used each file, and, with
+   * `unusedUploadDays`, deletes those that nothing has used for so long (D-258).
+   * Resolves to how many it deleted.
+   */
+  deleteUnused(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /** An admin sees every upload; anyone else those of their teams. */
-  list(filter: UploadFilter, user: UploadUser): Promise<{ uploads: ShownUpload[]; total: number }>;
+  list(
+    filter: UploadFilter,
+    user: UploadUser,
+  ): Promise<{ uploads: ShownUpload[]; total: number; totalSize: number; ownSize: number }>;
   /** With the jobs and layers of it that the person may see. */
   get(
     id: string,
@@ -650,6 +685,8 @@ export interface UploadFilter {
   status?: readonly UploadRow["status"][] | undefined;
   /** Text in the filename, ignoring case. */
   q?: string | undefined;
+  /** True: only stored files that no layer and no job uses (D-258). False: the others. */
+  unused?: boolean | undefined;
   /** Newest first by default; ties go by id. */
   sort?: Sort<(typeof UPLOAD_SORTS)[number]> | undefined;
   limit?: number | undefined;
@@ -697,7 +734,17 @@ export function createUploadService(
   db: Db,
   storage: Storage,
   jobs: JobService,
-  options: { maxBytes: number; log?: (message: string) => void } & StorageLimit,
+  options: {
+    maxBytes: number;
+    /**
+     * How long an earlier file of replaced data stays after it left the two that are kept
+     * (D-258): KARTA_BUILD_GRACE_PERIOD, a day when undefined.
+     */
+    replacedGraceSeconds?: number | undefined;
+    /** KARTA_UNUSED_UPLOAD_DAYS (D-258); undefined or 0: such files are kept. */
+    unusedUploadDays?: number | undefined;
+    log?: (message: string) => void;
+  } & StorageLimit,
 ): UploadService {
   const settings: UploadSettings = {
     maxBytes: options.maxBytes,
@@ -869,7 +916,71 @@ export function createUploadService(
       when exists (select 1 from ${schema.jobs} ij where ij.upload_id = ${outer(schema.uploads.id)}
         and ij.type <> 'drop_uploaded_table' and ij.status in ('queued', 'running'))
         then 'job' end`,
+    mine: sql<boolean>`(${schema.uploads.countsFor} is not distinct from ${user.id}::uuid)`,
   });
+
+  /** What `ShownUpload` says of the layers of these uploads: those in use, and the earlier files. */
+  async function layersOf(
+    found: { id: string; status: UploadRow["status"]; inUse: ShownUpload["inUse"] }[],
+    user: UploadUser,
+  ): Promise<Map<string, Pick<ShownUpload, "layers" | "layerCount" | "earlierOf">>> {
+    const seen = user.isAdmin ? sql<boolean>`true` : readsLayerSql(schema.layers.id, user.id);
+    const ref = {
+      id: schema.layers.id,
+      slug: schema.layers.slug,
+      title: schema.layers.title,
+      uploadId: schema.layers.uploadId,
+      seen,
+    };
+    const used = found.filter((f) => f.inUse === "layer").map((f) => f.id);
+    const idle = found
+      .filter((f) => f.inUse === null && f.status !== "pending" && f.status !== "aborted")
+      .map((f) => f.id);
+    const [using, earlier] = await Promise.all([
+      used.length
+        ? db
+            .select(ref)
+            .from(schema.layers)
+            .where(inArray(schema.layers.uploadId, used))
+            .orderBy(schema.layers.createdAt, schema.layers.id)
+        : [],
+      earlierFiles(db, idle, options.replacedGraceSeconds ?? REPLACED_GRACE_SECONDS),
+    ]);
+    const before = earlier.length
+      ? await db
+          .select(ref)
+          .from(schema.layers)
+          .where(
+            inArray(
+              schema.layers.id,
+              earlier.map((e) => e.layerId),
+            ),
+          )
+      : [];
+    const asRef = ({ id, slug, title }: (typeof using)[number]): LayerRef => ({ id, slug, title });
+    return new Map(
+      found.map(({ id }) => {
+        const mine = using.filter((l) => l.uploadId === id);
+        const was = earlier.find((e) => e.uploadId === id);
+        const layer = was && before.find((l) => l.id === was.layerId && l.seen);
+        return [
+          id,
+          {
+            layers: mine
+              .filter((l) => l.seen)
+              .slice(0, SHOWN_LAYERS)
+              .map(asRef),
+            layerCount: mine.length,
+            earlierOf: was
+              ? { layer: layer ? asRef(layer) : null, deletedAfter: was.deletedAfter }
+              : null,
+          },
+        ];
+      }),
+    );
+  }
+
+  const NO_LAYERS = { layers: [], layerCount: 0, earlierOf: null };
 
   /** 409 upload_in_use when a layer (other than `exceptLayer`) or an unfinished job needs the file. */
   async function refuseInUse(
@@ -956,6 +1067,43 @@ export function createUploadService(
       // Last, so a storage failure brings the record back.
       await deleteStored(upload);
     });
+  }
+
+  /**
+   * Deletes the files of `found` that still are what `still` says once their row is
+   * locked, best effort: how many went. What is in use by then stays, without a word.
+   */
+  async function deleteFound(
+    found: { id: string }[],
+    still: SQL,
+    signal: AbortSignal | undefined,
+    said: (id: string) => string,
+  ): Promise<number> {
+    let count = 0;
+    for (const { id } of found) {
+      if (signal?.aborted) break;
+      let spared = false;
+      try {
+        await deleteUpload(id, null, {
+          within: async (tx) => {
+            const [row] = await tx
+              .select({ id: schema.uploads.id })
+              .from(schema.uploads)
+              .where(and(eq(schema.uploads.id, id), still));
+            spared = !row;
+            if (spared) throw new Error("The file is needed again.");
+          },
+        });
+        count++;
+        log(said(id));
+      } catch (e) {
+        const expected = spared || (e instanceof ApiError && e.code === "upload_in_use");
+        if (!expected) {
+          log(`Could not delete upload ${id}; it is tried again later: ${reason(e)}`);
+        }
+      }
+    }
+    return count;
   }
 
   /** Files that schedules fetched, best effort: how many went. */
@@ -1687,6 +1835,59 @@ export function createUploadService(
       return deleteScheduled(left, signal);
     },
 
+    async deleteReplaced({ signal } = {}) {
+      const replaced = replacedUpload(options.replacedGraceSeconds ?? REPLACED_GRACE_SECONDS);
+      // Each delete asks again, which reads the loads again: so many a round at most.
+      const found = await db
+        .select({ id: schema.uploads.id })
+        .from(schema.uploads)
+        .where(replaced)
+        .orderBy(schema.uploads.createdAt)
+        .limit(REPLACED_PER_ROUND);
+      return deleteFound(
+        found,
+        replaced,
+        signal,
+        (id) => `Deleted upload ${id}: its layer's data has been replaced twice since.`,
+      );
+    },
+
+    async deleteUnused({ signal } = {}) {
+      const u = schema.uploads;
+      // Plain SQL: the row's `updated_at` is not for this. Written also without the
+      // setting, so that turning it on counts from when a file was last used.
+      await db.execute(
+        sql`update ${u} set unused_since = null where unused_since is not null and not ${unusedUpload}`,
+      );
+      await db.execute(
+        sql`update ${u} set unused_since = now() where unused_since is null and ${unusedUpload}`,
+      );
+      // The same for earlier files of living layers, which `deleteReplaced` reads.
+      await db.execute(
+        sql`update ${u} set earlier_since = null where earlier_since is not null and not ${earlierUpload}`,
+      );
+      await db.execute(
+        sql`update ${u} set earlier_since = now() where earlier_since is null and ${earlierUpload}`,
+      );
+      const days = options.unusedUploadDays;
+      if (!days) return 0;
+      // A job of it that ended since, say a retry that failed again, starts the count anew:
+      // the row is looked at only every round.
+      const due = sql`(${unusedUpload}
+        and ${u.unusedSince} < now() - make_interval(days => ${days}::int)
+        and not exists (select 1 from ${schema.jobs} rj where rj.upload_id = ${outer(u.id)}
+          and rj.type <> 'drop_uploaded_table'
+          and rj.updated_at > now() - make_interval(days => ${days}::int)))`;
+      const found = await db.select({ id: u.id }).from(u).where(due).orderBy(u.unusedSince);
+      return deleteFound(
+        found,
+        due,
+        signal,
+        (id) =>
+          `Deleted upload ${id}: no layer had used it for ${days === 1 ? "1 day" : `${days} days`}.`,
+      );
+    },
+
     async list(filter, user) {
       const where: SQL[] = [eq(schema.uploads.forAttachments, false)];
       if (!user.isAdmin) {
@@ -1702,6 +1903,9 @@ export function createUploadService(
       }
       if (filter.status?.length) where.push(inArray(schema.uploads.status, [...filter.status]));
       if (filter.q) where.push(sql`${schema.uploads.filename} ilike ${containsPattern(filter.q)}`);
+      if (filter.unused !== undefined) {
+        where.push(filter.unused ? unusedUpload : sql`not ${unusedUpload}`);
+      }
       const condition = and(...where);
       const sort = filter.sort ?? { field: "created", descending: true };
       const column = {
@@ -1726,14 +1930,32 @@ export function createUploadService(
           )
           .limit(filter.limit ?? DEFAULT_LIST_LIMIT)
           .offset(filter.offset ?? 0),
-        db.select({ total: count() }).from(schema.uploads).where(condition),
+        db
+          .select({
+            total: count(),
+            // An aborted upload has no file.
+            totalSize: sql<number>`coalesce(sum(${schema.uploads.size})
+              filter (where ${schema.uploads.status} <> 'aborted'), 0)::float8`,
+            ownSize: sql<number>`coalesce(sum(${schema.uploads.size})
+              filter (where ${schema.uploads.status} <> 'aborted'
+                and ${schema.uploads.countsFor} is not distinct from ${user.id}::uuid), 0)::float8`,
+          })
+          .from(schema.uploads)
+          .where(condition),
       ]);
+      const layers = await layersOf(
+        rows.map(({ upload, inUse }) => ({ id: upload.id, status: upload.status, inUse })),
+        user,
+      );
       return {
         uploads: rows.map(({ upload, team, ...can }) => ({
           ...uploadToJson(upload, team),
           ...can,
+          ...(layers.get(upload.id) ?? NO_LAYERS),
         })),
         total: counted?.total ?? 0,
+        totalSize: counted?.totalSize ?? 0,
+        ownSize: counted?.ownSize ?? 0,
       };
     },
 
@@ -1759,11 +1981,10 @@ export function createUploadService(
           )
           .orderBy(schema.layers.createdAt),
       ]);
+      const shownAs = can ?? { canDownload: false, inUse: null, mine: false };
+      const of = await layersOf([{ id, status: upload.status, inUse: shownAs.inUse }], user);
       return {
-        upload: {
-          ...(await toJson(db, upload)),
-          ...(can ?? { canDownload: false, inUse: null }),
-        },
+        upload: { ...(await toJson(db, upload)), ...shownAs, ...(of.get(id) ?? NO_LAYERS) },
         jobs: jobRows.map((j) => jobToJson(j, user)),
         layers,
       };

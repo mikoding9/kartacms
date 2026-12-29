@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { UsersPage } from "../access/UsersPage.tsx";
 import { JobsPage } from "../activity/JobsPage.tsx";
 import { UploadsPage } from "../activity/UploadsPage.tsx";
-import type { ExportJson, Job, Upload, UserJson } from "../api/types.ts";
+import type { ExportJson, Job, ShownUpload, UserJson } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { MyExportsPage } from "../exports/MyExportsPage.tsx";
 import { LayersPage } from "../layers/LayersPage.tsx";
@@ -87,7 +87,7 @@ describe("Jobs bulk actions", () => {
   });
 });
 
-function makeUpload(overrides: Partial<Upload>): Upload {
+function makeUpload(overrides: Partial<ShownUpload>): ShownUpload {
   return {
     id: "up1",
     filename: "roads.gpkg",
@@ -99,6 +99,12 @@ function makeUpload(overrides: Partial<Upload>): Upload {
     updatedAt: "2026-12-21T10:05:00Z",
     uploadedBy: { id: "u1", name: "Ada" },
     team: null,
+    canDownload: true,
+    inUse: null,
+    mine: true,
+    layers: [],
+    layerCount: 0,
+    earlierOf: null,
     ...overrides,
   };
 }
@@ -169,9 +175,14 @@ describe("Uploads bulk actions", () => {
     await userEvent.click(within(bar()).getByRole("button", { name: "Delete 4" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Delete 4 uploads?");
+    // Count and size of what goes (D-258); an aborted upload has no file.
+    expect(dialog).toHaveTextContent(
+      "The 4 stored files (3 KB in all) and their records are deleted.",
+    );
     expect(dialog).toHaveTextContent("Uploads still being sent are left as they are");
     expect(dialog).not.toHaveTextContent("stopped");
-    expect(dialog).toHaveTextContent("a layer or a running job still uses are kept");
+    expect(dialog).toHaveTextContent("No layer is deleted.");
+    expect(dialog).not.toHaveTextContent("not uploaded by you");
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
     await confirm("Delete uploads");
     await findToast("Deleted 1 of 4 uploads; 3 failed");
@@ -185,6 +196,66 @@ describe("Uploads bulk actions", () => {
       "c.gpkg: A job is reading this file.",
       "d.gpkg: Try again in an hour.",
     ]);
+  });
+
+  it("counts and deletes only the files that nothing uses, and names the kept ones (D-258)", async () => {
+    const roads = { id: "l1", slug: "roads", title: "Roads" };
+    const { calls } = stubFetch({
+      "GET /api/uploads": {
+        body: {
+          uploads: [
+            makeUpload({ id: "u1", filename: "used.gpkg", size: 4096, inUse: "layer" }),
+            makeUpload({ id: "u2", filename: "busy.gpkg", size: 4096, inUse: "job" }),
+            makeUpload({ id: "u3", filename: "left.gpkg", size: 2048, mine: false }),
+            makeUpload({
+              id: "u4",
+              filename: "before.gpkg",
+              earlierOf: { layer: roads, deletedAfter: null },
+            }),
+          ],
+          total: 4,
+        },
+      },
+      "DELETE /api/uploads/u3": { status: 204 },
+      "DELETE /api/uploads/u4": { status: 204 },
+    });
+    renderAt("/files/uploads", asAdmin(<UploadsPage />));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(within(bar()).getByRole("button", { name: "Delete 2" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Delete 2 uploads?");
+    expect(dialog).toHaveTextContent(
+      "The 2 stored files (3 KB in all) and their records are deleted.",
+    );
+    expect(dialog).toHaveTextContent(
+      "2 selected files are still used by a layer or a job and are kept: used.gpkg, busy.gpkg.",
+    );
+    expect(dialog).toHaveTextContent(
+      "1 of these files is an earlier file of a layer whose data was replaced since (before.gpkg).",
+    );
+    expect(dialog).toHaveTextContent(
+      "1 of these files was not uploaded by you (left.gpkg): deleting it makes room for the person who did, not for you.",
+    );
+    await confirm("Delete uploads");
+    await findToast("Deleted 2 uploads.");
+    // Nothing is asked of the server that it would refuse.
+    expect(
+      calls
+        .filter((call) => call.method === "DELETE")
+        .map((call) => call.path)
+        .sort(),
+    ).toEqual(["/api/uploads/u3", "/api/uploads/u4"]);
+  });
+
+  it("offers no Delete when every ticked file is in use", async () => {
+    stubFetch({
+      "GET /api/uploads": {
+        body: { uploads: [makeUpload({ inUse: "layer", layerCount: 1 })], total: 1 },
+      },
+    });
+    renderAt("/files/uploads", asAdmin(<UploadsPage />));
+    await tick("roads.gpkg");
+    expect(within(bar()).getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 
   it("offers only Abort for uploads still being sent", async () => {
@@ -280,23 +351,195 @@ describe("Layers bulk actions", () => {
     await findToast("Deleted 1 layer.");
   });
 
-  it("says the files are kept when an upload layer is selected (D-156)", async () => {
+  const fileReply = (id: string, size: number) => ({
+    body: { upload: makeUpload({ id, size }), jobs: [], layers: [] },
+  });
+
+  it("deletes the files of upload layers too, unless something else needs one (D-258)", async () => {
     const roads = makeLayer({ id: "l1", title: "Roads", sourceType: "upload", uploadId: "up1" });
-    const rivers = makeLayer({ id: "l2", title: "Rivers" });
+    const paths = makeLayer({ id: "l2", title: "Paths", sourceType: "upload", uploadId: "up2" });
+    const rivers = makeLayer({ id: "l3", title: "Rivers" });
     const { calls } = stubFetch({
-      "GET /api/layers": { body: { layers: [roads, rivers], total: 2 } },
-      "DELETE /api/layers/l1": { body: { uploadDeleted: null } },
+      "GET /api/layers": { body: { layers: [roads, paths, rivers], total: 3 } },
+      "GET /api/uploads/up1": fileReply("up1", 2048),
+      "GET /api/uploads/up2": fileReply("up2", 1024),
+      "DELETE /api/layers/l1": { body: { uploadDeleted: true } },
+      // A layer that isn't ticked came from the same file: the layer goes, the file stays.
+      "DELETE /api/layers/l2": ({ url }) =>
+        url.includes("deleteUpload")
+          ? { status: 409, body: { error: "upload_in_use", message: "In use.", layers: [] } }
+          : { body: { uploadDeleted: null } },
+      "DELETE /api/layers/l3": { body: { uploadDeleted: null } },
+    });
+    renderAt("/layers", asAdmin(<LayersPage />));
+    await tick("Roads");
+    await tick("Paths");
+    await tick("Rivers");
+    await userEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const box = await within(dialog).findByRole("checkbox", {
+      name: "Also delete the 2 uploaded files (3 KB in all)",
+    });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(
+      "A file that another layer or a job still uses is kept. Untick to keep every file. A kept file stays in Files › Uploads and goes on counting towards storage.",
+    );
+    // The same start as without files: on Cancel.
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),
+    );
+    // The sentence follows the box.
+    expect(dialog).toHaveTextContent(
+      "Data loaded from uploaded files goes too. The 2 uploaded files are deleted too.",
+    );
+    await userEvent.click(box);
+    expect(dialog).toHaveTextContent("The 2 uploaded files stay in Files › Uploads.");
+    expect(dialog).not.toHaveTextContent("are deleted too");
+    await userEvent.click(box);
+    await confirm("Delete layers");
+    // The toast says which file stayed, and why.
+    await findToast("Deleted 3 layers");
+    const toasts = within(screen.getByRole("region", { name: "Notifications" }));
+    expect(toasts.getByText("1 uploaded file was kept, in Files › Uploads:")).toBeInTheDocument();
+    expect(toasts.getByRole("listitem")).toHaveTextContent("The file of Paths: In use.");
+    expect(toasts.getByRole("link", { name: "The file of Paths" })).toHaveAttribute(
+      "href",
+      "/files/uploads/up2",
+    );
+    expect(
+      calls
+        .filter((call) => call.method === "DELETE")
+        .map((call) => call.url)
+        .sort(),
+    ).toEqual([
+      "/api/layers/l1?deleteUpload=up1",
+      "/api/layers/l2",
+      "/api/layers/l2?deleteUpload=up2",
+      "/api/layers/l3",
+    ]);
+  });
+
+  it("deletes layers of one file in turn, and the file with the last; the question names it once", async () => {
+    const shared = { sourceType: "upload", uploadId: "up1" } as const;
+    const layers = [
+      makeLayer({ id: "l1", title: "Roads", ...shared }),
+      makeLayer({ id: "l2", title: "Paths", ...shared }),
+      makeLayer({ id: "l3", title: "Rails", ...shared }),
+    ];
+    // As the server: the file goes only with the last layer that came from it.
+    const living = new Set(layers.map((layer) => layer.id));
+    let together = 0;
+    let most = 0;
+    const remove = (id: string) => (request: { url: string }) => {
+      most = Math.max(most, ++together);
+      queueMicrotask(() => together--);
+      if (request.url.includes("deleteUpload") && living.size > 1) {
+        return {
+          status: 409,
+          body: { error: "upload_in_use", message: "Another layer uses it.", layers: [] },
+        };
+      }
+      living.delete(id);
+      return { body: { uploadDeleted: request.url.includes("deleteUpload") ? true : null } };
+    };
+    const { calls } = stubFetch({
+      "GET /api/layers": { body: { layers, total: 3 } },
+      "GET /api/uploads/up1": fileReply("up1", 2048),
+      "DELETE /api/layers/l1": remove("l1"),
+      "DELETE /api/layers/l2": remove("l2"),
+      "DELETE /api/layers/l3": remove("l3"),
+      "GET /api/me/storage": { body: { used: 0, unused: 0, limit: null, unusedDays: 30 } },
+    });
+    renderAt("/layers", asAdmin(<LayersPage />));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
+    await userEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const box = await within(dialog).findByRole("checkbox", {
+      name: "Also delete the uploaded file (2 KB)",
+    });
+    expect(box).toBeChecked();
+    expect(dialog).toHaveTextContent("The uploaded file is deleted too.");
+    // Where kept files are deleted after some days, the question says so.
+    await userEvent.click(box);
+    expect(dialog).toHaveTextContent("The uploaded file stays in Files › Uploads for 30 days.");
+    expect(box).toHaveAccessibleDescription(
+      "A file that another layer or a job still uses is kept. Untick to keep the file. A kept file stays in Files › Uploads for 30 days and counts towards storage until then.",
+    );
+    await userEvent.click(box);
+    await confirm("Delete layers");
+    await findToast("Deleted 3 layers.");
+    // One after the other, and only the last names the file: no refusal, and the file is gone.
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url)).toEqual([
+      "/api/layers/l1",
+      "/api/layers/l2",
+      "/api/layers/l3?deleteUpload=up1",
+    ]);
+    expect(most).toBe(1);
+  });
+
+  it("says before the fact that a file stays which a layer outside the choice uses, and does not ask for it", async () => {
+    const roads = makeLayer({ id: "l1", title: "Roads", sourceType: "upload", uploadId: "up1" });
+    const paths = makeLayer({ id: "l2", title: "Paths", sourceType: "upload", uploadId: "up2" });
+    const rails = makeLayer({ id: "l3", title: "Rails", sourceType: "upload", uploadId: "up2" });
+    const { calls } = stubFetch({
+      "GET /api/layers": { body: { layers: [roads, paths, rails], total: 3 } },
+      "GET /api/uploads/up1": fileReply("up1", 2048),
+      // Two layers use it, and only one of them is ticked.
+      "GET /api/uploads/up2": {
+        body: {
+          upload: makeUpload({ id: "up2", size: 4096, layerCount: 2 }),
+          jobs: [],
+          layers: [],
+        },
+      },
+      "DELETE /api/layers/l1": { body: { uploadDeleted: true } },
       "DELETE /api/layers/l2": { body: { uploadDeleted: null } },
     });
     renderAt("/layers", asAdmin(<LayersPage />));
     await tick("Roads");
-    await tick("Rivers");
+    await tick("Paths");
     await userEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "the files themselves are kept in Files › Uploads",
+    const dialog = await screen.findByRole("alertdialog");
+    // Only the file that goes is counted.
+    expect(
+      await within(dialog).findByRole("checkbox", { name: "Also delete the uploaded file (2 KB)" }),
+    ).toBeChecked();
+    expect(dialog).toHaveTextContent(
+      "The uploaded file is deleted too. 1 uploaded file is kept: another layer uses it.",
     );
     await confirm("Delete layers");
     await findToast("Deleted 2 layers.");
+    expect(
+      calls
+        .filter((call) => call.method === "DELETE")
+        .map((call) => call.url)
+        .sort(),
+    ).toEqual(["/api/layers/l1?deleteUpload=up1", "/api/layers/l2"]);
+  });
+
+  it("keeps the files when asked to, and still says why a layer could not be deleted", async () => {
+    const roads = makeLayer({ id: "l1", title: "Roads", sourceType: "upload", uploadId: "up1" });
+    const paths = makeLayer({ id: "l2", title: "Paths", sourceType: "upload", uploadId: "up2" });
+    const { calls } = stubFetch({
+      "GET /api/layers": { body: { layers: [roads, paths], total: 2 } },
+      "DELETE /api/layers/l1": { body: { uploadDeleted: null } },
+      "DELETE /api/layers/l2": {
+        status: 409,
+        body: { error: "layer_in_use", message: "Other people's maps use it.", otherMaps: 1 },
+      },
+    });
+    renderAt("/layers", asAdmin(<LayersPage />));
+    await tick("Roads");
+    await tick("Paths");
+    await userEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    // Without a size while the files can't be read.
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Also delete the 2 uploaded files" }),
+    );
+    await confirm("Delete layers");
+    await findToast("Deleted 1 of 2 layers; 1 failed");
+    // A refusal that is not about the file is not tried again.
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url)).toEqual([
       "/api/layers/l1",
       "/api/layers/l2",
