@@ -339,6 +339,8 @@ class TableRun(JobRun):
                 layer_id,
             ),
         )
+        # A made layer that was kept counted on whoever kept it; its data is another's now.
+        conn.execute("DELETE FROM karta.kept_layers WHERE layer_id = %s", (layer_id,))
         attachments.delete_with_data(conn, layer_id, self.job_id)
         attachment_imports.end_by_replace(conn, layer_id)
         conn.execute(RETIRE_SQL, (self.schema, old_table, layer_id, self.job_id))

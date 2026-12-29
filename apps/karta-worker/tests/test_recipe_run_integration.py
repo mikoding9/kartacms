@@ -27,6 +27,10 @@ pytestmark = needs_database
 
 BUFFER = {"tool": "buffer", "distance": 100}
 POINTS = [("POINT(0 0)", 1), ("POINT(1 0)", 2), ("POINT(2 0)", 3)]
+WAITS_FOR_SOURCE = (
+    "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+    "AND query LIKE '%layers%FOR SHARE'"
+)
 RULE = {"attr": "n", "op": "gt", "value": 1}
 
 
@@ -118,6 +122,7 @@ def test_a_new_layer(env: Env) -> None:
     assert {r["id"]: r["title"] for r in sources} == {source: "Places", zone: "Zone"}
     schedule = env.one("SELECT * FROM karta.layer_schedules WHERE layer_id = %s", layer_id)
     assert (schedule["url"], schedule["every"], schedule["enabled"]) == (None, None, True)
+    assert (schedule["next_run_at"], schedule["set_by"]) == (None, recipe["owner_id"])
     # Read, export and manage; an edit would be undone by the next run.
     given = env.q("SELECT action::text AS a FROM karta.permissions WHERE layer_id = %s", layer_id)
     assert sorted(r["a"] for r in given) == ["export", "manage", "read"]
@@ -186,7 +191,7 @@ def test_a_recipe_the_layers_do_not_fit(env: Env) -> None:
     rule = {"tool": "filter", "where": {"attr": "gone", "op": "is_null"}}
     error = env.refused(env.job(source, [BUFFER, rule]))
     assert error.startswith("Step 2 (filter): ")
-    assert "gone" in error
+    assert "gone" not in error
     assert "can't be read" in env.refused(env.job(source, [{"tool": "drop"}]))
 
 
@@ -362,10 +367,7 @@ def test_a_row_rule_whose_transaction_is_not_over(
             )
             locked.set()
             until = time.monotonic() + 20
-            query = (
-                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE %s"
-            )
-            while looking.execute(query, ("%layers%FOR SHARE",)).fetchone() is None:
+            while looking.execute(WAITS_FOR_SOURCE).fetchone() is None:
                 assert time.monotonic() < until, "the run did not wait"
                 time.sleep(0.02)
             waiting.set()
@@ -480,7 +482,7 @@ def test_running_again_with_another_recipe(env: Env) -> None:
     )
     steps = [BUFFER, {"tool": "clip", "layer": other}, {"tool": "dissolve", "by": []}]
     result = env.make(source, steps, layer_id=layer_id)
-    assert result["columns_removed"] == ["n"]
+    assert result["columns_removed"] == ["karta_fid", "n"]
     assert [w["style_name"] for w in result["style_warnings"]] == ["By n"]
     recipe = env.recipe(layer_id)
     assert recipe["recipe"]["steps"] == steps
@@ -579,3 +581,77 @@ def test_the_worker_needs_no_more_rights(env: Env) -> None:
     with env.db.connect() as conn:
         assert conn.execute("SELECT current_user AS u").fetchone() == {"u": "karta_worker"}
     assert make_conninfo(env.db.settings.url) != env.dsn
+
+
+def test_a_row_rule_and_a_run_do_not_wait_for_each_other(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server holds the source, then stops the recipes made from it. A run that held the
+    made layer or its recipe before its sources would be the other half of a deadlock."""
+    source = points(env)
+    layer_id = env.make(source, [BUFFER])["layer_ids"][0]
+    team = env.team()
+    locked = threading.Event()
+
+    def rule() -> None:
+        with env.connect() as conn, env.connect() as looking, conn.transaction():
+            conn.execute("SELECT 1 FROM karta.layers WHERE id = %s FOR UPDATE", (source,))
+            locked.set()
+            until = time.monotonic() + 20
+            while looking.execute(WAITS_FOR_SOURCE).fetchone() is None:
+                assert time.monotonic() < until, "the run did not wait"
+                time.sleep(0.02)
+            # Neither is held by the run that waits.
+            for held in (
+                "SELECT 1 FROM karta.recipes WHERE layer_id = %s FOR UPDATE NOWAIT",
+                "SELECT 1 FROM karta.layers WHERE id = %s FOR UPDATE NOWAIT",
+            ):
+                conn.execute(held, (layer_id,))
+            conn.execute(
+                "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
+                "VALUES (%s, %s, 'read', %s::jsonb)",
+                (team, source, json.dumps(RULE)),
+            )
+            conn.execute(
+                "UPDATE karta.recipes SET stopped = 'row_rule' WHERE layer_id = %s", (layer_id,)
+            )
+
+    with ThreadPoolExecutor(1) as pool:
+        rules: list[Any] = []
+        during(monkeypatch, lambda: (rules.append(pool.submit(rule)), locked.wait(20)))
+        error = env.refused(env.job(source, [BUFFER], layer_id=layer_id))
+        rules[0].result(20)
+    assert error == f"The source layer: {recipe_run.ROW_RULE}"
+    assert env.recipe(layer_id)["stopped"] == "row_rule"
+
+
+def test_neither_an_error_nor_a_result_tells_of_the_sources(env: Env) -> None:
+    """Whoever sees the made layer reads its job, and may not see the other layer."""
+    source = points(env, title="Secret places")
+    other = env.source(
+        [(box(-1, -1, 1, 1), "x")],
+        "Polygon",
+        {"hush": "text"},
+        registered=True,
+        title="Secret zones",
+    )
+    take = [{"field": "hush", "as": "zone"}]
+    step = {"tool": "join", "layer": other, "relation": "within", "take": take}
+    told = [json.dumps(env.make(source, [step]))]
+    table = env.table(other)
+    env.q(sql.SQL("REVOKE SELECT ON {} FROM karta_worker").format(table))
+    told.append(env.refused(env.job(source, [step])))
+    assert told[-1].startswith("Step 1 (join): ")
+    env.q(sql.SQL("GRANT SELECT ON {} TO karta_worker").format(table))
+    env.q(sql.SQL("ALTER TABLE {} RENAME COLUMN hush TO quiet").format(table))
+    told.append(env.refused(env.job(source, [step])))
+    assert told[-1].startswith("Step 1 (join): ")
+    where = {**step, "where": {"attr": "hidden", "op": "is_null"}}
+    env.q(sql.SQL("ALTER TABLE {} RENAME COLUMN quiet TO hush").format(table))
+    told.append(env.refused(env.job(source, [where])))
+    told.append(env.refused(env.job(source, [step]), max_features=0))
+    env.rule(other, {"attr": "hush", "op": "is_null"})
+    told.append(env.refused(env.job(source, [step])))
+    names = ("Secret", "hush", "quiet", "hidden", source, other, env.layer(other)["source_table"])
+    for text in told:
+        assert not [n for n in names if n in text], text

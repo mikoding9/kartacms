@@ -17,6 +17,7 @@ order, and a choice between features ends with the lowest feature id.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -52,6 +53,14 @@ __all__ = [
 KEY_COLUMN = "fid"
 GEOMETRY_COLUMN = "geom"
 MAX_LAYERS = 10
+
+# No error names a field, a title or an id of a layer that is read: whoever can see the
+# made layer sees the job, and may not see that layer.
+LACKS = "A field that this step uses is not there."
+OTHER_LACKS = "The other layer no longer has a field that this step uses."
+RULE_MISFIT = "The condition doesn't fit the fields. Open the recipe to see why."
+
+log = logging.getLogger(__name__)
 
 
 class RecipeError(Exception):
@@ -224,23 +233,17 @@ def geometry_family(geometry_type: str) -> str:
     return _FAMILIES.get(re.sub(r"^Multi", "", base).lower(), "geometry")
 
 
-def _own_key(source: Source) -> bool:
-    """A number that Karta gave the features, not a field of the person's data."""
-    return source.key in (KEY_COLUMN, "karta_fid")
-
-
 def _fields(source: Source) -> list[tuple[str, str]]:
-    """(name, type in a result) of the layer's fields."""
-    return [
-        (str(a["name"]), "text" if a["name"] in source.as_text else str(a["type"]))
-        for a in source.attributes
-        if not (a["name"] == source.key and _own_key(source))
-    ]
+    """(name, type in a result) of the fields it hands on: all but those with the names of
+    the made layer's own columns, as ``sourceShape`` in recipe.ts."""
+    return [f for f in _all_fields(source) if f[0] not in (KEY_COLUMN, GEOMETRY_COLUMN)]
 
 
-def _base_type(pg_type: str) -> str:
-    """Without the length: ``numeric(10,2)`` -> ``numeric``."""
-    return " ".join(re.sub(r"\(.*?\)", " ", pg_type).split())
+def _type_sql(pg_type: str) -> sql.Composable:
+    """One of PostgreSQL's own types for a cast, as ``format_type`` writes it."""
+    if not re.fullmatch(r"[a-z ]+(\(\d+(,-?\d+)?\))?[a-z ]*", pg_type):
+        raise AssertionError(pg_type)  # pragma: no cover (an ordered type is one of these)
+    return sql.SQL(pg_type)  # type: ignore[arg-type]
 
 
 # --- The plan ----------------------------------------------------------------------------
@@ -282,19 +285,18 @@ def plan(recipe: Recipe, sources: Mapping[str, Source]) -> Plan:
     source = sources[str(recipe.source)]
     columns = (f"c{n}" for n in count(1))
     fields = tuple(Carried(n, t, next(columns)) for n, t in _fields(source))
-    for name in (KEY_COLUMN, GEOMETRY_COLUMN):
-        if any(f.name == name for f in fields):
-            raise RecipeError(
-                f'The source layer has a field named "{name}". A layer made by a recipe has a '
-                "column of its own by that name. Rename the field in the source layer."
-            )
     stage = Stage(geometry_family(source.geometry_type), fields, source=source)
     stages = [stage]
     for number, step in enumerate(recipe.steps, 1):
         other = sources[str(step.layer)] if isinstance(step, _Other) else None
         try:
             stage = _next_stage(stage, step, other, columns)
-        except (RuleError, FieldError) as e:
+        except RuleError as e:
+            # Its message names a field, and the job is read by people who may not open the
+            # layer that has it. The check in the panel says which one.
+            log.warning("recipe step %d (%s): %s", number, step.tool, e)
+            raise RecipeError(RULE_MISFIT, step=number, tool=step.tool) from e
+        except FieldError as e:
             raise RecipeError(str(e), step=number, tool=step.tool) from e
         stages.append(stage)
     return Plan(recipe, tuple(stages))
@@ -304,8 +306,8 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
     """Raises :class:`FieldError` or :class:`RuleError` when the step doesn't fit."""
     if isinstance(step, _Other) and step.where is not None:
         _where(step, other)
-    if isinstance(step, _Related) and step.relation == "near" and step.distance is None:
-        raise FieldError("Give the distance for near.")
+    if isinstance(step, _Related) and (step.relation == "near") != (step.distance is not None):
+        raise FieldError("Near needs a distance, and nothing else takes one.")
     fields = before.fields
     match step:
         case FilterStep():
@@ -316,6 +318,8 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
             if geometry_family(other.geometry_type) in ("point", "line"):
                 raise FieldError("The other layer must have areas, not points or lines.")
         case JoinStep():
+            if not (step.take or step.stats):
+                raise FieldError("Add at least one field.")
             uses = [Carried(n, t, f"o{i}") for i, (n, t) in enumerate(_all_fields(other), 1)]
             by_name = {f.name: f for f in uses}
             taken = [f.name for f in fields]
@@ -330,11 +334,11 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
                 made.append((new[-1].column, expression))
 
             for item in step.take:
-                field = _named(item.field, by_name, "The other layer")
+                field = _named(item.field, by_name, OTHER_LACKS)
                 read[field.name] = field
                 add(item.as_, field.type, _col("b", field.column))
             for stat in step.stats:
-                expression, pg_type = _stat(stat, by_name, "The other layer", "o")
+                expression, pg_type = _stat(stat, by_name, OTHER_LACKS, "o")
                 if stat.field is not None:
                     read[stat.field] = by_name[stat.field]
                 add(stat.as_, pg_type, expression)
@@ -345,18 +349,16 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
             by_name = {f.name: f for f in fields}
             kept = []
             for name in step.by:
-                field = _named(name, by_name, "The layer")
+                field = _named(name, by_name, LACKS)
                 if attribute_kind(field.type) == "other":
-                    raise FieldError(
-                        f'Features can\'t be merged by "{name}": its values are lists.'
-                    )
+                    raise FieldError("Features can't be merged by the values of this field.")
                 if field in kept:
-                    raise FieldError(f'"{name}" is named twice.')
+                    raise FieldError("A field to merge by is there twice.")
                 kept.append(field)
             taken = [f.name for f in kept]
             made, new = [], []
             for stat in step.stats:
-                expression, pg_type = _stat(stat, by_name, "The layer", "f")
+                expression, pg_type = _stat(stat, by_name, LACKS, "f")
                 _check_new(stat.as_, taken)
                 taken.append(stat.as_)
                 new.append(Carried(stat.as_, pg_type, next(columns)))
@@ -373,26 +375,28 @@ def _all_fields(source: Source) -> list[tuple[str, str]]:
     ]
 
 
-def _named(name: str, fields: Mapping[str, Carried], whose: str) -> Carried:
+def _named(name: str, fields: Mapping[str, Carried], lacks: str) -> Carried:
     if name not in fields:
-        raise FieldError(f'{whose} has no field "{name}".')
+        raise FieldError(lacks)
     return fields[name]
 
 
 def _check_new(name: str, taken: Iterable[str]) -> None:
     check_name(name)
+    if name != name.strip():
+        raise FieldError("A field's name can't start or end with a space.")
+    check_name(name.lower())  # the reserved ones in any letters
     if name_taken(name, [KEY_COLUMN, GEOMETRY_COLUMN]):
         raise FieldError(f'"{name}" is a reserved name. Choose another.')
     if name_taken(name, taken):
-        raise FieldError(f'There is already a field "{name}". Choose another name.')
+        raise FieldError("A new field has the name of one that is already there.")
 
 
-_INTEGERS = ("smallint", "integer", "bigint")
 _ORDERED = ("number", "text", "date", "timestamp", "timestamptz")
 
 
 def _stat(
-    stat: Stat, fields: Mapping[str, Carried], whose: str, alias: str
+    stat: Stat, fields: Mapping[str, Carried], lacks: str, alias: str
 ) -> tuple[sql.Composable, str]:
     """The aggregate and the type of its field."""
     if stat.op == "count":
@@ -401,13 +405,11 @@ def _stat(
         return sql.SQL("count(*)"), "bigint"
     if stat.field is None:
         raise FieldError(f"Choose the field for {stat.op}.")
-    field = _named(stat.field, fields, whose)
+    field = _named(stat.field, fields, lacks)
     kind, column = attribute_kind(field.type), _col(alias, field.column)
     if stat.op in ("sum", "avg"):
         if kind != "number":
-            raise FieldError(f'"{stat.field}" is not a number, so it has no {stat.op}.')
-        if stat.op == "sum" and field.type in _INTEGERS:
-            return sql.SQL("sum({})::bigint").format(column), "bigint"
+            raise FieldError(f"The field for {stat.op} is not a number.")
         # Through numeric: a sum of floating-point numbers depends on their order.
         function = sql.SQL(stat.op)
         return (
@@ -415,11 +417,15 @@ def _stat(
             "double precision",
         )
     if kind not in _ORDERED:
-        raise FieldError(f'"{stat.field}" has no smallest or largest value.')
+        raise FieldError(f"The field for {stat.op} has no smallest or largest value.")
     function = sql.SQL(stat.op)
     if kind == "text":
-        return sql.SQL("{}({}::text)").format(function, column), "text"
-    return sql.SQL("{}({})").format(function, column), _base_type(field.type)
+        column = sql.SQL("{}::text").format(column)
+    # Cast back: an aggregate loses the length of numeric(10,2).
+    return (
+        sql.SQL("{}({})::{}").format(function, column, _type_sql(field.type)),
+        field.type,
+    )
 
 
 def _rule_layer(stage: Stage) -> RuleLayer:

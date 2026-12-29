@@ -49,8 +49,8 @@ def fids(rows: list[dict[str, Any]]) -> list[int]:
 def test_no_steps_copies_the_layer(env: Env) -> None:
     source = env.source([("POINT(1 2)", "a"), ("POINT(3 4)", None)], "Point", {"name": "text"})
     assert env.made(source) == [
-        {"fid": 1, "name": "a", "wkt": "POINT(1 2)"},
-        {"fid": 2, "name": None, "wkt": "POINT(3 4)"},
+        {"fid": 1, "karta_fid": 1, "name": "a", "wkt": "POINT(1 2)"},
+        {"fid": 2, "karta_fid": 2, "name": None, "wkt": "POINT(3 4)"},
     ]
 
 
@@ -511,13 +511,14 @@ def test_join_types_and_conditions(env: Env) -> None:
     types = {a["name"]: a["type"] for a in env.layer(result["layer_ids"][0])["attributes"]}
     assert types == {
         "fid": "bigint",
+        "karta_fid": "bigint",
         "sum price": "double precision",
         "sum ratio": "double precision",
-        "sum big": "bigint",
+        "sum big": "double precision",
         "min day": "date",
         "max at": "timestamp with time zone",
         f"max {ODD[:5]}": "text",
-        "min price": "numeric",
+        "min price": "numeric(12,3)",
     }
 
 

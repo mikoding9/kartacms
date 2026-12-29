@@ -7,8 +7,8 @@
 3. Run the steps, each into an unlogged table of its own in the data schema; the one
    before is dropped as soon as it was read. After each step the limits are checked.
 4. Write the result into a logged table, then its key, index and statistics.
-5. One transaction (D-049): lock the made layer and the sources in the order of their ids,
-   the sources ``FOR SHARE``; check again that each is there and has no row rule; then
+5. One transaction (D-049): lock the sources ``FOR SHARE`` in the order of their ids; check
+   again that each is there and has no row rule; then lock the made layer and its recipe;
    register the new layer with its style, permissions, recipe and schedule, or swap the
    new data in (``TableRun.swap``); complete the job.
 
@@ -232,7 +232,7 @@ class _RecipeRun(TableRun):
         with self.db.connect() as conn:
             stored = self._stored_recipe(conn) if self.layer_id is not None else None
             rows = self._check_sources(conn, recipe)
-            sources = {layer_id: _source(conn, row) for layer_id, row in rows.items()}
+            sources = {i: _source(conn, recipe, row) for i, row in rows.items()}
         plan = recipes.plan(recipe, sources)
         state = {layer_id: int(row["revision"]) for layer_id, row in rows.items()}
         self.drop_leftovers()
@@ -250,8 +250,9 @@ class _RecipeRun(TableRun):
             self.described("register_layer", "The layer could not be made."),
             self.db.transaction() as conn,
         ):
-            layer = self._lock_layers(conn, recipe)
+            self._share_sources(conn, recipe)
             titles = {i: str(r["title"]) for i, r in self._check_sources(conn, recipe).items()}
+            layer = self._lock_made(conn)
             if layer is None:
                 result = self._new_layer(conn, made, titles)
                 rebuild = None
@@ -300,17 +301,17 @@ class _RecipeRun(TableRun):
             )
         return rows
 
-    def _lock_layers(self, conn: psycopg.Connection, recipe: Recipe) -> dict[str, Any] | None:
-        """Lock the sources, and the made layer when there is one, in the order of their ids:
-        a run that makes one of them again has the same order. Returns the made layer."""
-        own = None
-        for layer_id in sorted({*recipe.layers(), *([self.layer_id] if self.layer_id else [])}):
-            if layer_id == self.layer_id:
-                own = self._read_layer(conn, layer_id, lock=True)
-            else:
-                conn.execute("SELECT 1 FROM karta.layers WHERE id = %s FOR SHARE", (layer_id,))
+    def _share_sources(self, conn: psycopg.Connection, recipe: Recipe) -> None:
+        """Before any lock on the made layer or its recipe. A row rule or a deletion holds the
+        source's row, then takes the recipes made from it: the other way round, each would
+        wait for the other."""
+        for layer_id in sorted(recipe.layers()):
+            conn.execute("SELECT 1 FROM karta.layers WHERE id = %s FOR SHARE", (layer_id,))
+
+    def _lock_made(self, conn: psycopg.Connection) -> dict[str, Any] | None:
         if self.layer_id is None:
             return None
+        own = self._read_layer(conn, self.layer_id, lock=True)
         if own is None:
             raise RecipeError("The layer no longer exists.")
         if own["source_type"] != "upload" or own["source_schema"] != self.schema:
@@ -588,7 +589,10 @@ class _RecipeRun(TableRun):
         self._store_sources(conn, layer_id, titles)
         # Without an address: runs by hand and by follow go through it, and a person can give
         # it times (D-176).
-        conn.execute("INSERT INTO karta.layer_schedules (layer_id) VALUES (%s)", (layer_id,))
+        conn.execute(
+            "INSERT INTO karta.layer_schedules (layer_id, set_by) VALUES (%s, %s)",
+            (layer_id, str(self.payload.owner_id)),
+        )
         return result
 
     def _again(
@@ -655,15 +659,15 @@ def _of_layer(
     raise AssertionError(layer_id)  # pragma: no cover
 
 
-def _source(conn: psycopg.Connection, row: Mapping[str, Any]) -> Source:
+def _source(conn: psycopg.Connection, recipe: Recipe, row: Mapping[str, Any]) -> Source:
     """The layer with its columns as the table has them now."""
     found = conn.execute(_COLUMNS_SQL, (row["source_schema"], row["source_table"])).fetchall()
     if not found:
-        raise RecipeError(messages.TABLE_GONE)
+        raise _of_layer(recipe, row["id"], messages.TABLE_GONE)
     columns = {str(c["name"]): c for c in found}
     names = [str(a["name"]) for a in row["attributes"] or []]
     if any(n not in columns for n in (*names, row["geometry_column"], row["primary_key"])):
-        raise RecipeError(messages.COLUMN_GONE)
+        raise _of_layer(recipe, row["id"], messages.COLUMN_GONE)
     key = columns[row["primary_key"]]
     return Source(
         id=str(row["id"]),

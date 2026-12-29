@@ -117,6 +117,10 @@
         {
           "name": "fid",
           "type": "integer"
+        },
+        {
+          "name": "geom",
+          "type": "text"
         }
       ]
     }
@@ -133,6 +137,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -225,6 +233,10 @@
           "geometryFamily": "point",
           "fields": [
             {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
               "name": "name",
               "type": "text"
             },
@@ -249,6 +261,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -290,6 +306,10 @@
           "geometryFamily": "line",
           "fields": [
             {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
               "name": "name",
               "type": "text"
             }
@@ -298,6 +318,10 @@
         {
           "geometryFamily": "polygon",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -332,14 +356,9 @@
           "geometryFamily": "line",
           "fields": [
             {
-              "name": "name",
-              "type": "text"
-            }
-          ]
-        },
-        {
-          "geometryFamily": "line",
-          "fields": [
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -349,6 +368,23 @@
         {
           "geometryFamily": "line",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -377,6 +413,10 @@
           "geometryFamily": "point",
           "fields": [
             {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
               "name": "name",
               "type": "text"
             },
@@ -401,6 +441,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -479,6 +523,10 @@
           "geometryFamily": "point",
           "fields": [
             {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
               "name": "name",
               "type": "text"
             },
@@ -503,6 +551,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -537,7 +589,7 @@
             },
             {
               "name": "people",
-              "type": "bigint"
+              "type": "double precision"
             },
             {
               "name": "density",
@@ -545,11 +597,11 @@
             },
             {
               "name": "last checked",
-              "type": "timestamp with time zone"
+              "type": "timestamp(3) with time zone"
             },
             {
               "name": "first",
-              "type": "text"
+              "type": "character varying(80)"
             }
           ]
         }
@@ -591,6 +643,10 @@
           "geometryFamily": "line",
           "fields": [
             {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
               "name": "name",
               "type": "text"
             }
@@ -599,6 +655,10 @@
         {
           "geometryFamily": "line",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -613,7 +673,7 @@
             },
             {
               "name": "least",
-              "type": "numeric"
+              "type": "numeric(10,2)"
             }
           ]
         }
@@ -646,6 +706,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -685,7 +749,7 @@
             },
             {
               "name": "pupils",
-              "type": "bigint"
+              "type": "double precision"
             }
           ]
         }
@@ -771,6 +835,10 @@
           "geometryFamily": "point",
           "fields": [
             {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
               "name": "name",
               "type": "text"
             },
@@ -795,6 +863,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -824,6 +896,10 @@
         {
           "geometryFamily": "point",
           "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
             {
               "name": "name",
               "type": "text"
@@ -994,13 +1070,23 @@
       ]
     },
     {
-      "name": "a field with the key's name",
+      "name": "fields with the names of the own columns are dropped",
       "recipe": {
         "version": 1,
         "source": "$numbered",
         "steps": []
       },
-      "refused": 0
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "id",
+              "type": "integer"
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "a rule on a field that is not there",
@@ -1484,6 +1570,178 @@
         ]
       },
       "refused": null
+    },
+    {
+      "name": "such a field of the other layer can be taken",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$numbered",
+            "take": [
+              {
+                "field": "fid",
+                "as": "their id"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "their id",
+              "type": "integer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a dropped field can't be used",
+      "recipe": {
+        "version": 1,
+        "source": "$numbered",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["fid"]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a join that adds nothing",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$districts"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a distance without near",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "select",
+            "layer": "$rivers",
+            "relation": "within",
+            "distance": 5,
+            "keep": "matching"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a reserved name in other letters",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$districts",
+            "stats": [
+              {
+                "op": "count",
+                "as": "CTID"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a name that ends with a space",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$districts",
+            "stats": [
+              {
+                "op": "count",
+                "as": "n "
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
     }
   ]
 }
