@@ -574,10 +574,10 @@ const OTHER_LABEL: Partial<Record<Tool, string>> = {
 };
 
 const JOIN_RELATIONS: typeof RELATIONS = [
-  { value: "intersects", label: "that touch or overlap each one" },
-  { value: "near", label: "within a distance of each one" },
-  { value: "contains", label: "completely inside each one" },
-  { value: "within", label: "that are completely around each one" },
+  { value: "intersects", label: "touching or overlapping each" },
+  { value: "near", label: "within a distance of each" },
+  { value: "contains", label: "completely inside each" },
+  { value: "within", label: "completely around each" },
 ];
 
 const UNITS: SelectOption<Unit>[] = [

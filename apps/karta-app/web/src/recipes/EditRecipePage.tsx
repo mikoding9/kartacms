@@ -118,7 +118,10 @@ function EditForm({
         ]}
         description="How this layer is made from other layers. Its title, styles, permissions and maps stay."
       />
-      <div ref={form.formRef} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div
+        ref={form.formRef}
+        className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
+      >
         <RecipeEditor {...form.editor} />
         <div className="lg:sticky lg:top-4 lg:row-span-2">
           <RecipeResult {...form.result} />

@@ -110,7 +110,7 @@ function phrase(step: RecipeStep, words: Words, source: string): string {
       const where = {
         near: `within ${distanceText(step.distance ?? 0)}`,
         intersects: "that touch each",
-        within: "that each is inside",
+        within: "around each",
         contains: "inside each",
       }[step.relation];
       const onlyCount = added.length === 0 && counted.length === 1 && counted[0] === "a count";

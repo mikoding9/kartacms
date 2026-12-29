@@ -207,6 +207,30 @@ function RecipeDetails({
       )}
       <p className="break-words text-neutral-900">{describeRecipe(recipe, words)}.</p>
       <div>
+        <p className="flex flex-wrap items-center gap-2">
+          {current ? (
+            <Badge tone="green">Up to date</Badge>
+          ) : (
+            <Badge tone="amber">Not up to date</Badge>
+          )}
+          <span className="text-neutral-700">
+            Made{" "}
+            <time dateTime={madeAt} title={formatDateTime(madeAt)}>
+              {formatRelative(madeAt)}
+            </time>
+            {count !== undefined && `, ${featuresText(count)}`}
+          </span>
+        </p>
+        <p className="mt-1 text-xs text-neutral-500">
+          {!current &&
+            !stopped &&
+            (follow
+              ? "A source changed. The layer is made again by itself, at most once every 10 minutes. "
+              : `A source changed.${canManage ? " Press Run now to make the layer again." : ""} `)}
+          Changes made to a source outside {APP_NAME} aren't seen until that layer is refreshed.
+        </p>
+      </div>
+      <div>
         <h3 className="mb-1 font-medium text-neutral-800">Source layers</h3>
         <ul
           aria-label="Source layers"
@@ -248,30 +272,6 @@ function RecipeDetails({
           </ol>
         </div>
       )}
-      <div>
-        <p className="flex flex-wrap items-center gap-2">
-          {current ? (
-            <Badge tone="green">Up to date</Badge>
-          ) : (
-            <Badge tone="amber">Not up to date</Badge>
-          )}
-          <span className="text-neutral-700">
-            Made{" "}
-            <time dateTime={madeAt} title={formatDateTime(madeAt)}>
-              {formatRelative(madeAt)}
-            </time>
-            {count !== undefined && `, ${featuresText(count)}`}
-          </span>
-        </p>
-        <p className="mt-1 text-xs text-neutral-500">
-          {!current &&
-            !stopped &&
-            (follow
-              ? "A source changed. The layer is made again by itself, at most once every 10 minutes. "
-              : `A source changed.${canManage ? " Press Run now to make the layer again." : ""} `)}
-          Changes made to a source outside {APP_NAME} aren't seen until that layer is refreshed.
-        </p>
-      </div>
       {children}
     </div>
   );

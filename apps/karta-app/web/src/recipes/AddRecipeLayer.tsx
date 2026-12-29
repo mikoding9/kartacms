@@ -156,7 +156,10 @@ function RecipeForm({
   }
 
   return (
-    <div ref={form.formRef} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div
+      ref={form.formRef}
+      className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
+    >
       <RecipeEditor {...form.editor} />
       {form.draft.source !== "" && (
         <>

@@ -297,7 +297,12 @@ export function readDraft(
     const before = check(raw).steps.at(-1) ?? { geometryFamily: null, fields: [] };
     const { raw: built, names, rule } = buildStep(step, before, layers);
     raw.push(built);
-    return { before, names, rule, unfilled: unfilledIn(step.where), missing: {}, wrong: {} };
+    const unfilled = unfilledIn(step.where);
+    // An empty text is a valid value, but here it is one that nobody has typed yet.
+    for (const id of unfilled) {
+      if (rule && !rule.errors.has(id)) rule.errors.set(id, ["Enter a value."]);
+    }
+    return { before, names, rule, unfilled, missing: {}, wrong: {} };
   });
   const { recipe, steps: after, problems: found } = check(raw);
   const problems: ReadDraft["problems"] = { source: [], whole: [] };
@@ -307,7 +312,13 @@ export function readDraft(
     if (step && read) placeProblem(step, problem, read);
     else problems[at === 0 ? "source" : "whole"].push(problem.message);
   }
-  return { steps, result: after.at(-1) ?? { geometryFamily: null, fields: [] }, problems, recipe };
+  const unfinished = steps.some((step) => step.unfilled.size > 0);
+  return {
+    steps,
+    result: after.at(-1) ?? { geometryFamily: null, fields: [] },
+    problems,
+    recipe: unfinished ? null : recipe,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -643,7 +643,8 @@ function LayerHeader({
                   New map with this layer
                 </Button>
               )}
-              {remote || raster ? null : published ? (
+              {/* Refresh is for data changed outside: a recipe's layer has none (D-253). */}
+              {remote || raster || (layer.hasRecipe && !published) ? null : published ? (
                 <Tooltip label="Builds the published file again from the data.">
                   <Button
                     onClick={() => void rebuild()}
@@ -685,6 +686,7 @@ function LayerHeader({
       {canManage &&
         !remote &&
         !raster &&
+        !layer.hasRecipe &&
         (published ? (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-neutral-500">
             Edits made outside {APP_NAME}, and columns added to the table, show after a rebuild.
