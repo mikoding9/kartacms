@@ -38,6 +38,7 @@ import { parseAllowPrivate } from "../net/addresses.js";
 import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
 import { createDownloader } from "../net/safe-fetch.js";
 import { createPermissionService } from "../permissions/service.js";
+import { createRecipeService } from "../recipes/service.js";
 import { createFieldChangeService } from "../registry/field-changes.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
@@ -81,7 +82,17 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const storage = fakeStorage();
   const events = new JobEventHub();
   const draftEvents = new DraftEvents();
-  const jobs = createJobService(db, queue);
+  const jobs = createJobService(db, queue, {
+    get userStorageMaxBytes() {
+      return options.userStorageMaxBytes;
+    },
+  });
+  const recipes = createRecipeService(db, {
+    jobs,
+    get userStorageMaxBytes() {
+      return options.userStorageMaxBytes;
+    },
+  });
   const uploads = createUploadService(db, storage, jobs, {
     maxBytes: 1024 ** 3,
     get userStorageMaxBytes() {
@@ -106,6 +117,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const registry = createLayerRegistry(db, {
     dataSchema: "karta_data",
     jobs,
+    audit,
     endImports: createImportEnder(jobs, uploads, () => {}),
     dropThumbnail: thumbnailDropper(storage),
   });
@@ -150,7 +162,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       publicAppUrl: TEST_APP_URL,
       registry,
       uploads,
+      recipes,
       schedules: createScheduleService(db, {
+        recipes,
         // Names resolve to a public address; literal ones are judged as they are.
         downloader: createDownloader(
           { timeoutMs: 1000, maxBytes: 1024 ** 3, allowPrivate: parseAllowPrivate("10.1.2.3") },
@@ -303,6 +317,8 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     jobs,
     uploads,
     registry,
+    recipes,
+    audit,
     permissions,
     apiKeys,
     tokens,

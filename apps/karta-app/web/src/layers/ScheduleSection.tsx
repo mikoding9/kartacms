@@ -51,7 +51,7 @@ type Answer = { schedule: LayerSchedule | null };
 const IDLE_POLL_MS = 60_000;
 
 /** The words that differ between a file from an address and a table refreshed where it is. */
-const WORDS = {
+export const WORDS = {
   upload: {
     title: "Keep up to date",
     description: "Reload the data from a web address, on a schedule or when you ask.",
@@ -72,9 +72,25 @@ const WORDS = {
     ok: "Refreshed",
     unchanged: "Nothing changed",
   },
+  // A layer made from other layers (D-253): MadeFromSection shows it.
+  made: {
+    title: "Set times",
+    description: "Make the layer again at set times.",
+    none: "",
+    run: "Run now",
+    started: "The layer is being made again. It keeps its data until that is done.",
+    dropped: "The run that was waiting to start won't start.",
+    ok: "Made again",
+    unchanged: "Nothing changed",
+  },
 } as const;
+type Words = (typeof WORDS)[keyof typeof WORDS];
 
-export function ScheduleSection({ layer }: { layer: Layer }) {
+const wordsFor = (layer: Pick<Layer, "sourceType" | "hasRecipe">): Words =>
+  layer.hasRecipe ? WORDS.made : layer.sourceType === "upload" ? WORDS.upload : WORDS.table;
+
+/** The layer's schedule, kept fresh while it runs, and turning it on and off. */
+export function useSchedule(layer: Layer) {
   const key = scheduleKey(layer.id);
   const [pollMs, setPollMs] = useState(0);
   // Polled even while the event stream is open: a download, or a run that finds
@@ -83,7 +99,6 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
     refreshInterval: pollMs,
   });
   const reloadLayer = useReloadLayerData(layer);
-  const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
   const [busy, setBusy] = useState<"run" | "switch" | "remove" | null>(null);
 
   const schedule = data?.schedule ?? null;
@@ -106,14 +121,7 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
     if (ended && lastRun !== null) void reload.current();
   }, [data, lastRun, running]);
 
-  const isUpload = layer.sourceType === "upload";
-  // Each reload would remove the features' photos and files, and can't ask (D-186).
-  const canHaveFiles = canHaveAttachments(layer);
-  const summary = useAttachmentSummary(canHaveFiles && data && !schedule ? layer.id : null);
-  const filesOn = canHaveFiles && layer.attachments?.enabled === true;
-  const fileCount = summary.data?.count ?? 0;
-  const blockedByFiles = canHaveFiles && !schedule && (filesOn || fileCount > 0);
-  const words = isUpload ? WORDS.upload : WORDS.table;
+  const words = wordsFor(layer);
   const store = (next: LayerSchedule | null) => mutate({ schedule: next }, { revalidate: false });
   /** A change drops a run that only waited (D-185); that must not go unsaid. */
   const changed = (text: string, saved: LayerSchedule) =>
@@ -131,13 +139,6 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
     }
   }
 
-  const run = () =>
-    act("run", async () => {
-      const answer = await api<{ schedule: LayerSchedule }>(`${key}/run`, { method: "POST" });
-      await store(answer.schedule);
-      return words.started;
-    });
-
   const turn = (current: LayerSchedule, enabled: boolean) =>
     act("switch", async () => {
       const answer = await api<{ schedule: LayerSchedule }>(key, {
@@ -146,6 +147,43 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
       });
       await store(answer.schedule);
       return changed(enabled ? "The schedule is on." : "The schedule is off.", answer.schedule);
+    });
+
+  return {
+    data,
+    error,
+    isLoading,
+    mutate,
+    schedule,
+    running,
+    busy,
+    words,
+    store,
+    changed,
+    act,
+    turn,
+  };
+}
+
+export function ScheduleSection({ layer }: { layer: Layer }) {
+  const key = scheduleKey(layer.id);
+  const { data, error, isLoading, schedule, running, busy, words, store, changed, act, turn } =
+    useSchedule(layer);
+  const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
+
+  const isUpload = layer.sourceType === "upload";
+  // Each reload would remove the features' photos and files, and can't ask (D-186).
+  const canHaveFiles = canHaveAttachments(layer);
+  const summary = useAttachmentSummary(canHaveFiles && data && !schedule ? layer.id : null);
+  const filesOn = canHaveFiles && layer.attachments?.enabled === true;
+  const fileCount = summary.data?.count ?? 0;
+  const blockedByFiles = canHaveFiles && !schedule && (filesOn || fileCount > 0);
+
+  const run = () =>
+    act("run", async () => {
+      const answer = await api<{ schedule: LayerSchedule }>(`${key}/run`, { method: "POST" });
+      await store(answer.schedule);
+      return words.started;
     });
 
   const remove = () =>
@@ -279,14 +317,17 @@ function When({ iso }: { iso: string }) {
   );
 }
 
-function ScheduleDetails({
+export function ScheduleDetails({
   schedule,
   words,
+  follows = false,
   busy,
   onTurnOn,
 }: {
   schedule: LayerSchedule;
-  words: (typeof WORDS)[keyof typeof WORDS];
+  words: Words;
+  /** It also runs when a source changes (D-253). */
+  follows?: boolean;
   busy: boolean;
   onTurnOn: () => void;
 }) {
@@ -335,7 +376,18 @@ function ScheduleDetails({
           </Row>
         )}
         <Row label="When">
-          {scheduleText(schedule)}
+          {follows && "When a source changes"}
+          {/* With set times, the next run says so. */}
+          {follows && schedule.every === null && !schedule.enabled && !schedule.stopped && (
+            <>
+              {" "}
+              <Badge>Paused</Badge>
+            </>
+          )}
+          {follows && schedule.every !== null && (
+            <span className="block">{scheduleText(schedule)}</span>
+          )}
+          {!follows && scheduleText(schedule)}
           {local && <span className="block text-neutral-500">{local}</span>}
         </Row>
         {schedule.every !== null && (
@@ -401,7 +453,7 @@ function fieldOf(error: unknown, form: ScheduleForm): keyof ScheduleErrors | nul
   }
 }
 
-function ScheduleDialog({
+export function ScheduleDialog({
   layer,
   schedule,
   onClose,
@@ -412,8 +464,8 @@ function ScheduleDialog({
   onClose: () => void;
   onSaved: (schedule: LayerSchedule) => Promise<void>;
 }) {
-  const isUpload = layer.sourceType === "upload";
-  const words = isUpload ? WORDS.upload : WORDS.table;
+  const isUpload = layer.sourceType === "upload" && !layer.hasRecipe;
+  const words = wordsFor(layer);
   const [form, setForm] = useState<ScheduleForm>(() => formFor(schedule));
   const [errors, setErrors] = useState<ScheduleErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -515,7 +567,14 @@ function ScheduleDialog({
           { value: "hour", label: "Every hour" },
           { value: "day", label: "Every day" },
           { value: "week", label: "Every week" },
-          ...(isUpload ? [{ value: "", label: "Only when someone asks" }] : []),
+          ...(isUpload || layer.hasRecipe
+            ? [
+                {
+                  value: "",
+                  label: layer.hasRecipe ? "Not at set times" : "Only when someone asks",
+                },
+              ]
+            : []),
         ]}
         onChange={(event) => set({ every: event.target.value as ScheduleForm["every"] })}
       />

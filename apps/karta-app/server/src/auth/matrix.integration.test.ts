@@ -82,6 +82,14 @@ const EXPECTED: Record<string, string> = {
   setLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   deleteLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   runLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Made from another layer (D-253), which Planners may export and nobody else.
+  checkRecipe: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  createRecipe: "ability_required ability_required 2xx not_in_team 2xx 2xx",
+  getLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  changeLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  runLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  deleteLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  listMadeLayers: "2xx 2xx 2xx layer_not_found 2xx 2xx",
   // Of the layers they manage.
   listScheduleFailures: "ability_required ability_required 2xx 2xx 2xx 2xx",
   // Not a raster: 409 to those who may ask.
@@ -652,6 +660,20 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       [layer, `https://data.example/${hide(randomUUID())}.geojson`, hide(`broken ${randomUUID()}`)],
     );
 
+  /** Makes the first layer one that is made from the other. */
+  async function makeFrom(layer: string, source: string): Promise<void> {
+    await sql(`insert into karta.recipes (layer_id, recipe, owner_id) values ($1, $2, $3)`, [
+      layer,
+      JSON.stringify({ version: 1, source, steps: [] }),
+      owner,
+    ]);
+    await sql(
+      "insert into karta.recipe_sources (layer_id, source_layer_id, title) values ($1, $2, 'Source')",
+      [layer, source],
+    );
+    await sql("insert into karta.layer_schedules (layer_id) values ($1)", [layer]);
+  }
+
   /** One of everything, that the outsider sees nothing of. */
   async function newThings(): Promise<Things> {
     const title = hide(`secret ${randomUUID()}`);
@@ -773,6 +795,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         if (!route.path.includes(":id")) return {};
         const id = await newLayer(person);
         if (route.path.includes("/schedule")) await newSchedule(id);
+        if (route.path.includes("/recipe")) await makeFrom(id, await newLayer(null));
+        if (route.path.endsWith("/made-layers")) await makeFrom(await newLayer(null), id);
         if (route.path.endsWith("/listing")) {
           await sql("update karta.layers set visibility = 'public' where id = $1", [id]);
         }
@@ -929,7 +953,15 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         ? await sql("select * from karta.maps where id = $1", [p.id])
         : [];
     const point = { type: "Point", coordinates: [13.4, 52.5] };
+    const recipe = /^(check|create)Recipe$/.test(route.operationId) && {
+      version: 1,
+      source: await newLayer(null),
+      steps: [],
+    };
     const bodies: Record<string, unknown> = {
+      checkRecipe: { recipe },
+      createRecipe: { title: "Made", teamId: planners.id, recipe },
+      changeLayerRecipe: { follow: false },
       updateMe: { name: "New name" },
       createTileToken: {},
       mcp: { jsonrpc: "2.0", id: 1, method: "tools/list" },

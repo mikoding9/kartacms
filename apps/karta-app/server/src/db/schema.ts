@@ -1502,6 +1502,25 @@ export const recipeSources = karta.table(
   ],
 );
 
+/**
+ * What a layer still takes of a person's storage after its recipe was removed ("Keep as it
+ * is", D-253). It goes with the layer, or when a file replaces its data.
+ */
+export const keptLayers = karta.table(
+  "kept_layers",
+  {
+    layerId: uuid("layer_id")
+      .primaryKey()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
+    ...timestamps,
+  },
+  (t) => [index("kept_layers_owner_id_idx").on(t.ownerId)],
+);
+
 /** When the background work last ran (D-185). One row, made by its migration. */
 export const backgroundStatus = karta.table(
   "background_status",

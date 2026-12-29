@@ -42,6 +42,7 @@ import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { limitGuessing } from "../net/sign-in-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
+import type { RecipeService } from "../recipes/service.js";
 import type { FieldChangeService } from "../registry/field-changes.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { TableEditingService } from "../registry/table-editing.js";
@@ -80,6 +81,7 @@ import { mapImageRoutes } from "./map-images.js";
 import { mapVersionRoutes } from "./map-versions.js";
 import { mapRoutes } from "./maps.js";
 import { mcpGate, mcpRoute } from "./mcp.js";
+import { recipeRoutes } from "./recipes.js";
 import { remoteRoutes } from "./remote.js";
 import { sampleRoutes } from "./sample.js";
 import { scheduleRoutes } from "./schedules.js";
@@ -157,6 +159,8 @@ export interface ApiDeps {
   exports?: ExportService | undefined;
   /** Remote layers (D-091); without it, none can be added or changed. */
   remote?: RemoteService | undefined;
+  /** Layers made from other layers (D-253); without it, their routes answer 503. */
+  recipes?: RecipeService | undefined;
   /** Layers' schedules (D-176); without it, their routes answer 503. */
   schedules?: ScheduleService | undefined;
   /** When the background work last ran (D-185); without it, its route answers 503. */
@@ -330,6 +334,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       deps.styles,
     ),
   );
+  api.route("/", recipeRoutes(deps.recipes, deps.people));
   api.route("/", scheduleRoutes(deps.schedules));
   api.route("/", styleRoutes(deps.styles, present));
   api.route(

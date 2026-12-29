@@ -1,6 +1,6 @@
 /**
  * Finds internal operations in the pages people read (D-220): what a guide
- * tells someone to use has to be promised. Imports only its neighbour, so that
+ * tells someone to use has to be promised, or called experimental on that page (D-254). Imports only its neighbour, so that
  * CI runs it with plain Node (cli/api-guard.ts).
  */
 import { isStable, type OpenApiDocument, operationsOf } from "./breaks.ts";
@@ -17,6 +17,8 @@ interface Operation {
   method: string;
   segments: string[];
   stable: boolean;
+  /** For people to try, so a page may name it if it says so (D-254). */
+  experimental: boolean;
 }
 
 const segmentsOf = (path: string) => path.split("/").filter((s) => s !== "");
@@ -82,15 +84,19 @@ export function findInternalNames(
   const operations = documents.flatMap(operationsOf).map(({ name, operation }): Operation => {
     const [method = "", path = ""] = name.split(" ");
     const stable = isStable(operation) || DESCRIBED.has(name);
-    return { name, method, segments: segmentsOf(path), stable };
+    const experimental = operation["x-stability-level"] === "experimental";
+    return { name, method, segments: segmentsOf(path), stable, experimental };
   });
   return pages.flatMap(({ file, text }) => {
+    const allowed = /\bexperimental\b/i.test(text)
+      ? operations.map((o) => (o.experimental ? { ...o, stable: true } : o))
+      : operations;
     let line = 1;
     // A command over several lines, each ending in a backslash, is read as one.
     return text.split(/(?<!\\)\n/).flatMap((command) => {
       const first = line;
       line += command.split("\n").length;
-      return namesIn(command, operations).map(({ at, ...found }) => ({
+      return namesIn(command, allowed).map(({ at, ...found }) => ({
         file,
         line: first + command.slice(0, at).split("\n").length - 1,
         ...found,

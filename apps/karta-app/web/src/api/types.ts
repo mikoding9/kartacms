@@ -151,6 +151,8 @@ export interface Layer {
    * nothing is known. Absent from older servers.
    */
   dataSize?: { features: number; bytes: number } | null;
+  /** It is made from other layers (D-253). Absent from older servers. */
+  hasRecipe?: boolean;
   /** A team has a row rule on it; only said to who manages the layer. */
   hasRowRules?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
@@ -436,7 +438,8 @@ export interface FeatureSettings {
  * (`not_upload`), no feature id, or a replace is queued or running. A registered table
  * (D-192) is `locked` until an admin unlocks it, and `paused` while something no longer fits.
  */
-export type EditBlock = "not_upload" | "no_feature_id" | "replace_active" | "locked" | "paused";
+export type EditBlock =
+  "not_upload" | "no_feature_id" | "replace_active" | "locked" | "paused" | "has_recipe";
 
 /** An uploaded layer allows everything; a registered table only changes, to what its owner allows. */
 export interface LayerEditing {
@@ -646,7 +649,8 @@ export type JobType =
   | "layer_create"
   | "attachment_process"
   | "attachment_import_read"
-  | "attachment_import";
+  | "attachment_import"
+  | "recipe_run";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 /** A person named in an answer; the name is null for whoever may not see it (D-220). */

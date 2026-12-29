@@ -28,8 +28,8 @@ const ACTION_LABEL: Record<LayerFile["action"], string> = {
   reprocess: "Reprocessed",
 };
 
-/** Whether a layer's data can be replaced from the panel: it was made from an upload. */
-export const isReplaceable = (layer: Layer) => layer.sourceType === "upload";
+/** Whether a layer's data can be replaced from the panel: from an upload, not by a recipe (D-253). */
+export const isReplaceable = (layer: Layer) => layer.sourceType === "upload" && !layer.hasRecipe;
 
 export function DataSourceSection({ layer }: { layer: Layer }) {
   const { data, error, isLoading } = useSWR<{ files: LayerFile[] }, ApiError>(

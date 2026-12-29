@@ -16,6 +16,8 @@ const MESSAGES: Record<string, string> = {
     "Photos are being added to this layer from a zip. Wait until that is done, or stop it under Photos and files.",
   layer_scheduled:
     "This layer reloads its data on a schedule, which would undo the change. Turn the schedule off first.",
+  layer_has_recipe:
+    "This layer is made from other layers, which would undo the change. Edit its recipe, or choose Keep as it is on its overview first.",
   field_not_found: "That field is not there any more. Reload the page.",
 };
 

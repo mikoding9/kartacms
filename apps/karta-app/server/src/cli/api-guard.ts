@@ -1,7 +1,7 @@
 /**
  * `pnpm api:guard` (D-220): fails when the API changed since the last release
  * in a way that breaks a client and isn't named in openapi/breaking.md, or when
- * a guide names an internal operation. Runs with plain Node, before any install.
+ * a guide names an internal operation, or an experimental one without that word. Runs with plain Node, before any install.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -66,7 +66,9 @@ if (malformed.length > 0) {
   console.error("");
 }
 if (internal.length > 0) {
-  console.error("Guides that name an internal operation, which nobody is promised:\n");
+  console.error(
+    "Guides that name an internal operation, or an experimental one (D-254) without the word “experimental”:\n",
+  );
   for (const { file, line, written, operations } of internal) {
     console.error(`  ${file}:${line}: ${written} (${operations.join(", ")})`);
   }
