@@ -91,6 +91,11 @@ services:
       KARTA_UPLOAD_MAX_BYTES:
       # The most each person may store (D-196). Empty counts as unset: no limit.
       KARTA_USER_STORAGE_MAX_BYTES: ${KARTA_USER_STORAGE_MAX_BYTES:-}
+      # Days a file that no layer uses is kept (D-258). Empty counts as unset: for ever.
+      KARTA_UNUSED_UPLOAD_DAYS: ${KARTA_UNUSED_UPLOAD_DAYS:-}
+      # The worker's grace period for replaced builds: an earlier file of replaced data
+      # waits as long (D-258).
+      KARTA_BUILD_GRACE_PERIOD: ${KARTA_BUILD_GRACE_PERIOD:-24h}
       # Files of one person that can wait or load at once (D-223).
       KARTA_USER_UNFINISHED_LOADS: ${KARTA_USER_UNFINISHED_LOADS:-100}
       KARTA_ATTACHMENT_MAX_BYTES:

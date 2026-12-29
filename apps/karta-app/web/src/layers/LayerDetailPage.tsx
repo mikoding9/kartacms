@@ -93,6 +93,7 @@ import {
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { keptFor, useStorage } from "../uploads/storage.tsx";
 import { UploadDeleteError } from "../uploads/uploadInUse.tsx";
 import { inUseText, KEY_REPEATS, type KeyCheck, layerMessage, layerRefusal } from "./messages.ts";
 import {
@@ -435,12 +436,13 @@ function LayerHeader({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
-  // An upload layer's file can go with it (D-156), unless another layer uses it.
-  // The ticked file's id, not a yes or no: when the layer's data is replaced
-  // meanwhile, the tick doesn't carry over to a file the user never agreed to delete.
-  const [tickedUpload, setTickedUpload] = useState<string | null>(null);
+  // An upload layer's file goes with it (D-258), unless another layer uses it or the
+  // person keeps it. The kept file's id, not a yes or no: when the layer's data is
+  // replaced meanwhile, the dialog names the new file and asks about that one.
+  const [keptUpload, setKeptUpload] = useState<string | null>(null);
   const file = useLayerUpload(layer, confirmDelete);
-  const ticked = file.upload !== undefined && tickedUpload === file.upload.id;
+  const { storage } = useStorage(confirmDelete);
+  const ticked = file.upload !== undefined && keptUpload !== file.upload.id;
   const fileToDelete = ticked && file.others.length === 0 ? file.upload : undefined;
   const [creatingMap, setCreatingMap] = useState(false);
   // Publishing again removes row rules (D-086); a published layer has none, but ask if it does.
@@ -589,9 +591,24 @@ function LayerHeader({
     }
   }
 
-  const fileText = fileToDelete
-    ? "The uploaded file is deleted too."
-    : "The uploaded file stays in Files › Uploads.";
+  const fileText = file.loading
+    ? ""
+    : fileToDelete
+      ? "The uploaded file is deleted too."
+      : file.others.length > 0
+        ? "The uploaded file stays: another layer uses it."
+        : keptFor(storage)
+          ? `The uploaded file stays in Files › Uploads for ${keptFor(storage)}.`
+          : "The uploaded file stays in Files › Uploads.";
+  // Last in its paragraph, and its room is held while the file is looked up: the dialog
+  // must not grow under the pointer when the answer comes.
+  const fileNote = file.loading ? (
+    <span className="invisible" aria-hidden>
+      The uploaded file is deleted too.
+    </span>
+  ) : (
+    fileText
+  );
 
   return (
     <>
@@ -625,7 +642,7 @@ function LayerHeader({
                   icon: <LuTrash2 className="size-4" aria-hidden />,
                   onSelect: () => {
                     setDeleteError(null);
-                    setTickedUpload(null);
+                    setKeptUpload(null);
                     setConfirmDelete(true);
                     if (layer.sourceType === "upload") void reloadLayer();
                   },
@@ -706,6 +723,9 @@ function LayerHeader({
         confirmLabel="Delete layer"
         tone="danger"
         busy={deleting}
+        // Until the file is known, the dialog can't say whether it goes.
+        confirmDisabled={file.loading}
+        focusCancel
         onConfirm={remove}
       >
         {remote ? (
@@ -715,8 +735,8 @@ function LayerHeader({
           </p>
         ) : raster ? (
           <p>
-            The layer, its styles and its tiles are removed from {APP_NAME}. {fileText} This cannot
-            be undone.
+            The layer, its styles and its tiles are removed from {APP_NAME}. This cannot be undone.{" "}
+            {fileNote}
           </p>
         ) : layer.sourceType === "upload" && layer.uploadId === null ? (
           <p>
@@ -728,7 +748,7 @@ function LayerHeader({
           <p>
             The layer, its styles and its settings are removed from {APP_NAME}, and the data table{" "}
             <span className="font-mono">{sourceName(layer)}</span> loaded from the uploaded file is
-            dropped too. {fileText} This cannot be undone.
+            dropped too. This cannot be undone. {fileNote}
           </p>
         ) : (
           <p>
@@ -746,8 +766,9 @@ function LayerHeader({
           <DeleteUploadOption
             file={file}
             checked={ticked}
-            onCheckedChange={(next) => setTickedUpload(next ? (file.upload?.id ?? null) : null)}
+            onCheckedChange={(next) => setKeptUpload(next ? null : (file.upload?.id ?? null))}
             disabled={deleting}
+            storage={storage}
           />
         )}
         {deleteError !== null && (

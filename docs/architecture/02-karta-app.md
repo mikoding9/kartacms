@@ -24,7 +24,7 @@ At least one replica must have `background` or `all`. Replicas without it hold n
 | A round | Timer | Every 15 seconds, after "Reload now", and when a schedule's job ends | Settles the runs whose jobs have ended, and gives those that are due to Hatchet. After a round that failed, the next comes a minute later |
 | `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, refreshes a registered table, or records the run of a recipe (D-253). At most four at once over all replicas, two for the schedules of one person (D-223), and one per host |
 | Maps of sample data | Timer | After each round, and when the load of an upload ends | Makes the map of sample data whose load has succeeded (D-219) |
-| The clean-up of uploads | Timer | Every 10 minutes | Abandoned uploads, files that arrived late, and files of old schedules. One replica at a time, under a lock of its own |
+| The clean-up of uploads | Timer | Every 10 minutes | Abandoned uploads, files that arrived late, files of old schedules, earlier files of replaced data, and files that no layer has used for `KARTA_UNUSED_UPLOAD_DAYS` (D-258). One replica at a time, under a lock of its own |
 
 - **Rounds take no lock**: each replica does its own, and a run is claimed in its row, so two rounds at once share what is due and settle a run once. "Reload now" and the end of a job begin a round at once on a replica that does them. Where another replica answers the request, the run starts within 15 seconds.
 
@@ -197,10 +197,23 @@ An upload belongs to a team, and is for that team's publishers; one without a te
   - With `sourceSrid` (a CSV only, D-119) the worker reads the CSV's coordinates in that coordinate system instead of WGS84; it goes into the payload as `source_srid`. Refused with `invalid_body` (400) for any other file, and `srid_not_found` (422) when PostGIS does not know the SRID.
 - `GET /api/layers/:id/files` (whoever manages the layer): the files the layer's data came from, newest first, with the action (`load`, `replace`, `reprocess`) and which one is current.
 - `POST /api/uploads/:id/abort` aborts the multipart upload, or deletes the single object, and marks the upload `aborted`. Whoever started it may do so even after leaving the team.
-- `GET /api/uploads` (paged, see [List queries](#list-queries-d-143)) and `GET /api/uploads/:id` (with its jobs and layers): a publisher gets their teams' uploads, with the jobs and layers they may see.
+- `GET /api/uploads` (paged, see [List queries](#list-queries-d-143)) and `GET /api/uploads/:id` (with its jobs and layers): a publisher gets their teams' uploads, with the jobs and layers they may see. `unused=true` lists the stored files that no layer uses and no job reads, and `totalSize` is the bytes of all that match (D-258).
 - `GET /api/layers/:id/upload/download` (D-101): the original file, for admins, and for a publisher when it is their team's file and they manage every layer made from it.
 - Upload URLs live 1 hour. The storage key is `uploads/<upload id>/<cleaned file name>`: `[A-Za-z0-9._-]` only, no leading dot, at most 100 characters, extension kept. The original name is stored as given and never used as a path.
 - The API never returns the storage key, the multipart upload id, a job's payload or its Hatchet run id.
+
+### When an uploaded file goes (D-156, D-258)
+
+A file is kept so that its data can be loaded again and downloaded. `src/uploads/unused.ts` says what a file that no layer uses is: stored (not `pending`, not `aborted`), named by no layer, read by no queued or running job, not the zip of a photo import, a schedule's file or the sample data, and not an earlier file of a layer that is still there (`earlierUpload`: a load of it into the layer went well). An earlier file is its own state, with its own time stamp (`earlier_since`, beside `unused_since`): the list names its layer and when it goes (`earlierOf`), and it counts as unused only once its layer is deleted.
+
+- **By hand:** `DELETE /api/uploads/:id` deletes the record and then the file, under the row's lock. It refuses while a layer names the file or a job reads it (`upload_in_use`, 409), while it is still being sent, and for an hour after an abort (`upload_pending`, 409). A storage failure rolls the record back.
+- **With its layer:** `DELETE /api/layers/:id?deleteUpload=<upload id>`. The panel sends it unless the person unticks the box; without it the file stays. The id is the file the person was shown: after a replace nothing is deleted (`upload_changed`, 409).
+- **Never completed:** aborted 24 hours after its last change, 7 days after its start at most (D-155, D-196).
+- **Fetched by a schedule:** the present file and the last loaded one before it stay (D-176).
+- **After a replace by hand:** the same. `deleteReplaced` finds the stored files that were loaded into a living layer, by the jobs that went well (`jobs.layer_id`, and `result.layer_ids` for a file that made several layers). For each layer, the present file and the newest other one stay. A file goes when it is older than that for every living layer it was loaded into, the load that pushed it out went well longer ago than `KARTA_BUILD_GRACE_PERIOD` (rule 7's period, which karta-app reads for this), and `unused_since` is as old. It is one statement for all files (`replacedUpload`), which reads the succeeded loads once through `jobs_upload_id_idx`: about 9 ms with 100,000 jobs, 3,300 of them loads. Each delete asks it again under the lock, so a round deletes 50 at most.
+- **Unused for long:** `deleteUnused` writes `uploads.unused_since` on the first round after a file became unused, and clears it when something uses the file again. With `KARTA_UNUSED_UPLOAD_DAYS`, it deletes a file whose time is older than that, unless one of its jobs changed within those days, so a retried load has its days again. Without the setting it only writes the time.
+- Both passes call the same delete as a person, with the condition asked again under the lock, and log one line per file.
+- Nothing lists `uploads/` in the bucket: an object without a record is never found.
 
 Jobs (`src/jobs/`):
 
@@ -514,7 +527,7 @@ Four lists page, sort and filter on the server. Common parameters: `limit` 1 to 
 | Endpoint | `q` matches | Filters | `sort` fields (default) |
 |---|---|---|---|
 | `GET /api/jobs` (publishers, admins) | type, error message | `status`, `type`, `maintenance` (D-076) | `created`, `started`, `finished`, `type`, `status` (`-created`) |
-| `GET /api/uploads` (publishers, admins) | filename | `status` | `created`, `filename`, `size`, `status` (`-created`) |
+| `GET /api/uploads` (publishers, admins) | filename | `status`, `unused` (D-258) | `created`, `filename`, `size`, `status` (`-created`) |
 | `GET /api/exports` | filename, layer title | `status` (the job's), `format`, `all` (admins) | `created`, `filename`, `size`, `expires`, `format` (`-created`) |
 | `GET /api/layers` | title, slug, keywords | `kind`, `mode`, `visibility`, `source` | `title`, `updated`, `created`, `kind`, `mode` (`title`) |
 

@@ -105,6 +105,8 @@ function make(
         discard: unused,
         tidyScheduled: unused,
         deleteLeftScheduled: unused,
+        deleteReplaced: unused,
+        deleteUnused: unused,
         delete: unused,
         checkUnused: unused,
         deleteLateFiles: unused,

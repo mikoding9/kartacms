@@ -16,11 +16,17 @@ function layersInUse(error: unknown): LayerRef[] {
 }
 
 /** Links to layers, separated by commas. */
-export function LayerLinks({ layers }: { layers: LayerRef[] }) {
+export function LayerLinks({
+  layers,
+  className = "underline",
+}: {
+  layers: LayerRef[];
+  className?: string;
+}) {
   return layers.map((layer, index) => (
     <Fragment key={layer.id}>
       {index > 0 && ", "}
-      <Link href={`/layers/${layer.id}`} className="underline">
+      <Link href={`/layers/${layer.id}`} className={className}>
         {layer.title}
       </Link>
     </Fragment>

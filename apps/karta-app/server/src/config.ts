@@ -102,6 +102,13 @@ export interface Config {
   uploadMaxBytes: number;
   /** The most each person may store, in bytes (D-196); undefined: no limit. */
   userStorageMaxBytes: number | undefined;
+  /**
+   * KARTA_BUILD_GRACE_PERIOD in seconds: how long the worker keeps a replaced build, and
+   * karta-app an earlier file of replaced data (D-258).
+   */
+  buildGraceSeconds: number;
+  /** How long a file that no layer uses is kept, in days (D-258); undefined: for ever. */
+  unusedUploadDays: number | undefined;
   /** How many files of one person can wait and be loaded at once (D-223). */
   userUnfinishedLoads: number;
   /** Photos and PDFs on features (D-186): the largest file, in bytes, and how many a feature may have. */
@@ -574,6 +581,22 @@ const EnvSchema = z
         .max(2 ** 50)
         .optional(),
     ),
+    // The worker's setting, in its form: <n>s, <n>m, <n>h, <n>d or seconds; 24 hours by
+    // default. The worker checks that it is long enough; here it only delays a delete (D-258).
+    KARTA_BUILD_GRACE_PERIOD: z
+      .string()
+      .trim()
+      .regex(/^\d+\s*[smhd]?$/, 'must be like "24h", "30m", "2d" or a number of seconds')
+      .default("24h")
+      .transform((v) => {
+        const unit = { s: 1, m: 60, h: 3600, d: 86_400 }[v.at(-1) as "s" | "m" | "h" | "d"] ?? 1;
+        return Number.parseInt(v, 10) * unit;
+      }),
+    // Unset or 0 by default: kept for ever (D-258). Compose passes an empty string for unset.
+    KARTA_UNUSED_UPLOAD_DAYS: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce.number().int().min(0).max(36_500).optional(),
+    ),
     KARTA_USER_UNFINISHED_LOADS: z.coerce.number().int().min(1).max(100_000).default(100),
     // 20 MB and 20 files by default (D-186). The worker reads a file whole.
     KARTA_ATTACHMENT_MAX_BYTES: z.coerce
@@ -936,6 +959,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
+    buildGraceSeconds: e.KARTA_BUILD_GRACE_PERIOD,
+    unusedUploadDays: e.KARTA_UNUSED_UPLOAD_DAYS || undefined,
     userUnfinishedLoads: e.KARTA_USER_UNFINISHED_LOADS,
     attachments: {
       maxBytes: e.KARTA_ATTACHMENT_MAX_BYTES,

@@ -4950,7 +4950,7 @@
           "Layers"
         ],
         "summary": "Delete a layer",
-        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156): the panel names it unless the person asks to keep the file. A file that no layer uses can be deleted later with `DELETE /api/uploads/{id}`, and goes by itself after `KARTA_UNUSED_UPLOAD_DAYS` days where that is set (D-258).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -4966,7 +4966,7 @@
             "name": "deleteUpload",
             "in": "query",
             "required": false,
-            "description": "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer is then 200 and says whether the file was deleted.",
+            "description": "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer then says whether the file was deleted. Without it the file is kept, for as long as files that no layer uses are kept (D-258).",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -33593,6 +33593,25 @@
                       "maximum": 9007199254740991,
                       "description": "Bytes."
                     },
+                    "unused": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Bytes of `used` that are uploaded files no layer uses (D-258): `GET /api/uploads?unused=true` lists such files, and deleting them makes room. An earlier file of a layer whose data was replaced is not one of them."
+                    },
+                    "unusedDays": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "After how many days a file that no layer uses is deleted (`KARTA_UNUSED_UPLOAD_DAYS`). `null`: such files are kept."
+                    },
                     "limit": {
                       "anyOf": [
                         {
@@ -33609,6 +33628,8 @@
                   },
                   "required": [
                     "used",
+                    "unused",
+                    "unusedDays",
                     "limit"
                   ]
                 }
@@ -39127,6 +39148,19 @@
             }
           },
           {
+            "name": "unused",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only stored files that no layer uses and no job reads (D-258), which can be deleted. Files that a schedule fetched and the sample data are never among them. `false`: the others.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -39187,11 +39221,25 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "Rows that match, before paging."
+                    },
+                    "totalSize": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Bytes of the files that match, before paging. An aborted upload has no file and adds nothing."
+                    },
+                    "ownSize": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Of `totalSize`: the bytes that count for the caller's own storage."
                     }
                   },
                   "required": [
                     "uploads",
-                    "total"
+                    "total",
+                    "totalSize",
+                    "ownSize"
                   ]
                 }
               }
@@ -49817,6 +49865,63 @@
               }
             ],
             "description": "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "It counts for the caller's own storage (`GET /api/me/storage`)."
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayerRef"
+            },
+            "description": "The first two layers that use it, of those the caller reads. `GET /api/uploads/{id}` lists them all."
+          },
+          "layerCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many layers use it, whether or not the caller reads them."
+          },
+          "earlierOf": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/LayerRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The layer. Null: one the caller doesn't read."
+                  },
+                  "deletedAfter": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "When the clean-up deletes the file at the earliest. Null: it is the file before the present one, which is kept while the layer is there."
+                  }
+                },
+                "required": [
+                  "layer",
+                  "deletedAfter"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the file is an earlier file of a layer whose data was replaced since (D-258). The present file and the one before are kept; older ones are deleted after `KARTA_BUILD_GRACE_PERIOD`. Such a file is not counted as one that no layer uses, and it can be deleted by hand."
           }
         },
         "required": [
@@ -49831,7 +49936,11 @@
           "uploadedBy",
           "team",
           "canDownload",
-          "inUse"
+          "inUse",
+          "mine",
+          "layers",
+          "layerCount",
+          "earlierOf"
         ],
         "description": "An upload, with what the caller can do with its file (D-198)."
       },

@@ -32,6 +32,7 @@ import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
 import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
+import { unusedBytes } from "../uploads/unused.js";
 import { type TurningOff, turnOffWebhooksOf } from "../webhooks/turn-off.js";
 import { forgetApproval } from "./approval.js";
 import { lockUser } from "./lock.js";
@@ -67,6 +68,10 @@ export interface UserJson {
 
 export interface StorageJson {
   used: number;
+  /** Of `used`: uploaded files that no layer uses (D-258). */
+  unused: number;
+  /** After how many days such a file is deleted; null: never. */
+  unusedDays: number | null;
   /** Null: none. */
   limit: number | null;
 }
@@ -158,6 +163,8 @@ export interface UserServiceOptions extends StorageLimit {
   audit: Pick<AuditService, "record">;
   /** Emails new links (D-120); without one, email is off and `delivery` is null. */
   mailer?: Mailer | null | undefined;
+  /** KARTA_UNUSED_UPLOAD_DAYS (D-258), for what the panel says. */
+  unusedUploadDays?: number | undefined;
   now?: () => Date;
 }
 
@@ -349,7 +356,9 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     storageLimit,
     storage: async (user) => ({
       used: await used(db, user.id),
+      unused: await unusedBytes(db, user.id),
       limit: user.isAdmin ? null : storageLimit(),
+      unusedDays: options.unusedUploadDays || null,
     }),
 
     async create(input, actorId) {

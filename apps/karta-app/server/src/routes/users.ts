@@ -571,6 +571,14 @@ export const userDocs: RouteDoc[] = [
         description: "What is used, and the limit.",
         schema: z.strictObject({
           used: z.number().int().meta({ description: "Bytes." }),
+          unused: z.number().int().meta({
+            description:
+              "Bytes of `used` that are uploaded files no layer uses (D-258): `GET /api/uploads?unused=true` lists such files, and deleting them makes room. An earlier file of a layer whose data was replaced is not one of them.",
+          }),
+          unusedDays: z.number().int().nullable().meta({
+            description:
+              "After how many days a file that no layer uses is deleted (`KARTA_UNUSED_UPLOAD_DAYS`). `null`: such files are kept.",
+          }),
           limit: z.number().int().nullable().meta({
             description:
               "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`.",

@@ -632,6 +632,18 @@ export interface ShownUpload extends Upload {
   canDownload: boolean;
   /** What keeps it from being deleted; null: nothing. */
   inUse: "layer" | "job" | null;
+  /** It counts for the caller's own storage. */
+  mine: boolean;
+  /** The first layers that use it, of those the caller reads; `layerCount` counts all. */
+  layers: LayerRef[];
+  layerCount: number;
+  /** An earlier file of a layer whose data was replaced (D-258); null: it is not. */
+  earlierOf: {
+    /** Null: a layer the caller doesn't read. */
+    layer: LayerRef | null;
+    /** When it is deleted at the earliest; null: it is the one before, and stays. */
+    deletedAfter: string | null;
+  } | null;
 }
 
 export type JobType =
@@ -1210,6 +1222,10 @@ export interface UserJson {
 /** GET /api/me/storage (D-196) */
 export interface MyStorage {
   used: number;
+  /** Of `used`: uploaded files that no layer uses (D-258). */
+  unused: number;
+  /** After how many days such a file is deleted; null: never. */
+  unusedDays: number | null;
   /** Null: no limit. */
   limit: number | null;
 }
