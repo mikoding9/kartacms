@@ -242,7 +242,8 @@ def test_the_limit_of_bytes(env: Env) -> None:
     error = env.refused(env.job(source, [BUFFER], max_bytes=20_000))
     # It says how large the result is and how much is left, and why so little is too little.
     assert re.fullmatch(
-        r"Step 1 \(buffer\): The result takes (?:more|[0-9.]+ (?:B|KB|MB)), and you have 20 KB of storage left\. "
+        r"Step 1 \(buffer\): The result takes (?:more|[0-9.]+ (?:B|KB|MB)), "
+        r"and you have 20 KB of storage left\. "
         r"Even the smallest layer takes about 40 KB, for its table and its indexes\. Make it "
         r"smaller, for example with a filter, or delete something you no longer need\.",
         error,
