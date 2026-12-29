@@ -9,6 +9,9 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Added
 
 - **A guide for AI agents, on every server.** Give an agent your server's address and an API key: `/llms.txt` leads it to a guide with three complete examples, and to a description of only the calls that make a map, in less than 100 KB instead of the full 880. They need no sign-in and say nothing about what is on the server. The guide is on the website too (D-244).
+### Changed
+
+- Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
 
 ## [0.10.3] - 2026-12-28
 
