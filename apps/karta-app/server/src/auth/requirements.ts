@@ -42,8 +42,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // One's own account and dashboard.
   ["GET", "/me", user, "read"],
   ["PATCH", "/me", user],
-  // Numbers only, and what a script needs to know before it sends a file (D-263).
-  ["GET", "/me/storage", user, "read"],
+  ["GET", "/me/storage", user],
   ["GET", "/stats", user, "read"],
   // The sample data (D-219), one's own: for the panel, so closed to keys.
   ["GET", "/sample", publisher],

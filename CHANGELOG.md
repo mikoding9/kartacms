@@ -6,9 +6,6 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
-### Fixed
-
-- **`create-token.sh --tenant` and `--remove-tenant` wait when Hatchet asks to slow down** (D-256). Hatchet lets one address sign in 10 times at once, and then once every 30 seconds. Past that it answers "too many requests", and the script stopped as if the admin's password were wrong. It now waits as long as Hatchet says and tries again, for up to two minutes, and says so. The message about a wrong password appears only when Hatchet says that the email or password is wrong.
 ### Upgrading from 0.13.0
 
 - New setting, optional: `KARTA_STORAGE_MAX_BYTES`. Take the new `deploy/compose/compose.app.yaml`, which passes it on. Without it nothing changes.
@@ -17,12 +14,16 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Added
 
 - **A storage limit for a whole installation** (D-263). `KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, admins too. It counts what the limit per person counts: the files people sent, and layers made from other layers. Tables, tiles and exports made from them don't count. When it is reached, every new file is refused with `409 installation_storage_limit`, and the message says how much the installation has left, or that it is full; what is there stays, and deleting files makes room. Unset by default.
-- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card, which says when the installation is nearly full. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there, and leaves it out where there is no such limit. A personal API key may read it, so a script can know the room left before it sends a file.
+- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card, which says when the installation is nearly full. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there, and leaves it out where there is no such limit.
 
 ### Changed
 
 - The dashboard's **Storage used** figure for admins is now the Storage card, which says what each of its numbers is (D-263). `GET /api/stats`, an internal operation, no longer answers `storageBytes`.
 - Messages from the server and the worker write sizes under 1 KB as the panel does: `512 B`, not `512 bytes`.
+
+### Fixed
+
+- **`create-token.sh --tenant` and `--remove-tenant` wait when Hatchet asks to slow down** (D-256). Hatchet lets one address sign in 10 times at once, and then once every 30 seconds. Past that it answers "too many requests", and the script stopped as if the admin's password were wrong. It now waits as long as Hatchet says and tries again, for up to two minutes, and says so. The message about a wrong password appears only when Hatchet says that the email or password is wrong.
 
 ## [0.13.0] - 2026-12-30
 
