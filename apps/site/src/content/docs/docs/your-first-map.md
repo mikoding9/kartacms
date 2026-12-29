@@ -5,6 +5,20 @@ description: "Register a sample table, style it, put it on a map, and share the 
 
 Upload a file, style it, put it on a map, and share the link. You need a running Karta, for example from the [quick start](/docs/quick-start/).
 
+## On the demo
+
+No Karta of your own yet? Make a public map on the demo first. You need a GitHub account.
+
+1. [Sign in to the demo](https://demo.kartacms.com/login) with GitHub.
+2. On the first page, choose **Try it with sample data**. Karta loads a file of earthquakes and cities, and makes a map with two layers.
+3. Go to **Layers**, open the earthquakes and choose **Styles**. Change a colour and save.
+4. Go to **Maps**, open the sample map and choose **Share**. Make it public, and confirm it.
+5. Copy the link and open it in a private browser window. Your visitors see the same.
+
+After about 3 days, the demo deletes your account with everything you made. Don't upload anything private.
+
+The steps below work on the demo too, with a file of your own. For more time, use your own Karta.
+
 You sign in as an admin here. A publisher can do all of it too, except make the map public, which their team must allow.
 
 ## 1. Make a small file

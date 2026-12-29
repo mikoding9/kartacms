@@ -18,6 +18,7 @@ export const demo = {
   url: "https://demo.kartacms.com/login",
   /** The demo's list of public maps: no sign-in. */
   catalogue: "https://demo.kartacms.com/explore",
+  map: (slug: string) => `https://demo.kartacms.com/m/${slug}`,
 };
 
 /*
