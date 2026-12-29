@@ -6,6 +6,7 @@ import { isMakingLayer } from "../jobs/loads.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import { limitOf, type Reader, refusal, roomOf, type StorageLimit } from "../uploads/limit.js";
+import { madeTooOften, OFTEN_MINUTES } from "./made.js";
 import { assertValid, chainProblem, judge } from "./rights.js";
 
 /**
@@ -19,6 +20,16 @@ export async function mustWait(
   userId: string,
 ): Promise<boolean> {
   return (await limitOf(tx, userId, storage)) !== undefined && (await isMakingLayer(tx, userId));
+}
+
+/** 409 made_too_often when the layer was made again several times just now. */
+export async function refuseTooOften(tx: DbOrTx, layerId: string): Promise<void> {
+  if (!(await madeTooOften(tx, layerId))) return;
+  throw new ApiError(
+    409,
+    "made_too_often",
+    `This layer was made again several times in the last ${OFTEN_MINUTES} minutes. Wait some minutes, then try again.`,
+  );
 }
 
 /** 409 too_many_loads for a person who asks for a run while another one has the room. */

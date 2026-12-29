@@ -200,8 +200,6 @@ class NewData:
     """A table to put behind a layer, and what the swap may do for it."""
 
     table: str
-    key: str = grants.FID_COLUMN
-    """Its primary key."""
     upload_id: str | None = None
     """The upload it came from."""
     drop_attachments: bool = False
@@ -266,7 +264,7 @@ class TableRun(JobRun):
         ):
             raise self.error(EMPTY_REFUSED)
         if grants.app_role_exists(conn):  # D-050, D-127
-            grants.grant_table_for_editing(conn, self.schema, table, new_data.key)
+            grants.grant_table_for_editing(conn, self.schema, table)
         new = conn.execute(
             "SELECT geometry_type, srid, attributes, extent "
             "FROM karta.describe_source(%s, %s, 'geom')",
@@ -319,7 +317,7 @@ class TableRun(JobRun):
         }
         conn.execute(
             """
-            UPDATE karta.layers SET source_table = %s, primary_key = %s, attributes = %s::jsonb,
+            UPDATE karta.layers SET source_table = %s, attributes = %s::jsonb,
               geometry_type = %s, srid = %s, extent = %s, upload_id = %s,
               feature_id_column = CASE WHEN %s THEN NULL ELSE feature_id_column END,
               time_attribute = CASE WHEN %s THEN NULL ELSE time_attribute END,
@@ -328,7 +326,6 @@ class TableRun(JobRun):
             """,
             (
                 table,
-                new_data.key,
                 json.dumps(attributes),
                 new["geometry_type"],
                 new["srid"],

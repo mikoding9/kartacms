@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client.ts";
 import { useRecipeCheck, type useRecipeLayers } from "./api.ts";
 import { fieldsOf, type RecipeDraft, readDraft } from "./draft.ts";
-import { describeRecipe, HIDDEN_LAYER, suggestTitle } from "./words.ts";
+import { cutTitle, describeRecipe, HIDDEN_LAYER, suggestTitle } from "./words.ts";
 
 export function useRecipeForm(
   first: RecipeDraft,
@@ -48,7 +48,7 @@ export function useRecipeForm(
     draft,
     recipe,
     changed: draft !== initial,
-    title: recipe ? suggestTitle(recipe, words) : (source?.title ?? ""),
+    title: recipe ? suggestTitle(recipe, words) : cutTitle(source?.title ?? ""),
     goToProblem,
     /** The recipe when it can be sent; else says what is in the way. */
     ready: (): Recipe | null => {

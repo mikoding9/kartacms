@@ -104,7 +104,7 @@ def test_a_new_layer(env: Env) -> None:
     assert (layer["geometry_type"], layer["srid"], layer["primary_key"]) == (
         "MultiPolygon",
         4326,
-        "fid",
+        "karta_fid",
     )
     assert table.startswith("gro_e_co_") or table.startswith("groe_co_") or "co_" in table
     style = env.one("SELECT spec FROM karta.styles WHERE id = %s", layer["default_style_id"])
@@ -144,17 +144,17 @@ def test_karta_app_can_add_a_feature_to_a_kept_layer(env: Env) -> None:
     table = env.table(layer_id)
     with env.admin.transaction():
         env.q("SET LOCAL ROLE karta_app")
-        row = env.one(sql.SQL("INSERT INTO {} (n) VALUES (9) RETURNING fid").format(table))
-        env.q(sql.SQL("UPDATE {} SET n = 8 WHERE fid = %s").format(table), row["fid"])
-        env.q(sql.SQL("DELETE FROM {} WHERE fid = 1").format(table))
-    assert row["fid"] == 4
+        row = env.one(sql.SQL("INSERT INTO {} (n) VALUES (9) RETURNING karta_fid").format(table))
+        env.q(sql.SQL("UPDATE {} SET n = 8 WHERE karta_fid = %s").format(table), row["karta_fid"])
+        env.q(sql.SQL("DELETE FROM {} WHERE karta_fid = 1").format(table))
+    assert row["karta_fid"] == 4
 
 
 def test_an_empty_result_numbers_from_one(env: Env) -> None:
     source = env.source([], "Point")
     table = env.table(env.make(source, [])["layer_ids"][0])
-    assert env.one(sql.SQL("INSERT INTO {} DEFAULT VALUES RETURNING fid").format(table)) == {
-        "fid": 1
+    assert env.one(sql.SQL("INSERT INTO {} DEFAULT VALUES RETURNING karta_fid").format(table)) == {
+        "karta_fid": 1
     }
 
 
@@ -414,14 +414,16 @@ def test_running_again_gives_the_same(env: Env) -> None:
         "Point",
         {"n": "integer", "x": "double precision"},
     )
-    zones = env.source([box(i / 100, 0, (i + 3) / 100, 0.04) for i in range(6)])
+    zones = env.source(
+        [(box(i / 100, 0, (i + 3) / 100, 0.04), i) for i in range(6)], "Polygon", {"fid": "integer"}
+    )
     stats = [{"op": "sum", "field": "x", "as": "sum"}, {"op": "avg", "field": "x", "as": "avg"}]
     steps = [
         {
             "tool": "join",
             "layer": zones,
             "relation": "intersects",
-            "take": [{"field": "karta_fid", "as": "zone"}],
+            "take": [{"field": "fid", "as": "zone"}],
         },
         {"tool": "buffer", "distance": 900},
         {"tool": "clip", "layer": zones},
@@ -482,7 +484,7 @@ def test_running_again_with_another_recipe(env: Env) -> None:
     )
     steps = [BUFFER, {"tool": "clip", "layer": other}, {"tool": "dissolve", "by": []}]
     result = env.make(source, steps, layer_id=layer_id)
-    assert result["columns_removed"] == ["karta_fid", "n"]
+    assert result["columns_removed"] == ["n"]
     assert [w["style_name"] for w in result["style_warnings"]] == ["By n"]
     recipe = env.recipe(layer_id)
     assert recipe["recipe"]["steps"] == steps

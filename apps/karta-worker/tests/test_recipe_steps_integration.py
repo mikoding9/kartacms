@@ -40,7 +40,7 @@ def vertices(wkt: str) -> list[tuple[float, float]]:
 
 
 def fids(rows: list[dict[str, Any]]) -> list[int]:
-    return [r["fid"] for r in rows]
+    return [r["karta_fid"] for r in rows]
 
 
 # --- The source, and filter ----------------------------------------------------------------
@@ -49,8 +49,8 @@ def fids(rows: list[dict[str, Any]]) -> list[int]:
 def test_no_steps_copies_the_layer(env: Env) -> None:
     source = env.source([("POINT(1 2)", "a"), ("POINT(3 4)", None)], "Point", {"name": "text"})
     assert env.made(source) == [
-        {"fid": 1, "karta_fid": 1, "name": "a", "wkt": "POINT(1 2)"},
-        {"fid": 2, "karta_fid": 2, "name": None, "wkt": "POINT(3 4)"},
+        {"karta_fid": 1, "name": "a", "wkt": "POINT(1 2)"},
+        {"karta_fid": 2, "name": None, "wkt": "POINT(3 4)"},
     ]
 
 
@@ -220,7 +220,7 @@ def test_clip_and_erase_areas(env: Env) -> None:
         {"name": "text"},
     )
     clipped = env.make(source, [cut("clip", mask)])["layer_ids"][0]
-    assert [(r["fid"], r["name"]) for r in env.features(clipped)] == [(1, "a"), (3, "c")]
+    assert [(r["karta_fid"], r["name"]) for r in env.features(clipped)] == [(1, "a"), (3, "c")]
     assert env.measure(clipped, "ST_Area(geom)") == [pytest.approx(1), pytest.approx(0.04)]
     erased = env.make(source, [cut("erase", mask)])["layer_ids"][0]
     assert fids(env.features(erased)) == [1, 2]
@@ -236,11 +236,11 @@ def test_clip_keeps_no_lower_dimension(env: Env) -> None:
     lines = env.source(
         ["LINESTRING(-1 0.5,2 0.5)", "LINESTRING(1 1,2 2)", "LINESTRING(0 1,1 1)"], "LineString"
     )
-    assert [(r["fid"], r["wkt"]) for r in env.made(lines, cut("clip", mask))] == [
+    assert [(r["karta_fid"], r["wkt"]) for r in env.made(lines, cut("clip", mask))] == [
         (1, "MULTILINESTRING((0 0.5,1 0.5))"),
         (3, "MULTILINESTRING((0 1,1 1))"),
     ]
-    assert [(r["fid"], r["wkt"]) for r in env.made(lines, cut("erase", mask))] == [
+    assert [(r["karta_fid"], r["wkt"]) for r in env.made(lines, cut("erase", mask))] == [
         (1, "MULTILINESTRING((-1 0.5,0 0.5),(1 0.5,2 0.5))"),
         (2, "MULTILINESTRING((1 1,2 2))"),
     ]
@@ -303,7 +303,7 @@ def test_clip_a_mixed_layer_and_with_a_condition(env: Env) -> None:
         "Geometry",
     )
     rows = env.made(source, cut("clip", mask, where=eq("zone", 1)))
-    assert [(r["fid"], r["wkt"].split("(")[0]) for r in rows] == [
+    assert [(r["karta_fid"], r["wkt"].split("(")[0]) for r in rows] == [
         (1, "POINT"),
         (2, "LINESTRING"),
         (3, "POLYGON"),
@@ -405,7 +405,7 @@ def test_join_none_one_and_several(env: Env) -> None:
     )
     step = join(zones, "within", take=[{"field": "code", "as": "zone code"}], stats=ALL_STATS)
     rows = env.made(points, step)
-    names = ("fid", "id", "zone code", "n", "total", "mean", "least", "most")
+    names = ("karta_fid", "id", "zone code", "n", "total", "mean", "least", "most")
     assert [tuple(r[k] for k in names) for r in rows] == [
         (1, "p", "A", 1, 1, 1.0, 1, 1),
         (2, "q", "A", 3, 5, 2.5, 1, 4),  # all at no distance: the lowest number
@@ -417,16 +417,16 @@ def test_join_takes_the_largest_overlap(env: Env) -> None:
     parcel = env.source([box(0, 0, 10, 1), box(20, 0, 22, 1)])
     zones = env.source(
         [
-            (box(0, 0, 4, 1), "small"),
-            (box(4, 0, 10, 1), "large"),
-            (box(20, 0, 21, 1), "left"),
-            (box(21, 0, 22, 1), "right"),
-            (box(-1, 0, 0, 1), "touches"),
+            (box(0, 0, 4, 1), "small", 1),
+            (box(4, 0, 10, 1), "large", 2),
+            (box(20, 0, 21, 1), "left", 3),
+            (box(21, 0, 22, 1), "right", 4),
+            (box(-1, 0, 0, 1), "touches", 5),
         ],
         "Polygon",
-        {"name": "text"},
+        {"name": "text", "fid": "integer"},
     )
-    take = [{"field": "name", "as": "zone"}, {"field": "karta_fid", "as": "zone id"}]
+    take = [{"field": "name", "as": "zone"}, {"field": "fid", "as": "zone id"}]
     rows = env.made(parcel, join(zones, "intersects", take=take))
     # The two halves are the same size, so the lower number wins.
     assert [(r["zone"], r["zone id"]) for r in rows] == [("large", 2), ("left", 3)]
@@ -455,13 +455,13 @@ def test_join_takes_the_nearest(env: Env) -> None:
 def test_join_ties_go_to_the_lowest_id(env: Env) -> None:
     ids = [7, 3, 5]
     stops = env.source(
-        [(f"POINT({x} 0)", x) for x in (-0.001, 0.001, 0.001)],
+        [(f"POINT({x} 0)", i) for x, i in zip((-0.001, 0.001, 0.001), ids, strict=True)],
         "Point",
-        {"x": "double precision"},
+        {"number": "integer"},
         ids=ids,
     )
     house = env.source(["POINT(0 0)"], "Point")
-    take = [{"field": "karta_fid", "as": "stop"}]
+    take = [{"field": "number", "as": "stop"}]
     rows = env.made(house, join(stops, "near", distance=500, take=take))
     assert rows[0]["stop"] == 3
 
@@ -510,7 +510,6 @@ def test_join_types_and_conditions(env: Env) -> None:
     assert row["min price"] == Decimal("0.1")
     types = {a["name"]: a["type"] for a in env.layer(result["layer_ids"][0])["attributes"]}
     assert types == {
-        "fid": "bigint",
         "karta_fid": "bigint",
         "sum price": "double precision",
         "sum ratio": "double precision",
@@ -548,12 +547,24 @@ def test_dissolve_by_fields(env: Env) -> None:
     step = {"tool": "dissolve", "by": ["part", "kind"], "stats": ALL_STATS}
     layer = env.make(source, [step])["layer_ids"][0]
     rows = env.features(layer)
-    assert [(r["fid"], r["part"], r["kind"], r["n"], r["total"], r["mean"]) for r in rows] == [
+    assert [
+        (r["karta_fid"], r["part"], r["kind"], r["n"], r["total"], r["mean"]) for r in rows
+    ] == [
         (1, 1, "x", 2, 12, 6.0),
         (3, 2, "x", 1, 1, 1.0),
         (4, 1, None, 2, 3, 1.5),
     ]
-    assert list(rows[0]) == ["fid", "part", "kind", "n", "total", "mean", "least", "most", "wkt"]
+    assert list(rows[0]) == [
+        "karta_fid",
+        "part",
+        "kind",
+        "n",
+        "total",
+        "mean",
+        "least",
+        "most",
+        "wkt",
+    ]
     assert env.measure(layer, "ST_Area(geom)") == [2, 1, 2]
     assert env.measure(layer, "ST_NumGeometries(geom)") == [1, 1, 2]
 
@@ -591,7 +602,7 @@ def test_odd_names_through_every_step(env: Env) -> None:
         {"tool": "dissolve", "by": [ODD, "c1", new], "stats": [{"op": "count", "as": "o1"}]},
     )
     del rows[0]["wkt"]
-    assert rows == [{"fid": 1, ODD: "v", "c1": "w", new: "z", "o1": 1}]
+    assert rows == [{"karta_fid": 1, ODD: "v", "c1": "w", new: "z", "o1": 1}]
 
 
 def test_a_registered_table_with_its_own_key_and_types(env: Env) -> None:
@@ -611,11 +622,27 @@ def test_a_registered_table_with_its_own_key_and_types(env: Env) -> None:
     layer = result["layer_ids"][0]
     # Numbered in the order of its key, which stays a field.
     assert env.features(layer) == [
-        {"fid": 1, "code": "a", "mood": "sad", "list": None, "wkt": "POINT(1 0)"},
-        {"fid": 2, "code": "b", "mood": "glad", "list": [1, 2], "wkt": "POINT(0 0)"},
+        {"karta_fid": 1, "code": "a", "mood": "sad", "list": None, "wkt": "POINT(1 0)"},
+        {"karta_fid": 2, "code": "b", "mood": "glad", "list": [1, 2], "wkt": "POINT(0 0)"},
     ]
     types = {a["name"]: a["type"] for a in env.layer(layer)["attributes"]}
-    assert types == {"fid": "bigint", "code": "text", "mood": "text", "list": "integer[]"}
+    assert types == {"karta_fid": "bigint", "code": "text", "mood": "text", "list": "integer[]"}
+
+
+def test_a_field_called_fid_is_the_persons(env: Env) -> None:
+    """As in many files from QGIS. Only karta_fid is Karta's, also as a table's own key."""
+    source = env.source(
+        [("POINT(0 0)", 41, "a"), ("POINT(1 0)", 42, "b")],
+        "Point",
+        {"fid": "integer", "name": "text"},
+        ids=[5, 9],
+    )
+    rows = env.made(source, {"tool": "filter", "where": eq("fid", 42)})
+    assert rows == [{"karta_fid": 9, "fid": 42, "name": "b", "wkt": "POINT(1 0)"}]
+    table = env.source(["POINT(0 0)"], "Point", registered=True, key="fid", ids=[7])
+    assert env.made(table) == [{"karta_fid": 7, "fid": 7, "wkt": "POINT(0 0)"}]
+    table = env.source(["POINT(0 0)"], "Point", registered=True, ids=[7])
+    assert env.made(table) == [{"karta_fid": 7, "wkt": "POINT(0 0)"}]
 
 
 def test_a_view_as_a_source(env: Env) -> None:
@@ -628,14 +655,14 @@ def test_a_view_as_a_source(env: Env) -> None:
     )
     env.q(sql.SQL("GRANT SELECT ON {} TO karta_worker").format(sql.Identifier(schema, "some_view")))
     rows = env.made(env.register(schema, "some_view", key="id"))
-    assert [(r["fid"], r["id"]) for r in rows] == [(1, 6), (2, 7), (3, 8)]
+    assert [(r["karta_fid"], r["id"]) for r in rows] == [(1, 6), (2, 7), (3, 8)]
 
 
 def test_a_layer_made_from_a_made_layer(env: Env) -> None:
     source = env.source([("POINT(0 0)", 5), ("POINT(1 0)", 6)], "Point", {"n": "integer"})
     first = env.make(source, [{"tool": "filter", "where": eq("n", 6)}])["layer_ids"][0]
     rows = env.made(first, {"tool": "buffer", "distance": 5})
-    assert [(r["fid"], r["n"]) for r in rows] == [(2, 6)]
+    assert [(r["karta_fid"], r["n"]) for r in rows] == [(2, 6)]
 
 
 def test_no_features_go_through_every_step(env: Env) -> None:

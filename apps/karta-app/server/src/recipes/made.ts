@@ -16,6 +16,9 @@ import type { DbOrTx } from "../jobs/service.js";
 const r = schema.recipes;
 const rs = schema.recipeSources;
 
+/** So many recipes one on the other. */
+export const MAX_DEPTH = 10;
+
 /** Why a recipe no longer runs by itself. */
 export type Stopped = NonNullable<(typeof r.$inferSelect)["stopped"]>;
 
@@ -51,10 +54,31 @@ export async function refuseRecipe(tx: DbOrTx, layerId: string): Promise<void> {
 }
 
 /**
+ * The layers made from this one, and from those in turn: all that may hold its rows.
+ * Without an order.
+ */
+export async function madeDownFrom(tx: DbOrTx, layerId: string): Promise<string[]> {
+  const { rows } = await tx.execute<{ id: string }>(sql`
+    with recursive down (id, depth) as (
+      select layer_id, 1 from ${rs} where source_layer_id = ${layerId}::uuid
+      union
+      select s.layer_id, down.depth + 1 from down join ${rs} s on s.source_layer_id = down.id
+      where down.depth < ${MAX_DEPTH}
+    )
+    select distinct id from down`);
+  return rows.map(({ id }) => id);
+}
+
+/**
  * Stops the recipes that use a layer which is getting a row rule, or is being deleted, and
  * gives the layers made from it. In the transaction of that change, which holds the
  * layer's row: a run holds its sources' rows FOR SHARE until its result is written, so it
  * either ends first or finds the change.
+ *
+ * It gives the layers further down too, which hold the rows as well, but their recipes go
+ * on: the layer they are made from keeps its data and is made no more, so nothing new
+ * comes to them this way. Once someone changes that one, they follow it, and lose what it
+ * no longer has; stopped, they would keep it.
  */
 export async function stopRecipesOf(
   tx: DbOrTx,
@@ -78,14 +102,12 @@ export async function stopRecipesOf(
   const named = await tx
     .select({ id: l.id, slug: l.slug, title: l.title })
     .from(l)
-    .where(
-      inArray(
-        l.id,
-        held.map((row) => row.layerId),
-      ),
-    );
+    .where(inArray(l.id, await madeDownFrom(tx, sourceId)));
   const before = new Map(held.map((row) => [row.layerId, row.stopped]));
-  const made = named.map((layer) => ({ ...layer, stopped: before.get(layer.id) ?? null }));
+  const made = named.flatMap((layer) => {
+    const stopped = before.get(layer.id);
+    return stopped === undefined ? [] : [{ ...layer, stopped }];
+  });
   const running = made.filter((layer) => layer.stopped === null);
   // A source that is gone stays gone, whatever stopped the recipe before.
   const changed = why === "source_gone" ? made : running;
@@ -101,7 +123,7 @@ export async function stopRecipesOf(
       );
   }
   for (const layer of running) await recordStop(tx, audit, layer, why);
-  return made
+  return named
     .map(({ id, slug, title }) => ({ id, slug, title }))
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }
@@ -138,6 +160,26 @@ export async function stopRecipe(tx: DbOrTx, layerId: string, why: Stopped): Pro
     .where(and(eq(r.layerId, layerId), isNull(r.stopped)))
     .returning({ layerId: r.layerId });
   return stopped.length > 0;
+}
+
+/**
+ * How often a layer is made again: each time leaves a table behind, which readers may still
+ * use for some minutes (the worker's cleanup).
+ */
+const OFTEN = 3;
+export const OFTEN_MINUTES = 10;
+
+/** The layer was made again so often lately that the next time has to wait. */
+export const tooOftenSql = (layerId: SQL): SQL<boolean> =>
+  sql<boolean>`(select count(*) >= ${OFTEN} from ${schema.retiredTables} rt
+    where rt.layer_id = ${layerId}
+      and rt.retired_at > now() - make_interval(mins => ${OFTEN_MINUTES}))`;
+
+export async function madeTooOften(tx: DbOrTx, layerId: string): Promise<boolean> {
+  const { rows } = await tx.execute<{ often: boolean }>(
+    sql`select ${tooOftenSql(sql`${layerId}::uuid`)} as often`,
+  );
+  return rows[0]?.often === true;
 }
 
 export const hasRecipeSql = (layerId: SQL): SQL<boolean> =>

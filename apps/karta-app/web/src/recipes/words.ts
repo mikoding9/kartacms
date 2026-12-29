@@ -120,8 +120,11 @@ function phrase(step: RecipeStep, words: Words, source: string): string {
     return nameOf(step.layer) + (rule && ` where ${rule}`);
   };
   switch (step.tool) {
-    case "filter":
-      return `where ${ruleInWords(step.where, attributesOf(source))}`;
+    case "filter": {
+      // Without a text: what a filter asks of a layer that can't be opened isn't told.
+      const rule = ruleInWords(step.where, attributesOf(source));
+      return rule ? `where ${rule}` : "that match a condition";
+    }
     case "buffer":
       return `the area within ${distanceText(step.distance)} of each`;
     case "clip":
@@ -209,11 +212,23 @@ const TITLE_ORDER: readonly Tool[] = [
   "dissolve",
 ];
 
+/** The longest title that the server takes. */
+const TITLE_LIMIT = 200;
+
+/** At most so long, and never half a character at the end. */
+export const cutTitle = (text: string, length = TITLE_LIMIT) =>
+  text.length <= length
+    ? text
+    : text
+        .slice(0, length)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd();
+
 /** A short title for the new layer: its source and the one step that says most. */
 export function suggestTitle(recipe: Recipe, words: Words): string {
   const source = words.nameOf(recipe.source);
   const steps = TITLE_ORDER.flatMap((tool) => recipe.steps.filter((step) => step.tool === tool));
-  if (steps.length === 0) return `A copy of ${source}`.slice(0, 200);
+  if (steps.length === 0) return cutTitle(`A copy of ${source}`);
   for (const step of steps) {
     const plain: Words = { ...words, withRules: false };
     const titles = [
@@ -230,5 +245,5 @@ export function suggestTitle(recipe: Recipe, words: Words): string {
     const short = titles.find((title) => title.length <= TITLE_LENGTH);
     if (short) return capital(short);
   }
-  return capital(`${source} (made)`).slice(0, 200);
+  return `${cutTitle(capital(source), TITLE_LIMIT - 7)} (made)`;
 }

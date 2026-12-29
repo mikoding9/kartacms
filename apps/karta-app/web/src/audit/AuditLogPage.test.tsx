@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAt, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
-import { type AuditEvent, AuditLogPage, entityHref, entityTypeLabel } from "./AuditLogPage.tsx";
+import {
+  type AuditEvent,
+  AuditLogPage,
+  actionLabel,
+  entityHref,
+  entityTypeLabel,
+} from "./AuditLogPage.tsx";
 
 function event(overrides: Partial<AuditEvent>): AuditEvent {
   return {
@@ -54,6 +60,16 @@ afterEach(() => {
 });
 
 describe("AuditLogPage (D-145)", () => {
+  it.each([
+    ["recipe.create", "Started a layer from other layers"],
+    ["recipe.update", "Changed the recipe"],
+    ["recipe.run", "Started making the layer again"],
+    ["recipe.stop", "Stopped the recipe"],
+    ["recipe.remove", "Removed the recipe"],
+  ])("has words for %s (D-253)", (action, label) => {
+    expect(actionLabel(action, "layer")).toBe(label);
+  });
+
   it("shows who did what, linking what still exists", async () => {
     stubFetch({ "GET /api/audit": { body: { events: EVENTS, total: 3 } } });
     renderAt("/access/audit", <AuditLogPage />);

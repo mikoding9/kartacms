@@ -14,8 +14,11 @@ const uploaded = (digit: number, title: string, geometryType: string, fields: [s
     geometryType,
     sourceType: "upload",
     sourceSchema: "karta_data",
-    primaryKey: "fid",
-    attributes: [["fid", "bigint"], ...fields].map(([name = "", type = ""]) => ({ name, type })),
+    primaryKey: "karta_fid",
+    attributes: [["karta_fid", "bigint"], ...fields].map(([name = "", type = ""]) => ({
+      name,
+      type,
+    })),
     canExport: true,
   });
 

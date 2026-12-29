@@ -435,6 +435,38 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect((await schedule(id)).run_requested_at).not.toBeNull();
     });
 
+    it("keeps a layer to its kind of shapes, several kinds being one too", async () => {
+      const [points, mixed] = [await layer(), await layer()];
+      await sql("update karta.layers set geometry_type = 'Geometry' where id = $1", [mixed]);
+      const [ofPoints, ofMixed] = [await made([points]), await made([mixed])];
+      await sql("update karta.layers set geometry_type = 'Geometry' where id = $1", [ofMixed]);
+      const save = async (id: string, r: unknown) => {
+        const { status, json } = await put(mia, id, { recipe: r });
+        const check = await ask<{ problems: { message: string }[] }>(
+          mia,
+          "POST",
+          "/recipes/check",
+          { recipe: r, layerId: id },
+        );
+        const words = check.json.problems.map((p) => p.message).join(" ");
+        return [status, json.error, /Make a new layer/.test(words)];
+      };
+      const refused = [422, "geometry_changes", true];
+      expect(await save(ofMixed, recipeFrom(mixed, BUFFER))).toEqual(refused);
+      expect(await save(ofMixed, recipeFrom(points))).toEqual(refused);
+      expect(await save(ofPoints, recipeFrom(mixed))).toEqual(refused);
+      expect((await recipe(ofMixed)).recipe.source).toBe(mixed);
+      const keep = { tool: "filter", where: { attr: "region", op: "eq", value: "West" } };
+      expect(await save(ofMixed, recipeFrom(mixed, keep))).toEqual([200, undefined, false]);
+      // What a wrong recipe gives is a guess, so nothing is said of it.
+      const wrong = { ...keep, where: { attr: "nothing", op: "eq", value: "West" } };
+      expect(await save(ofMixed, recipeFrom(points, wrong))).toEqual([
+        422,
+        "invalid_recipe",
+        false,
+      ]);
+    });
+
     it("changes only the switch without touching whose rights count", async () => {
       const id = await made([await layer()]);
       expect((await put(pia, id, { follow: false })).json.follow).toBe(false);
@@ -724,6 +756,46 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect((await save({ every: null, url })).json.error).toBe("layer_has_recipe");
     });
 
+    it("keeps a run that someone asked for when the times are saved", async () => {
+      const save = (id: string, body: unknown) => ask(mia, "PUT", `/layers/${id}/schedule`, body);
+      const asked = await made([await layer()]);
+      await ask(mia, "POST", `/layers/${asked}/recipe/run`);
+      expect((await save(asked, { every: "day", atHour: 3, enabled: false })).status).toBe(200);
+      expect(await schedule(asked)).toMatchObject({ run_by_hand: true, enabled: false });
+      await round();
+      expect(await jobsOf(asked)).toHaveLength(1);
+      // Also when it has been sent and waits for its turn: that one is gone, and comes again.
+      const sent = await made([await layer()]);
+      await ask(mia, "POST", `/layers/${sent}/recipe/run`);
+      const by = runner();
+      await by.round();
+      const run = api.queue.enqueued.at(-1);
+      expect((await save(sent, { every: null })).status).toBe(200);
+      const context = { runId: run?.runId ?? "", retries: 0, signal: new AbortController().signal };
+      expect(await by.run(run?.input ?? {}, context)).toEqual({ outcome: "gone" });
+      await round();
+      expect(await jobsOf(sent)).toHaveLength(1);
+      // What a changed source asked for is held by a pause, and not by other times.
+      const source = await layer();
+      const follows = await made([source]);
+      const want = () =>
+        sql(
+          "update karta.layer_schedules set run_requested_at = now(), run_by_hand = false where layer_id = $1",
+          [follows],
+        );
+      await want();
+      await save(follows, { every: "week" });
+      expect((await schedule(follows)).run_requested_at).not.toBeNull();
+      await save(follows, { every: "week", enabled: false });
+      expect((await schedule(follows)).run_requested_at).toBeNull();
+      // Unless a person asked for it too.
+      await save(follows, { every: "week" });
+      await want();
+      await ask(mia, "POST", `/layers/${follows}/recipe/run`);
+      await save(follows, { every: "week", enabled: false });
+      expect((await schedule(follows)).run_requested_at).not.toBeNull();
+    });
+
     it("goes on with the build that the worker recorded for a published layer", async () => {
       const id = await made([await layer()]);
       await ask(mia, "POST", `/layers/${id}/recipe/run`);
@@ -761,6 +833,94 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect((await schedule(id)).last_error).toMatch(/person whose rights the recipe uses/);
       expect((await recipe(id)).stopped).toBeNull();
       await sql("delete from karta.recipes where layer_id = $1", [other]);
+    });
+
+    it("waits when it was made again several times just now", async () => {
+      const source = await layer();
+      const id = await made([source]);
+      const retire = (n: number, minutes: number) =>
+        sql(
+          `insert into karta.retired_tables (schema_name, table_name, layer_id, retired_at)
+           select 'karta_data', 'old_' || gen_random_uuid(), $1, now() - make_interval(mins => $3::int)
+           from generate_series(1, $2::int)`,
+          [id, n, minutes],
+        );
+      const run = () => ask<{ message: string }>(mia, "POST", `/layers/${id}/recipe/run`);
+      // Older ones don't count, nor do two.
+      await retire(5, 11);
+      await retire(2, 1);
+      expect((await run()).status).toBe(202);
+      // The next one is there before the run's turn comes.
+      await retire(1, 9);
+      const refused = await run();
+      expect([refused.status, refused.json.error]).toEqual([409, "made_too_often"]);
+      expect(refused.json.message).toMatch(/Wait some minutes/);
+      await round();
+      expect(api.queue.enqueued).toEqual([]);
+      expect(await jobsOf(id)).toHaveLength(0);
+      expect(await schedule(id)).toMatchObject({ failures: 0, last_status: null });
+      await sql(
+        "update karta.retired_tables set retired_at = now() - interval '11 minutes' where layer_id = $1",
+        [id],
+      );
+      await round();
+      expect(await jobsOf(id)).toHaveLength(1);
+    });
+
+    it("is given back when the last of them comes after it was sent", async () => {
+      const id = await made([await layer()]);
+      await ask(mia, "POST", `/layers/${id}/recipe/run`);
+      const by = runner();
+      await by.round();
+      const [sent] = api.queue.enqueued;
+      await sql(
+        `insert into karta.retired_tables (schema_name, table_name, layer_id)
+         select 'karta_data', 'old_' || gen_random_uuid(), $1 from generate_series(1, 3)`,
+        [id],
+      );
+      const context = {
+        runId: sent?.runId ?? "",
+        retries: 0,
+        signal: new AbortController().signal,
+      };
+      expect(await by.run(sent?.input ?? {}, context)).toEqual({ outcome: "given_back" });
+      expect(await jobsOf(id)).toHaveLength(0);
+      expect(await schedule(id)).toMatchObject({ failures: 0, last_status: null, run_id: null });
+      expect((await schedule(id)).run_requested_at).not.toBeNull();
+    });
+
+    it("shows the steps' counts in the job to those who can open the source", async () => {
+      const [open, secret] = [await layer(), await layer([])];
+      const result = JSON.stringify({ step_counts: [4711, 3], repaired: 12, bytes: 5 });
+      const jobOf = async (source: string) => {
+        const [job] = await sql(
+          `insert into karta.jobs (type, status, layer_id, payload, result, finished_at)
+           values ('recipe_run', 'succeeded', $1, $2, $3, now()) returning id`,
+          [
+            await made([source]),
+            JSON.stringify({ recipe: recipeFrom(source), owner_id: mia.id }),
+            result,
+          ],
+        );
+        return job.id as string;
+      };
+      const [shown, hidden] = [await jobOf(open), await jobOf(secret)];
+      const seen = async (user: CurrentUser, id: string) => {
+        const one = await ask<{ job: { result: unknown } }>(user, "GET", `/jobs/${id}`);
+        const list = await ask<{ jobs: { id: string; result: unknown }[] }>(
+          user,
+          "GET",
+          "/jobs?limit=200",
+        );
+        const listed = list.json.jobs.find((job) => job.id === id)?.result;
+        expect(listed).toEqual(one.json.job.result);
+        return listed;
+      };
+      expect(await seen(pia, shown)).toEqual(JSON.parse(result));
+      expect(await seen(admin, hidden)).toEqual(JSON.parse(result));
+      expect(await seen(pia, hidden)).toEqual({ bytes: 5 });
+      // Even whose rights it used, once they can't open it.
+      expect(await seen(mia, hidden)).toEqual({ bytes: 5 });
     });
 
     describe("one at a time for a person with a storage limit", () => {
@@ -887,6 +1047,44 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect((await ask(admin, "POST", `/layers/${id}/recipe/run`)).json.error).toBe(
         "invalid_recipe",
       );
+    });
+
+    it("names all the way down what holds its rows; those further down go on", async () => {
+      const source = await layer();
+      const middle = await made([source]);
+      const low = await made([middle]);
+      const last = await made([low, middle]);
+      const secret = await made([low]);
+      await sql("delete from karta.permissions where layer_id = $1", [secret]);
+      const names = async (user: CurrentUser) =>
+        (
+          await ask<{ layers: { id: string }[] }>(user, "GET", `/layers/${source}/made-layers`)
+        ).json.layers
+          .map((l) => l.id)
+          .sort();
+      expect(await names(mia)).toEqual([middle, low, last].sort());
+      const { json } = await rule(source);
+      expect(json.madeLayers.map((l) => l.id).sort()).toEqual([middle, low, last, secret].sort());
+      expect((await recipe(middle)).stopped).toBe("row_rule");
+      for (const id of [low, last, secret]) expect((await recipe(id)).stopped).toBeNull();
+      // They follow the middle one as soon as someone changes it.
+      await round();
+      expect(await jobsOf(low)).toHaveLength(0);
+      const other = await layer();
+      const save = await ask(mia, "PUT", `/layers/${middle}/recipe`, { recipe: recipeFrom(other) });
+      expect(save.status).toBe(200);
+      await change(middle);
+      await round();
+      expect(await jobsOf(low)).toHaveLength(1);
+    });
+
+    it("leaves what is further down going on when a source is deleted", async () => {
+      const source = await layer();
+      const middle = await made([source]);
+      const low = await made([middle]);
+      expect((await ask(mia, "DELETE", `/layers/${source}`)).status).toBeLessThan(300);
+      expect((await recipe(middle)).stopped).toBe("source_gone");
+      expect((await recipe(low)).stopped).toBeNull();
     });
 
     /** Whether something is waiting for a lock now. */

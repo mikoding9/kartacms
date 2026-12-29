@@ -38,7 +38,6 @@ describe("Edit recipe (D-253)", () => {
     expect(sent(calls)).toEqual({
       recipe: { ...RECIPE, steps: [{ ...near, distance: 5000 }, join] },
       run: true,
-      follow: true,
     });
     expect(current()).toBe(`/layers/${MADE.id}`);
     // The server judges it as this layer's recipe.
@@ -52,6 +51,19 @@ describe("Edit recipe (D-253)", () => {
     await userEvent.click(await screen.findByRole("checkbox", { name: /source changes/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent(calls)).toEqual({ follow: false }));
+  });
+
+  it("says in place, beside Save, that it was made too often just now", async () => {
+    const message = "This layer was made again several times. Wait some minutes, then try again.";
+    const { current } = setup({
+      [`PUT ${PATH}/recipe`]: { status: 409, body: { error: "made_too_often", message } },
+    });
+    const distance = await screen.findByRole("textbox", { name: "Distance" });
+    await userEvent.type(distance, "0");
+    await userEvent.click(screen.getByRole("button", { name: "Save and make again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(distance).toHaveValue("20");
+    expect(current()).toBe(`/layers/${MADE.id}/recipe`);
   });
 
   it("doesn't offer the made layer as its own source", async () => {

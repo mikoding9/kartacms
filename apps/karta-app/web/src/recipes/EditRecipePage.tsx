@@ -88,7 +88,11 @@ function EditForm({
     try {
       await api<unknown>(recipeKey(layer.id), {
         method: "PUT",
-        body: { ...(changed && { recipe, run: true }), follow },
+        body: {
+          ...(changed && { recipe, run: true }),
+          // Sent, it also ends a pause.
+          ...(follow !== stored.follow && { follow }),
+        },
       });
       void mutate(recipeKey(layer.id));
       void mutate(scheduleKey(layer.id));

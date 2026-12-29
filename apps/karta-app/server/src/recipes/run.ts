@@ -11,7 +11,7 @@ import { assertManages } from "../permissions/manage.js";
 import { uploadRights } from "../uploads/access.js";
 import type { StorageLimit } from "../uploads/limit.js";
 import { checkReplace } from "../uploads/service.js";
-import type { Stopped } from "./made.js";
+import { madeTooOften, type Stopped } from "./made.js";
 import { bytesLeft, mustWait } from "./retry.js";
 import { type Judged, judge } from "./rights.js";
 
@@ -46,7 +46,8 @@ function misfit({ problems }: Judged): ApiError {
 /**
  * Records the job that makes a layer again, for a run of its schedule, with the rights
  * that the recipe's owner has now. Gives why the recipe must stop instead, if it must, or
- * `later` while another run of its owner has the room that is left.
+ * `later` while another run of its owner has the room that is left, or when the layer was
+ * made again several times just now.
  * The caller's transaction holds the layer's row.
  */
 export async function recordRun(
@@ -64,6 +65,7 @@ export async function recordRun(
   if (judged.stop) return { stop: judged.stop };
   if (judged.recipe === null) throw misfit(judged);
   await checkReplace(tx, layerId, "vector", { ofRecipe: true });
+  if (await madeTooOften(tx, layerId)) return { later: true };
   if (await mustWait(tx, storage, ownerId)) return { later: true };
   const maxBytes = await bytesLeft(tx, storage, ownerId, "recipe", recipe);
   const job = await jobs.record(tx, {

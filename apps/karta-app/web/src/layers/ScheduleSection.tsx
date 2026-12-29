@@ -127,12 +127,17 @@ export function useSchedule(layer: Layer) {
   const changed = (text: string, saved: LayerSchedule) =>
     running && saved.lastStatus !== "running" ? `${text} ${words.dropped}` : text;
 
-  async function act(what: "run" | "switch" | "remove", work: () => Promise<string>) {
+  /** `failed`: shows the error in place, instead of in a toast. */
+  async function act(
+    what: "run" | "switch" | "remove",
+    work: () => Promise<string>,
+    failed: (message: string) => void = toast.error,
+  ) {
     setBusy(what);
     try {
       toast.success(await work());
     } catch (caught) {
-      toast.error(layerMessage(caught));
+      failed(layerMessage(caught));
       void mutate();
     } finally {
       setBusy(null);

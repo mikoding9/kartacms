@@ -81,12 +81,21 @@ function ManagedRecipe({
   const reloadLayer = useReloadLayerData(layer);
   const [dialog, setDialog] = useState<"times" | "keep" | null>(null);
 
-  const run = () =>
-    act("run", async () => {
-      await api<unknown>(`${recipeKey(layer.id)}/run`, { method: "POST" });
-      await Promise.all([mutate(), reload()]);
-      return words.started;
-    });
+  /** Why it didn't start: it can say to wait some minutes, which must stay to be read. */
+  const [runError, setRunError] = useState<string | null>(null);
+
+  const run = () => {
+    setRunError(null);
+    return act(
+      "run",
+      async () => {
+        await api<unknown>(`${recipeKey(layer.id)}/run`, { method: "POST" });
+        await Promise.all([mutate(), reload()]);
+        return words.started;
+      },
+      setRunError,
+    );
+  };
   const keep = () =>
     act("remove", async () => {
       await api<void>(recipeKey(layer.id), { method: "DELETE" });
@@ -142,6 +151,11 @@ function ManagedRecipe({
         </>
       }
     >
+      {runError && (
+        <div className="mb-4">
+          <Alert title="The layer was not made again">{runError}</Alert>
+        </div>
+      )}
       <RecipeDetails data={data} paused={schedule?.enabled === false}>
         {schedule && (
           <ScheduleDetails

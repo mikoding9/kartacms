@@ -66,6 +66,26 @@ describe("a recipe's draft (D-253)", () => {
     expect(wrong.steps[0]?.wrong.added?.[typed.id]).toMatch(/already a field called “name”/);
   });
 
+  it("suggests no name that differs from another only in its letters' case", () => {
+    const layers = new Map(BY_ID);
+    layers.set(DISTRICTS.id, {
+      ...DISTRICTS,
+      attributes: [
+        { name: "NAME", type: "text" },
+        { name: "Zone", type: "text" },
+        { name: "zone", type: "text" },
+      ],
+    });
+    const added = ["NAME", "Zone", "zone"].map((field) => ({ ...newAdded("take"), field }));
+    const read = readDraft(draft(step("join", { layer: DISTRICTS.id, added })), layers);
+    expect(added.map((item) => read.steps[0]?.names[item.id])).toEqual([
+      "districts_NAME",
+      "Zone",
+      "districts_zone",
+    ]);
+    expect(read.recipe).not.toBeNull();
+  });
+
   it("puts what the server says beside its step", () => {
     const read = readDraft(draftOf(RECIPE, BY_ID), BY_ID, [
       { step: 0, path: "source", message: "No export." },

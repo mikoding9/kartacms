@@ -5,14 +5,12 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import {
+  type GeometryFamily,
   geometryFamily,
   type Recipe,
   type RecipeCheck,
-  type RecipeStat,
-  type RecipeStep,
   recipeLayers,
 } from "@karta/job-types/recipe";
-import type { RowRule } from "@karta/job-types/row-rule";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { notifyCatalog } from "../catalog/notify.js";
@@ -28,8 +26,9 @@ import { wantRun } from "../schedules/want.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import { type PersonRef, personRef } from "../users/names.js";
-import type { MadeLayer, Stopped } from "./made.js";
-import { bytesLeft, refuseSecondRun } from "./retry.js";
+import { hideLayers } from "./hide.js";
+import { type MadeLayer, madeDownFrom, type Stopped } from "./made.js";
+import { bytesLeft, refuseSecondRun, refuseTooOften } from "./retry.js";
 import { assertValid, chainProblem, type Judged, judge, lockRecipes } from "./rights.js";
 import { type RecipeRow, recipeOf } from "./run.js";
 
@@ -94,7 +93,7 @@ export interface RecipeService {
   run(layerId: string, user: CurrentUser): Promise<RecipeView>;
   /** The layer keeps its data and is an ordinary one from now on. */
   remove(layerId: string, user: Manager): Promise<void>;
-  /** The layers made from this one that the person can open. */
+  /** The layers made from this one, and from those in turn, that the person can open. */
   madeFrom(layerId: string, user: CurrentUser): Promise<MadeLayer[]>;
 }
 
@@ -106,51 +105,22 @@ const recipeNotFound = (id: string) =>
 /** Stands for a layer that the reader can't open: the same one everywhere in an answer. */
 const madeUpId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-/** The figure by its new name only. */
-const hideField = ({ op, as }: RecipeStat): RecipeStat =>
-  op === "count" ? { op, as } : { op, field: as, as };
+const KIND_WORDS = { point: "points", line: "lines", polygon: "areas" };
+const kindWords = (family: GeometryFamily) =>
+  family === null ? "shapes of several kinds" : KIND_WORDS[family];
 
 /**
- * The recipe without what it says of layers that the reader can't open: their ids, which of
- * their features count, and what their fields are called.
+ * That a recipe gives another kind of shape than the layer has, with its style. Only for one
+ * without problems: null is then what it gives, several kinds, and not a guess.
  */
-function hide(recipe: Recipe, hidden: ReadonlyMap<string, string>): Recipe {
-  if (hidden.size === 0) return recipe;
-  const nothingOfSource = hidden.has(recipe.source);
-  const steps = recipe.steps.map((step): RecipeStep => {
-    if (!("layer" in step)) {
-      if (!nothingOfSource || step.tool === "buffer") return step;
-      // To be shown only: no recipe may have a condition without a part.
-      if (step.tool === "filter") return { ...step, where: { all: [] } as unknown as RowRule };
-      return { ...step, ...(step.stats && { stats: step.stats.map(hideField) }) };
-    }
-    const layer = hidden.get(step.layer);
-    if (layer === undefined) return step;
-    const { where: _, ...rest } = step;
-    if (rest.tool !== "join") return { ...rest, layer };
-    return {
-      ...rest,
-      layer,
-      ...(rest.take && { take: rest.take.map(({ as }) => ({ field: as, as })) }),
-      ...(rest.stats && {
-        stats: rest.stats.map(hideField),
-      }),
-    };
-  });
-  return { ...recipe, source: hidden.get(recipe.source) ?? recipe.source, steps };
-}
-
-const KIND_WORDS = { point: "points", line: "lines", polygon: "areas" };
-
-/** That the recipe gives another kind of shape than the layer has, with its style. */
 function otherKind(
   { steps }: Pick<RecipeCheck, "steps">,
   layer: Pick<typeof schema.layers.$inferSelect, "geometryType">,
 ): string | undefined {
   const gives = steps.at(-1)?.geometryFamily ?? null;
   const has = geometryFamily(layer.geometryType);
-  if (gives === null || has === null || gives === has) return undefined;
-  return `This recipe gives ${KIND_WORDS[gives]}, and this layer has ${KIND_WORDS[has]}. Make a new layer from it instead.`;
+  if (gives === has) return undefined;
+  return `This recipe gives ${kindWords(gives)}, and this layer has ${kindWords(has)}. Make a new layer from it instead.`;
 }
 
 export function createRecipeService(
@@ -219,7 +189,7 @@ export function createRecipeService(
     const running = run !== undefined && (run.runId !== null || run.runRequestedAt !== null);
     const status = running ? "running" : (run?.lastStatus ?? null);
     return {
-      recipe: hide(row.recipe, hidden),
+      recipe: hideLayers(row.recipe, hidden),
       sources,
       current: sources.every((source) => source.current),
       follow: row.follow,
@@ -290,7 +260,10 @@ export function createRecipeService(
       if (now || values.stopped === null || follow === true) {
         await wantRun(tx, layerId, user.id, { now, follow: follow === true });
       }
-      if (now) await refuseSecondRun(tx, options, user.id);
+      if (now) {
+        await refuseTooOften(tx, layerId);
+        await refuseSecondRun(tx, options, user.id);
+      }
       if (after.ownerId !== before.ownerId && after.ownerId !== null) {
         await assertRoom(tx, options, { userId: user.id, adding: after.bytes, reader: "self" });
       } else if (now) await bytesLeft(tx, options, user.id, "self", after);
@@ -315,7 +288,7 @@ export function createRecipeService(
       if (layerId && !layer?.readable) throw notThere("layer", layerId);
       const judged = await judge(db, user, recipe);
       const problems = [...judged.problems];
-      const other = layer && otherKind(judged, layer);
+      const other = layer && problems.length === 0 ? otherKind(judged, layer) : undefined;
       if (other) problems.push({ step: null, path: "", message: other });
       const chain = await chainProblem(
         db,
@@ -406,9 +379,8 @@ export function createRecipeService(
           title: l.title,
           readable: mayReadLayerSql(sql`${l}.id`, user.id),
         })
-        .from(schema.recipeSources)
-        .innerJoin(l, eq(l.id, schema.recipeSources.layerId))
-        .where(eq(schema.recipeSources.sourceLayerId, layerId))
+        .from(l)
+        .where(inArray(l.id, await madeDownFrom(db, layerId)))
         .orderBy(asc(sql`lower(${l.title})`), asc(l.id));
       return rows.filter((row) => row.readable).map(({ id, slug, title }) => ({ id, slug, title }));
     },

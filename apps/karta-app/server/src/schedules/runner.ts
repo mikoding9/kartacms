@@ -58,7 +58,13 @@ import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
 import { lockForChange } from "../permissions/manage.js";
 import { reason } from "../reason.js";
-import { hasRecipeSql, notStoppedSql, recordStop, stopRecipe } from "../recipes/made.js";
+import {
+  hasRecipeSql,
+  notStoppedSql,
+  recordStop,
+  stopRecipe,
+  tooOftenSql,
+} from "../recipes/made.js";
 import { followSources, recipeOf, recordRun, STOP_MESSAGES } from "../recipes/run.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { type SecretBox, SecretDecryptError } from "../secrets.js";
@@ -498,6 +504,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
             ),
             layerIsFree(sql`${s.layerId}`),
             // Not sent only to be given back.
+            sql`not (${hasRecipeSql(sql`${s.layerId}`)} and ${tooOftenSql(sql`${s.layerId}`)})`,
             options.userStorageMaxBytes === undefined ? undefined : ownerIsFree(sql`${s.layerId}`),
           ),
         )
