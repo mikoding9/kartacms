@@ -431,8 +431,11 @@ describe("Replace data dialog", () => {
     const dialog = await openDialog();
     expect(await within(dialog).findByText("You use 95 B of 100 B.")).toBeInTheDocument();
     await events.upload(await within(dialog).findByLabelText("New file"), file(6));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "you have 5 B of storage left",
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("you have 5 B of storage left");
+    // Or a smaller file that replaces a larger one seems refused without a reason.
+    expect(alert).toHaveTextContent(
+      "The new file needs room beside the present one until it is loaded.",
     );
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });

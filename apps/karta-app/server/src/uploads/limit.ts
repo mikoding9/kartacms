@@ -167,12 +167,17 @@ export async function installationUsedByKind(tx: DbOrTx): Promise<Record<Kind, n
  */
 export type Reader = "self" | "other" | "schedule" | "recipe";
 
-/** As the panel writes sizes. */
+/** As the panel writes sizes (`web/src/fields/bytes.ts`): "512 B", "1.5 KB", "200 MB". */
 export function sizeText(bytes: number): string {
-  const units = ["bytes", "KB", "MB", "GB", "TB"];
-  const unit = bytes < 1 ? 0 : Math.min(Math.floor(Math.log2(bytes) / 10), units.length - 1);
-  const value = bytes / 1024 ** unit;
-  return `${Number(value.toFixed(unit > 0 && value < 10 ? 1 : 0))} ${units[unit]}`;
+  if (bytes < 1024) return `${Math.max(0, Math.floor(bytes))} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value < 10 ? 1 : 0).replace(/\.0$/, "")} ${units[unit]}`;
 }
 
 const wait = "still take room for a while. Try again in about an hour and a half.";
@@ -231,17 +236,22 @@ export function installationRefusal(
   if (late && room.used + room.late <= LATE_FACTOR * limit) return undefined;
   const used = room.used - adding;
   const what = {
-    self: "There is not enough room for this",
-    other: "There is not enough room for this",
+    self: "This file does not fit",
+    other: "This file does not fit",
     schedule: "The file does not fit",
     recipe: "The new data does not fit",
   }[reader];
+  const left = limit - used;
+  const makeRoom = "Deleting files that are no longer needed makes room.";
+  // Full only when nothing is left: otherwise a smaller file still fits, and the words say so.
+  const over =
+    left > 0
+      ? `${what}: the installation has ${sizeText(left)} of storage left of ${sizeText(limit)}. ${makeRoom}`
+      : `${what}: the installation is full. All its people together can store ${sizeText(limit)}. ${makeRoom}`;
   return new ApiError(
     409,
     "installation_storage_limit",
-    late
-      ? `Files that were deleted a moment ago ${wait}`
-      : `${what}: this installation is full. All its people together can store ${sizeText(limit)}, and ${sizeText(used)} is used. Deleting files that are no longer needed makes room.`,
+    late ? `Files that were deleted a moment ago ${wait}` : over,
     { limit, used },
   );
 }

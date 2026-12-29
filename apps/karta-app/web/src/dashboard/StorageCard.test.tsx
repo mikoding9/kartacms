@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StorageUse } from "../api/types.ts";
 import { renderAt, stubFetch } from "../test/utils.tsx";
@@ -48,13 +48,23 @@ describe("the dashboard's Storage card (D-263)", () => {
     expect(value("Database")).toHaveTextContent("300 MB");
     // Every kind the records know, as one sum, and said to be an estimate.
     expect(value("Object storage")).toHaveTextContent("about 97 MB");
-    expect(
-      within(region).getByText(/^Exact\. It counts what people sent, admins too/),
-    ).toHaveTextContent("Tables, tiles and exports that Karta makes from them don't count.");
+    // One number counts against the limit: the rest is smaller, and says why it differs.
+    const note = within(region).getByText(/^Exact\. It counts what people sent, admins too/);
+    expect(note).toHaveTextContent(
+      "An upload under way counts, and so do files that no layer uses and earlier files of replaced data, until they are deleted. Tables, tiles and exports that Karta makes from them don't count.",
+    );
+    expect(note).not.toHaveTextContent(/3 to 5 times/);
+    expect(within(note).getByRole("link", { name: "files that no layer uses" })).toHaveClass(
+      "link-inline",
+    );
+    expect(within(region).getByText("Also on the server, outside the limit")).toBeInTheDocument();
     expect(within(region).getByText(/^Exact, as PostgreSQL measures it/)).toBeInTheDocument();
-    expect(
-      within(region).getByText(/^An estimate, added up from Karta's records/),
-    ).toHaveTextContent("The bucket itself is not measured.");
+    expect(within(region).getByText(/^An estimate from Karta's records/)).toHaveTextContent(
+      "another sum than the one above: it has what Karta makes too (tile files, exports, smaller versions of photos), and leaves out thumbnails, sprites and fonts. The bucket itself is not measured.",
+    );
+    // Far from full: the usual colour, and no word of it.
+    expect(bar.querySelector("[data-tone]")).toHaveAttribute("data-tone", "primary");
+    expect(within(region).queryByText("Nearly full")).toBeNull();
     // The way to make room.
     expect(
       within(region).getByRole("link", { name: "Files that no layer uses: Storage" }),
@@ -62,14 +72,30 @@ describe("the dashboard's Storage card (D-263)", () => {
     expect(within(region).queryByText(/Nobody can add files/)).toBeNull();
   });
 
+  it("says in words that it is nearly full, from nine tenths, and colours the bar", async () => {
+    const below = await card({ ...USE, used: 89 * MB });
+    expect(await within(below).findByText("Used of the installation's limit")).toBeInTheDocument();
+    cleanup();
+    const region = await card({ ...USE, used: 90 * MB });
+    expect(await within(region).findByText("Nearly full")).toBeInTheDocument();
+    const bar = within(region).getByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuetext", "90 MB of 100 MB");
+    expect(bar.querySelector("[data-tone]")).toHaveAttribute("data-tone", "warning");
+    expect(bar.querySelector("[data-tone]")).toHaveClass("bg-amber-500");
+    expect(within(region).queryByText(/Nobody can add files/)).toBeNull();
+  });
+
   it("says so when the installation is full, and where to make room", async () => {
     const region = await card({ ...USE, used: 100 * MB });
     expect(await within(region).findByText("The installation is full")).toBeInTheDocument();
-    expect(within(region).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+    const bar = within(region).getByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuenow", "100");
+    expect(bar).toHaveAttribute("aria-valuetext", "100 MB of 100 MB");
+    expect(bar.querySelector("[data-tone]")).toHaveClass("bg-red-600");
     expect(
       within(region).getByText(/Nobody can add files until some are deleted\./),
     ).toBeInTheDocument();
-    expect(within(region).getByRole("link", { name: "Files that no layer uses" })).toHaveAttribute(
+    expect(within(region).getByRole("link", { name: "files that no layer uses" })).toHaveAttribute(
       "href",
       "/files/uploads?unused=true",
     );

@@ -577,7 +577,7 @@ def test_a_tool_that_is_away(work: Work) -> None:
 
 def test_files_that_cannot_be_sent(liar: Callable[..., Liar], work: Work) -> None:
     one = liar()
-    with pytest.raises(ToolError, match=r"Echo.*2\.9 KB.*1000 bytes.*KARTA_TOOL_MAX_BYTES"):
+    with pytest.raises(ToolError, match=r"Echo.*2\.9 KB.*1000 B\b.*KARTA_TOOL_MAX_BYTES"):
         work.run(one.tool, max_bytes=1000)
     assert work.fails(one.tool, "no longer fits", inputs={}).stopped == "tool_changed"
     more = {"areas": work.areas, "roads": work.areas}

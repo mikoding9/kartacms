@@ -179,7 +179,7 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
       expectNamed("createUpload");
       expect(answer.body).toEqual({
         error: "installation_storage_limit",
-        message: `There is not enough room for this: this installation is full. All its people together can store ${sizeText(base + 100)}, and ${sizeText(base + 60)} is used. Deleting files that are no longer needed makes room.`,
+        message: `This file does not fit: the installation has ${sizeText(40)} of storage left of ${sizeText(base + 100)}. Deleting files that are no longer needed makes room.`,
         limit: base + 100,
         used: base + 60,
       });
@@ -188,7 +188,15 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
     expect(await added()).toBe(60);
     // Exactly full is allowed, for an admin as for anyone.
     const rest = await begun(ada, 40);
-    expect(code(await begin(quin, 1))).toBe(full);
+    // Only now is it full, and only now do the words say so.
+    const none = await begin(quin, 1);
+    expect(code(none)).toBe(full);
+    expect(none.body).toEqual({
+      error: "installation_storage_limit",
+      message: `This file does not fit: the installation is full. All its people together can store ${sizeText(base + 100)}. Deleting files that are no longer needed makes room.`,
+      limit: base + 100,
+      used: base + 100,
+    });
     expect(code(await complete(pia, first))).toBe("ok");
     expect(code(await complete(ada, rest))).toBe("ok");
     // Each sees the one number, and nothing of what the others use.
@@ -212,6 +220,10 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
     leave(80);
     // The person's own comes first: it is the one that they can do something about.
     expect(code(await begin(pia, 51))).toBe(own);
+    // Where both refuse too, as the panel's check says (it asks in the same order).
+    const both = await begin(pia, 81);
+    expect(code(both)).toBe(own);
+    expect(both.body.message).toContain("you use 0 B of 50 B");
     expect(code(await begin(pia, 50))).toBe("ok");
     expect(code(await begin(quin, 31))).toBe(full);
     expect(code(await begin(quin, 30))).toBe("ok");
@@ -367,7 +379,7 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
     leave(used);
     await expect(bytesLeft(db, options, ada.id, "recipe", undefined)).rejects.toMatchObject({
       code: "installation_storage_limit",
-      message: expect.stringMatching(/^The new data does not fit: this installation is full\./),
+      message: expect.stringMatching(/^The new data does not fit: the installation is full\./),
     });
   });
 

@@ -11,6 +11,17 @@ import { createSendQueue, type Target } from "./sendQueue.ts";
 import { attachment, photoFile } from "./testing.ts";
 import type { Attachment } from "./types.ts";
 
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "p@example.org",
+    name: "P",
+    role: "publisher",
+    abilities: ["manage_layers", "edit_features"],
+    teams: [],
+  }),
+}));
+
 beforeEach(stubDialog);
 afterEach(() => {
   vi.useRealTimers();

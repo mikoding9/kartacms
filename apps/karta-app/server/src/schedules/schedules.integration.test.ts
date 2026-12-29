@@ -327,7 +327,9 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
         await newSchedule(layer, values);
         const failed = await ended(layer);
         expect(failed).toMatchObject({ last_status: "failed", failures: 1 });
-        expect(failed.last_error).toMatch(/^The file does not fit: this installation is full\./);
+        expect(failed.last_error).toMatch(
+          /^The file does not fit: the installation has 3 B of storage left of /,
+        );
         expect(await countsFor(layer)).toEqual([]);
       }
       expect(await installationUsed(db)).toBe(stored + 7);

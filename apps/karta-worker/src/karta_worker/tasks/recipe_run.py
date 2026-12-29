@@ -119,15 +119,36 @@ NO_RECIPE = (
     "The layer no longer has a recipe, so its data was kept. It was changed while the job ran."
 )
 OWNER_GONE = "The person who asked for this layer no longer has an account here."
-TOO_LARGE = (
-    "The result is larger than the storage you have left. Make it smaller, for example with a "
-    "filter, or delete something you no longer need."
-)
-TOO_LARGE_FOR_ALL = (
-    "The result is larger than the storage that this installation has left, for all its "
-    "people together. Make it smaller, for example with a filter, or delete files that are "
-    "no longer needed."
-)
+# A table with its key and its index of places takes this much before it has a row.
+SMALLEST_LAYER_BYTES = 64 * 1024
+
+
+def too_large(most: int, size: int | None = None, *, installation: bool = False) -> str:
+    """Why a result doesn't fit in the storage that is left: of the person, or of the whole
+    installation when that limit is the one in the way (D-263). ``size`` when it is known."""
+    left = (
+        f"the installation has {messages.size_text(most)} of storage left for all its people "
+        "together"
+        if installation
+        else f"you have {messages.size_text(most)} of storage left"
+    )
+    takes = "takes more" if size is None else f"takes {messages.size_text(size)}"
+    small = (
+        " Even the smallest layer takes about 40 KB, for its table and its indexes."
+        if most < SMALLEST_LAYER_BYTES
+        else ""
+    )
+    remedy = (
+        "delete files that are no longer needed"
+        if installation
+        else "delete something you no longer need"
+    )
+    return (
+        f"The result {takes}, and {left}.{small} Make it smaller, for example with a filter, "
+        f"or {remedy}."
+    )
+
+
 TOO_MUCH = (
     "This would write more than one recipe may. Use fewer features, fields or steps, or "
     f"{messages.more_time(MAX_BYTES_ENV)}."
@@ -528,11 +549,11 @@ class _RecipeRun(TableRun):
             limits.append(self.payload.max_bytes)
         return min(limits)
 
-    def _too_large(self, most: int) -> str:
+    def _too_large(self, most: int, size: int | None = None) -> str:
         if most == self.deps.max_bytes:
             return TOO_MUCH
         # Whose limit it was (D-263): karta-app says so when it is the installation's.
-        return TOO_LARGE_FOR_ALL if self.payload.max_bytes_of is not None else TOO_LARGE
+        return too_large(most, size, installation=self.payload.max_bytes_of is not None)
 
     def _table(
         self,
@@ -998,7 +1019,7 @@ class _RecipeRun(TableRun):
             raise self._too_many()
         size, most = _size(conn, table.sql), self._most_bytes(own=own)
         if size > most:
-            raise RecipeError(self._too_large(most))
+            raise RecipeError(self._too_large(most, size))
         return size
 
     def _result(self, conn: psycopg.Connection, plan: Plan, last: _Table) -> tuple[str, int]:

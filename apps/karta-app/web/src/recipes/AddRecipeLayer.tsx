@@ -18,6 +18,7 @@ import { layerMessage } from "../layers/messages.ts";
 import { Card } from "../layers/shared.tsx";
 import { Alert, Button, EmptyState, Spinner, TextField } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { hasLimit, StorageLine, useStorage } from "../uploads/storage.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "../uploads/TeamField.tsx";
 import { type RecipeLayers, useRecipeLayers } from "./api.ts";
 import { draftOf } from "./draft.ts";
@@ -66,6 +67,7 @@ function RecipeForm({ options, available }: { options: TeamOptions; available: R
   const [follow, setFollow] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const { storage } = useStorage();
   const [jobId, setJobId] = useState<string | null>(null);
   const title = typedTitle ?? form.title;
 
@@ -196,6 +198,15 @@ function RecipeForm({ options, available }: { options: TeamOptions; available: R
                 It is private at first. You can style it, share it and put it on maps like any other
                 layer.
               </p>
+              {hasLimit(storage) && (
+                <div>
+                  <StorageLine storage={storage} />
+                  <p className="text-xs text-neutral-500">
+                    The new layer counts for it: its table with its indexes, about 40 KB at the
+                    least.
+                  </p>
+                </div>
+              )}
               {failed ? (
                 <Alert
                   title={

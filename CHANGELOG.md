@@ -16,12 +16,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
-- **A storage limit for a whole installation** (D-263). `KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, admins too. It counts what the limit per person counts: the files people sent, and layers made from other layers. Tables, tiles and exports made from them don't count. When it is reached, every new file is refused with `409 installation_storage_limit`, and the message says that the installation is full; what is there stays, and deleting files makes room. Unset by default.
-- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there, and leaves it out where there is no such limit.
+- **A storage limit for a whole installation** (D-263). `KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, admins too. It counts what the limit per person counts: the files people sent, and layers made from other layers. Tables, tiles and exports made from them don't count. When it is reached, every new file is refused with `409 installation_storage_limit`, and the message says how much the installation has left, or that it is full; what is there stays, and deleting files makes room. Unset by default.
+- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card, which says when the installation is nearly full. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there, and leaves it out where there is no such limit. A personal API key may read it, so a script can know the room left before it sends a file.
 
 ### Changed
 
 - The dashboard's **Storage used** figure for admins is now the Storage card, which says what each of its numbers is (D-263). `GET /api/stats`, an internal operation, no longer answers `storageBytes`.
+- Messages from the server and the worker write sizes under 1 KB as the panel does: `512 B`, not `512 bytes`.
 
 ## [0.13.0] - 2026-12-30
 

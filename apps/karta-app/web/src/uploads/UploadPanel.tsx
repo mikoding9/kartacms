@@ -16,13 +16,7 @@ import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
-import {
-  installationIsTighter,
-  roomLeft,
-  roomProblem,
-  StorageLine,
-  useStorage,
-} from "./storage.tsx";
+import { roomProblem, StorageLine, useStorage } from "./storage.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "./TeamField.tsx";
 import {
   acceptedExtensions,
@@ -81,7 +75,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
   const [srid, setSrid] = useState("");
   const [sridError, setSridError] = useState<string | null>(null);
   const teamChoice = useTeamChoice(options);
-  const { storage, reload: reloadStorage } = useStorage();
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
 
   // Leaving the page cancels an upload in progress.
   useEffect(() => () => controller.current?.abort(), []);
@@ -94,11 +88,10 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
     return () => window.removeEventListener("beforeunload", warn);
   }, [uploading]);
 
-  function choose(file: File | undefined) {
+  async function choose(file: File | undefined) {
     if (!file || uploading) return;
-    const tooMuch = roomProblem(file, roomLeft(storage), installationIsTighter(storage));
-    // Perhaps they made room elsewhere: choosing it again then works.
-    if (tooMuch) reloadStorage();
+    // Asked again first: a page left open must not judge by an old number.
+    const tooMuch = roomProblem(file, await freshStorage(), { admin });
     const problem = checkFile(file, settings) ?? tooMuch;
     setSrid("");
     setSridError(null);
@@ -200,7 +193,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
       setState({ phase: "idle", notice: { tone: "error", text: "Drop one file at a time." } });
       return;
     }
-    choose(files[0]);
+    void choose(files[0]);
   }
 
   const accepted = acceptedExtensions(settings);
@@ -273,7 +266,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
               aria-label="Choose a file to upload"
               aria-describedby={helpId}
               className="sr-only"
-              onChange={(event) => choose(event.target.files?.[0])}
+              onChange={(event) => void choose(event.target.files?.[0])}
             />
           </label>
           <StorageLine storage={storage} />

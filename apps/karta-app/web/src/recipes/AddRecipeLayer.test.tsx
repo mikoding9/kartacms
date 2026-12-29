@@ -107,6 +107,36 @@ describe("a layer from other layers (D-253)", () => {
     await waitFor(() => expect(at()).toBe(`/layers/${MADE.id}`), { timeout: 8000 });
   }, 15000);
 
+  it("says what the installation uses, where a made layer counts for a limit (D-263)", async () => {
+    setup({
+      "GET /api/me/storage": {
+        body: {
+          used: 0,
+          unused: 0,
+          unusedDays: null,
+          limit: null,
+          installation: { used: 500, limit: 1000 },
+        },
+      },
+    });
+    await chooseOption(await box("Layer"), "Schools");
+    expect(await screen.findByText("The installation uses 500 B of 1000 B.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The new layer counts for it: its table with its indexes, about 40 KB at the least.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing of storage where there is no limit", async () => {
+    setup({
+      "GET /api/me/storage": { body: { used: 0, unused: 0, unusedDays: null, limit: null } },
+    });
+    await chooseOption(await box("Layer"), "Schools");
+    await screen.findByRole("button", { name: "Create layer" });
+    expect(screen.queryByText(/The new layer counts for it/)).toBeNull();
+  });
+
   it("says that the team reads and exports the layer, and doesn't edit it", async () => {
     const team = { id: "t1", name: "Planning", description: null, canMakePublic: false };
     setup({ "GET /api/teams": { body: { teams: [team] } } });

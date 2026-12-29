@@ -165,6 +165,12 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       expect((await send("GET", "/me", undefined, { session: admin })).json.user.key).toBeNull();
     });
 
+    it("reads how much room is left, as a script needs before it sends a file (D-263)", async () => {
+      const got = await send("GET", "/me/storage", undefined, { key: publisherKey });
+      expect(got.status).toBe(200);
+      expect(got.json).toMatchObject({ used: expect.any(Number), limit: null });
+    });
+
     it("needs no Origin, and minds none", async () => {
       const map = (from: Sent) => answer("POST", "/maps", { title: "By key" }, from);
       const elsewhere = { origin: "https://elsewhere.example" };

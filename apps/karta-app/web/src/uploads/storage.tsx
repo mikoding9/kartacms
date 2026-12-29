@@ -1,15 +1,38 @@
 /** How much the person stores, where they add files (D-196). The server judges again. */
 import useSWR from "swr";
+import { Link } from "wouter";
 import type { ApiError } from "../api/client.ts";
 import type { MyStorage } from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatBytes } from "../fields/bytes.ts";
 
 export const STORAGE_KEY = "/api/me/storage";
 
-/** `storage` is undefined until it is known; `reload`, best effort, after a file has come or gone. */
+/** From this share of the installation's limit an admin is shown the way to make room. */
+export const NEARLY_FULL = 0.9;
+
+/** Whether the person is an admin: for the words of a refusal, and the way to make room. */
+const useIsAdmin = (): boolean => can(useCurrentUser(), "administer");
+
+/**
+ * `storage` is undefined until it is known. `reload`, best effort, after a file has come or
+ * gone. `fresh` asks again and answers what is true now: for the check when a file is chosen,
+ * so that a page left open judges by no old number. The figures are also read again when
+ * the window gets the focus back. `admin`: for the words of a refusal.
+ */
 export function useStorage(enabled = true) {
-  const { data, mutate } = useSWR<MyStorage, ApiError>(enabled ? STORAGE_KEY : null);
-  return { storage: data, reload: () => void mutate().catch(() => undefined) };
+  const { data, mutate } = useSWR<MyStorage, ApiError>(enabled ? STORAGE_KEY : null, {
+    revalidateOnFocus: true,
+  });
+  const admin = useIsAdmin();
+  return {
+    storage: data,
+    admin,
+    reload: () => void mutate().catch(() => undefined),
+    fresh: async (): Promise<MyStorage | undefined> =>
+      (await mutate().catch(() => undefined)) ?? data,
+  };
 }
 
 /** "30 days", "1 day": how long a file that no layer uses is kept (D-258); "" where for ever. */
@@ -43,26 +66,50 @@ const installationLeft = (storage: MyStorage | undefined): number =>
 export const roomLeft = (storage: MyStorage | undefined): number =>
   Math.min(ownLeft(storage), installationLeft(storage));
 
-/** Whether it is the installation that has less room left than the person. */
-export const installationIsTighter = (storage: MyStorage | undefined): boolean =>
-  installationLeft(storage) < ownLeft(storage);
+/** Whether any limit holds for the person, their own or the installation's. */
+export const hasLimit = (storage: MyStorage | undefined): boolean => roomLeft(storage) !== Infinity;
 
-/** Why the file does not fit; null when it does. `installation`: it is that limit which is in the way. */
+/**
+ * Why the file does not fit; null when it does. As the server asks: the person's own limit
+ * first, and the installation's only when that one passes (D-263), so both name the same.
+ *
+ * `pending`: bytes that wait to be sent and don't count yet. `admin`: an admin can make room
+ * in the installation themselves; anyone else can ask one, or delete files of their own.
+ */
 export function roomProblem(
   file: Pick<File, "name" | "size">,
-  room: number,
-  installation = false,
+  storage: MyStorage | undefined,
+  { pending = 0, admin = false }: { pending?: number; admin?: boolean } = {},
 ): string | null {
-  if (file.size <= room) return null;
-  return installation
-    ? `“${file.name}” is ${formatBytes(file.size)}, and the whole installation has ${formatBytes(room)} of storage left. Deleting files that are no longer needed makes room.`
-    : `“${file.name}” is ${formatBytes(file.size)}, and you have ${formatBytes(room)} of storage left. Delete files you no longer need, then try again.`;
+  const is = `“${file.name}” is ${formatBytes(file.size)}`;
+  const own = Math.max(ownLeft(storage) - pending, 0);
+  if (file.size > own) {
+    return `${is}, and you have ${formatBytes(own)} of storage left. Delete files you no longer need, then try again.`;
+  }
+  const all = Math.max(installationLeft(storage) - pending, 0);
+  if (file.size <= all) return null;
+  const left =
+    all > 0
+      ? `the installation has ${formatBytes(all)} of storage left`
+      : "the installation is full";
+  const way = admin
+    ? "Delete files that are no longer needed."
+    : storage && storage.used > 0
+      ? "Ask an admin to make room, or delete files of yours that are no longer needed."
+      : "Ask an admin to make room.";
+  return `${is}, and ${left}. ${way}`;
 }
 
-/** What the person uses of their limit, and everyone together of the installation's (D-263). */
+/**
+ * What the person uses of their limit, and everyone together of the installation's (D-263).
+ * Short on purpose: what to do about a full one is said by the refusal, once.
+ */
 export function StorageLine({ storage }: { storage: MyStorage | undefined }) {
+  const admin = useIsAdmin();
   if (!storage || (storage.limit === null && !storage.installation)) return null;
   const { installation } = storage;
+  // An admin can make room for everyone: the way there, once it is nearly needed.
+  const tight = installation && installation.used >= installation.limit * NEARLY_FULL;
   return (
     <p className="text-xs text-neutral-500">
       {storage.limit !== null && (
@@ -72,9 +119,15 @@ export function StorageLine({ storage }: { storage: MyStorage | undefined }) {
       )}
       {storage.limit !== null && installation && " "}
       {installation &&
-        (installation.used >= installation.limit
-          ? `The installation is full: it uses ${formatBytes(installation.used)} of ${formatBytes(installation.limit)}. Deleting files that are no longer needed makes room.`
-          : `The installation uses ${formatBytes(installation.used)} of ${formatBytes(installation.limit)}.`)}
+        `The installation uses ${formatBytes(installation.used)} of ${formatBytes(installation.limit)}.`}
+      {admin && tight && (
+        <>
+          {" "}
+          <Link href="/files/uploads?unused=true" className="link-inline">
+            Files that no layer uses
+          </Link>
+        </>
+      )}
     </p>
   );
 }

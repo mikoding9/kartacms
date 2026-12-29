@@ -6,6 +6,7 @@ As test_recipe_steps_integration.py: PostgreSQL only.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -239,12 +240,19 @@ def test_the_limit_of_bytes(env: Env) -> None:
     size = env.make(source, [BUFFER])["bytes"]
     env.make(source, [BUFFER], max_bytes=size)
     error = env.refused(env.job(source, [BUFFER], max_bytes=20_000))
-    assert error == f"Step 1 (buffer): {recipe_run.TOO_LARGE}"
+    # It says how large the result is and how much is left, and why so little is too little.
+    assert re.fullmatch(
+        r"Step 1 \(buffer\): The result takes (?:more|[0-9.]+ (?:B|KB|MB)), and you have 20 KB of storage left\. "
+        r"Even the smallest layer takes about 40 KB, for its table and its indexes\. Make it "
+        r"smaller, for example with a filter, or delete something you no longer need\.",
+        error,
+    )
     assert env.refused(env.job(source, [], max_bytes=0)).startswith("The source layer: The result")
     # Whose limit it was (D-263): the installation's, when karta-app says so.
     full = env.job(source, [BUFFER], max_bytes=20_000, max_bytes_of="installation")
-    assert env.refused(full) == f"Step 1 (buffer): {recipe_run.TOO_LARGE_FOR_ALL}"
-    assert "this installation" in recipe_run.TOO_LARGE_FOR_ALL
+    assert "and the installation has 20 KB of storage left for all its people together." in (
+        env.refused(full)
+    )
 
 
 def test_the_limit_of_time(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -685,7 +693,7 @@ def test_a_table_is_stopped_while_it_grows(env: Env, monkeypatch: pytest.MonkeyP
     take = [{"field": "note", "as": f"n{i}"} for i in range(50)]
     step = {"tool": "join", "layer": notes, "relation": "intersects", "take": take}
     for limits, message in (
-        ({"max_bytes": 20_000_000}, recipe_run.TOO_LARGE),
+        ({"max_bytes": 20_000_000}, recipe_run.too_large(20_000_000)),
         ({}, recipe_run.TOO_MUCH),
     ):
         seen.clear()

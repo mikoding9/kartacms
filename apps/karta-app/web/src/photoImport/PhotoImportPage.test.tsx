@@ -12,6 +12,17 @@ import { PhotoImportPage } from "./PhotoImportPage.tsx";
 import { IMPORTS, LAYER, makeImport, makePreview, PAGE } from "./testing.ts";
 import type { PhotoImport } from "./types.ts";
 
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "p@example.org",
+    name: "P",
+    role: "publisher",
+    abilities: ["manage_layers", "edit_features"],
+    teams: [],
+  }),
+}));
+
 beforeEach(() => sessionStorage.clear());
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -175,6 +186,9 @@ describe("choosing a zip", () => {
     expect(await screen.findByText("You use 95 B of 100 B.")).toBeInTheDocument();
     await choose(zip(6));
     expect(await screen.findByText(/you have 5 B of storage left/)).toBeInTheDocument();
+    // It is a zip: the title is the one other refusals of a file have.
+    expect(screen.getByText("This file cannot be used")).toBeInTheDocument();
+    expect(screen.queryByText("Choose a zip")).toBeNull();
     expect(screen.queryByRole("button", { name: "Send and check" })).toBeNull();
     await choose(zip(5));
     expect(await button("Send and check")).toBeInTheDocument();
