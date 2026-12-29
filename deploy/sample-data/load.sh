@@ -6,7 +6,10 @@
 #   sample.places:    points in EPSG:3035 (Europe), to test tiles from a projected table
 set -euo pipefail
 
-PG="PG:host=${PGHOST} port=${PGPORT:-5432} dbname=${PGDATABASE} user=${PGUSER} password=${PGPASSWORD}"
+# Without the password: libpq takes it from PGPASSWORD, and a command line can be read
+# by every user of the machine (`ps`).
+: "${PGPASSWORD:?}"
+PG="PG:host=${PGHOST} port=${PGPORT:-5432} dbname=${PGDATABASE} user=${PGUSER}"
 NE="https://naciscdn.org/naturalearth"
 
 ogrinfo "$PG" -q -sql "CREATE SCHEMA IF NOT EXISTS sample"

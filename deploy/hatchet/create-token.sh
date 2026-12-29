@@ -204,6 +204,51 @@ case "$action" in
   remove)
     [[ -n "$id" ]] || die "Hatchet has no tenant $name of its admin's"
     [[ -n "${DATABASE_URL:-}" ]] || die "Hatchet's container has no DATABASE_URL to reach its database with"
+    # The database's password is never on psql's command line, which every user of the
+    # machine that runs Docker can read (`ps`): psql gets the address without it, and
+    # the password as PGPASSWORD in its environment, which only its own user and root
+    # can read. This reads the address as libpq does, like scripts/db-setup.sh.
+    url="$DATABASE_URL" scheme="" encoded="" found=false kept=""
+    case "$url" in
+      postgresql://*) scheme=postgresql:// ;;
+      postgres://*) scheme=postgres:// ;;
+      *) [[ ! "$url" =~ (^|[[:space:]])password[[:space:]]*= ]] || die "Hatchet's DATABASE_URL has a password but is no postgresql:// URL, so the tenant can't be removed from here. Nothing was removed." ;;
+    esac
+    if [[ -n "$scheme" ]]; then
+      rest="${url#"$scheme"}"
+      info="${rest%%[@/]*}"
+      if [[ "$rest" == "$info@"* && "$info" == *:* ]]; then
+        encoded="${info#*:}"
+        found=true
+        rest="${info%%:*}@${rest#"$info@"}"
+      fi
+      if [[ "$rest" == *\?* ]]; then
+        query="${rest#*\?}"
+        rest="${rest%%\?*}"
+        while [[ -n "$query" ]]; do
+          part="${query%%&*}"
+          if [[ "$query" == *"&"* ]]; then query="${query#*&}"; else query=""; fi
+          if [[ "$part" == password=* ]]; then
+            encoded="${part#password=}"
+            found=true
+          elif [[ -n "$part" ]]; then
+            kept="$kept${kept:+&}$part"
+          fi
+        done
+        rest="$rest${kept:+?$kept}"
+      fi
+      if [[ "$found" == true ]]; then
+        if [[ "$encoded" =~ %([^0-9A-Fa-f]|[0-9A-Fa-f][^0-9A-Fa-f]|[0-9A-Fa-f]?$) || "$encoded" == *%00* ]]; then
+          die "The password in Hatchet's DATABASE_URL has a % that is not followed by two hexadecimal digits. Nothing was removed."
+        fi
+        [[ ! "$encoded" =~ [[:space:]] ]] ||
+          die "The password in Hatchet's DATABASE_URL has a space: write it as %20. Nothing was removed."
+        url="$scheme$rest"
+        encoded="${encoded//\\/\\\\}"
+        printf -v password '%b' "${encoded//%/\\x}"
+        export PGPASSWORD="$password"
+      fi
+    fi
     call GET "/tenants/$id/api-tokens"
     [[ "$code" == 200 ]] || die "Hatchet did not list the tokens of $name ($code: $(answer))"
     # Every id in this list is a token's.
@@ -218,7 +263,7 @@ case "$action" in
     # its own statement, DeleteTenant in pkg/repository/sqlcv1/tenants.sql, which nothing
     # of its tooling calls. CHECK IT against Hatchet's source at each new version of the
     # image in deploy/compose/compose.hatchet.yaml, and run scripts/smoke/two-tenants.sh.
-    removed="$(psql -X -qAt -v ON_ERROR_STOP=1 -v id="$id" "$DATABASE_URL" <<'SQL'
+    removed="$(psql -X -qAt -v ON_ERROR_STOP=1 -v id="$id" "$url" <<'SQL'
 UPDATE "Tenant"
 SET "deletedAt" = NOW(),
     slug = slug || '_deleted_' || gen_random_uuid()

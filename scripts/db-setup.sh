@@ -13,7 +13,11 @@
 #
 #   KARTA_DB_ADMIN_URL  a role that may create roles and databases, and the
 #                       PostGIS extension (the provider's admin role). Taken from
-#                       the environment so the password stays off command lines.
+#                       the environment so the password stays off command lines:
+#                       psql gets it apart from the address, in its environment.
+#                       In the password, write @ : / ? # % and a space percent-encoded
+#                       (%40 %3A %2F %3F %23 %25 %20). A string of keywords
+#                       (host=... user=...) is taken too, when it has no password.
 #   --no-hatchet        no hatchet role and database (Hatchet keeps its data
 #                       elsewhere, e.g. Hatchet Cloud).
 #   --instance NAME     one of several instances of kartaCMS on this server (D-209):
@@ -114,14 +118,81 @@ command -v docker >/dev/null || die "docker is required"
 # psql from the bundled database's image (KARTA_POSTGRES_IMAGE, which the setup
 # also takes from .env, or the postgres block's default). Its input is the SQL to
 # run; its arguments go to psql.
+#
+# The admin's password is never on a command line, where every user of a machine can
+# read it (`ps`): not on docker's, and not on psql's inside the container, which the
+# machine that runs Docker lists too. psql gets the address without the password, and
+# the password as PGPASSWORD in its environment, which only its own user and root can
+# read. Docker takes both from this script's environment (-e NAME, without a value).
 admin_psql() {
   local image
+  local -a pass=(-e KARTA_PSQL_URL)
+  local -x KARTA_PSQL_URL="$admin_url"
+  if [[ -n "$admin_password" ]]; then
+    local -x PGPASSWORD="$admin_password"
+    pass+=(-e PGPASSWORD)
+  fi
   image="${KARTA_POSTGRES_IMAGE:-$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/compose.postgres.yaml)}"
   [[ -n "$image" ]] || die "no PostgreSQL image in deploy/compose/compose.postgres.yaml"
   docker run --rm -i --add-host host.docker.internal:host-gateway \
-    -e KARTA_DB_ADMIN_URL "$image" \
-    sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 "$@" "$KARTA_DB_ADMIN_URL"' psql "$@"
+    "${pass[@]}" "$image" \
+    sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 "$@" "$KARTA_PSQL_URL"' psql "$@"
 }
+
+# without_password URL: the address without its password in $admin_url, and the password
+# in $admin_password (empty when the address has none). It reads the address as libpq
+# does: the password is between the first ":" and the first "@", when that "@" comes
+# before any "/", or it is the value of `password` after the "?". Either way it is
+# percent-encoded. Everything else stays as it is, for libpq to read.
+without_password() {
+  local url="$1" scheme rest info query kept="" part encoded="" found=false
+  admin_url="$url"
+  admin_password=""
+  case "$url" in
+    postgresql://*) scheme=postgresql:// ;;
+    postgres://*) scheme=postgres:// ;;
+    *)
+      # A string of keywords (host=... dbname=...) goes to psql as it is.
+      [[ ! "$url" =~ (^|[[:space:]])password[[:space:]]*= ]] ||
+        die "KARTA_DB_ADMIN_URL has a password but is no postgresql:// URL: write it as postgresql://user:password@host:port/database"
+      return 0
+      ;;
+  esac
+  rest="${url#"$scheme"}"
+  info="${rest%%[@/]*}"
+  if [[ "$rest" == "$info@"* && "$info" == *:* ]]; then
+    encoded="${info#*:}"
+    found=true
+    rest="${info%%:*}@${rest#"$info@"}"
+  fi
+  if [[ "$rest" == *\?* ]]; then
+    query="${rest#*\?}"
+    rest="${rest%%\?*}"
+    while [[ -n "$query" ]]; do
+      part="${query%%&*}"
+      if [[ "$query" == *"&"* ]]; then query="${query#*&}"; else query=""; fi
+      if [[ "$part" == password=* ]]; then
+        # As in libpq, this one wins over the one before the "@".
+        encoded="${part#password=}"
+        found=true
+      elif [[ -n "$part" ]]; then
+        kept="$kept${kept:+&}$part"
+      fi
+    done
+    rest="$rest${kept:+?$kept}"
+  fi
+  [[ "$found" == true ]] || return 0
+  if [[ "$encoded" =~ %([^0-9A-Fa-f]|[0-9A-Fa-f][^0-9A-Fa-f]|[0-9A-Fa-f]?$) || "$encoded" == *%00* ]]; then
+    die "the password in KARTA_DB_ADMIN_URL has a % that is not followed by two hexadecimal digits: write % itself as %25"
+  fi
+  [[ ! "$encoded" =~ [[:space:]] ]] ||
+    die "the password in KARTA_DB_ADMIN_URL has a space: write it as %20"
+  admin_url="$scheme$rest"
+  # %b reads \xHH; a backslash of the password itself is doubled first.
+  encoded="${encoded//\\/\\\\}"
+  printf -v admin_password '%b' "${encoded//%/\\x}"
+}
+without_password "$KARTA_DB_ADMIN_URL"
 
 if [[ -n "$remove" ]]; then
   logins="${remove}_owner, ${remove}_app and ${remove}_worker"
