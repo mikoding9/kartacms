@@ -28,7 +28,13 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useReorder } from "../ui/useReorder.ts";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
+import {
+  installationIsTighter,
+  roomLeft,
+  roomProblem,
+  StorageLine,
+  useStorage,
+} from "../uploads/storage.tsx";
 import {
   ACCEPT,
   type AttachmentSettings,
@@ -165,7 +171,7 @@ export function FilesEditor({
         const problem = attachmentProblem(file, settings);
         if (problem !== null) return { file, problem };
         if (settings && places <= 0) return { file, problem: tooManyText(settings.perFeature) };
-        const tooMuch = roomProblem(file, Math.max(bytes, 0));
+        const tooMuch = roomProblem(file, Math.max(bytes, 0), installationIsTighter(storage));
         if (tooMuch !== null) {
           // Perhaps they made room elsewhere: adding it again then works.
           reloadStorage();

@@ -14,7 +14,13 @@ import { layerAudience } from "../layers/attachmentSummary.ts";
 import { cx } from "../layers/shared.tsx";
 import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
+import {
+  installationIsTighter,
+  roomLeft,
+  roomProblem,
+  StorageLine,
+  useStorage,
+} from "../uploads/storage.tsx";
 import { formatBytes, isAbortError, type UploadProgress } from "../uploads/uploadFile.ts";
 import { importPage, importsKey } from "./api.ts";
 import { importMessage } from "./messages.ts";
@@ -74,7 +80,7 @@ export function ChooseZip({
   function choose(files: ArrayLike<File>) {
     const picked = files[0];
     if (!picked || !settings) return;
-    const tooMuch = roomProblem(picked, roomLeft(storage));
+    const tooMuch = roomProblem(picked, roomLeft(storage), installationIsTighter(storage));
     // Perhaps they made room elsewhere: choosing it again then works.
     if (tooMuch) reloadStorage();
     const problem =

@@ -588,6 +588,19 @@ export const userDocs: RouteDoc[] = [
             description:
               "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`.",
           }),
+          installation: z
+            .strictObject({
+              used: z.number().int().meta({
+                description:
+                  "Bytes that everyone's files take together, counted as `used` above is, with the files of admins and of people who were deleted.",
+              }),
+              limit: z.number().int().meta({ description: "Bytes." }),
+            })
+            .optional()
+            .meta({
+              description:
+                "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. Left out where the installation has no limit.",
+            }),
         }),
       },
     },

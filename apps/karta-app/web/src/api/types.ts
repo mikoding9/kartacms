@@ -1230,6 +1230,29 @@ export interface MyStorage {
   unusedDays: number | null;
   /** Null: no limit. */
   limit: number | null;
+  /** What everyone stores together, and the most that may be (D-263); left out: no such limit. */
+  installation?: { used: number; limit: number };
+}
+
+/** GET /api/storage (D-263), for admins: what the installation stores, in bytes. */
+export interface StorageUse {
+  /** KARTA_STORAGE_MAX_BYTES; null: no limit. */
+  limit: number | null;
+  /** Exact: what counts against the limit, the sum of `counted`. */
+  used: number;
+  counted: { uploads: number; attachments: number; mapPictures: number; madeLayers: number };
+  /** Exact: the database's size as PostgreSQL gives it. */
+  database: number;
+  /** An estimate, from the records: what lies in object storage. */
+  objects: {
+    uploads: number;
+    builds: number;
+    replacedBuilds: number;
+    exports: number;
+    attachments: number;
+    attachmentVersions: number;
+    mapPictures: number;
+  };
 }
 
 /** What goes when a person is deleted with their data (D-197): `GET /api/users/:id/data`. */

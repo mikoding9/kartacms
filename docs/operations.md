@@ -236,7 +236,19 @@ A live tile is a query in PostgreSQL. With the default of 10 database connection
 
 ## Uploaded files and the room they take
 
-kartaCMS keeps the file of every upload, so that the data can be loaded again and downloaded. A file takes room in the bucket, under `uploads/`, and counts against the storage limit of the person who sent it (`KARTA_USER_STORAGE_MAX_BYTES`).
+kartaCMS keeps the file of every upload, so that the data can be loaded again and downloaded. A file takes room in the bucket, under `uploads/`, and counts against the storage limit of the person who sent it (`KARTA_USER_STORAGE_MAX_BYTES`) and against that of the whole installation (`KARTA_STORAGE_MAX_BYTES`).
+
+**A limit for the whole installation** (D-263)
+
+`KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, in bytes. It is unset by default: no limit. Set it where several installations share a database server or a disk, or to keep one installation to a size.
+
+- **It counts what people sent,** admins too: uploaded files, files that schedules fetched, photos, PDFs, pictures on maps' pages, and the tables of layers made from other layers. A deleted person's files count as long as they are there.
+- **It does not count what kartaCMS makes from them:** the tables that files are loaded into, tiles, prepared rasters, exports, and the smaller versions of photos. Plan for 3 to 5 times the files. To keep the disk under a size, set the limit to a third or a fifth of it, and watch `karta_database_size_bytes`.
+- **When it is reached,** every new file is refused with `409 installation_storage_limit`, for admins too, and the message says that the installation is full. Schedules fail with that reason. Everything that is there stays readable. Deleting files makes room: Files › Uploads lists those that no layer uses.
+- **Lowering it deletes nothing.** Nobody can add files until enough are deleted.
+- **It can be passed in two ways.** Files sent again to an address after their upload was aborted or deleted are held to 3 times the limit, with what is used, until the clean-up removes them about an hour and a half later. And layers that are made from other layers for several people at the same moment can each take the room that was left when they began.
+- **Reading it:** the dashboard's Storage card for admins, and the metrics under [What the installation stores](#what-the-installation-stores). Where people add files, they see what the installation uses beside their own use.
+- It holds beside `KARTA_USER_STORAGE_MAX_BYTES`: a file must fit in both.
 
 **When a file goes by itself**
 
@@ -422,10 +434,14 @@ What it reports:
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
 | `karta_webhook_messages_waiting` | Webhook messages not delivered yet |
 | `karta_background_last_round_timestamp_seconds` | When the background work last ran with Hatchet at hand; written every minute (D-185, D-191). Missing until the first time |
-| `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules or webhooks; their numbers are then missing |
+| `karta_storage_counted_bytes{kind}` | **Exact.** What counts against the storage limits, of everyone together (D-263). `kind`: `uploads`, `attachments` (photos and PDFs), `map_pictures`, `made_layers` (the tables of layers made from other layers). The sum over the kinds is what `KARTA_STORAGE_MAX_BYTES` limits |
+| `karta_storage_limit_bytes` | `KARTA_STORAGE_MAX_BYTES`. Missing where the installation has no limit |
+| `karta_database_size_bytes` | **Exact.** The size of this installation's database, as PostgreSQL gives it: every table, with indexes, the tile cache and the tables of loaded data |
+| `karta_storage_objects_bytes{kind}` | **An estimate.** What lies in object storage as the records say. `kind`: `uploads`, `builds` (tiles and prepared rasters in use), `replaced_builds` (those that wait for the clean-up), `exports`, `attachments`, `attachment_versions` (the smaller versions of photos), `map_pictures` |
+| `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules, webhooks or storage figures; their numbers are then missing |
 | `process_*`, `nodejs_*`, `karta_build_info{version,role}` | Memory, CPU, how late the event loop runs, the version and the role |
 
-Jobs, schedules and webhooks come from the database, so every replica that reports them reports the same number: use `max`, not `sum`. Replicas with the role `tiles` alone leave them out. The replicas for background work have no published port: let Prometheus reach them on the Compose network, as `karta-background:3000`. No metric names a layer, a map, a person, an address or a key.
+Jobs, schedules, webhooks and the storage figures come from the database, so every replica that reports them reports the same number: use `max`, not `sum`. Replicas with the role `tiles` alone leave them out. The replicas for background work have no published port: let Prometheus reach them on the Compose network, as `karta-background:3000`. No metric names a layer, a map, a person, an address or a key.
 
 Alerts worth having:
 
@@ -460,7 +476,22 @@ groups:
       - alert: KartaCatalogNotListening   # changes take up to KARTA_CATALOG_TTL_SECONDS to show
         expr: karta_catalog_listening == 0
         for: 10m
+      - alert: KartaStorageNearlyFull   # over 90 % of KARTA_STORAGE_MAX_BYTES; at 100 % uploads are refused
+        expr: |
+          sum(max by (kind) (karta_storage_counted_bytes))
+            / max(karta_storage_limit_bytes) > 0.9
+        for: 15m
 ```
+
+### What the installation stores
+
+Four figures say how much room an installation takes (D-263). An admin sees the same ones on the dashboard, in the Storage card.
+
+- **`karta_storage_counted_bytes` is the number that the limit is judged by.** It is exact. It counts what people sent and what still exists: uploaded files, those under way by their announced size, files that schedules fetched, photos, PDFs, pictures on maps' pages, and the tables of layers made from other layers. Admins' files count, and so do the files of people who were deleted. It is not the room on the disk: tables, tiles and exports made from the files come on top.
+- **`karta_database_size_bytes` is the room in PostgreSQL.** It is exact, and it is what fills a database server that several installations share. It has every table of loaded data with its indexes, and the tile cache, which grows and shrinks with use.
+- **`karta_storage_objects_bytes` is the room in the bucket, as far as kartaCMS has a record of it.** It is an estimate. kartaCMS never lists the bucket. So these are not in it: a file without a record, which a crash during an upload can leave; the parts of an upload in parts that was never completed, until the store or the clean-up removes them; files sent again to an old address, for about an hour and a half; and thumbnails, sprites and fonts, whose sizes are not written down. Compare it with the store's own figure for the prefix now and then. A store's figure that is much larger means files without a record.
+- **How fresh they are:** each replica reads them once a minute and answers scrapes from that in between. One reading is two statements that scan the files' tables: a few milliseconds on a small installation, and about 130 ms with 500,000 photos and 50,000 uploads.
+- **Total use in the bucket,** as far as it is known: `sum(max by (kind) (karta_storage_objects_bytes))`.
 
 ### When public requests queue
 

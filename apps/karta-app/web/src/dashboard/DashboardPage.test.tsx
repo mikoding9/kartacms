@@ -170,6 +170,8 @@ describe("DashboardPage (D-145)", () => {
       "/maps/m1",
     );
     expect(screen.queryByRole("region", { name: "My exports" })).toBeNull();
+    // What the installation stores (D-263): for admins only.
+    expect(screen.getByRole("region", { name: "Storage" })).toBeInTheDocument();
   });
 
   it("leaves out failures of over a week ago, and the running jobs when there are none (D-198)", async () => {
@@ -221,6 +223,7 @@ describe("DashboardPage (D-145)", () => {
     const figures = await screen.findByRole("list", { name: "Figures" });
     expect(within(figures).queryByText("Users")).toBeNull();
     expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Storage" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
     expect(screen.queryByRole("link", { name: /New layer/ })).toBeNull();
     expect(calls.some((c) => c.path === "/api/jobs" || c.path === "/api/uploads")).toBe(false);

@@ -32,7 +32,7 @@ import { ApiError, notThere } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
-import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
+import { installationUsed, type StorageLimit, used, usedByAll } from "../uploads/limit.js";
 import { unusedBytes } from "../uploads/unused.js";
 import { type TurningOff, turnOffWebhooksOf } from "../webhooks/turn-off.js";
 import { forgetApproval } from "./approval.js";
@@ -75,6 +75,8 @@ export interface StorageJson {
   unusedDays: number | null;
   /** Null: none. */
   limit: number | null;
+  /** What everyone stores together, and the most that may be (D-263); left out: no such limit. */
+  installation?: { used: number; limit: number };
 }
 
 export interface LinkJson {
@@ -359,6 +361,12 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       used: await used(db, user.id),
       unused: await unusedBytes(db, user.id),
       limit: user.isAdmin ? null : storageLimit(),
+      // Left out without the setting: then nothing is asked or said.
+      ...(options.storageMaxBytes === undefined
+        ? {}
+        : {
+            installation: { used: await installationUsed(db), limit: options.storageMaxBytes },
+          }),
       unusedDays: options.unusedUploadDays || null,
     }),
 

@@ -318,6 +318,7 @@ const EXPECTED: Record<string, string> = {
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   getBackgroundStatus:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getStorageUse: "admin_required admin_required admin_required admin_required admin_required 2xx",
   listAuditEvents: "admin_required admin_required admin_required admin_required admin_required 2xx",
 };
 

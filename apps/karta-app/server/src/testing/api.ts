@@ -50,6 +50,7 @@ import { createSampleService } from "../sample/service.js";
 import { createScheduleService } from "../schedules/service.js";
 import { createSecretBox } from "../secrets.js";
 import { createStatsService } from "../stats/service.js";
+import { storageUse } from "../stats/storage.js";
 import { createMapStyles } from "../styles/map-style.js";
 import { createStyleService } from "../styles/service.js";
 import { createTeamService } from "../teams/service.js";
@@ -72,6 +73,8 @@ export interface TestApiOptions {
   now?: () => Date;
   /** How much each person may store (D-196). Read at each request, so a test can change it. */
   userStorageMaxBytes?: number | undefined;
+  /** How much the whole installation may store (D-263); read at each request too. */
+  storageMaxBytes?: number | undefined;
   /** How long a deletion with the data works in one request (D-197). */
   deletionBudgetMs?: number;
 }
@@ -86,17 +89,26 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     get userStorageMaxBytes() {
       return options.userStorageMaxBytes;
     },
+    get storageMaxBytes() {
+      return options.storageMaxBytes;
+    },
   });
   const recipes = createRecipeService(db, {
     jobs,
     get userStorageMaxBytes() {
       return options.userStorageMaxBytes;
     },
+    get storageMaxBytes() {
+      return options.storageMaxBytes;
+    },
   });
   const uploads = createUploadService(db, storage, jobs, {
     maxBytes: 1024 ** 3,
     get userStorageMaxBytes() {
       return options.userStorageMaxBytes;
+    },
+    get storageMaxBytes() {
+      return options.storageMaxBytes;
     },
     log: () => {},
   });
@@ -105,6 +117,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const mapImages = createMapImageService(db, storage, maps, {
     get userStorageMaxBytes() {
       return options.userStorageMaxBytes;
+    },
+    get storageMaxBytes() {
+      return options.storageMaxBytes;
     },
   });
   const mapVersions = createMapVersionService(db, maps);
@@ -215,6 +230,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         get userStorageMaxBytes() {
           return options.userStorageMaxBytes;
         },
+        get storageMaxBytes() {
+          return options.storageMaxBytes;
+        },
       }),
       personData: createPersonDataService(db, {
         registry,
@@ -240,6 +258,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         get userStorageMaxBytes() {
           return options.userStorageMaxBytes;
         },
+        get storageMaxBytes() {
+          return options.storageMaxBytes;
+        },
         signedUrlTtlSeconds: 60,
         log: () => {},
       }),
@@ -249,6 +270,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         perFeature: 3,
         get userStorageMaxBytes() {
           return options.userStorageMaxBytes;
+        },
+        get storageMaxBytes() {
+          return options.storageMaxBytes;
         },
         log: () => {},
       }),
@@ -280,6 +304,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       stats: createStatsService(db),
       people: createNamePeople(db),
       background: createBackgroundStatusService(db),
+      storageUse: { use: () => storageUse(db), limit: () => options.storageMaxBytes },
       log: () => {},
     }),
   );

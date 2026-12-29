@@ -140,6 +140,36 @@ describe("Add layer › Upload a file", () => {
     expect(await screen.findByText("There is not enough room for this.")).toBeInTheDocument();
   });
 
+  it("says what the installation uses, and refuses a file that does not fit in it (D-263)", async () => {
+    const message =
+      "There is not enough room for this: this installation is full. All its people together can store 1000 bytes, and 990 bytes is used. Deleting files that are no longer needed makes room.";
+    let used = 990;
+    const { calls } = setup(undefined, {
+      "GET /api/me/storage": () => ({
+        body: { used: 40, limit: null, installation: { used, limit: 1000 } },
+      }),
+      "POST /api/uploads": {
+        status: 409,
+        body: { error: "installation_storage_limit", message, limit: 1000, used: 990 },
+      },
+    });
+    const input = await openUpload();
+    expect(await screen.findByText("The installation uses 990 B of 1000 B.")).toBeInTheDocument();
+    used = 900;
+    await events.upload(input, file(61));
+    expect(
+      await screen.findByText(
+        /“roads.gpkg” is 61 B, and the whole installation has 10 B of storage left\. Deleting files that are no longer needed makes room\./,
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // It has asked again; someone else took the room meanwhile, and the server says so.
+    expect(await screen.findByText("The installation uses 900 B of 1000 B.")).toBeInTheDocument();
+    await events.upload(input, file(61));
+    await events.click(await screen.findByRole("button", { name: "Upload" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
   it("checks the file before uploading anything", async () => {
     const { calls } = setup();
     const input = await openUpload();

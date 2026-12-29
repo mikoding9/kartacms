@@ -32,6 +32,8 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - A layer made from a registered table sees changes by other programs only after that table's layer is refreshed.
 - Field rules guide the form. A replaced file can bring values that break them.
 - The storage limit counts the files people send, and layers they make from other layers. A person can pass it once, by at most one such layer. Other tables, tiles and exports come on top: plan for 3 to 5 times the files.
+- The limit for a whole installation counts the same, of everyone together. It is not a limit on the disk. Files sent again after they were deleted can take up to 3 times the limit for about an hour and a half, and layers made from other layers for several people at the same moment can each take the room that was left.
+- The figure for object storage in the metrics is an estimate from Karta's records. Karta does not measure the bucket.
 - An uploaded file that no layer uses is kept, and counts, until someone deletes it. `KARTA_UNUSED_UPLOAD_DAYS` deletes such files after a number of days, and is off by default.
 - Nothing finds a file in the storage that has no record in Karta, which a crash during an upload can leave.
 

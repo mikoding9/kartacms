@@ -5,7 +5,14 @@ import { ApiError } from "../errors.js";
 import { isMakingLayer } from "../jobs/loads.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
-import { limitOf, type Reader, refusal, roomOf, type StorageLimit } from "../uploads/limit.js";
+import {
+  installationRefusal,
+  limitOf,
+  type Reader,
+  refusal,
+  roomsOf,
+  type StorageLimit,
+} from "../uploads/limit.js";
 import { madeTooOften, OFTEN_MINUTES } from "./made.js";
 import { assertValid, chainProblem, judge } from "./rights.js";
 
@@ -48,8 +55,8 @@ export async function refuseSecondRun(
 
 /**
  * The most bytes that a layer made for this person may take: what is left of their storage
- * limit, and what the layer takes now. Undefined without a limit; 409 storage_limit when
- * nothing is left.
+ * limit and of the installation's (D-263), and what the layer takes now. Undefined without
+ * a limit; 409 storage_limit or installation_storage_limit when nothing is left.
  */
 export async function bytesLeft(
   tx: DbOrTx,
@@ -58,13 +65,23 @@ export async function bytesLeft(
   reader: Reader,
   current: Pick<typeof schema.recipes.$inferSelect, "ownerId" | "bytes"> | undefined,
 ): Promise<number | undefined> {
-  const room = await roomOf(tx, storage, userId);
-  if (!room) return undefined;
-  const own = current?.ownerId === userId ? current.bytes : 0;
-  const used = room.used - own;
-  const full = refusal({ ...room, used: used + 1 }, 1, reader);
-  if (full) throw full;
-  return Math.max(0, Math.floor(room.limit - used));
+  const rooms = await roomsOf(tx, storage, userId);
+  if (!rooms) return undefined;
+  let left = Infinity;
+  if (rooms.person) {
+    const used = rooms.person.used - (current?.ownerId === userId ? current.bytes : 0);
+    const full = refusal({ ...rooms.person, used: used + 1 }, 1, reader);
+    if (full) throw full;
+    left = rooms.person.limit - used;
+  }
+  if (rooms.installation) {
+    // Whoever it counts for, the installation holds it.
+    const used = rooms.installation.used - (current?.bytes ?? 0);
+    const full = installationRefusal({ ...rooms.installation, used: used + 1 }, 1, reader);
+    if (full) throw full;
+    left = Math.min(left, rooms.installation.limit - used);
+  }
+  return Math.max(0, Math.floor(left));
 }
 
 /**

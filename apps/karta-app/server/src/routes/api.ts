@@ -87,6 +87,7 @@ import { sampleRoutes } from "./sample.js";
 import { scheduleRoutes } from "./schedules.js";
 import { settingsRoutes } from "./settings.js";
 import { statsRoutes } from "./stats.js";
+import { type StorageDeps, storageRoutes } from "./storage.js";
 import { styleRoutes } from "./styles.js";
 import { tableEditingRoutes } from "./table-editing.js";
 import { teamRoutes } from "./teams.js";
@@ -165,6 +166,8 @@ export interface ApiDeps {
   schedules?: ScheduleService | undefined;
   /** When the background work last ran (D-185); without it, its route answers 503. */
   background?: BackgroundStatusService | undefined;
+  /** What the installation stores (D-263); without it there is no such route. */
+  storageUse?: StorageDeps | undefined;
   /** The names of people that a caller may see (D-220); without it, only their own. */
   people?: NamePeople | undefined;
   /** The clock for token expiries; tests set it. */
@@ -366,6 +369,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));
   api.route("/", backgroundRoutes(deps.background));
+  api.route("/", storageRoutes(deps.storageUse));
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts, deps.people));
   api.route("/", uploadRoutes(deps.uploads, deps.people));

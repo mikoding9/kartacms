@@ -31,7 +31,13 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Checkbox, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
+import {
+  installationIsTighter,
+  roomLeft,
+  roomProblem,
+  StorageLine,
+  useStorage,
+} from "../uploads/storage.tsx";
 import {
   checkFile,
   extensionOf,
@@ -176,7 +182,7 @@ export function ReplaceDataDialog({
     setSrid("");
     setSridError(null);
     const extension = extensionOf(picked.name);
-    const tooMuch = roomProblem(picked, roomLeft(storage));
+    const tooMuch = roomProblem(picked, roomLeft(storage), installationIsTighter(storage));
     // Perhaps they made room elsewhere: choosing it again then works.
     if (tooMuch) reloadStorage();
     const why = allowed.includes(extension)

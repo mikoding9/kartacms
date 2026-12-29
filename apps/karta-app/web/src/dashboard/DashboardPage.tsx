@@ -32,6 +32,7 @@ import { Card, CardEmpty, CardError, CardRow, CardRowsSkeleton } from "./Card.ts
 import { Checklist } from "./Checklist.tsx";
 import { HatchetTokenWarning } from "./HatchetTokenWarning.tsx";
 import { StatTiles } from "./StatTiles.tsx";
+import { StorageCard } from "./StorageCard.tsx";
 import type { Stats } from "./types.ts";
 
 const LIMIT = 5;
@@ -147,6 +148,7 @@ export function DashboardPage() {
         ) : (
           <MyExports />
         )}
+        {admin && <StorageCard />}
       </div>
     </div>
   );

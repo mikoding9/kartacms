@@ -299,6 +299,12 @@ export const storageLimitDoc = (when: string): ErrorDoc => ({
   code: "storage_limit",
   when: `${when} \`limit\` says how much a person may store, in bytes, and \`used\` how much you do; \`used\` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without \`limit\`, for admins too): try again in about an hour and a half.`,
 });
+/** Beside it on the same routes: the limit of the whole installation (D-263). */
+export const installationLimitDoc: ErrorDoc = {
+  status: 409,
+  code: "installation_storage_limit",
+  when: "The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
+};
 export const STILL_OVER =
   "The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room.";
 const UPLOAD_ID = { id: "The upload's id." };
@@ -467,6 +473,7 @@ export const uploadDocs: RouteDoc[] = [
       },
       ...replaceRefusals,
       storageLimitDoc("`size` is more than you may still store."),
+      installationLimitDoc,
       tooManyLoads,
       { status: 413, code: "file_too_large", when: "`size` is above the limit." },
       {
@@ -578,6 +585,7 @@ export const uploadDocs: RouteDoc[] = [
       ...notYours,
       replaceManageRequired,
       storageLimitDoc(STILL_OVER),
+      installationLimitDoc,
       tooManyLoads,
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
       replaceKindMismatch,

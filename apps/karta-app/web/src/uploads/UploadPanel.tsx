@@ -16,7 +16,13 @@ import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "./storage.tsx";
+import {
+  installationIsTighter,
+  roomLeft,
+  roomProblem,
+  StorageLine,
+  useStorage,
+} from "./storage.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "./TeamField.tsx";
 import {
   acceptedExtensions,
@@ -90,7 +96,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
 
   function choose(file: File | undefined) {
     if (!file || uploading) return;
-    const tooMuch = roomProblem(file, roomLeft(storage));
+    const tooMuch = roomProblem(file, roomLeft(storage), installationIsTighter(storage));
     // Perhaps they made room elsewhere: choosing it again then works.
     if (tooMuch) reloadStorage();
     const problem = checkFile(file, settings) ?? tooMuch;

@@ -29,21 +29,52 @@ export const keptFileText = (storage: MyStorage | undefined, whose: string): str
     ? `A kept file stays in Files › Uploads for ${keptFor(storage)} and counts towards ${whose} until then.`
     : `A kept file stays in Files › Uploads and goes on counting towards ${whose}.`;
 
-/** What the person may still store, in bytes; Infinity without a limit. */
-export const roomLeft = (storage: MyStorage | undefined): number =>
+/** What is left of the person's own limit, in bytes; Infinity without one. */
+const ownLeft = (storage: MyStorage | undefined): number =>
   storage && storage.limit !== null ? Math.max(storage.limit - storage.used, 0) : Infinity;
 
-/** Why the file does not fit; null when it does. */
-export function roomProblem(file: Pick<File, "name" | "size">, room: number): string | null {
+/** What is left of the whole installation's limit (D-263); Infinity without one. */
+const installationLeft = (storage: MyStorage | undefined): number =>
+  storage?.installation
+    ? Math.max(storage.installation.limit - storage.installation.used, 0)
+    : Infinity;
+
+/** What the person may still store, in bytes: the smaller of the two; Infinity without a limit. */
+export const roomLeft = (storage: MyStorage | undefined): number =>
+  Math.min(ownLeft(storage), installationLeft(storage));
+
+/** Whether it is the installation that has less room left than the person. */
+export const installationIsTighter = (storage: MyStorage | undefined): boolean =>
+  installationLeft(storage) < ownLeft(storage);
+
+/** Why the file does not fit; null when it does. `installation`: it is that limit which is in the way. */
+export function roomProblem(
+  file: Pick<File, "name" | "size">,
+  room: number,
+  installation = false,
+): string | null {
   if (file.size <= room) return null;
-  return `“${file.name}” is ${formatBytes(file.size)}, and you have ${formatBytes(room)} of storage left. Delete files you no longer need, then try again.`;
+  return installation
+    ? `“${file.name}” is ${formatBytes(file.size)}, and the whole installation has ${formatBytes(room)} of storage left. Deleting files that are no longer needed makes room.`
+    : `“${file.name}” is ${formatBytes(file.size)}, and you have ${formatBytes(room)} of storage left. Delete files you no longer need, then try again.`;
 }
 
+/** What the person uses of their limit, and everyone together of the installation's (D-263). */
 export function StorageLine({ storage }: { storage: MyStorage | undefined }) {
-  if (!storage || storage.limit === null) return null;
+  if (!storage || (storage.limit === null && !storage.installation)) return null;
+  const { installation } = storage;
   return (
     <p className="text-xs text-neutral-500">
-      You use {formatBytes(storage.used)} of {formatBytes(storage.limit)}.
+      {storage.limit !== null && (
+        <>
+          You use {formatBytes(storage.used)} of {formatBytes(storage.limit)}.
+        </>
+      )}
+      {storage.limit !== null && installation && " "}
+      {installation &&
+        (installation.used >= installation.limit
+          ? `The installation is full: it uses ${formatBytes(installation.used)} of ${formatBytes(installation.limit)}. Deleting files that are no longer needed makes room.`
+          : `The installation uses ${formatBytes(installation.used)} of ${formatBytes(installation.limit)}.`)}
     </p>
   );
 }
