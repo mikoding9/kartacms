@@ -5,14 +5,18 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
-## Not released yet
+## 0.13.0
 
-Layers from rasters, recipes to share, and custom tools.
+30 December 2026. Layers from rasters, recipes to share, and custom tools.
 
 - **Which land isn't too steep?** A recipe can now start from a raster of heights. It works out how steep the ground is, and draws areas or lines at the values you choose. [An example](/docs/guides/make-a-layer-from-other-layers/#a-second-example-land-that-isnt-too-steep) goes through it.
 - **Numbers from a raster.** Add the average height, or how steep it is, to each district or field.
 - **Use a recipe again.** Save it as a file, and open it with other layers, also in another Karta.
 - **Custom tools, experimental.** Whoever runs a Karta can add calculations of their own as steps. [Add a custom tool](/docs/operate/custom-tools/) starts with one for wind and solar, and [Write a custom tool](/docs/guides/write-a-custom-tool/) shows how to make one.
+
+- **Files that nothing uses are easy to find.** The Uploads page shows which layers use each file, and what can go. Deleting a layer now deletes its file too, unless you untick the box.
+- **For those who run Karta for others:** several installations can share one Hatchet, an instance can be removed again, and the first password can be temporary.
+- **Before you upgrade:** older files of layers whose data was replaced more than once are deleted a day after the upgrade. The present file and the one before stay. Over HTTPS, everyone signs in once more.
 
 ## 0.12.0
 
