@@ -11,6 +11,7 @@
 import type { FieldRules } from "@karta/job-types/form-rules";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { Below } from "@karta/job-types/map-scene";
+import type { Recipe } from "@karta/job-types/recipe";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { sql } from "drizzle-orm";
 import {
@@ -1453,6 +1454,51 @@ export const layerSchedules = karta.table(
       "layer_schedules_header",
       sql`(${t.headerName} is null) = (${t.secretCiphertext} is null) and (${t.headerName} is null or ${t.url} is not null)`,
     ),
+  ],
+);
+
+/** How a layer is made from other layers (D-253). The layer is an upload layer without a file. */
+export const recipes = karta.table(
+  "recipes",
+  {
+    layerId: uuid("layer_id")
+      .primaryKey()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    // packages/schemas/recipes/recipe.schema.json
+    recipe: jsonb("recipe").$type<Recipe>().notNull(),
+    // Make it again when a source's revision changes.
+    follow: boolean("follow").notNull().default(true),
+    // Whose rights a run uses, and whose storage the result counts for.
+    ownerId: uuid("owner_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    // The revision of each source that the present data was made from, by layer id.
+    sourceState: jsonb("source_state").$type<Record<string, number>>().notNull().default({}),
+    // Features after the source and after each step of the last run.
+    stepCounts: jsonb("step_counts").$type<number[]>().notNull().default([]),
+    bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+    madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
+    // Why it no longer runs by itself; null while it does.
+    stopped: text("stopped").$type<"row_rule" | "source_gone" | "no_access">(),
+    ...timestamps,
+  },
+  (t) => [
+    index("recipes_owner_id_idx").on(t.ownerId),
+    check("recipes_stopped", sql`${t.stopped} in ('row_rule', 'source_gone', 'no_access')`),
+  ],
+);
+
+/** The layers that a recipe reads. A source that was deleted stays here, by its last title. */
+export const recipeSources = karta.table(
+  "recipe_sources",
+  {
+    layerId: uuid("layer_id")
+      .notNull()
+      .references((): AnyPgColumn => recipes.layerId, { onDelete: "cascade" }),
+    sourceLayerId: uuid("source_layer_id").notNull(),
+    title: text("title").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.layerId, t.sourceLayerId] }),
+    index("recipe_sources_source_layer_id_idx").on(t.sourceLayerId),
   ],
 );
 
