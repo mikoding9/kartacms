@@ -244,7 +244,7 @@ class _RecipeRun(TableRun):
             result_table, size = self._result(conn, plan, table)
         self.check_stop()
 
-        made = _Made(result_table, plan, state, counts, size)
+        made = _Made(result_table, state, counts, size)
         facts = {"step_counts": counts, "repaired": repaired, "bytes": size}
         with (
             self.described("register_layer", "The layer could not be made."),
@@ -638,7 +638,6 @@ class _Table:
 @dataclass(frozen=True, slots=True)
 class _Made:
     table: str
-    plan: Plan
     source_state: dict[str, int]
     counts: list[int]
     bytes: int

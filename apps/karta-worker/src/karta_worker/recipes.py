@@ -761,8 +761,7 @@ def _buffer(distance: float) -> sql.Composable:
         return sql.SQL(
             """(SELECT ST_MakeValid(CASE WHEN p.flat THEN ST_Transform(e.geom, 4326)
                 ELSE ST_Transform(e.geom, p.proj, 4326) END, 'method=structure')
-            FROM (SELECT c.*, {d} > {utm} OR c.edge IS TRUE AS far,
-                NOT ({d} > {utm} OR c.edge IS TRUE) AS flat,
+            FROM (SELECT c.*, {d} <= {utm} AND NOT c.edge AS flat,
                 CASE WHEN c.y < 0 THEN 32700 ELSE 32600 END + c.zone AS srid,
                 '+proj=aeqd +lat_0=' || c.y || ' +lon_0=' || c.x
                   || ' +datum=WGS84 +units=m +no_defs' AS proj,
