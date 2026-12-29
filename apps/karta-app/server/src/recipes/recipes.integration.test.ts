@@ -310,6 +310,7 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       await sql("update karta.layers set title = 'Hidden nests' where id = $1", [secret]);
       const { status, json, text } = await create(otto, recipeFrom(secret), others.id);
       expect([status, json.error]).toEqual([422, "invalid_recipe"]);
+      expect(json).toMatchObject({ problems: [{ step: 0, message: expect.any(String) }] });
       expect(text).not.toContain("Hidden nests");
     });
 
@@ -391,6 +392,23 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect(run.text).not.toContain("Hidden nests");
       expect((await put(mia, id, { recipe: json.recipe })).json.error).toBe("invalid_recipe");
       expect((await recipe(id)).owner_id).toBe(admin.id);
+    });
+
+    it("tells nothing of the main source either, nor how many features it has", async () => {
+      const secret = await layer([]);
+      const steps = [
+        { tool: "filter", where: { attr: "region", op: "eq", value: "West" } },
+        { tool: "dissolve", by: [], stats: [{ op: "max", field: "region", as: "most" }] },
+      ];
+      const id = await made(
+        [secret],
+        { recipe: JSON.stringify(recipeFrom(secret, ...steps)), step_counts: "[4711, 12, 1]" },
+        admin,
+      );
+      const { status, text } = await get(mia, id);
+      expect(status).toBe(200);
+      for (const word of [secret, "region", "West", "4711"]) expect(text).not.toContain(word);
+      expect((await get(admin, id)).text).toContain("4711");
     });
 
     it("takes over with the rights of whoever saves it, and starts again after a stop", async () => {
@@ -637,6 +655,32 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect((await schedule(stopped)).run_id).toBeNull();
     });
 
+    it("has a clock without times, and a pause that also holds what follows", async () => {
+      const source = await layer();
+      const id = await made([source]);
+      const save = (body: Record<string, unknown>) =>
+        ask<{ schedule: { every: string | null; enabled: boolean; nextRunAt: string | null } }>(
+          mia,
+          "PUT",
+          `/layers/${id}/schedule`,
+          body,
+        );
+      const paused = await save({ every: null, enabled: false });
+      expect(paused.status).toBe(200);
+      expect(paused.json.schedule).toMatchObject({ every: null, enabled: false, nextRunAt: null });
+      await change(source);
+      await round();
+      expect(await jobsOf(id)).toHaveLength(0);
+      const on = await save({ every: null });
+      expect(on.json.schedule).toMatchObject({ every: null, enabled: true, nextRunAt: null });
+      await round();
+      expect(await jobsOf(id)).toHaveLength(1);
+      await finish(id);
+      await round();
+      const url = "https://data.example/a.geojson";
+      expect((await save({ every: null, url })).json.error).toBe("layer_has_recipe");
+    });
+
     it("goes on with the build that the worker recorded for a published layer", async () => {
       const id = await made([await layer()]);
       await ask(mia, "POST", `/layers/${id}/recipe/run`);
@@ -877,6 +921,16 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
         canEdit: false,
       });
       expect(await get(plain)).toMatchObject({ hasRecipe: false, editBlock: null, canEdit: true });
+      const list = await ask<{ layers: { id: string; hasRecipe: boolean; editBlock: string }[] }>(
+        mia,
+        "GET",
+        "/layers",
+      );
+      const listed = (l: string) => list.json.layers.find((one) => one.id === l);
+      expect(listed(id)).toMatchObject({ hasRecipe: true, editBlock: "has_recipe" });
+      expect(listed(plain)).toMatchObject({ hasRecipe: false, editBlock: null });
+      const renamed = await ask(mia, "PATCH", `/layers/${id}`, { title: "Renamed" });
+      expect(renamed.json.layer).toMatchObject({ hasRecipe: true, editBlock: "has_recipe" });
       const allowed = await ask(admin, "PUT", `/layers/${id}/permissions/${others.id}`, {
         rowFilter: null,
         write: true,

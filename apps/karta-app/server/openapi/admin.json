@@ -44320,7 +44320,7 @@
               "type": "string"
             },
             "additionalProperties": {},
-            "description": "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names. Such a recipe can't be saved again."
+            "description": "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names; of such a source, a filter has no conditions. Such a recipe can't be saved again."
           },
           "sources": {
             "type": "array",
@@ -44402,7 +44402,7 @@
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
             },
-            "description": "How many features there were in the source and after each step."
+            "description": "How many features there were in the source and after each step. Empty when the caller can't open the source."
           },
           "bytes": {
             "type": "integer",

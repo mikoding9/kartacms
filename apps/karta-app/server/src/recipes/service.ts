@@ -8,9 +8,11 @@ import {
   geometryFamily,
   type Recipe,
   type RecipeCheck,
+  type RecipeStat,
   type RecipeStep,
   recipeLayers,
 } from "@karta/job-types/recipe";
+import type { RowRule } from "@karta/job-types/row-rule";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { notifyCatalog } from "../catalog/notify.js";
@@ -104,14 +106,24 @@ const recipeNotFound = (id: string) =>
 /** Stands for a layer that the reader can't open: the same one everywhere in an answer. */
 const madeUpId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+/** The figure by its new name only. */
+const hideField = ({ op, as }: RecipeStat): RecipeStat =>
+  op === "count" ? { op, as } : { op, field: as, as };
+
 /**
  * The recipe without what it says of layers that the reader can't open: their ids, which of
  * their features count, and what their fields are called.
  */
 function hide(recipe: Recipe, hidden: ReadonlyMap<string, string>): Recipe {
   if (hidden.size === 0) return recipe;
+  const nothingOfSource = hidden.has(recipe.source);
   const steps = recipe.steps.map((step): RecipeStep => {
-    if (!("layer" in step)) return step;
+    if (!("layer" in step)) {
+      if (!nothingOfSource || step.tool === "buffer") return step;
+      // To be shown only: no recipe may have a condition without a part.
+      if (step.tool === "filter") return { ...step, where: { all: [] } as unknown as RowRule };
+      return { ...step, ...(step.stats && { stats: step.stats.map(hideField) }) };
+    }
     const layer = hidden.get(step.layer);
     if (layer === undefined) return step;
     const { where: _, ...rest } = step;
@@ -121,9 +133,7 @@ function hide(recipe: Recipe, hidden: ReadonlyMap<string, string>): Recipe {
       layer,
       ...(rest.take && { take: rest.take.map(({ as }) => ({ field: as, as })) }),
       ...(rest.stats && {
-        stats: rest.stats.map(({ op, as }) =>
-          op === "count" ? { op, as } : { op, field: as, as },
-        ),
+        stats: rest.stats.map(hideField),
       }),
     };
   });
@@ -216,7 +226,8 @@ export function createRecipeService(
       stopped: row.stopped,
       owner: personRef(row.ownerId),
       madeAt: row.madeAt,
-      stepCounts: row.stepCounts,
+      // The first is how many features the source has, and the others follow from it.
+      stepCounts: hidden.has(row.recipe.source) ? [] : row.stepCounts,
       bytes: row.bytes,
       lastRun:
         run && status
