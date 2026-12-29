@@ -3,30 +3,23 @@
  * comes out. Each step says in one line what it does, and a problem is shown beside the
  * step it is about. What was entered stays, whatever is wrong with it.
  */
-import { geometryFamily, RECIPE_LIMITS, type RecipeRelation } from "@karta/job-types/recipe";
-import { attributeKind } from "@karta/job-types/row-rule";
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
-import type { IconType } from "react-icons";
 import {
-  LuArrowDown,
-  LuArrowUp,
-  LuCircleDashed,
-  LuCombine,
-  LuEraser,
-  LuFilter,
-  LuLink2,
-  LuMapPin,
-  LuPlus,
-  LuScissors,
-  LuTrash2,
-  LuX,
-} from "react-icons/lu";
+  geometryFamily,
+  RECIPE_LIMITS,
+  type RecipeMeasure,
+  type RecipeRelation,
+} from "@karta/job-types/recipe";
+import { attributeKind } from "@karta/job-types/row-rule";
+import type { ToolManifest } from "@karta/job-types/tool";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { LuArrowDown, LuArrowUp, LuPlus, LuTrash2 } from "react-icons/lu";
 import type { Layer, LayerAttribute } from "../api/types.ts";
 import { fieldOption } from "../layers/fieldText.ts";
 import { Card } from "../layers/shared.tsx";
 import { RuleBuilder } from "../permissions/RuleBuilder.tsx";
 import { newRule } from "../permissions/ruleDraft.ts";
 import {
+  Badge,
   Button,
   Checkbox,
   Fieldset,
@@ -37,6 +30,7 @@ import {
   Select,
   SelectField,
   type SelectOption,
+  TextField,
 } from "../ui/index.tsx";
 import { useReorder } from "../ui/useReorder.ts";
 import {
@@ -44,30 +38,30 @@ import {
   fieldsFor,
   fieldsOf,
   insertStep,
+  isCategorical,
   type LayersById,
+  type Manifests,
   moveStep,
   newAdded,
   newStep,
   type ReadDraft,
   type ReadStep,
   type RecipeDraft,
+  ruleFits,
   type StepDraft,
+  stepsFor,
+  toolFits,
+  toolOf,
   type Unit,
   usesDistance,
   usesLayer,
   usesRelation,
+  usesWhere,
 } from "./draft.ts";
-import { HIDDEN_LAYER, TOOL_ORDER, TOOLS, type Tool } from "./words.ts";
-
-const TOOL_ICON: Record<Tool, IconType> = {
-  filter: LuFilter,
-  select: LuMapPin,
-  buffer: LuCircleDashed,
-  clip: LuScissors,
-  erase: LuEraser,
-  join: LuLink2,
-  dissolve: LuCombine,
-};
+import { layerOptions } from "./layerOptions.ts";
+import { StepName, StepPicker, TOOL_ICON } from "./StepPicker.tsx";
+import { LabelledNumber, ToolForm } from "./ToolForm.tsx";
+import { TOOLS, type Tool } from "./words.ts";
 
 /** How a feature lies to one of the other layer, after "that are". */
 const RELATIONS: { value: RecipeRelation; label: string }[] = [
@@ -86,6 +80,21 @@ const JOIN_OPS: SelectOption<AddedDraft["op"]>[] = [
   { value: "max", label: "Highest" },
 ];
 
+const RASTER_OPS: SelectOption<AddedDraft["op"]>[] = [
+  { value: "mean", label: "Average" },
+  { value: "min", label: "Lowest" },
+  { value: "max", label: "Highest" },
+  { value: "sum", label: "Sum" },
+];
+
+/** An installed tool goes by its title. */
+const labelOf = (step: StepDraft | undefined, manifests: Manifests) =>
+  !step
+    ? ""
+    : step.tool === "custom"
+      ? (toolOf(manifests, step.name)?.title ?? step.name)
+      : TOOLS[step.tool].label;
+
 export interface RecipeEditorProps {
   draft: RecipeDraft;
   read: ReadDraft;
@@ -93,6 +102,10 @@ export interface RecipeEditorProps {
   /** The layers a recipe can use, by title. */
   layers: readonly Layer[];
   byId: LayersById;
+  /** The installed tools; without one, nothing is said about tools. */
+  manifests: Manifests;
+  /** Another way to begin, beside "Start with". */
+  startAction?: ReactNode;
   /** Say what is not filled in, once the person has tried to go on. */
   showMissing: boolean;
 }
@@ -103,6 +116,8 @@ export function RecipeEditor({
   onChange,
   layers,
   byId,
+  manifests,
+  startAction,
   showMissing,
 }: RecipeEditorProps) {
   /** Where the next step goes while one is chosen; the list is open by itself when there is none. */
@@ -111,7 +126,11 @@ export function RecipeEditor({
   const addRef = useRef<HTMLButtonElement>(null);
   const reorder = useReorder<HTMLOListElement>({
     ids: draft.steps.map((step) => step.id),
-    titleOf: (id) => TOOLS[draft.steps.find((step) => step.id === id)?.tool ?? "filter"].label,
+    titleOf: (id) =>
+      labelOf(
+        draft.steps.find((step) => step.id === id),
+        manifests,
+      ),
     onMove: (id, to) => onChange(moveStep(draft, id, to)),
   });
 
@@ -125,9 +144,19 @@ export function RecipeEditor({
   const source = byId.get(draft.source);
   const full = draft.steps.length >= RECIPE_LIMITS.steps;
 
-  function add(tool: Tool, at: number) {
+  const fitting = (at: number) => ({
+    steps: stepsFor(draft, read, at),
+    tools: [...manifests.values()].filter(
+      (manifest) => typeof manifest === "object" && toolFits(manifest, draft, read, at),
+    ) as ToolManifest[],
+  });
+  const fitsNone = (at: number) => {
+    const { steps, tools } = fitting(at);
+    return steps.length + tools.length === 0;
+  };
+  function add(at: number, tool: Tool, name?: string) {
     const before = read.steps[at]?.before ?? read.result;
-    const step = newStep(tool, before);
+    const step = newStep(tool, before, name);
     onChange(insertStep(draft, at, step));
     setAdding(null);
     setFocus(step.id);
@@ -139,7 +168,8 @@ export function RecipeEditor({
     });
   const picker = (at: number, cancel: boolean) => (
     <StepPicker
-      onPick={(tool) => add(tool, at)}
+      {...fitting(at)}
+      onPick={(tool, name) => add(at, tool, name)}
       onCancel={
         cancel
           ? () => {
@@ -155,23 +185,28 @@ export function RecipeEditor({
     <div className="space-y-6">
       <Card
         title="Start with"
-        description="The layer whose features you want in the new one. It isn't changed."
+        description="The layer that the new one is made from. It isn't changed."
+        actions={startAction}
       >
         <SelectField
           label="Layer"
           className="max-w-xl"
           value={draft.source}
           placeholder="Choose a layer"
-          options={layerOptions(layers, draft.source, byId)}
+          options={layerOptions(
+            layers.filter((layer) => !isCategorical(layer)),
+            draft.source,
+            byId,
+          )}
           error={draft.source || showMissing ? read.problems.source[0] : undefined}
-          description="Points, lines or areas that you may export whole. Remote layers, images and layers with a row rule can't be used."
+          description="Points, lines, areas, or a raster of values such as heights, that you may export whole. Remote layers, pictures and layers with a row rule can't be used."
           onValueChange={(next) => onChange({ ...draft, source: next })}
         />
       </Card>
       {(source || draft.steps.length > 0) && (
         <Card
           title="Steps"
-          description="What happens to the features, in this order. Each step works on the result of the one before."
+          description="What happens to it, in this order. Each step works on the result of the one before."
         >
           {draft.steps.length > 0 && (
             <ol ref={reorder.listRef} aria-label="Steps">
@@ -186,7 +221,7 @@ export function RecipeEditor({
                         ) : (
                           <Between
                             label={`Add a step between ${index} and ${index + 1}`}
-                            disabled={full}
+                            disabled={full || fitsNone(index)}
                             onClick={() => setAdding(index)}
                           />
                         ))}
@@ -196,8 +231,10 @@ export function RecipeEditor({
                         step={step}
                         read={shown}
                         source={source}
+                        before={draft.steps[index - 1]}
                         layers={layers}
                         byId={byId}
+                        manifests={manifests}
                         showMissing={showMissing}
                         onChange={(update) => change(step.id, update)}
                         onMove={(by) => reorder.move(step.id, index + by)}
@@ -234,29 +271,21 @@ export function RecipeEditor({
                 A recipe has at most {RECIPE_LIMITS.steps} steps.
               </p>
             )}
-            {read.problems.whole.map((message) => (
-              <p key={message} role="alert" className="mt-2 text-sm text-red-600">
-                {message}
-              </p>
-            ))}
+            {read.goOn && draft.steps.length > 0 && !showMissing && (
+              <p className="mt-2 text-xs text-neutral-600">{read.goOn}</p>
+            )}
+            {[...(read.goOn && showMissing ? [read.goOn] : []), ...read.problems.whole].map(
+              (message) => (
+                <p key={message} role="alert" className="mt-2 text-sm text-red-600">
+                  {message}
+                </p>
+              ),
+            )}
           </div>
         </Card>
       )}
     </div>
   );
-}
-
-/** The layers to choose from. The chosen one stays in the list when it can't be used any more. */
-function layerOptions(layers: readonly Layer[], chosen: string, byId: LayersById): SelectOption[] {
-  const seen = new Map<string, number>();
-  for (const layer of layers) seen.set(layer.title, (seen.get(layer.title) ?? 0) + 1);
-  const options = layers.map((layer) => ({
-    value: layer.id,
-    label: (seen.get(layer.title) ?? 0) > 1 ? `${layer.title} (${layer.slug})` : layer.title,
-  }));
-  return chosen && !byId.has(chosen)
-    ? [{ value: chosen, label: HIDDEN_LAYER.replace(/^a/, "A"), disabled: true }, ...options]
-    : options;
 }
 
 /** The line from one step to the next, with a button on it. */
@@ -286,72 +315,16 @@ function Between({
   );
 }
 
-/** What a step can do, one line each. */
-function StepPicker({
-  onPick,
-  onCancel,
-}: {
-  onPick: (tool: Tool) => void;
-  onCancel: (() => void) | undefined;
-}) {
-  const id = useId();
-  const first = useRef<HTMLButtonElement>(null);
-  const opened = useRef(onCancel !== undefined);
-  // Opened by a button that is gone now.
-  useEffect(() => {
-    if (opened.current) first.current?.focus();
-  }, []);
-  return (
-    <section
-      aria-labelledby={id}
-      className="rounded-md border border-dashed border-neutral-300 p-3"
-      onKeyDown={(event) => event.key === "Escape" && onCancel?.()}
-    >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 id={id} className="text-sm font-medium text-neutral-800">
-          What should this step do?
-        </h3>
-        {onCancel && (
-          <IconButton label="Don't add a step" onClick={onCancel}>
-            <LuX className="size-4" aria-hidden />
-          </IconButton>
-        )}
-      </div>
-      <ul className="grid gap-1 sm:grid-cols-2">
-        {TOOL_ORDER.map((tool, index) => {
-          const Icon = TOOL_ICON[tool];
-          return (
-            <li key={tool} className="flex">
-              <Button
-                ref={index === 0 ? first : undefined}
-                variant="ghost"
-                className="w-full items-start! justify-start! gap-3! px-2! text-left"
-                onClick={() => onPick(tool)}
-              >
-                <Icon className="mt-0.5 size-4 shrink-0 text-neutral-500" aria-hidden />
-                <span>
-                  <span className="block text-neutral-900">{TOOLS[tool].label}</span>
-                  <span className="block text-xs font-normal text-neutral-600">
-                    {TOOLS[tool].help}
-                  </span>
-                </span>
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 function StepCard({
   number,
   last,
   step,
   read,
   source,
+  before,
   layers,
   byId,
+  manifests,
   showMissing,
   onChange,
   onMove,
@@ -362,14 +335,18 @@ function StepCard({
   step: StepDraft;
   read: ReadStep;
   source: Layer | undefined;
+  /** The step before it. */
+  before: StepDraft | undefined;
   layers: readonly Layer[];
   byId: LayersById;
+  manifests: Manifests;
   showMissing: boolean;
   onChange: (update: Partial<StepDraft>) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
-  const { label, help } = TOOLS[step.tool];
+  const manifest = step.tool === "custom" ? toolOf(manifests, step.name) : undefined;
+  const help = manifest ? manifest.description : TOOLS[step.tool].help;
   const Icon = TOOL_ICON[step.tool];
   const headingId = useId();
   const other = byId.get(step.layer);
@@ -381,6 +358,8 @@ function StepCard({
 
   // Only areas can cut something, or be all around it.
   const others = layers.filter((layer) => {
+    if (step.tool === "zonal") return layer.kind === "raster" && !isCategorical(layer);
+    if (layer.kind === "raster") return false;
     if (step.tool !== "clip" && step.tool !== "erase") return true;
     return (geometryFamily(layer.geometryType) ?? "polygon") === "polygon";
   });
@@ -409,13 +388,17 @@ function StepCard({
             id={headingId}
             data-handle={step.id}
             tabIndex={-1}
-            className="flex items-center gap-2 rounded text-sm font-medium text-neutral-900 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+            className="rounded text-sm font-medium break-words text-neutral-900 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
           >
             <span className="sr-only">Step {number}: </span>
-            {label}
-            <Icon className="size-4 text-neutral-500" aria-hidden />
+            {step.tool === "custom" ? labelOf(step, manifests) : <StepName tool={step.tool} />}
+            <Icon
+              className="mx-2 hidden size-4 align-[-0.2em] text-neutral-500 sm:inline"
+              aria-hidden
+            />
+            {step.tool === "custom" && <Badge>Experimental</Badge>}
           </h3>
-          <p className="text-xs text-neutral-600">{help}</p>
+          {help && <p className="text-xs break-words text-neutral-600">{help}</p>}
         </div>
         <div className="flex shrink-0">
           <IconButton
@@ -434,6 +417,35 @@ function StepCard({
         </div>
       </div>
       <div className="mt-3 space-y-3 sm:pl-9">
+        {step.tool === "slope" && (
+          <SelectField
+            label="Measured in"
+            className="max-w-xs"
+            value={step.percent ? "percent" : "degree"}
+            options={SLOPE_UNITS}
+            onValueChange={(unit) => onChange({ percent: unit === "percent" })}
+          />
+        )}
+        {step.tool === "contours" && (
+          <ContourFields
+            step={step}
+            range={rangeText(source, before)}
+            error={errors.values}
+            onChange={onChange}
+          />
+        )}
+        {manifest && (
+          <ToolForm
+            manifest={manifest}
+            step={step}
+            fields={read.before.fields}
+            optionOf={(field) => (source ? fieldOption(source, field) : field)}
+            layers={layers}
+            byId={byId}
+            errors={errors}
+            onChange={onChange}
+          />
+        )}
         {(usesRelation(step.tool) || usesDistance(step)) && (
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 sm:grid-cols-2">
             {usesRelation(step.tool) && (
@@ -462,6 +474,11 @@ function StepCard({
             placeholder="Choose a layer"
             options={layerOptions(others, step.layer, byId)}
             error={errors.layer}
+            description={
+              step.tool === "zonal" && others.length === 0
+                ? "You have no raster of values that you may export. Upload one first."
+                : undefined
+            }
             onValueChange={(layer) => {
               // What was said of the old layer's fields means nothing in the new one.
               const next = byId.get(layer);
@@ -469,13 +486,26 @@ function StepCard({
               onChange({
                 layer,
                 ...(step.where && next && step.tool !== "filter"
-                  ? { where: layer === step.layer ? step.where : newRule(fieldsOf(next)) }
+                  ? {
+                      where: ruleFits(step.where, fieldsOf(next))
+                        ? step.where
+                        : newRule(fieldsOf(next)),
+                    }
                   : {}),
                 added: step.added.map((item) =>
                   item.field && !names.has(item.field) ? { ...item, field: "" } : item,
                 ),
               });
             }}
+          />
+        )}
+        {step.tool === "zonal" && (
+          <SelectField
+            label="Measure"
+            className="max-w-xl"
+            value={step.measure}
+            options={MEASURES}
+            onValueChange={(measure) => onChange({ measure })}
           />
         )}
         {step.tool === "select" && (
@@ -510,18 +540,19 @@ function StepCard({
             onValueChange={(by) => onChange({ by })}
           />
         )}
-        {(step.tool === "dissolve" || (step.tool === "join" && other)) && (
+        {(step.tool === "dissolve" ||
+          (other && (step.tool === "join" || step.tool === "zonal"))) && (
           <AddedFields
             items={step.added}
             names={read.names}
             errors={added}
             layer={step.tool === "join" ? other : source}
             fields={step.tool === "join" && other ? fieldsOf(other) : read.before.fields}
-            join={step.tool === "join"}
+            tool={step.tool}
             onChange={(items) => onChange({ added: items })}
           />
         )}
-        {usesLayer(step.tool) && other && (
+        {usesWhere(step.tool) && other && (
           <>
             <Checkbox
               label={`Use only some features of ${other.title}`}
@@ -566,9 +597,103 @@ function typedErrors({ rule, unfilled }: ReadStep): Map<string, string[]> {
   return new Map([...rule.errors].filter(([id]) => !unfilled.has(id)));
 }
 
+const SLOPE_UNITS: SelectOption<"degree" | "percent">[] = [
+  { value: "degree", label: "Degrees" },
+  { value: "percent", label: "Percent" },
+];
+
+const MEASURES: SelectOption<RecipeMeasure>[] = [
+  { value: "value", label: "Its values" },
+  { value: "slope_degree", label: "Steepness in degrees, from its heights" },
+  { value: "slope_percent", label: "Steepness in percent, from its heights" },
+];
+
+/** What values there are to choose from: the raster's own, or how steep it can be. */
+function rangeText(source: Layer | undefined, before: StepDraft | undefined): string {
+  if (before?.tool === "slope") {
+    return before.percent
+      ? "Level ground is 0 percent, a slope of 45 degrees is 100."
+      : "Level ground is 0 degrees, a wall is 90.";
+  }
+  const range = source?.raster?.statistics;
+  const text = (value: number) => value.toLocaleString("en", { maximumSignificantDigits: 4 });
+  return range ? `This raster has values from ${text(range.min)} to ${text(range.max)}.` : "";
+}
+
+/** What a raster is turned into, and at which values. */
+function ContourFields({
+  step,
+  range,
+  error,
+  onChange,
+}: {
+  step: StepDraft;
+  range: string;
+  error: string | undefined;
+  onChange: (update: Partial<StepDraft>) => void;
+}) {
+  return (
+    <>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 sm:grid-cols-2">
+        <SelectField
+          label="Make"
+          description={
+            step.as === "areas"
+              ? "Their edges follow the cells of the raster, like steps. Areas that don't touch are features of their own."
+              : "They run smoothly between the cells."
+          }
+          value={step.as}
+          options={[
+            { value: "areas", label: "Areas between values" },
+            { value: "lines", label: "Lines at values" },
+          ]}
+          onValueChange={(as) => onChange({ as })}
+        />
+        <SelectField
+          label="Which values"
+          value={step.regular ? "regular" : "own"}
+          options={[
+            { value: "own", label: "The ones I enter" },
+            { value: "regular", label: "At equal steps" },
+          ]}
+          onValueChange={(which) => onChange({ regular: which === "regular" })}
+        />
+      </div>
+      {step.regular ? (
+        <LabelledNumber
+          label="From one value to the next"
+          description={range}
+          error={error}
+          min={0}
+          value={step.interval}
+          onChange={(interval) => onChange({ interval })}
+        />
+      ) : (
+        <TextField
+          label="Values"
+          className="max-w-xl"
+          description={
+            <>
+              From low to high, with commas.
+              {step.as === "areas" && " One value gives two parts: below it, and from it up."}
+              {range && <span className="block">{range}</span>}
+            </>
+          }
+          placeholder="5, 10, 20"
+          autoComplete="off"
+          value={step.levels}
+          error={error}
+          onChange={(event) => onChange({ levels: event.target.value })}
+        />
+      )}
+    </>
+  );
+}
+
 const OTHER_LABEL: Partial<Record<Tool, string>> = {
   select: "Compared with",
   join: "From the layer",
+  zonal: "Raster",
   clip: "Keep what is inside",
   erase: "Cut away what is inside",
 };
@@ -638,7 +763,7 @@ function AddedFields({
   errors,
   layer,
   fields,
-  join,
+  tool,
   onChange,
 }: {
   items: AddedDraft[];
@@ -647,10 +772,20 @@ function AddedFields({
   /** For the fields' labels. */
   layer: Layer | undefined;
   fields: readonly LayerAttribute[];
-  join: boolean;
+  tool: Tool;
   onChange: (items: AddedDraft[]) => void;
 }) {
   const id = useId();
+  const join = tool === "join";
+  const zonal = tool === "zonal";
+  const ops = zonal ? RASTER_OPS : join ? JOIN_OPS : JOIN_OPS.filter((op) => op.value !== "take");
+  /** Of a raster, the first number that isn't there yet. */
+  const nextOp = () =>
+    zonal
+      ? (RASTER_OPS.find(({ value }) => !items.some((item) => item.op === value))?.value ?? "mean")
+      : join
+        ? "take"
+        : "count";
   const addRef = useRef<HTMLButtonElement>(null);
   const set = (item: AddedDraft, update: Partial<AddedDraft>) =>
     onChange(items.map((other) => (other === item ? { ...item, ...update } : other)));
@@ -663,7 +798,9 @@ function AddedFields({
       <p id={`${id}-help`} className="text-xs text-neutral-500">
         {join
           ? "A value comes from one feature: the one that overlaps most, or else the nearest. A count, sum or average is over all of them."
-          : "Worked out over the features that become one. Other fields are left out."}
+          : zonal
+            ? "Worked out over the cells whose centre is in the area. An area too small for one gets no number."
+            : "Worked out over the features that become one. Other fields are left out."}
       </p>
       {items.length > 0 && (
         <ul className="space-y-2">
@@ -677,14 +814,14 @@ function AddedFields({
                   <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-3">
                     <Select<AddedDraft["op"]>
                       aria-label={`What to add as ${place}`}
-                      options={join ? JOIN_OPS : JOIN_OPS.filter((op) => op.value !== "take")}
+                      options={ops}
                       value={item.op}
                       onValueChange={(op) => {
                         const fits = fieldsFor(op, fields).some((f) => f.name === item.field);
                         set(item, { op, ...(!fits && { field: "" }) });
                       }}
                     />
-                    {item.op !== "count" && (
+                    {item.op !== "count" && !zonal && (
                       <Select
                         aria-label={`From which field, ${place}`}
                         placeholder="Choose a field"
@@ -707,7 +844,7 @@ function AddedFields({
                       aria-invalid={error ? true : undefined}
                       aria-describedby={error ? errorId : undefined}
                       onChange={(event) => set(item, { as: event.target.value })}
-                      className={item.op === "count" ? "sm:col-span-2" : undefined}
+                      className={item.op === "count" || zonal ? "sm:col-span-2" : undefined}
                     />
                   </div>
                   <IconButton
@@ -733,8 +870,8 @@ function AddedFields({
       )}
       <AddButton
         buttonRef={addRef}
-        disabled={items.length >= RECIPE_LIMITS.stats}
-        onClick={() => onChange([...items, newAdded(join ? "take" : "count")])}
+        disabled={items.length >= (zonal ? RASTER_OPS.length : RECIPE_LIMITS.stats)}
+        onClick={() => onChange([...items, newAdded(nextOp())])}
       >
         {join ? "Add field" : "Add number"}
       </AddButton>

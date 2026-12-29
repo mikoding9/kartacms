@@ -95,9 +95,22 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 | `KARTA_RECIPE_MAX_FEATURES` | 1,000,000 | The features in each layer that a [recipe](/docs/guides/make-a-layer-from-other-layers/) reads, and after each of its steps |
 | `KARTA_RECIPE_TIMEOUT_SECONDS` | 900 | One run of a recipe |
 | `KARTA_RECIPE_MAX_BYTES` | 10 GiB | What the result of a recipe may take in the database |
+| `KARTA_RECIPE_MAX_PIXELS` | 250 million | The cells of a raster that a recipe reads |
 | `KARTA_POSTGRES_PROCESS_MEMORY` | Two fifths of its memory | The memory of one process of the included PostgreSQL. A query that needs more fails, and the others go on. `0` is no limit |
 
 The limit for each person counts the original files, and the tables of layers made from other layers. Other tables, tiles and exports come on top. As a rough guide, plan for 3 to 5 times as much disk space.
+
+## Custom tools
+
+Experimental: these can change in any version. [Add a custom tool](/docs/operate/custom-tools/) explains them.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `KARTA_TOOLS` | None | The name and address of each tool, with commas between: `available-land=http://tool-available-land:8080`. The same for every worker |
+| `KARTA_TOOL_MAX_BYTES` | 2 GiB | The largest file that a tool gets or gives |
+| `KARTA_TOOL_AVAILABLE_LAND_IMAGE` | None | The image of the tool that comes with Karta. Its Compose file needs it |
+| `KARTA_TOOL_AVAILABLE_LAND_MEMORY` | `1g` | The memory of this tool's container |
+| `KARTA_TOOL_AVAILABLE_LAND_RUNS` | 1 | How many of its runs may go on at once |
 
 ## Exports
 

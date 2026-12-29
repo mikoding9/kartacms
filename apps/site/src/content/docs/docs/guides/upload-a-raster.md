@@ -29,6 +29,10 @@ Open **Styles**. You can choose a colour ramp, set the values where colours chan
 
 A new colour needs no new processing, because the browser does the colouring.
 
+## Make areas or lines from it
+
+A data raster can become a new layer, such as the land that isn't too steep. [Make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/#a-second-example-land-that-isnt-too-steep) shows how.
+
 ## Download it
 
 Anyone who may export the layer can download it as a Cloud-Optimized GeoTIFF, in the Web Mercator projection. Whoever manages the layer can also download the original file.

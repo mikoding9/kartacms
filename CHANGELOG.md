@@ -6,6 +6,24 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+Layers from rasters, recipes to share, and custom tools.
+
+### Upgrading from 0.12.0
+
+- **Upgrade `karta-app` and the worker together.** The first start runs migration 0070, which adds a table and a column.
+- **Take the new files in `deploy/`.** `compose.tool-available-land.yaml` is new, and the worker's file passes the new settings on.
+- New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), and for custom tools `KARTA_TOOLS` (none) and `KARTA_TOOL_MAX_BYTES` (2 GiB). If you use tools, every worker needs the same `KARTA_TOOLS`.
+- Without custom tools, nothing else changes, and nothing new runs on your server.
+
+### Added
+
+- **Start a recipe from a raster of values,** such as heights (D-256). **Steepness** works out how steep the ground is. **Areas or lines by value** turns the raster into areas between the values you choose, or into lines at them. "Land under 10 degrees" is these two steps and a filter. The edges of such areas follow the cells of the raster, like steps.
+- **Numbers from a raster:** add the average, lowest, highest or sum of a raster's cells to each area of a layer, from its values or its steepness (D-256). Karta reads the file you uploaded, not the map tiles, so that slopes are right away from the equator too.
+- **Recipes as files** (D-257). **Save as a file…** on a layer made from others, and **Open a file** under **From other layers**, in the same Karta or another. You choose a layer for each one that the recipe needs. The file has no data, but it has titles, field names and the values of conditions.
+- **Custom tools, experimental** (D-255). An operator can add calculations of their own as steps of a recipe. A tool runs in a container beside the worker, without internet and without Karta's passwords. **Settings › Tools** lists the installed ones for admins, and **Made from** shows what a tool was given and what it reported. How tools work can change in any release.
+- **The first custom tool, `available-land`:** how much land in each region could hold wind or solar parks, and how many megawatts at most. It is an upper limit, not a forecast, and its results for wind and solar can't be added. Each release has its image, and it is off unless you add it.
+- In the API, all **experimental**: the recipe steps `slope`, `contours`, `zonal` and `custom`, `GET /api/tools`, and `usedTools` in a layer's recipe. The MCP server has a new tool, `list_custom_tools`, and `make_layer` takes the new steps.
+
 ## [0.12.0] - 2026-12-29
 
 Layers made from other layers, which follow them.

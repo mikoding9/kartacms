@@ -19,11 +19,14 @@ import { Card } from "../layers/shared.tsx";
 import { Alert, Button, EmptyState, Spinner, TextField } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "../uploads/TeamField.tsx";
-import { useRecipeLayers } from "./api.ts";
+import { type RecipeLayers, useRecipeLayers } from "./api.ts";
+import { draftOf } from "./draft.ts";
 import { FollowField } from "./FollowField.tsx";
+import { OpenRecipeFile } from "./OpenRecipeFile.tsx";
 import { RecipeEditor } from "./RecipeEditor.tsx";
 import { RecipeResult } from "./RecipeResult.tsx";
 import { useRecipeForm } from "./useRecipeForm.ts";
+import { cutTitle } from "./words.ts";
 
 const EMPTY = { source: "", steps: [] };
 
@@ -42,8 +45,8 @@ export function AddRecipeLayer() {
   if (available.layers.length === 0) {
     return (
       <EmptyState title="No layers to start from">
-        A recipe needs a layer of points, lines or areas that you may export whole. Upload a file
-        first, or ask an admin for access.
+        A recipe needs a layer that you may export whole. Upload a file first, or ask an admin for
+        access.
       </EmptyState>
     );
   }
@@ -52,13 +55,7 @@ export function AddRecipeLayer() {
   );
 }
 
-function RecipeForm({
-  options,
-  available,
-}: {
-  options: TeamOptions;
-  available: ReturnType<typeof useRecipeLayers>;
-}) {
+function RecipeForm({ options, available }: { options: TeamOptions; available: RecipeLayers }) {
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const team = useTeamChoice(options);
@@ -160,7 +157,20 @@ function RecipeForm({
       ref={form.formRef}
       className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
     >
-      <RecipeEditor {...form.editor} />
+      <RecipeEditor
+        {...form.editor}
+        startAction={
+          <OpenRecipeFile
+            available={available}
+            replaces={form.changed}
+            onOpen={(fileTitle, recipe) => {
+              form.open(draftOf(recipe, available.byId, available.manifests));
+              setTypedTitle(cutTitle(fileTitle));
+              setTitleError(undefined);
+            }}
+          />
+        }
+      />
       {form.draft.source !== "" && (
         <>
           <div className="lg:sticky lg:top-4 lg:row-span-2">

@@ -14,7 +14,9 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Upload rasters: GeoTIFF, JPEG 2000, Erdas Imagine, ASCII grid. The worker builds a Web Mercator COG and raster tiles (D-102 to D-107).
 - Replace a layer's data with a new file; styles, permissions, maps and addresses stay (D-116). Reload it from a web address on a schedule, and refresh registered tables on the same schedules (D-176).
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
-- Make a layer from other vector layers with a recipe of up to 10 steps: filter, select by place, join, buffer, clip, erase, dissolve. Karta makes it again when a source changes. Its API is experimental (D-253, D-254).
+- Make a layer from other layers with a recipe of up to 10 steps: filter, select by place, join, buffer, clip, erase, dissolve. Karta makes it again when a source changes. Its API is experimental (D-253, D-254).
+- Start a recipe from a raster of values: work out the slope, draw areas or lines at certain values, and add numbers from a raster to areas (D-256). Save a recipe as a file and open it in another Karta (D-257).
+- Custom tools, experimental: an operator can add calculations of their own as steps of a recipe. The first, `available-land`, comes with each release and is off unless it is added (D-255).
 - Sample data: one click makes a finished map, one click removes it (D-219).
 
 **Layers and their fields**
@@ -61,7 +63,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - An API reference at `/docs/api`, generated from the routes (D-108 to D-110).
 
 **Running it**
-- Two images, `karta-app` and `karta-worker`, on PostgreSQL with PostGIS, an S3-compatible store and Hatchet. Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
+- Two images, `karta-app` and `karta-worker` (a third, for a custom tool, is optional), on PostgreSQL with PostGIS, an S3-compatible store and Hatchet. Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
 - `KARTA_SERVER_ROLE` splits tiles, API and background work over replicas (D-185).
 - Backup, restore and upgrade scripts ([`operations.md`](operations.md), D-130, D-131). Metrics for Prometheus (D-183).
 - Several instances can share one PostgreSQL server (D-209, D-210).
@@ -95,7 +97,10 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - KML uploads keep only each placemark's name, description and shape: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
 - A file with several tables needs the table's name when it replaces a layer's data, and the panel asks for it as text, not from a list. What doesn't depend on the file's contents is refused before the file is sent. Nothing looks into the file before the upload, so a replace refused for its contents fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule. [D-116, D-117, D-169]
 - A recipe shows no preview of its result: only the fields and the kind of shape, before it runs. [D-253]
-- Recipes have no raster steps (slope, contours, statistics for areas) and no tools of one's own. [D-253; roadmap "Version 2"]
+- A recipe can't end in a raster, so the slope can't be a layer of its own, and a custom tool can't give one back. [D-255, D-256]
+- When a raster has no unit for its heights, slope takes them for metres. When areas are too small to hold the centre of a cell, they get no number. Both are in the job's result, and the panel doesn't show them. [D-256]
+- An optional list setting of a custom tool that has a default can't be made empty in the panel: left empty, it takes the default. [D-255; `web/recipes/ToolForm.tsx`]
+- "Made from" shows the version of a custom tool that made the data, and doesn't say when a newer one is installed. A new version doesn't make the layer again. [D-255]
 - One layer per export; a whole map in one file is not built. [D-097]
 - Raster exports are the build's COG only: no clipping, reprojection or other formats. [D-105]
 - Raster uploads refuse NetCDF, HDF and other subdatasets. [D-106]
@@ -160,6 +165,9 @@ By design. The reason is at the end of each item.
 - A field that is renamed or removed in a source stops the recipe that names it: the run fails with the step, and after ten failures in a row Karta tries no more. The layer keeps its data. *Guessing which field was meant could give wrong numbers (D-253).*
 - A made layer follows changes made in Karta. A change that another program makes in a registered table is seen after the source was refreshed, by hand or on its schedule. *Karta puts no triggers in the user's tables (rule 1, D-253).*
 - A made layer's features can't be edited, and its fields can't be changed, until its recipe is taken off. *The next run would overwrite them (D-253).*
+- Areas made from a raster have stepped edges, which follow its cells. Lines are smooth. *Smooth areas take minutes on a raster of 2,000 by 2,000 cells (D-256).*
+- A raster of classes, such as land cover, has no slope, contours or averages in a recipe, and one that is wider or higher than 20 degrees has no slope. *Classes are no measurements, and directions are stretched too much over such a width (D-256).*
+- Karta can't tell whether the numbers of a custom tool are right. It checks only the form of the result. *The operator chooses what to trust (D-255).*
 - Photos from a zip find their features by name only, by one field for the whole zip; not by the place they were taken, and without captions. One import runs at a time in the whole instance. *Kept simple, and bounded in memory (D-190).*
 - Form rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout. *Rules guide the form; they never change the table (D-180).*
 - Editing a published layer rebuilds the whole file; one build runs and at most one more waits. An edit from before the data was replaced can't be restored. *A PMTiles file is written whole (D-126, D-128, D-181).*
@@ -231,6 +239,9 @@ By design. The reason is at the end of each item.
 - An installation from before 0.9.0 has a `KARTA_SECRETS_KEY` only if its operator set it, and answers 409 `secrets_key_missing` for remote layers with a secret, schedules with a header and webhooks until then. *Karta never writes `.env` of a running installation.* [`.env.example`, `server/config.ts`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`operations.md`](operations.md#replace-a-secret)). *PostgreSQL's way.*
 - An install from before D-221 goes on using RustFS's root key for everything until its operator [moves it over](operations.md#move-an-existing-install-to-limited-keys). Cloudflare R2 can't limit a key to a prefix or to single actions. *Karta never changes keys by itself (D-221).*
+- A custom tool can fill the disk of its machine: Docker sets no limit on its volume. *The operator chooses which tools to run (D-255).*
+- A worker started without `KARTA_TOOLS` beside one that has it empties the list of tools, and stops the recipes it runs that need one. *Each worker writes down what it knows; give all of them the same setting (D-255).*
+- Custom tools need Docker 28, and don't run beside the development worker with the Compose file that comes with Karta. *Before it, a closed network still reached the machine itself (D-255).*
 - Each of several instances needs its own Hatchet tenant, and its own bucket or its own prefix and keys. [D-209, D-221]
 - Limits exist where guessing or load is cheap: sign-in, the other auth endpoints, wrong passwords for one person, bad API keys, invitations, forgotten passwords, and on `/pub` the viewer's search, place search, attachment lists and a map's numbers. Tiles, `/ogc` and the rest of `/api` rely on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly. [D-121, D-223]
 - Single sign-on: one provider; GitHub organisations and teams give no role or team; someone whose address is gone from the provider, or has letters beyond ASCII, cannot sign in; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it. *One provider is version 1's scope (D-137, D-167, D-194).*

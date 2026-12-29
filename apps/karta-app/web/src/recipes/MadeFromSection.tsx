@@ -2,8 +2,15 @@
  * Layer detail › Overview › Made from (D-253): the layers it is made from and the steps
  * in words, whether it is up to date with them, its runs, and what can be done about it.
  */
-import { type ReactNode, useState } from "react";
-import { LuCalendarClock, LuPencil, LuPower, LuRefreshCw, LuUnlink } from "react-icons/lu";
+import { lazy, type ReactNode, Suspense, useState } from "react";
+import {
+  LuCalendarClock,
+  LuFileDown,
+  LuPencil,
+  LuPower,
+  LuRefreshCw,
+  LuUnlink,
+} from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { formatDateTime } from "../activity/shared.tsx";
@@ -13,10 +20,22 @@ import { APP_NAME } from "../brand/name.ts";
 import { formatRelative } from "../layers/PublishingTab.tsx";
 import { ScheduleDetails, ScheduleDialog, useSchedule } from "../layers/ScheduleSection.tsx";
 import { Card, useReloadLayerData } from "../layers/shared.tsx";
-import { ActionsMenu, Alert, Badge, Button, ConfirmDialog, Spinner } from "../ui/index.tsx";
+import {
+  ActionsMenu,
+  Alert,
+  Badge,
+  Button,
+  Collapsible,
+  ConfirmDialog,
+  Spinner,
+} from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
-import { type LayerRecipe, type RecipeStopped, recipeKey } from "./api.ts";
+import { type LayerRecipe, type RecipeStopped, recipeKey, type UsedTool } from "./api.ts";
+import { valueText } from "./params.ts";
 import { describeRecipe, describeStep, HIDDEN_LAYER } from "./words.ts";
+
+// It brings the check of a recipe, which only the editor needs besides.
+const SaveRecipeDialog = lazy(() => import("./SaveRecipeDialog.tsx"));
 
 /** Why it stopped, and what to do. */
 export const STOPPED: Record<RecipeStopped, { why: string; what: string }> = {
@@ -31,6 +50,14 @@ export const STOPPED: Record<RecipeStopped, { why: string; what: string }> = {
   no_access: {
     why: "The person it runs for can no longer export every layer it is made from, or is gone.",
     what: "Someone who can export them can press Run now. It then runs for that person.",
+  },
+  tool_gone: {
+    why: "A tool it needs isn't installed any more.",
+    what: `Edit the recipe to do without it, or ask whoever runs this ${APP_NAME} to install it again and press Run now.`,
+  },
+  tool_changed: {
+    why: "A tool it needs has changed, and the recipe doesn't fit it any more.",
+    what: "Edit the recipe and fill in the step of that tool again.",
   },
 };
 
@@ -79,7 +106,7 @@ function ManagedRecipe({
   const [, navigate] = useLocation();
   const { schedule, running, busy, words, store, changed, act, turn, mutate } = useSchedule(layer);
   const reloadLayer = useReloadLayerData(layer);
-  const [dialog, setDialog] = useState<"times" | "keep" | null>(null);
+  const [dialog, setDialog] = useState<"times" | "keep" | "save" | null>(null);
 
   /** Why it didn't start: it can say to wait some minutes, which must stay to be read. */
   const [runError, setRunError] = useState<string | null>(null);
@@ -142,6 +169,11 @@ function ManagedRecipe({
                   ]
                 : []),
               {
+                label: "Save as a file…",
+                icon: <LuFileDown className="size-4" aria-hidden />,
+                onSelect: () => setDialog("save"),
+              },
+              {
                 label: "Keep as it is…",
                 icon: <LuUnlink className="size-4" aria-hidden />,
                 onSelect: () => setDialog("keep"),
@@ -178,6 +210,11 @@ function ManagedRecipe({
             toast.success(changed("Saved.", saved));
           }}
         />
+      )}
+      {dialog === "save" && (
+        <Suspense fallback={null}>
+          <SaveRecipeDialog layer={layer} recipe={data.recipe} onClose={() => setDialog(null)} />
+        </Suspense>
       )}
       <ConfirmDialog
         open={dialog === "keep"}
@@ -295,10 +332,83 @@ function RecipeDetails({
           </ol>
         </div>
       )}
+      {data.usedTools?.map((tool) => (
+        <ToolReport
+          key={tool.step}
+          tool={tool}
+          nameOf={words.nameOf}
+          whole={sources.every((source) => source.readable)}
+        />
+      ))}
       {children}
     </div>
   );
 }
+
+/** What a tool was given and said, folded. All of it is text from outside, shown as text. */
+function ToolReport({
+  tool,
+  nameOf,
+  whole,
+}: {
+  tool: UsedTool;
+  nameOf: (id: string) => string;
+  /** False when a layer is hidden from the reader: the server then leaves out what it said. */
+  whole: boolean;
+}) {
+  const { step, name, version, image, inputs, params, used, notes } = tool;
+  const given = [
+    ...Object.entries(inputs).map(([key, id]) => [key, id === null ? "Not given" : nameOf(id)]),
+    ...Object.entries(params).map(([key, value]) => [key, valueText(value)]),
+  ];
+  const reported = Object.entries(used).map(([key, value]) => [key, valueText(value)]);
+  const title = (
+    <span className="min-w-0 break-words">
+      Step {step}: {name} {version}
+    </span>
+  );
+  if (!whole) return <p className="text-neutral-700">{title}</p>;
+  return (
+    <Collapsible summary={title}>
+      <div className="space-y-4 rounded-md border border-neutral-200 p-3">
+        {given.length > 0 && (
+          <div>
+            <h4 className="font-medium text-neutral-800">What it was given</h4>
+            <Values values={given} />
+          </div>
+        )}
+        {reported.length + notes.length > 0 && (
+          <div>
+            <h4 className="font-medium text-neutral-800">Reported by the tool</h4>
+            <p className="text-xs text-neutral-500">{APP_NAME} doesn't check it.</p>
+            <Values values={reported} />
+            {notes.map((note) => (
+              <p key={note} className="mt-2 text-xs break-words text-neutral-700">
+                {note}
+              </p>
+            ))}
+          </div>
+        )}
+        {image && (
+          <p className="text-xs break-all text-neutral-500">
+            Image, as its operator states it: {image}
+          </p>
+        )}
+      </div>
+    </Collapsible>
+  );
+}
+
+const Values = ({ values }: { values: string[][] }) => (
+  <dl className="mt-1 divide-y divide-neutral-100 text-xs">
+    {values.map(([name, value]) => (
+      <div key={name} className="flex gap-3 py-1">
+        <dt className="w-2/5 shrink-0 font-mono break-words text-neutral-600">{name}</dt>
+        <dd className="min-w-0 break-words text-neutral-900">{value}</dd>
+      </div>
+    ))}
+  </dl>
+);
 
 const featuresText = (count = 0) =>
   `${count.toLocaleString()} ${count === 1 ? "feature" : "features"}`;
