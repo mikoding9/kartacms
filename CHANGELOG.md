@@ -6,17 +6,22 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+Maps made with an AI agent of your own, and fewer things that can go wrong on a server.
+
 ### Upgrading from 0.10.3
 
 - The tile cache is emptied once, by a migration: cached layers draw each tile again when it is next asked for (D-249).
+- `KARTA_TILE_CACHE_SWEEP_CRON` does nothing any more: you can take it out of `.env` (D-247).
 
 ### Added
 
-- **From a map to the style of a layer:** the layer's settings in the map editor link to its style, in a new tab.
-- **An AI agent can make maps in Karta,** over the Model Context Protocol (MCP) at `/api/mcp`. It signs in with a personal API key and has the rights of the key's person: it looks at layers, writes styles, uploads files, and makes, saves and checks maps. New maps are private. It can't delete anything, make anything public, or change what is public already. A key makes at most 60 changes a minute this way, and the audit log says that they came through MCP. The address and its tools may still change (D-245).
 - **A guide for AI agents, on every server.** Give an agent your server's address and an API key: `/llms.txt` leads it to a guide with three complete examples, and to a description of only the calls that make a map, in less than 100 KB instead of the full 880. They need no sign-in and say nothing about what is on the server. The guide is on the website too (D-244).
+- **An AI agent can make maps in Karta,** over the Model Context Protocol (MCP) at `/api/mcp`. It signs in with a personal API key and has the rights of the key's person: it looks at layers, writes styles, uploads files, and makes, saves and checks maps. New maps are private. It can't delete anything, make anything public, or change what is public already. A key makes at most 60 changes a minute this way, and the audit log says that they came through MCP. The address and its tools may still change (D-245).
 - The API keys page has a text to copy for your AI agent, with the address where it begins. The key is not in it: you paste that when the agent asks (D-244).
 - An API key that writes may send pictures for a map's page (`POST /api/maps/{id}/images`), so that a script makes a designed page from start to end (D-252).
+- **From a map to the style of a layer:** the layer's settings in the map editor link to its style, in a new tab.
 
 ### Changed
 
@@ -735,7 +740,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/mikoding9/kartacms/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/mikoding9/kartacms/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/mikoding9/kartacms/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/mikoding9/kartacms/compare/v0.10.0...v0.10.1
