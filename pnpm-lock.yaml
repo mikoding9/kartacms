@@ -51,7 +51,7 @@ importers:
         version: 1.53.1(@grpc/grpc-js@1.14.7)(@opentelemetry/api@1.9.1)(debug@4.4.3)(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.2.0
-        version: 2.2.0(hono@5.0.5)
+        version: 2.2.0(hono@5.0.6)
       '@karta/job-types':
         specifier: workspace:*
         version: link:../../../packages/schemas/typescript
@@ -68,14 +68,14 @@ importers:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
       hono:
-        specifier: ^5.0.5
-        version: 5.0.5
+        specifier: ^5.0.6
+        version: 5.0.6
       jose:
         specifier: ^6.3.1
         version: 6.3.1
       nodemailer:
-        specifier: ^11.2.0
-        version: 11.2.0
+        specifier: ^11.4.0
+        version: 11.4.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -207,11 +207,11 @@ importers:
         specifier: ^2.5.1
         version: 2.5.1(react@19.3.1)
       terra-draw:
-        specifier: ^1.41.1
-        version: 1.41.1
+        specifier: ^1.42.0
+        version: 1.42.0
       terra-draw-maplibre-gl-adapter:
         specifier: ^1.5.0
-        version: 1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.41.1)
+        version: 1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.0)
       wouter:
         specifier: ^3.13.0
         version: 3.13.0(react@19.3.1)
@@ -3435,8 +3435,8 @@ packages:
   hastscript@9.0.3:
     resolution: {integrity: sha512-1ALZXSmCGmW3h8AMz4R4+QKSKFi7sNgXLVwmwB8FYVtl1CwQ3WDkSAEY/d5tp1g/vbQgq2s1WlHgfO3jbw1TsA==}
 
-  hono@5.0.5:
-    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
+  hono@5.0.6:
+    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
     engines: {node: '>=22.12.0'}
 
   hookable@6.1.2:
@@ -3902,8 +3902,8 @@ packages:
   node-mock-http@1.0.5:
     resolution: {integrity: sha512-KQyt/wLjG3TAc7DOUhpqWzgd4ERxR80JOlTK5VE5R1S12IaPVN5qkj4klBce9HPG1Njuup4Sb5bljaT34lIyjw==}
 
-  nodemailer@11.2.0:
-    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
+  nodemailer@11.4.0:
+    resolution: {integrity: sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw==}
     engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
@@ -4417,8 +4417,8 @@ packages:
       maplibre-gl: '>=4'
       terra-draw: ^1.0.0
 
-  terra-draw@1.41.1:
-    resolution: {integrity: sha512-0Gv1lqMtTNDM5RcMLAnYq2cY1ATvkPW4UVL0cezjRmyzotlBvpfWCrK3cWsA/2VOEDqOO/tXWWJ4WK1Bs4ojxg==}
+  terra-draw@1.42.0:
+    resolution: {integrity: sha512-NYPc3z90v5R+vySAFOl/5WhL1xx0VubKgEFyeQ7Vr48kLVEYiVliEgePZWjZSeolGAsRsyLLDhDU9FvB/J23gw==}
 
   tiny-inflate@1.0.3:
     resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
@@ -5853,9 +5853,9 @@ snapshots:
       '@tanstack/vue-virtual': 3.14.4(vue@3.5.48(typescript@7.1.2))
       vue: 3.5.48(typescript@7.1.2)
 
-  '@hono/node-server@2.2.0(hono@5.0.5)':
+  '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
-      hono: 5.0.5
+      hono: 5.0.6
 
   '@img/colour@1.1.0':
     optional: true
@@ -8045,7 +8045,7 @@ snapshots:
       property-information: 7.2.0
       space-separated-tokens: 2.0.2
 
-  hono@5.0.5: {}
+  hono@5.0.6: {}
 
   hookable@6.1.2: {}
 
@@ -8671,7 +8671,7 @@ snapshots:
 
   node-mock-http@1.0.5: {}
 
-  nodemailer@11.2.0: {}
+  nodemailer@11.4.0: {}
 
   normalize-path@3.0.0: {}
 
@@ -9295,12 +9295,12 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.41.1):
+  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.0):
     dependencies:
       maplibre-gl: 6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
-      terra-draw: 1.41.1
+      terra-draw: 1.42.0
 
-  terra-draw@1.41.1: {}
+  terra-draw@1.42.0: {}
 
   tiny-inflate@1.0.3: {}
 
