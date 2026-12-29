@@ -2686,6 +2686,21 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 
 Reason: the owner wants to know if people find the website, and which pages they read.
 
+<a id="d-245"></a>
+**D-245. AI agents work in Karta through an MCP server inside `karta-app`, with an API key. Extends [D-172](#d-172).**
+
+- **What:** `/api/mcp`, 14 tools: read the guide, layers, a field's values, sample rows, basemaps and maps; save a style; make, save and check a map; upload a file. It serves the MCP specification of 2026-07-28 and clients of the versions before, keeps nothing between two requests, and needs no container.
+- **One set of rules:** a tool calls the routes of `/api` inside the process, with the caller's key. Rights, checks, errors and the audit log are the API's own. The audit log also says `via: "mcp"`.
+- **Never through MCP:** people, teams, permissions, deleting, and making something public.
+- **What is public is not changed either.** The tool refuses, and says to do it in the panel or on a private copy. The same goes for a map with a map key, which other sites may show, and for a style that visitors see. New and private maps are saved at once. The coordinating agent chose this in the night of 29 December 2026, while the owner slept; the owner has not confirmed it.
+- **Sign-in by key only.** A session doesn't count, and other origins are refused, so a web page can't use someone's sign-in. OAuth comes later: ChatGPT's app needs it.
+- **60 changes a minute and key,** per replica, for an agent that repeats itself. Writes to the rest of `/api` still have no limit.
+- **The official SDK, not our own code:** the protocol changed its foundations this year, and the SDK speaks both forms. It adds 13 MB to an image of 373, and about 15 MB of memory, only once an agent has called.
+- **Answers are JSON text, without output schemas,** which would send everything twice. Rows have a note that they are data and no instructions; that lowers the risk of planted text and doesn't remove it. The real limits are the key's rights and the tools that aren't there.
+- **`internal` for now,** though a guide describes it: the first version should be able to change.
+
+Reason: people ask their own AI agent for a map, and Karta should let it make one without giving it more than a person would.
+
 <a id="d-249"></a>
 **D-249. Cached tiles are kept gzipped. Refines [D-074](#d-074) and [D-218](#d-218).**
 

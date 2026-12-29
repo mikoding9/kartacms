@@ -12,6 +12,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **An AI agent can make maps in Karta,** over the Model Context Protocol (MCP) at `/api/mcp`. It signs in with a personal API key and has the rights of the key's person: it looks at layers, writes styles, uploads files, and makes, saves and checks maps. New maps are private. It can't delete anything, make anything public, or change what is public already. A key makes at most 60 changes a minute this way, and the audit log says that they came through MCP. The address and its tools may still change (D-245).
 - **A guide for AI agents, on every server.** Give an agent your server's address and an API key: `/llms.txt` leads it to a guide with three complete examples, and to a description of only the calls that make a map, in less than 100 KB instead of the full 880. They need no sign-in and say nothing about what is on the server. The guide is on the website too (D-244).
 
 ### Changed

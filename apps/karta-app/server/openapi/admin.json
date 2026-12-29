@@ -32722,6 +32722,125 @@
         ]
       }
     },
+    "/mcp": {
+      "post": {
+        "operationId": "mcp",
+        "tags": [
+          "Service"
+        ],
+        "summary": "Tools for AI agents (MCP)",
+        "description": "The Model Context Protocol over Streamable HTTP, without sessions (D-245): an AI agent finds layers, makes styles and private maps, and checks them. It takes an API key only, never a session; the tools do what the key may do on the other routes, and none deletes anything, makes anything public or changes a public map. A client asks the server itself for the tools and their formats.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-stability-level": "internal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string",
+                    "const": "2.0"
+                  },
+                  "method": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "additionalProperties": {},
+                "description": "One JSON-RPC message of the protocol."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC answer; for clients of older protocol versions as `text/event-stream`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "const": "2.0"
+                    }
+                  },
+                  "required": [
+                    "jsonrpc"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification was taken."
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.\n\n`api_key_required`: No API key; a session doesn't count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin. The `Origin` is another site's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/me": {
       "get": {
         "operationId": "getMe",

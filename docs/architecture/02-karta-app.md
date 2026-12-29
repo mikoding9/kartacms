@@ -407,6 +407,17 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an ad
 - Every write sends NOTIFY `api_key`. A revoked key stops working within seconds, and within the catalog TTL at worst. A tile token already issued lives out its few minutes.
 - There is no "last used": recording it would write to the database on the tile path.
 
+### MCP, for AI agents (D-245)
+
+`POST /api/mcp` (`src/routes/mcp.ts`, `src/mcp/`) speaks the Model Context Protocol over Streamable HTTP, for the `api` role.
+
+- **No state**: each request is answered from itself, as JSON. There are no sessions and no streams (`GET` and `DELETE` get 405), so any replica can answer. The official SDK serves the specification of 2026-07-28 and clients of the versions before. Only `server.ts` imports it, and the first request loads it.
+- **Who comes in**: a personal API key in `Authorization`. A session gets `api_key_required` (401), and an `Origin` other than the public address gets `cross_origin_request_refused` (403) before the key is looked at.
+- **Tools** (`tools.ts`) call the routes of `/api` inside the process (`call.ts`): a function call with the caller's key, without the network. Guards, limits, checks, errors and the audit log are therefore those of the API. The audit log gets `via: "mcp"` in its details.
+- **Only tools refuse** what the API would allow: saving a map that is public or has a map key of its own (`map_is_public`, `map_is_embedded`), or a style that visitors see (`style_is_public`). `PUT /api/maps/:id` is sent with `visibility: "private"`, which the service refuses for a map that was made public meanwhile.
+- **Limit**: 60 calls a minute and key of the tools that change something, in memory, per replica. The rest of `/api` has no such limit.
+- **`check_map`** (`check.ts`) finds missing fields, empty layers, a page without a legend, layers without credits, and labels and texts with too little contrast. It reads the map; it doesn't draw it.
+
 ### The tile-token exchange with a key
 
 `POST /api/tile-tokens` with `Authorization: Bearer karta_…` needs no session. It is registered before the session guard: with a key, the key decides, even next to a session cookie; without one, the session decides as before.

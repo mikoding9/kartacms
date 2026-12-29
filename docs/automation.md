@@ -147,6 +147,10 @@ A key that may change things, of someone who manages the layer, can send a zip o
 - **Look at `warnings`** in the answer to `POST` and `PATCH` of a style and to `PUT /api/maps/{id}`: a sentence for each layer that lacks a field which the style, chart, number or filter reads. It is saved all the same, but draws or counts nothing by that field. An empty list means that all is well.
 - **A public map** can be saved only by someone who could make it public (D-170). When a person makes the script's map public, its next save is refused with `403 make_public_required`, until an admin ticks **Can make public** for the team of the script's user. Replacing the data of its layers goes on as before.
 
+## Let an AI agent do it
+
+An agent that speaks the Model Context Protocol (MCP) can use the same key at `$KARTA_URL/api/mcp`. Its tools go through the operations on this page, with the same rights and errors, and leave out deleting, sharing and changing what is public. A key makes at most 60 changes a minute there. The address isn't part of the API promise yet. How to connect: [Connect an AI agent](https://kartacms.com/docs/guides/connect-an-agent/).
+
 ## When something is refused
 
 Answers are JSON with a stable `error` code.
