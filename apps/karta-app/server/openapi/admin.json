@@ -97,6 +97,79 @@
     }
   ],
   "paths": {
+    "/agents/guide.md": {
+      "get": {
+        "operationId": "getAgentGuide",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The guide for AI agents",
+        "description": "How to make a good map through this API, with examples that run on the sample data (D-244). `/llms.txt` leads to it.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "Markdown.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/agents/openapi.json": {
+      "get": {
+        "operationId": "getAgentOpenApi",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The short API description for AI agents",
+        "description": "Only the calls that make a map, on `/api` and `/pub`, small enough to read whole (D-244).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api-keys": {
       "get": {
         "operationId": "listApiKeys",
@@ -18168,7 +18241,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "align": {
                                             "type": "string",
@@ -18312,7 +18385,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "newTab": {
                                                     "type": "boolean"
@@ -20768,7 +20841,7 @@
           "Maps"
         ],
         "summary": "Change a map's title, description, slug or keywords",
-        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL. `visibility` is refused here: send it to `POST /maps/{id}/visibility`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -21439,7 +21512,7 @@
                           "href": {
                             "type": "string",
                             "maxLength": 2000,
-                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                           },
                           "align": {
                             "type": "string",
@@ -21583,7 +21656,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "newTab": {
                                     "type": "boolean"
@@ -24538,7 +24611,7 @@
                                                             "href": {
                                                               "type": "string",
                                                               "maxLength": 2000,
-                                                              "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                              "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                             },
                                                             "align": {
                                                               "type": "string",
@@ -24679,7 +24752,7 @@
                                                                     "href": {
                                                                       "type": "string",
                                                                       "maxLength": 2000,
-                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                                     },
                                                                     "newTab": {
                                                                       "type": "boolean"
@@ -27990,7 +28063,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "align": {
                                                     "type": "string",
@@ -28134,7 +28207,7 @@
                                                           "href": {
                                                             "type": "string",
                                                             "maxLength": 2000,
-                                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                           },
                                                           "newTab": {
                                                             "type": "boolean"
@@ -44102,7 +44175,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "align": {
                                     "type": "string",
@@ -44243,7 +44316,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "newTab": {
                                             "type": "boolean"

@@ -92,6 +92,7 @@ export function InteractionDrawer({
           {text !== undefined && (
             <>
               <MarkdownField
+                linksHere
                 label="Text"
                 description="You can use Markdown. {name} stands for the value of the field “name”."
                 value={text}

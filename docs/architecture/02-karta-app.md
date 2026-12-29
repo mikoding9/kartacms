@@ -450,6 +450,7 @@ Three OpenAPI documents describe what clients can call. All are public:
   - response schemas are strict objects, and integration tests check real responses against them with `expectDocumented(operationId, status, body)`;
   - `openapi/admin.json` and `openapi/pub.json` are committed copies (with a relative server URL); a test fails when they differ from the code, so every API change shows in review. `pnpm openapi` rewrites them.
 - **Version** (D-110): the root `package.json` `version` (`src/version.ts`). It is `info.version` of the documents, and `GET /api/health` reports it. The API is not stable before 1.0.0.
+- **For AI agents** (D-244, `src/agents/`): `/llms.txt`, served with the SPA, leads to `GET /api/agents/guide.md` (`guide/agent-guide.md`, the page that the website shows too) and `GET /api/agents/openapi.json` (the operations in `AGENT_OPERATIONS`, under 100 KB). All three are open, and the same for everyone.
 - **The reference page** is `/docs/api` in the SPA (see `07-admin-panel.md`).
 
 ### Errors and shapes (D-111)

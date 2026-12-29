@@ -17,6 +17,11 @@ export interface MarkdownOptions {
    * Markdown would join the lines.
    */
   breaks?: boolean;
+  /**
+   * For the texts of a map, which its author writes: links may also lead to a path on
+   * this site, or to `#filter=…`. Never for a field's values.
+   */
+  linksHere?: boolean;
 }
 
 /** What may be a mark or an address. A text without any looks the same undrawn. */
@@ -32,7 +37,7 @@ export function showMarkdown(
   element: HTMLElement,
   source: string,
   changed: () => void = () => {},
-  { breaks = false }: MarkdownOptions = {},
+  { breaks = false, linksHere = false }: MarkdownOptions = {},
 ): () => void {
   let stopped = false;
   element.classList.add("karta-markdown", "karta-markdown-plain");
@@ -41,7 +46,7 @@ export function showMarkdown(
     if (stopped) return;
     let nodes: DocumentFragment | null;
     try {
-      nodes = render(source, breaks);
+      nodes = render(source, { breaks, linksHere });
     } catch {
       return;
     }

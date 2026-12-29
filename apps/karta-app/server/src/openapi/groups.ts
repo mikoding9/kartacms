@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { APP_NAME } from "../brand.js";
+import { agentDocs } from "../routes/agents.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
 import { attachmentImportDocs } from "../routes/attachment-imports.js";
@@ -231,6 +232,7 @@ export const API_GROUP: DocGroup = {
       healthDoc("/api"),
       metricsDoc,
       documentDoc("/api"),
+      ...agentDocs,
       ...authDocs,
       ...userDocs,
       ...layerDocs,

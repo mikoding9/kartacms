@@ -358,7 +358,7 @@ def test_read_twice_at_once(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     check, second = attachment_import_read.AttachmentImportRead._check, []
 
     def slow(run: Any, *args: Any) -> Any:
-        if run.attempt == 1 and args[1].n == 5 and not second:
+        if run.job.attempt == 1 and args[1].n == 5 and not second:
             second.append(env.read(job_id))
         return check(run, *args)
 

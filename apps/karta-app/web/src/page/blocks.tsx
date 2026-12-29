@@ -2,6 +2,7 @@
 import {
   type BlockOf,
   type ButtonAction,
+  filtersThisMap,
   type MapTool,
   type PageBlock,
   type PagePanel,
@@ -126,7 +127,7 @@ function Text({ block }: { block: BlockOf<"text"> }) {
   return (
     <Section key={String(block.folded)} heading={block.heading} folded={block.folded}>
       <div className={`text-sm text-neutral-700 ${ALIGN[block.align ?? "start"]}`}>
-        <MarkdownText text={text} breaks={block.text === undefined} />
+        <MarkdownText text={text} breaks={block.text === undefined} linksHere />
       </div>
     </Section>
   );
@@ -169,7 +170,7 @@ function Picture({ block }: { block: BlockOf<"picture"> }) {
   return (
     <div className={`flex ${JUSTIFY[block.align ?? "start"]}`}>
       {href ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" className={FOCUS}>
+        <a href={href} className={FOCUS} {...targetOf(href)}>
           {image}
         </a>
       ) : (
@@ -215,13 +216,14 @@ function linkOf(action: ButtonAction) {
   if (action.type !== "link") return null;
   const href = safeAddress(action.href);
   if (!href) return null;
-  // In a frame, too, a link opens a page of its own: the frame is for the map.
-  const target =
-    action.newTab === false && window.self === window.top
-      ? {}
-      : { target: "_blank", rel: "noopener noreferrer" };
-  return { href, target };
+  return { href, target: targetOf(href, action.newTab) };
 }
+
+/** In a frame, too, a link opens a page of its own: the frame is for the map. Another filter stays. */
+const targetOf = (href: string, newTab = true) =>
+  filtersThisMap(href) || (!newTab && window.self === window.top)
+    ? {}
+    : { target: "_blank", rel: "noopener noreferrer" };
 
 /** The layers a block names, or all. */
 function useLayers(only: readonly string[] | undefined) {
