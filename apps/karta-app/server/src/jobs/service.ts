@@ -210,6 +210,7 @@ function resultFor(user: JobUser | undefined, { result, seesCounts }: SeenJob): 
     delete left.step_counts;
     delete left.repaired;
     delete left.small_areas;
+    delete left.height_unit_assumed;
   }
   return left;
 }
