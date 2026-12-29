@@ -1,11 +1,11 @@
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { MAX_MARKDOWN, markdownLine, showMarkdown } from "./markdown.ts";
+import { MAX_MARKDOWN, type MarkdownOptions, markdownLine, showMarkdown } from "./markdown.ts";
 import { eased, isTangled, renderMarkdown } from "./markdownNodes.ts";
 
-function html(source: string, breaks = false): string {
+function html(source: string, options: MarkdownOptions = {}): string {
   const element = document.createElement("div");
-  const nodes = renderMarkdown(source, breaks);
+  const nodes = renderMarkdown(source, options);
   if (!nodes) throw new Error("shown as text");
   element.append(nodes);
   return element.innerHTML;
@@ -65,6 +65,33 @@ describe("renderMarkdown", () => {
     "[a][r]\n\n[r]: javascript:alert(1)",
   ])("shows only the text of %j", (source) => {
     expect(html(source)).toBe("<p>a</p>");
+  });
+
+  it("leads to this site only in a map's own texts, and to nothing dangerous there either", () => {
+    const here = (source: string) => html(source, { linksHere: true });
+    expect(here("[a](/m/storms)")).toBe(`<p>${link("/m/storms", "a")}</p>`);
+    expect(here("[a][r]\n\n[r]: /explore")).toBe(`<p>${link("/explore", "a")}</p>`);
+    // The same map with other filters: on this page.
+    expect(here("[a](#filter=%7B%7D)")).toBe(
+      '<p><a href="#filter=%7B%7D" title="#filter=%7B%7D">a</a></p>',
+    );
+    for (const address of [
+      "javascript:alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "&#106;avascript:alert(1)",
+      "<java\tscript:alert(1)>",
+      "data:text/html;base64,PHNjcmlwdD4=",
+      "vbscript:msgbox(1)",
+      "//evil.example",
+      "/\\\\evil.example",
+      "</\t/evil.example>",
+      "/&Tab;/evil.example",
+      "#top",
+      "other",
+      "../other",
+    ]) {
+      expect(here(`[a](${address})`), address).toBe("<p>a</p>");
+    }
   });
 
   it("shows HTML as text wherever it is", () => {
@@ -278,10 +305,10 @@ describe("showMarkdown", () => {
 describe("a description (D-201)", () => {
   it("keeps its line breaks", () => {
     expect(html("a\nb")).toBe("<p>a\nb</p>");
-    expect(html("a\nb **c\nd**\n\n- e\n  f", true)).toBe(
+    expect(html("a\nb **c\nd**\n\n- e\n  f", { breaks: true })).toBe(
       "<p>a<br>b <strong>c<br>d</strong></p><ul><li><p>e<br>f</p></li></ul>",
     );
-    expect(html("`a\nb`", true)).toBe("<p><code>a\nb</code></p>");
+    expect(html("`a\nb`", { breaks: true })).toBe("<p><code>a\nb</code></p>");
   });
 
   it("doesn't need the parser when it has no marks", async () => {

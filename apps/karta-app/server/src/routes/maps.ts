@@ -155,12 +155,21 @@ export const ReplaceBody = z
     path: ["basemapId"],
   });
 
-export const PatchBody = z.strictObject({
-  title: title.optional(),
-  description: description.optional(),
-  slug: slug.optional(),
-  keywords: Keywords.optional(),
-});
+export const PatchBody = z.strictObject(
+  {
+    title: title.optional(),
+    description: description.optional(),
+    slug: slug.optional(),
+    keywords: Keywords.optional(),
+  },
+  {
+    // A layer's PATCH takes it, so people try it here. Null: the usual message.
+    error: (issue) =>
+      issue.code === "unrecognized_keys" && issue.keys.includes("visibility")
+        ? "visibility is not changed here. Send it to POST /api/maps/{id}/visibility."
+        : null,
+  },
+);
 
 const DuplicateBody = z.strictObject({ title: title.optional() });
 
@@ -822,7 +831,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Change a map's title, description, slug or keywords",
     description:
-      "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.",
+      "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL. `visibility` is refused here: send it to `POST /maps/{id}/visibility`.",
     auth: "user",
     stability: "stable",
     params: { id: "The map's id." },

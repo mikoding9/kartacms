@@ -48,7 +48,7 @@ export function openApiDocument(
     info: {
       title: `${APP_NAME} OGC API`,
       version: VERSION,
-      description: `OGC API - Tiles 1.0 (vector tiles, and map tiles of imagery rasters, in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this ${APP_NAME} instance. Private layers need a tile token or an API key, sent as \`Authorization: Bearer <token>\` or as the \`token\` or \`api_key\` query parameter.`,
+      description: `OGC API - Tiles 1.0 (vector tiles, and map tiles of imagery rasters, in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this ${APP_NAME} instance. Private layers need a tile token or an API key, sent as \`Authorization: Bearer <token>\` or as the \`token\` or \`api_key\` query parameter. A layer that is not public itself, but is on a public map, needs neither: add \`?map=<the map's slug>\` to its addresses.`,
       license: { name: "AGPL-3.0", url: "https://www.gnu.org/licenses/agpl-3.0.html" },
     },
     servers: [{ url: ogcBaseUrl }],
@@ -169,6 +169,7 @@ export function openApiDocument(
           parameters: [
             ref("parameters", "collectionId"),
             ref("parameters", "f-metadata"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -189,6 +190,7 @@ export function openApiDocument(
           parameters: [
             ref("parameters", "collectionId"),
             ref("parameters", "f-metadata"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -214,6 +216,7 @@ export function openApiDocument(
             ref("parameters", "collectionId"),
             ref("parameters", "tileMatrixSetId"),
             ref("parameters", "f-tileset"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -245,6 +248,7 @@ export function openApiDocument(
             ref("parameters", "tileMatrix"),
             ref("parameters", "tileRow"),
             ref("parameters", "tileCol"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -280,6 +284,7 @@ export function openApiDocument(
           parameters: [
             ref("parameters", "collectionId"),
             ref("parameters", "f-metadata"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -305,6 +310,7 @@ export function openApiDocument(
             ref("parameters", "collectionId"),
             ref("parameters", "tileMatrixSetId"),
             ref("parameters", "f-tileset"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -336,6 +342,7 @@ export function openApiDocument(
             ref("parameters", "tileMatrix"),
             ref("parameters", "tileRow"),
             ref("parameters", "tileCol"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -372,7 +379,11 @@ export function openApiDocument(
             "The layer's styles, shaped like the OGC API - Styles draft, with the default.",
           operationId: "collection.getStyles",
           security: optionalAuth,
-          parameters: [ref("parameters", "collectionId"), ref("parameters", "token")],
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "map"),
+            ref("parameters", "token"),
+          ],
           responses: {
             "200": {
               description: "The styles.",
@@ -394,6 +405,7 @@ export function openApiDocument(
             ref("parameters", "collectionId"),
             ref("parameters", "styleId"),
             ref("parameters", "f-style"),
+            ref("parameters", "map"),
             ref("parameters", "token"),
           ],
           responses: {
@@ -621,7 +633,8 @@ export function openApiDocument(
           name: "map",
           in: "query",
           required: false,
-          description: "The slug of a map the collection is read through.",
+          description:
+            "The slug of a map the collection is read through. A public map opens its layers to everyone this way, also those that are not public themselves; without it they answer 404. The links and tile addresses in the answer carry it on.",
           schema: { type: "string" },
         },
         featureId: {

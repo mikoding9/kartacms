@@ -23,6 +23,9 @@ const segmentsOf = (path: string) => path.split("/").filter((s) => s !== "");
 
 const isParameter = (segment: string) => segment.startsWith("{");
 
+/** Not promised yet, and in a guide all the same, which says so (D-245). */
+const DESCRIBED = new Set(["POST /api/mcp"]);
+
 /** `…/{importId}/start` stands for any beginning. */
 const ELLIPSIS = "…";
 
@@ -78,7 +81,8 @@ export function findInternalNames(
 ): InternalName[] {
   const operations = documents.flatMap(operationsOf).map(({ name, operation }): Operation => {
     const [method = "", path = ""] = name.split(" ");
-    return { name, method, segments: segmentsOf(path), stable: isStable(operation) };
+    const stable = isStable(operation) || DESCRIBED.has(name);
+    return { name, method, segments: segmentsOf(path), stable };
   });
   return pages.flatMap(({ file, text }) => {
     let line = 1;

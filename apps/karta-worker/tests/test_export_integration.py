@@ -27,6 +27,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from attempts import overtaken
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
@@ -468,4 +469,28 @@ def test_stop_during_the_run_uploads_nothing(env: Env) -> None:
     deps = ExportDeps(db=env.db, storage=env.storage)
     assert ex.run(payload, deps=deps, stop=lambda: True) == {"status": "stopped"}
     assert env.job(payload)["status"] == "failed"
+    assert not env.storage.exists(key)
+
+
+# --- Two attempts (D-246) --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ended", [True, False], ids=["after", "during"])
+def test_an_old_attempt_leaves_the_new_ones_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch, ended: bool
+) -> None:
+    payload, key = env.export(env.layer(), "geojson")
+    folder, _, filename = key.rpartition("/")
+    env.keys.append(f"{folder}/2-{filename}")
+
+    old, new = overtaken(
+        monkeypatch, ex._Export, "_complete", lambda: env.run(payload), ended=ended
+    )
+    assert old == {"status": "cancelled"}
+    assert new["feature_count"] == 4
+    assert (env.job(payload)["status"], env.job(payload)["attempts"]) == ("succeeded", 2)
+    row = env.row(payload)
+    assert row["storage_key"] == f"{folder}/2-{filename}"
+    assert row["filename"] == filename
+    assert row["size_bytes"] == len(env.storage.get(row["storage_key"]))
     assert not env.storage.exists(key)

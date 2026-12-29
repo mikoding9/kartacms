@@ -94,7 +94,8 @@ export const TOOLS = [
 ] as const;
 
 const Address = z.string().max(DESIGN_LIMITS.address).meta({
-  description: "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`.",
+  description:
+    "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters.",
 });
 
 const Action = z.discriminatedUnion("type", [

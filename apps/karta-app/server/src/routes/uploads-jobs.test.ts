@@ -124,6 +124,7 @@ function make(
     cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
     layersOf: record("layersOf", [{ id: JOB.id, slug: "roads", title: "Roads" }]),
     failLost: record("failLost", 0),
+    deleteOld: record("deleteOld", 0),
     ...overrides.jobs,
   };
   const unused = () => Promise.reject(new Error("not used"));

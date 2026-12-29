@@ -78,8 +78,8 @@ export type TileCacheStatus = "hit" | "miss" | "stale";
 /** One tile as the `/ogc` tile route answers it. */
 export interface TileResult {
   /**
-   * Strong ETag, a hash of the tile bytes (D-042); for a published layer a
-   * weak one from the build and the tile id (D-079).
+   * Strong ETag, a hash of the tile bytes (D-042), weak when they are sent gzipped;
+   * for a published layer a weak one from the build and the tile id (D-079).
    */
   etag: string;
   /** The request's If-None-Match matched: answer 304. `bytes` is then empty. */
@@ -90,7 +90,7 @@ export interface TileResult {
   cache?: TileCacheStatus | undefined;
   /** Published layers only: the build the tile came from (`X-Karta-Build`). */
   build?: string | undefined;
-  /** `bytes` are gzip-compressed as stored in the build (D-079). */
+  /** `bytes` are gzip-compressed, as stored in the build (D-079) or the tile cache (D-249). */
   contentEncoding?: "gzip" | undefined;
   /** Raster tiles only: the media type from the build's header (D-102); MVT otherwise. */
   contentType?: string | undefined;

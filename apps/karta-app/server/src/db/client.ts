@@ -16,7 +16,16 @@ export function createDb(url: string, statementTimeout: string, poolMax = 10): D
   pool.on("error", (err) => {
     console.warn(`database: idle connection closed: ${err.message}`);
   });
+  surviveLostConnections(pool);
   return drizzle(pool, { schema, casing: "snake_case" });
+}
+
+/**
+ * The pool listens to a connection only while it is idle. One that is lost while a request holds
+ * it (a transaction, a cached tile) would end the process; so its query fails, and only that.
+ */
+export function surviveLostConnections(pool: pg.Pool): void {
+  pool.on("connect", (client) => client.on("error", () => {}));
 }
 
 export function poolSettings(url: string, statementTimeout: string, max: number): pg.PoolConfig {

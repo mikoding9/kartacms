@@ -41,7 +41,6 @@ def test_what_is_never_retried_is_not_told_to() -> None:
         messages.ADD_AGAIN,
         messages.SEND_ZIP_AGAIN,
         messages.NEXT_CLEANUP,
-        messages.NEXT_SWEEP,
     ):
         assert "Retry" not in messages.internal_error("It failed.", step) + messages.stopped(step)
     assert "Retry" not in export.NOT_MADE + export.TOO_SLOW

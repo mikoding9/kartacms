@@ -38,9 +38,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
-import tempfile
-import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -56,7 +53,8 @@ from psycopg import sql
 from karta_job_types import VectorTileBuildJob
 from karta_worker import gdal, layer_sql, messages, pmtiles
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.job_run import JobRun
+from karta_worker.jobs import safe_error
 from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.waiting import WAIT_LIMIT
@@ -66,9 +64,6 @@ log = logging.getLogger(__name__)
 TASK_NAME = "vector_tile_build"
 TIMEOUT_ENV = "KARTA_BUILD_TIMEOUT_SECONDS"
 DEFAULT_TIMEOUT_SECONDS = 2 * 3600
-# Hatchet's own timeout is the job timeout; the tools stop a little earlier, so
-# the task can still clean up and record the failure itself.
-CLEANUP_MARGIN_SECONDS = 60
 MAX_BUILD_ZOOM = 16
 
 PUBLISHABLE_SOURCES = ("postgis_table", "upload")
@@ -86,10 +81,6 @@ TILES_DONE = 0.9
 
 class BuildError(Exception):
     """A failure with a message for people (stored in jobs.error)."""
-
-
-class Stopped(Exception):
-    """The job was cancelled in the app, or the task runner stopped the task."""
 
 
 def build_key(layer_id: uuid.UUID | str, build_id: uuid.UUID | str) -> str:
@@ -299,7 +290,12 @@ FROM karta.layers WHERE id = %s
 """
 
 
-class _Build:
+class _Build(JobRun):
+    name = TASK_NAME
+    error = BuildError
+    fault = messages.internal_error("The map tiles could not be built.")
+    too_slow = TOO_SLOW
+
     def __init__(
         self,
         payload: VectorTileBuildJob,
@@ -307,54 +303,22 @@ class _Build:
         stop: Callable[[], bool],
         run_id: str | None = None,
     ) -> None:
+        super().__init__(
+            payload.job_id,
+            db=deps.db,
+            storage=deps.storage,
+            run_id=run_id,
+            stop=stop,
+            timeout=deps.timeout_seconds,
+            tmp_root=deps.tmp_root,
+        )
         self.payload = payload
         self.deps = deps
-        self.db = deps.db
-        self.job_id = str(payload.job_id)
         self.layer_id = str(payload.layer_id)
-        self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
-        self.hatchet_stop = stop
-        self.run_id = run_id
-        self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
         self.build_id = str(uuid.uuid4())
         self.key = build_key(self.layer_id, self.build_id)
-        self.uploaded = False
 
-    def should_stop(self) -> bool:
-        return self.hatchet_stop() or self.job.cancelled
-
-    def check_stop(self) -> None:
-        if self.should_stop() or not self.job.heartbeat():
-            raise Stopped
-
-    def remaining(self) -> float:
-        left = self.deadline - time.monotonic()
-        if left <= 0:
-            raise BuildError(TOO_SLOW)
-        return left
-
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        tmp = Path(tempfile.mkdtemp(prefix="karta-build-", dir=self.deps.tmp_root))
-        try:
-            return self._run(tmp)
-        except Stopped, JobNotRunning:
-            return self._stopped()
-        except BuildError as e:
-            self._discard()
-            self.job.fail(str(e))
-            raise
-        except Exception as e:
-            log.exception("vector_tile_build %s failed", self.job_id)
-            self._discard()
-            self.job.fail(messages.internal_error("The map tiles could not be built."))
-            raise BuildError("internal error") from e
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def _run(self, tmp: Path) -> dict[str, Any]:
+    def work(self, tmp: Path) -> dict[str, Any]:
         layer = self._layer()
         min_zoom = int(layer["min_zoom"])
         max_zoom = int(self.payload.max_zoom)
@@ -380,8 +344,8 @@ class _Build:
         self.job.progress(TILES_DONE, force=True)
         self.check_stop()
 
-        self.uploaded = True  # before the call: a partial multipart upload is discarded too
-        self.deps.storage.put_file(self.key, out, CONTENT_TYPE)
+        self.uploaded.append(self.key)
+        self.storage.put_file(self.key, out, CONTENT_TYPE)
         self.check_stop()
 
         result = {
@@ -443,7 +407,7 @@ class _Build:
                 ogr2ogr_args(conninfo, statement, out),
                 env=env,
                 timeout=self.remaining(),
-                should_stop=lambda: self.should_stop() or not self.job.heartbeat(),
+                should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
             stderr = e.result.stderr
@@ -452,11 +416,9 @@ class _Build:
                     unreadable_message(layer["source_schema"], layer["source_table"])
                 ) from e
             log.warning("job %s: ogr2ogr: %s", self.job_id, safe_error(stderr[-2000:], 2000))
-            raise BuildError(messages.internal_error("The map tiles could not be built.")) from e
+            raise BuildError(self.fault) from e
         except gdal.ToolTimeout as e:
             raise BuildError(READ_TOO_SLOW) from e
-        except gdal.ToolCancelled as e:
-            raise Stopped from e
 
     def _tile(
         self,
@@ -485,7 +447,7 @@ class _Build:
                 env=gdal.tool_environment(None, None, base=self.deps.environ),
                 timeout=self.remaining(),
                 on_progress=on_progress,
-                should_stop=lambda: self.should_stop() or not self.job.heartbeat(),
+                should_stop=self.should_stop,
                 parser=TippecanoeProgress(),
                 progress_stream="stderr",
             )
@@ -493,11 +455,7 @@ class _Build:
             log.warning("job %s: tippecanoe: %s", self.job_id, tippecanoe_message(e.result.stderr))
             if "did not read any valid geometries" in e.result.stderr.lower():
                 raise BuildError(NOTHING_TO_PUBLISH) from e
-            raise BuildError(messages.internal_error("The map tiles could not be built.")) from e
-        except gdal.ToolTimeout as e:
-            raise BuildError(TOO_SLOW) from e
-        except gdal.ToolCancelled as e:
-            raise Stopped from e
+            raise BuildError(self.fault) from e
 
     def _complete(
         self, header: pmtiles.PMTilesHeader, size: int, source_table: str, result: dict[str, Any]
@@ -549,30 +507,7 @@ class _Build:
                 (json.dumps({"entity": "layer", "id": self.layer_id, "action": "update"}),),
             )
             self.job.complete(conn, result, self.layer_id)
-        self.uploaded = False  # it belongs to the build now
-
-    # --- Endings ---
-
-    def _discard(self) -> None:
-        """Delete the uploaded file of a build that did not complete (best effort)."""
-        if not self.uploaded:
-            return
-        self.uploaded = False
-        try:
-            self.deps.storage.delete(self.key)
-        except Exception:
-            log.exception("job %s: could not delete %s; cleanup removes it", self.job_id, self.key)
-
-    def _stopped(self) -> dict[str, Any]:
-        self._discard()
-        if self.job.cancelled or not self.job.is_running():
-            self.job.cancelled = True
-            log.info("job %s was cancelled; cleaned up", self.job_id)
-            return {"status": "cancelled"}
-        # Hatchet stopped the run (its timeout, or a cancel there) while the row
-        # is still running: record it, so the job does not stay "running".
-        self.job.fail(messages.stopped())
-        return {"status": "stopped"}
+        self.uploaded.clear()  # it belongs to the build now
 
 
 def run(

@@ -49,6 +49,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Row rules are compiled into the tile and data SQL, in live mode (D-043, D-084). Before a rule is stored, the panel names the public maps that show the layer whole and offers to make them private (D-225).
 - Publishers upload into their teams and manage those layers without being admins (D-169 to D-171).
 - Personal API keys read, or read and write, with their person's rights ([`automation.md`](automation.md), D-172, D-173). Map keys open one map.
+- AI agents work with a personal API key over MCP at `/api/mcp`: they read layers, write styles, upload, and make and check private maps. They delete nothing, open nothing and change nothing that is public (D-245). Sign-in is with a key in a header only, so ChatGPT's app can't connect yet.
 - Sign-in with email and password, and with one provider: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194). Invitations and reset links, by email when SMTP is set (D-120).
 - A storage limit per person, and deleting a person with their data (D-196, D-197).
 - An audit log for admins.
@@ -101,7 +102,7 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A map filter can't use a shape. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
-- A job cancelled and retried at once can briefly overlap with its old run, because the old run checks only that the job is running. If Hatchet was slow to confirm the first run, the retried job can instead stay queued until maintenance fails it, about 15 minutes later; retrying again works. [D-155; `worker/jobs.py`, `server/jobs/service.ts`]
+- A job cancelled and retried at once can stay queued until maintenance fails it, about 15 minutes later, if Hatchet was slow to confirm the first run; retrying again works. [D-155; `server/jobs/service.ts`]
 - An upload's team can't be changed afterwards. [D-169]
 - A view's key is checked for at most 3 seconds, at registration and at refresh only: a large view is registered unchecked (`keyCheck: "not_checked"`), and values that start to repeat between refreshes are not noticed until the next one. [`server/registry/key-check.ts`]
 
