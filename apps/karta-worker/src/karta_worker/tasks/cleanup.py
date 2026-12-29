@@ -596,12 +596,6 @@ def cleanup(
         "bytes": 0,
     }
 
-    # Expired tiles (D-076, D-247): only space, so it needs no grace.
-    tiles = tile_cache_purge.purge(lambda: db.connect(), layer_ids=layers, keep_going=keep_going)
-    counts["deleted_tiles"] = tiles["deleted"]
-    if not tiles["complete"]:
-        return {**counts, "complete": False}
-
     # 0. Builds left by a layer deleted outside kartaCMS start their grace now
     #    (karta-app supersedes them itself when it deletes a layer, D-081).
     if layers is None:
@@ -672,7 +666,12 @@ def cleanup(
             return {**counts, "complete": False}
         with db.connect() as conn:
             counts["deleted_feature_edits"] = delete_old_feature_edits(conn, edit_history_days)
-    return {**counts, "complete": True}
+
+    # Expired tiles (D-076, D-247): only space, so it needs no grace. Last, so that a slow or
+    # failing purge of a large cache never keeps the files above from being deleted.
+    tiles = tile_cache_purge.purge(lambda: db.connect(), layer_ids=layers, keep_going=keep_going)
+    counts["deleted_tiles"] = tiles["deleted"]
+    return {**counts, "complete": tiles["complete"]}
 
 
 def delete_old_audit_events(conn: Any, days: int) -> int:

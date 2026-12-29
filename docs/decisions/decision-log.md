@@ -2686,7 +2686,7 @@ Reason: the owner wants to know if people find the website, and which pages they
 <a id="d-247"></a>
 **D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
 
-- **One scheduled task instead of two.** The hourly cleanup first deletes the tiles that a sweep deleted every 15 minutes. A purge of one layer after a change stays a job of its own. 120 scheduled runs a day become 24.
+- **One scheduled task instead of two.** The hourly cleanup also deletes the tiles that a sweep deleted every 15 minutes. It does so last: a slow or failing purge must not keep files from being deleted. A purge of one layer after a change stays a job of its own. 120 scheduled runs a day become 24.
 - **`KARTA_TILE_CACHE_SWEEP_CRON` is gone.** Hatchet keeps the cron of a task that no longer exists, so the worker removes it at its start, as for a schedule that is switched off ([D-112](#d-112)).
 - **The price is disk space for up to 45 minutes more.** A tile is served by its age and revision (rule 4), never by whether a purge came. With the default maximum age of an hour, the table can hold what was stored in two hours instead of an hour and a quarter. As an example, worked out and not measured: 100,000 new tiles of 20 KB an hour take 1.5 GB more. An expired tile that is asked for again replaces itself. Whoever has a small disk can run the cleanup more often (`KARTA_CLEANUP_CRON`).
 - **`karta-app` deletes the records** of cleanups and tile purges that succeeded over 30 days ago, with its other clean-ups. The worker may not delete jobs. Failed ones stay.

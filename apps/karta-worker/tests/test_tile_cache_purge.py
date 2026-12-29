@@ -303,7 +303,12 @@ def test_the_cleanup_purges_the_tiles_of_all_layers(
             keep_going=keep_going,
         )
 
-    stopped = clean(lambda: False)
+    def left() -> int:
+        return sum(env.count(i) for i in (cached, live, gone))
+
+    # Its last step: it stops after the first batch.
+    before = left()
+    stopped = clean(lambda: left() == before)
     assert (stopped["complete"], stopped["deleted_tiles"]) == (False, 2)
     outcome = clean()
     assert (outcome["complete"], outcome["deleted_tiles"]) == (True, 5)
