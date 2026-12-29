@@ -1,5 +1,4 @@
 /** /layers/:id/recipe (D-253): changes how a made layer is made, and makes it again. */
-import { geometryFamily } from "@karta/job-types/recipe";
 import { useMemo, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
@@ -12,7 +11,7 @@ import { Alert, Button, ButtonLink, EmptyState, PageHeader, Spinner } from "../u
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { type LayerRecipe, recipeKey, useRecipeLayers } from "./api.ts";
-import { draftOf, FAMILY_LABEL } from "./draft.ts";
+import { draftOf } from "./draft.ts";
 import { FollowField } from "./FollowField.tsx";
 import { RecipeEditor } from "./RecipeEditor.tsx";
 import { RecipeResult } from "./RecipeResult.tsx";
@@ -66,7 +65,7 @@ function EditForm({
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const [first] = useState(() => draftOf(stored.recipe, available.byId));
-  const form = useRecipeForm(first, available);
+  const form = useRecipeForm(first, available, layer.id);
   const [follow, setFollow] = useState(stored.follow);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -78,15 +77,13 @@ function EditForm({
     "The recipe has unsaved changes. They are lost if you leave.",
   );
 
-  // Styles and maps are made for one kind of geometry.
-  const family = geometryFamily(layer.geometryType);
-  const next = form.result.shape.geometryFamily;
-  const otherKind = changed && family && next && family !== next;
+  const hidden = stored.sources.some((source) => !source.readable && source.title === null);
 
   async function save() {
     setError(null);
-    const recipe = form.ready();
-    if (!recipe || otherKind) return;
+    // Only when the layer is made again counts for a recipe that stays as it is.
+    const recipe = changed ? form.ready() : null;
+    if (changed && !recipe) return;
     setSending(true);
     try {
       await api<unknown>(recipeKey(layer.id), {
@@ -118,6 +115,13 @@ function EditForm({
         ]}
         description="How this layer is made from other layers. Its title, styles, permissions and maps stay."
       />
+      {hidden && (
+        <div className="mb-6">
+          <Alert tone="info" title="It uses a layer you can't open">
+            To change the recipe, choose another layer in its place, or ask someone who can open it.
+          </Alert>
+        </div>
+      )}
       <div
         ref={form.formRef}
         className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
@@ -129,12 +133,6 @@ function EditForm({
         <Card>
           <div className="space-y-5">
             <FollowField checked={follow} onChange={setFollow} />
-            {otherKind && (
-              <Alert title={`The layer has ${FAMILY_LABEL[family].toLowerCase()}`}>
-                This recipe would give it {FAMILY_LABEL[next].toLowerCase()}, which its styles and
-                maps can't show. Change the steps, or make a new layer from other layers.
-              </Alert>
-            )}
             {error && <Alert title="The recipe could not be saved">{error}</Alert>}
             {form.checkError && !error && (
               <Alert tone="warning" title="The recipe could not be checked">
@@ -146,7 +144,7 @@ function EditForm({
               <Button
                 variant="primary"
                 busy={sending}
-                disabled={!dirty || Boolean(otherKind)}
+                disabled={!dirty}
                 onClick={() => void save()}
               >
                 {changed ? "Save and make again" : "Save"}

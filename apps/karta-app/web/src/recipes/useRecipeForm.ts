@@ -9,6 +9,8 @@ import { describeRecipe, HIDDEN_LAYER, suggestTitle } from "./words.ts";
 export function useRecipeForm(
   first: RecipeDraft,
   { layers, byId }: Pick<ReturnType<typeof useRecipeLayers>, "layers" | "byId">,
+  /** The made layer whose recipe it is, if there is one. */
+  layerId?: string,
 ) {
   const [initial] = useState(first);
   const [draft, setDraft] = useState(initial);
@@ -17,7 +19,7 @@ export function useRecipeForm(
   const [refused, setRefused] = useState<{ sent: string; problems: RecipeProblem[] } | null>(null);
   const local = useMemo(() => readDraft(draft, byId), [draft, byId]);
   const { recipe } = local;
-  const { check, error: checkError, checking } = useRecipeCheck(recipe);
+  const { check, error: checkError, checking } = useRecipeCheck(recipe, layerId);
   const text = recipe && JSON.stringify(recipe);
   const said = refused !== null && refused.sent === text ? refused.problems : check?.problems;
   const read = useMemo(

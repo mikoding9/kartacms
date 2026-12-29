@@ -438,7 +438,8 @@ export interface FeatureSettings {
  * (`not_upload`), no feature id, or a replace is queued or running. A registered table
  * (D-192) is `locked` until an admin unlocks it, and `paused` while something no longer fits.
  */
-export type EditBlock = "not_upload" | "no_feature_id" | "replace_active" | "locked" | "paused";
+export type EditBlock =
+  "not_upload" | "no_feature_id" | "replace_active" | "locked" | "paused" | "has_recipe";
 
 /** An uploaded layer allows everything; a registered table only changes, to what its owner allows. */
 export interface LayerEditing {

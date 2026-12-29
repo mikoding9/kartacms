@@ -22,7 +22,7 @@ import { describeRecipe, describeStep, HIDDEN_LAYER } from "./words.ts";
 export const STOPPED: Record<RecipeStopped, { why: string; what: string }> = {
   row_rule: {
     why: "A layer it is made from has a row rule now. Making it again would show rows that the rule hides.",
-    what: "Ask an admin to take the rule off, or edit the recipe to use another layer.",
+    what: "Edit the recipe to use another layer, or ask an admin to take the rule off and press Run now.",
   },
   source_gone: {
     why: "A layer it is made from was deleted.",
@@ -35,6 +35,17 @@ export const STOPPED: Record<RecipeStopped, { why: string; what: string }> = {
 };
 
 export function MadeFromSection({ layer }: { layer: Layer }) {
+  if (layer.canManage) return <ManagedSection layer={layer} />;
+  return (
+    <Card title="Made from">
+      <p className="text-sm text-neutral-600">
+        This layer is made from other layers. Whoever manages it can see which.
+      </p>
+    </Card>
+  );
+}
+
+function ManagedSection({ layer }: { layer: Layer }) {
   const key = recipeKey(layer.id);
   const { data, error, isLoading, mutate } = useSWR<LayerRecipe, ApiError>(key);
   if (isLoading) {
@@ -53,14 +64,7 @@ export function MadeFromSection({ layer }: { layer: Layer }) {
       </Card>
     );
   }
-  const reload = () => mutate();
-  return layer.canManage ? (
-    <ManagedRecipe layer={layer} data={data} reload={reload} />
-  ) : (
-    <Card title="Made from">
-      <RecipeDetails data={data} />
-    </Card>
-  );
+  return <ManagedRecipe layer={layer} data={data} reload={() => mutate()} />;
 }
 
 function ManagedRecipe({
@@ -138,7 +142,7 @@ function ManagedRecipe({
         </>
       }
     >
-      <RecipeDetails data={data} canManage>
+      <RecipeDetails data={data} paused={schedule?.enabled === false}>
         {schedule && (
           <ScheduleDetails
             schedule={schedule}
@@ -185,24 +189,26 @@ function ManagedRecipe({
 
 function RecipeDetails({
   data,
-  canManage = false,
+  paused,
   children,
 }: {
   data: LayerRecipe;
-  canManage?: boolean;
-  children?: ReactNode;
+  /** It doesn't run by itself now, whatever it follows. */
+  paused: boolean;
+  children: ReactNode;
 }) {
-  const { recipe, sources, follow, stopped, madeAt, stepCounts } = data;
-  const titles = new Map(sources.flatMap(({ id, title }) => (id && title ? [[id, title]] : [])));
+  const { recipe, sources, current, follow, stopped, madeAt, stepCounts } = data;
+  const titles = new Map(
+    sources.flatMap(({ id, title }) => (title === null ? [] : [[id, title] as const])),
+  );
   const words = { nameOf: (id: string) => titles.get(id) ?? HIDDEN_LAYER };
-  const current = sources.every((source) => source.current);
   const count = stepCounts.at(-1);
   return (
     <div className="space-y-4 text-sm">
       {stopped && (
         <Alert tone="warning" title="It is no longer made again by itself" live={false}>
           <p>{STOPPED[stopped].why} The layer keeps the data it has.</p>
-          {canManage && <p className="mt-1">{STOPPED[stopped].what}</p>}
+          <p className="mt-1">{STOPPED[stopped].what}</p>
         </Alert>
       )}
       <p className="break-words text-neutral-900">{describeRecipe(recipe, words)}.</p>
@@ -224,9 +230,9 @@ function RecipeDetails({
         <p className="mt-1 text-xs text-neutral-500">
           {!current &&
             !stopped &&
-            (follow
+            (follow && !paused
               ? "A source changed. The layer is made again by itself, at most once every 10 minutes. "
-              : `A source changed.${canManage ? " Press Run now to make the layer again." : ""} `)}
+              : "A source changed. Press Run now to make the layer again. ")}
           Changes made to a source outside {APP_NAME} aren't seen until that layer is refreshed.
         </p>
       </div>
@@ -236,13 +242,12 @@ function RecipeDetails({
           aria-label="Source layers"
           className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
         >
-          {sources.map((source, index) => (
+          {sources.map((source) => (
             <li
-              // Those that can't be opened have nothing else to tell them apart.
-              key={source.id ?? `hidden-${index}`}
+              key={source.id}
               className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
             >
-              {source.readable && source.id ? (
+              {source.readable ? (
                 <Link href={`/layers/${source.id}`} className="min-w-0 text-link hover:underline">
                   {source.title}
                 </Link>
@@ -251,7 +256,11 @@ function RecipeDetails({
                   {source.title ?? HIDDEN_LAYER.replace(/^a/, "A")}
                 </span>
               )}
-              {!source.current && <Badge tone="amber">Changed since</Badge>}
+              {!source.readable && source.title !== null ? (
+                <Badge>Deleted</Badge>
+              ) : (
+                !source.current && <Badge tone="amber">Changed since</Badge>
+              )}
             </li>
           ))}
         </ul>

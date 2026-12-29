@@ -19,18 +19,21 @@ export interface RecipeCheck {
 export type RecipeStopped = "row_rule" | "source_gone" | "no_access";
 
 export interface RecipeSource {
-  /** Null for a layer the reader may not open: they aren't told which it is. */
-  id: string | null;
+  /** Of a layer the reader can't open: made up, and the same as in the recipe. */
+  id: string;
+  /** Null for a layer the reader can't open. A deleted one keeps its last title. */
   title: string | null;
   /** Nothing changed in it since the layer was made. */
   current: boolean;
   readable: boolean;
 }
 
-/** GET /api/layers/:id/recipe */
+/** GET /api/layers/:id/recipe, for whoever manages the layer. */
 export interface LayerRecipe {
   recipe: Recipe;
   sources: RecipeSource[];
+  /** No source has changed, and none is gone. */
+  current: boolean;
   follow: boolean;
   stopped: RecipeStopped | null;
   madeAt: string;
@@ -51,15 +54,15 @@ export const madeLayersKey = (layerId: string) =>
 /** How long the recipe stays the same before the server is asked about it. */
 const CHECK_DELAY_MS = 400;
 
-/** What the server says of a finished recipe; nothing while it changes. */
-export function useRecipeCheck(recipe: Recipe | null) {
+/** What the server says of a finished recipe; nothing while it changes. `layerId`: the made layer. */
+export function useRecipeCheck(recipe: Recipe | null, layerId?: string) {
   const now = recipe ? JSON.stringify(recipe) : null;
   const settled = useDebounced(now, CHECK_DELAY_MS);
   const asked = now !== null && settled === now ? now : null;
   const { data, error } = useSWR<RecipeCheck, ApiError>(
     asked && ["/api/recipes/check", asked],
     ([path, sent]: [string, string]) =>
-      api<RecipeCheck>(path, { method: "POST", body: { recipe: JSON.parse(sent) } }),
+      api<RecipeCheck>(path, { method: "POST", body: { recipe: JSON.parse(sent), layerId } }),
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
   return { check: data, error, checking: now !== null && !data && !error };

@@ -343,6 +343,56 @@ describe("a row rule on a layer that public maps show (D-225)", () => {
   });
 });
 
+describe("a row rule on a layer that others are made from (D-253)", () => {
+  const WEST = { attr: "region", op: "eq", value: "West" } as const;
+  const MADE = { id: "m1", slug: "near", title: "Near the coast" };
+  const start = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Edit access of Guests" }));
+    await userEvent.click(screen.getByRole("radio", { name: /Rows matching a rule/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Value" }), "West");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+  const maps = { body: { maps: [], otherMaps: 0, otherOpening: 0 } };
+
+  it("names them before it stores the rule, and afterwards", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/maps`]: maps,
+      [`GET ${PATH}/made-layers`]: { body: { layers: [MADE] } },
+      [`PUT ${PATH}/permissions/r-guest`]: {
+        body: { permission: permission({ rowFilter: WEST }), publicMaps: [], madeLayers: [MADE] },
+      },
+    });
+    await start();
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Layers made from this one keep every row",
+    });
+    expect(dialog).toHaveTextContent(
+      "This layer was made from it and still holds every row: Near the coast. It is no longer made again.",
+    );
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the rule" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+    expect(await screen.findByRole("link", { name: "Near the coast" })).toHaveAttribute(
+      "href",
+      "/layers/m1",
+    );
+  });
+
+  it("asks nothing when none is made from it", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/maps`]: maps,
+      [`GET ${PATH}/made-layers`]: { body: { layers: [] } },
+      [`PUT ${PATH}/permissions/r-guest`]: {
+        body: { permission: permission({ rowFilter: WEST }), publicMaps: [], madeLayers: [] },
+      },
+    });
+    await start();
+    await waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
 describe("Permissions tab", () => {
   it("names the public maps a new row rule doesn't reach (D-170)", async () => {
     const saved = permission({ rowFilter: { attr: "region", op: "eq", value: "West" } });

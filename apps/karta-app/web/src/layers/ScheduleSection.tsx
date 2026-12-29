@@ -377,6 +377,13 @@ export function ScheduleDetails({
         )}
         <Row label="When">
           {follows && "When a source changes"}
+          {/* With set times, the next run says so. */}
+          {follows && schedule.every === null && !schedule.enabled && !schedule.stopped && (
+            <>
+              {" "}
+              <Badge>Paused</Badge>
+            </>
+          )}
           {follows && schedule.every !== null && (
             <span className="block">{scheduleText(schedule)}</span>
           )}

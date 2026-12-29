@@ -435,7 +435,7 @@ function StepCard({
       </div>
       <div className="mt-3 space-y-3 sm:pl-9">
         {(usesRelation(step.tool) || usesDistance(step)) && (
-          <div className="grid items-start gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 sm:grid-cols-2">
             {usesRelation(step.tool) && (
               <SelectField
                 label={step.tool === "select" ? "Keep the features that are" : "Look for features"}
