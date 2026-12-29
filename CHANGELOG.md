@@ -13,6 +13,9 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - **Cached tiles cost the server far less.** They are compressed once, when they are stored, instead of for each visitor. A cached tile of 180 KB took 0.9 ms of `karta-app`'s processor time instead of 6.9, and the cache of a layer of polygons takes about a quarter less space (D-249).
+### Changed
+
+- Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
 
 ## [0.10.3] - 2026-12-28
 
