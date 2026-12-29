@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recipe_file.schema.json",
+  "title": "RecipeFile",
+  "description": "A recipe as a file (D-257), at most 1 MB, to open in this Karta or in another one. Each layer has a name in place of its id, and somebody chooses a layer for each. Titles, names of fields and the values of conditions are in it. The reader (typescript/src/recipe-file.ts) also checks the recipe against the layers that the file describes.",
+  "type": "object",
+  "properties": {
+    "format": { "const": "karta-recipe" },
+    "version": { "const": 1 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "recipe": {
+      "description": "As recipe.schema.json, but with the names of `layers` where that has ids.",
+      "type": "object",
+      "properties": {
+        "version": { "const": 1 },
+        "source": { "$ref": "#/$defs/layer_name" },
+        "steps": { "type": "array", "maxItems": 10, "items": { "type": "object" } }
+      },
+      "required": ["version", "source", "steps"],
+      "additionalProperties": false
+    },
+    "layers": {
+      "description": "Each layer that the recipe names, and no others.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "#/$defs/layer_name" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "kind": { "enum": ["vector", "raster"] },
+          "geometryFamily": {
+            "description": "Null: mixed, not known, or a raster.",
+            "enum": ["point", "line", "polygon", null]
+          },
+          "fields": {
+            "description": "Those that the recipe names, no others.",
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 63 },
+                "type": {
+                  "description": "Of PostgreSQL.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": ["name", "type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["name", "title", "kind", "geometryFamily", "fields"],
+        "additionalProperties": false
+      }
+    },
+    "tools": {
+      "description": "The custom tools it was made with. Opening a file never installs one.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 63 },
+          "version": { "type": "string", "minLength": 1, "maxLength": 64 }
+        },
+        "required": ["name", "version"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["format", "version", "title", "recipe", "layers", "tools"],
+  "additionalProperties": false,
+  "$defs": {
+    "layer_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+  }
+}

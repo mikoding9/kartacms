@@ -1,0 +1,1775 @@
+{
+  "layers": {
+    "heights": {
+      "kind": "raster"
+    },
+    "landcover": {
+      "kind": "raster",
+      "categorical": true
+    },
+    "photo": {
+      "kind": "raster",
+      "refused": true
+    },
+    "regions": {
+      "kind": "vector",
+      "geometry_type": "MultiPolygon",
+      "attributes": [
+        {
+          "name": "karta_fid",
+          "type": "bigint"
+        },
+        {
+          "name": "iso",
+          "type": "text"
+        },
+        {
+          "name": "people",
+          "type": "integer"
+        },
+        {
+          "name": "share",
+          "type": "numeric(5,2)"
+        },
+        {
+          "name": "tags",
+          "type": "text[]"
+        }
+      ]
+    },
+    "parks": {
+      "kind": "vector",
+      "geometry_type": "Polygon",
+      "attributes": [
+        {
+          "name": "karta_fid",
+          "type": "bigint"
+        },
+        {
+          "name": "geom",
+          "type": "text"
+        },
+        {
+          "name": "class",
+          "type": "text"
+        },
+        {
+          "name": "opened",
+          "type": "timestamp(3) without time zone"
+        }
+      ]
+    },
+    "wells": {
+      "kind": "vector",
+      "geometry_type": "Point",
+      "attributes": [
+        {
+          "name": "depth",
+          "type": "real"
+        },
+        {
+          "name": "code",
+          "type": "text"
+        }
+      ]
+    },
+    "mixed": {
+      "kind": "vector",
+      "geometry_type": "Geometry",
+      "attributes": [
+        {
+          "name": "code",
+          "type": "text"
+        }
+      ]
+    }
+  },
+  "tools": {
+    "land": {
+      "contract": 1,
+      "name": "land",
+      "version": "1.0.0",
+      "title": "Available land",
+      "inputs": [
+        {
+          "name": "regions",
+          "kind": "vector",
+          "geometry": "polygon"
+        },
+        {
+          "name": "landcover",
+          "kind": "raster"
+        },
+        {
+          "name": "excluded",
+          "kind": "vector",
+          "geometry": "polygon",
+          "required": false,
+          "whenAbsent": "The result will be too high."
+        }
+      ],
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["region_field"],
+        "properties": {
+          "region_field": {
+            "type": "string",
+            "x-karta-field": {
+              "input": "regions",
+              "types": ["text", "integer"]
+            }
+          },
+          "weight_field": {
+            "type": "string",
+            "x-karta-field": {
+              "input": "regions",
+              "types": ["number"]
+            }
+          },
+          "class_fields": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "x-karta-field": {
+                "input": "excluded"
+              }
+            }
+          },
+          "mw": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 3
+          }
+        }
+      },
+      "output": {
+        "geometry": "polygon",
+        "keepsFieldsOf": "regions",
+        "fields": [
+          {
+            "name": "mw_max",
+            "type": "number"
+          },
+          {
+            "name": "cells",
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    "parts": {
+      "contract": 1,
+      "name": "parts",
+      "version": "2",
+      "title": "Parts of parks",
+      "inputs": [
+        {
+          "name": "areas",
+          "kind": "vector"
+        },
+        {
+          "name": "parks",
+          "kind": "vector",
+          "required": false
+        }
+      ],
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "when": {
+            "type": "string",
+            "default": "opened",
+            "x-karta-field": {
+              "input": "parks",
+              "types": ["timestamp"]
+            }
+          }
+        }
+      },
+      "output": {
+        "geometry": "line",
+        "keepsFieldsOf": "parks",
+        "fields": [
+          {
+            "name": "note",
+            "type": "text"
+          },
+          {
+            "name": "ok",
+            "type": "boolean"
+          },
+          {
+            "name": "day",
+            "type": "date"
+          },
+          {
+            "name": "at",
+            "type": "timestamp"
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "contour lines",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "raster",
+          "geometryFamily": null,
+          "fields": []
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "level",
+              "type": "double precision"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "land under a slope",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "slope",
+            "unit": "percent"
+          },
+          {
+            "tool": "contours",
+            "levels": [0, 10],
+            "as": "areas"
+          },
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "level_max",
+              "op": "le",
+              "value": 10
+            }
+          },
+          {
+            "tool": "erase",
+            "layer": "$parks"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "raster",
+          "geometryFamily": null,
+          "fields": []
+        },
+        {
+          "kind": "raster",
+          "geometryFamily": null,
+          "fields": []
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "level_min",
+              "type": "double precision"
+            },
+            {
+              "name": "level_max",
+              "type": "double precision"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "level_min",
+              "type": "double precision"
+            },
+            {
+              "name": "level_max",
+              "type": "double precision"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "level_min",
+              "type": "double precision"
+            },
+            {
+              "name": "level_max",
+              "type": "double precision"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "numbers over the cells",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "zonal",
+            "layer": "$heights",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "mean",
+                "as": "height"
+              },
+              {
+                "op": "max",
+                "as": "top"
+              }
+            ]
+          },
+          {
+            "tool": "zonal",
+            "layer": "$heights",
+            "measure": "slope_degree",
+            "stats": [
+              {
+                "op": "max",
+                "as": "steepest"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            },
+            {
+              "name": "height",
+              "type": "double precision"
+            },
+            {
+              "name": "top",
+              "type": "double precision"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            },
+            {
+              "name": "height",
+              "type": "double precision"
+            },
+            {
+              "name": "top",
+              "type": "double precision"
+            },
+            {
+              "name": "steepest",
+              "type": "double precision"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the raster that is the source, again for its areas",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "contours",
+            "levels": [0, 10],
+            "as": "areas"
+          },
+          {
+            "tool": "zonal",
+            "layer": "$heights",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "mean",
+                "as": "height"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "raster",
+          "geometryFamily": null,
+          "fields": []
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "level_min",
+              "type": "double precision"
+            },
+            {
+              "name": "level_max",
+              "type": "double precision"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "level_min",
+              "type": "double precision"
+            },
+            {
+              "name": "level_max",
+              "type": "double precision"
+            },
+            {
+              "name": "height",
+              "type": "double precision"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a raster as it is",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": []
+      },
+      "refused": 0
+    },
+    {
+      "name": "slope at the end",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "slope",
+            "unit": "percent"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "slope of a slope",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "slope",
+            "unit": "percent"
+          },
+          {
+            "tool": "slope",
+            "unit": "percent"
+          },
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "slope of points",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "slope",
+            "unit": "percent"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "contours of areas",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "contours after contours",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          },
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "a buffer around a raster",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 5
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a filter after the slope",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "slope",
+            "unit": "percent"
+          },
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "x",
+              "op": "is_null"
+            }
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "contours of classes",
+      "recipe": {
+        "version": 1,
+        "source": "$landcover",
+        "steps": [
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "slope of classes",
+      "recipe": {
+        "version": 1,
+        "source": "$landcover",
+        "steps": [
+          {
+            "tool": "slope",
+            "unit": "percent"
+          },
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "neither an interval nor levels",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "contours",
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "an interval and levels",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "contours",
+            "interval": 1,
+            "levels": [1],
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "levels that don't rise",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "contours",
+            "levels": [1, 1],
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a picture",
+      "recipe": {
+        "version": 1,
+        "source": "$photo",
+        "steps": [
+          {
+            "tool": "contours",
+            "interval": 10,
+            "as": "lines"
+          }
+        ]
+      },
+      "refused": 0
+    },
+    {
+      "name": "numbers for points",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "zonal",
+            "layer": "$heights",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "mean",
+                "as": "height"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "numbers for shapes of several kinds",
+      "recipe": {
+        "version": 1,
+        "source": "$mixed",
+        "steps": [
+          {
+            "tool": "zonal",
+            "layer": "$heights",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "mean",
+                "as": "height"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "numbers from classes",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "zonal",
+            "layer": "$landcover",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "mean",
+                "as": "height"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "numbers from a vector layer",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "zonal",
+            "layer": "$parks",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "mean",
+                "as": "height"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a taken name for a number",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "zonal",
+            "layer": "$heights",
+            "measure": "value",
+            "stats": [
+              {
+                "op": "min",
+                "as": "ISO"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a join with a raster",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$heights",
+            "relation": "intersects",
+            "stats": [
+              {
+                "op": "count",
+                "as": "n"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a clip with a raster",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "clip",
+            "layer": "$heights"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a tool, with a raster of classes",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            },
+            {
+              "name": "mw_max",
+              "type": "double precision"
+            },
+            {
+              "name": "cells",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tool with everything",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$heights",
+              "excluded": "$parks"
+            },
+            "params": {
+              "region_field": "people",
+              "weight_field": "share",
+              "class_fields": ["class", "geom"],
+              "mw": 5
+            }
+          },
+          {
+            "tool": "buffer",
+            "distance": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            },
+            {
+              "name": "mw_max",
+              "type": "double precision"
+            },
+            {
+              "name": "cells",
+              "type": "bigint"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            },
+            {
+              "name": "mw_max",
+              "type": "double precision"
+            },
+            {
+              "name": "cells",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a whole number where a number is wanted",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "iso",
+              "weight_field": "people"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "iso",
+              "type": "text"
+            },
+            {
+              "name": "people",
+              "type": "integer"
+            },
+            {
+              "name": "share",
+              "type": "numeric(5,2)"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            },
+            {
+              "name": "mw_max",
+              "type": "double precision"
+            },
+            {
+              "name": "cells",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tool reads a field that a step made",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 9
+          },
+          {
+            "tool": "dissolve",
+            "by": [],
+            "stats": [
+              {
+                "op": "count",
+                "as": "n"
+              }
+            ]
+          },
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "n"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "depth",
+              "type": "real"
+            },
+            {
+              "name": "code",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "depth",
+              "type": "real"
+            },
+            {
+              "name": "code",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "n",
+              "type": "bigint"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "n",
+              "type": "bigint"
+            },
+            {
+              "name": "mw_max",
+              "type": "double precision"
+            },
+            {
+              "name": "cells",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the fields of another input, without the geometry's name",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "parts",
+            "inputs": {
+              "parks": "$parks"
+            },
+            "params": {}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "depth",
+              "type": "real"
+            },
+            {
+              "name": "code",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "class",
+              "type": "text"
+            },
+            {
+              "name": "opened",
+              "type": "timestamp(3) without time zone"
+            },
+            {
+              "name": "note",
+              "type": "text"
+            },
+            {
+              "name": "ok",
+              "type": "boolean"
+            },
+            {
+              "name": "day",
+              "type": "date"
+            },
+            {
+              "name": "at",
+              "type": "timestamp with time zone"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the fields of an input that isn't given",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "parts",
+            "inputs": {},
+            "params": {}
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "depth",
+              "type": "real"
+            },
+            {
+              "name": "code",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "note",
+              "type": "text"
+            },
+            {
+              "name": "ok",
+              "type": "boolean"
+            },
+            {
+              "name": "day",
+              "type": "date"
+            },
+            {
+              "name": "at",
+              "type": "timestamp with time zone"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tool that isn't there",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "gone",
+            "inputs": {},
+            "params": {}
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a tool without a layer it needs",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {},
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "an input the tool doesn't have",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover",
+              "roads": "$parks"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "the first input named",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover",
+              "regions": "$regions"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a vector layer for a raster",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$parks"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a raster for a vector layer",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover",
+              "excluded": "$heights"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a picture for a tool",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$photo"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "points where the tool needs areas",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "code"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "shapes of several kinds where the tool needs areas",
+      "recipe": {
+        "version": 1,
+        "source": "$mixed",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "code"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a layer of points where the tool needs areas",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover",
+              "excluded": "$wells"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a setting left out that the tool needs",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {}
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a setting outside its limits",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "iso",
+              "mw": 0
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a field that isn't there",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "name"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "Karta's own number as a field",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "karta_fid"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a field of another type",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "share"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a fraction where a whole number is wanted",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 5
+          },
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "depth"
+            }
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "a list for a field",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "tags"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a field of a layer that isn't given",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "iso",
+              "class_fields": ["class"]
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a default field that the layer doesn't have",
+      "recipe": {
+        "version": 1,
+        "source": "$wells",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "parts",
+            "inputs": {
+              "parks": "$regions"
+            },
+            "params": {}
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a tool twice adds the same fields",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          },
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "a tool on a raster",
+      "recipe": {
+        "version": 1,
+        "source": "$heights",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "parts",
+            "inputs": {},
+            "params": {}
+          }
+        ]
+      },
+      "refused": 1
+    }
+  ]
+}

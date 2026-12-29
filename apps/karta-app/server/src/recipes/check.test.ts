@@ -1,6 +1,13 @@
 /** The recipe check that the server and the panel share (packages/schemas/typescript/src/recipe.ts). */
 import { readFileSync } from "node:fs";
-import { checkRecipe, geometryFamily, type RecipeShape } from "@karta/job-types/recipe";
+import {
+  checkRecipe,
+  geometryFamily,
+  type RecipeShape,
+  rasterShape,
+} from "@karta/job-types/recipe";
+import type { ToolManifest } from "@karta/job-types/tool";
+import { manifestProblems } from "@karta/job-types/tool-manifest";
 import { describe, expect, it } from "vitest";
 
 const SCHOOLS = "11111111-1111-4111-8111-111111111111";
@@ -9,6 +16,7 @@ const layers = new Map<string, RecipeShape | string>([
   [
     SCHOOLS,
     {
+      kind: "vector",
       geometryFamily: "point",
       fields: [
         { name: "karta_fid", type: "bigint" },
@@ -22,6 +30,7 @@ const layers = new Map<string, RecipeShape | string>([
   [
     ZONES,
     {
+      kind: "vector",
       geometryFamily: "polygon",
       fields: [
         { name: "karta_fid", type: "bigint" },
@@ -222,18 +231,24 @@ interface Shared {
     refused?: number | null;
   }[];
 }
-const shared: Shared = JSON.parse(
-  readFileSync(
-    new URL("../../../../../packages/schemas/recipes/fixtures/recipes.json", import.meta.url),
-    "utf8",
-  ),
-);
+const fixture = (name: string) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../../../../packages/schemas/recipes/fixtures/${name}.json`, import.meta.url),
+      "utf8",
+    ),
+  );
+const shared: Shared = fixture("recipes");
 
 describe("the cases shared with the worker", () => {
   const known = new Map(
     Object.entries(shared.layers).map(([name, layer]) => [
       `$${name}`,
-      { geometryFamily: geometryFamily(layer.geometry_type), fields: layer.attributes },
+      {
+        kind: "vector" as const,
+        geometryFamily: geometryFamily(layer.geometry_type),
+        fields: layer.attributes,
+      },
     ]),
   );
 
@@ -242,11 +257,93 @@ describe("the cases shared with the worker", () => {
     if (item.steps) {
       expect(found).toEqual([]);
       expect(
-        steps.map((step) => ({ ...step, geometryFamily: step.geometryFamily ?? "geometry" })),
+        steps.map(({ geometryFamily: family, fields }) => ({
+          geometryFamily: family ?? "geometry",
+          fields,
+        })),
       ).toEqual(item.steps);
     } else {
       expect(found).not.toEqual([]);
       if (item.refused !== null) expect(found[0]?.step).toBe(item.refused);
     }
   });
+});
+
+interface NewShared {
+  layers: Record<
+    string,
+    {
+      kind: "vector" | "raster";
+      categorical?: true;
+      refused?: true;
+      geometry_type?: string;
+      attributes?: { name: string; type: string }[];
+    }
+  >;
+  tools: Record<string, ToolManifest>;
+  cases: { name: string; recipe: unknown; steps?: RecipeShape[]; refused?: number }[];
+}
+const raster: NewShared = fixture("raster_and_tools");
+
+describe("the shared cases with rasters and tools", () => {
+  const known = new Map<string, RecipeShape | string>(
+    Object.entries(raster.layers).map(([name, layer]) => [
+      `$${name}`,
+      layer.refused
+        ? "This is a picture."
+        : {
+            kind: layer.kind,
+            geometryFamily: geometryFamily(layer.geometry_type),
+            fields: layer.attributes ?? [],
+            ...(layer.categorical && { categorical: true }),
+          },
+    ]),
+  );
+  const tools = new Map(Object.entries(raster.tools));
+
+  it("has valid manifests", () => {
+    for (const manifest of tools.values()) expect(manifestProblems(manifest)).toEqual([]);
+  });
+
+  it.each(raster.cases.map((item) => [item.name, item] as const))("%s", (_, item) => {
+    const { problems: found, steps } = checkRecipe(item.recipe, known, tools);
+    if (item.steps) {
+      expect(found).toEqual([]);
+      expect(steps).toEqual(item.steps);
+    } else {
+      expect([...new Set(found.map((problem) => problem.step))]).toEqual([item.refused]);
+    }
+  });
+
+  it("says why a tool can't be used, and nothing about the fields after it", () => {
+    const recipe = {
+      version: 1,
+      source: "$regions",
+      steps: [
+        { tool: "custom", name: "land", inputs: {}, params: {} },
+        { tool: "filter", where: { attr: "mw_max", op: "gt", value: 1 } },
+      ],
+    };
+    expect(checkRecipe(recipe, known, new Map([["land", "It is broken."]])).problems).toEqual([
+      { step: 1, path: "name", message: "It is broken." },
+    ]);
+  });
+});
+
+it("knows which rasters have values", () => {
+  expect(rasterShape({ settings: { kind: "data", categorical: false } })).toEqual({
+    kind: "raster",
+    geometryFamily: null,
+    fields: [],
+  });
+  expect(rasterShape({ settings: { kind: "data", categorical: true } })).toMatchObject({
+    categorical: true,
+  });
+  for (const no of [
+    null,
+    {},
+    { settings: { kind: "imagery" } },
+    { settings: { kind: "multiband" } },
+  ])
+    expect(rasterShape(no)).toEqual(expect.any(String));
 });
