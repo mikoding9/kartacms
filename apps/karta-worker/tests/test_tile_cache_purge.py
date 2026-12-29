@@ -87,7 +87,7 @@ class Env:
         self, layer_id: str, revision: int, count: int, age_seconds: int = 0, z: int = 14
     ) -> None:
         self.q(
-            "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, tile, etag, created_at) "
+            "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag, created_at) "
             "SELECT %s, %s, %s, i, 0, '\\x1a00'::bytea, '\"e\"', "
             "now() - make_interval(secs => %s) FROM generate_series(0, %s - 1) i",
             layer_id,
@@ -158,7 +158,7 @@ def test_stale_deletes_old_revisions_and_expired_tiles(env: Env) -> None:
     env.tiles(layer, 2, 4)  # old revision
     env.tiles(layer, 3, 3, age_seconds=700)  # expired
     env.q(
-        "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, tile, etag) "
+        "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag) "
         "SELECT %s, 3, 15, i, 0, '\\x'::bytea, '\"e\"' FROM generate_series(0, 4) i",
         layer,
     )  # current and fresh (empty tiles included)

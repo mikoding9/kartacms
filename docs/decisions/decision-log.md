@@ -2686,6 +2686,19 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 
 Reason: the owner wants to know if people find the website, and which pages they read.
 
+<a id="d-249"></a>
+**D-249. Cached tiles are kept gzipped. Refines [D-074](#d-074) and [D-218](#d-218).**
+
+- **What:** `karta-app` gzips a tile once, when it stores it, and sends it as it is to every client that accepts gzip. The others, which are few, get it unpacked. Tiles of any size are stored so; an empty one stays zero bytes.
+- **The ETag is still the hash of the plain bytes,** strong for a plain answer and weak for a gzipped one, so a tile keeps its ETag between live and cached, and either form ends in 304.
+- **A miss takes one statement more,** on the connection it already has, since PostgreSQL can't gzip. The tile is stored only while the layer is at the revision it was drawn at, and its age counts from when it was drawn. A hit is one statement, as before.
+- **PostgreSQL no longer compresses the column** (`STORAGE EXTERNAL`). The column has a new name, so a replica of the version before can't store a plain tile during an upgrade; it draws tiles live until it stops. The migration empties the cache.
+- **Measured on a laptop,** 200,704 polygons, 20 requests at once, for a hit. A tile of 17 KB gzipped: `karta-app` 0.13 ms of processor time instead of 0.58, PostgreSQL 0.25 instead of 0.40. One of 180 KB: 0.88 instead of 6.9, and 0.75 instead of 1.9; 2,186 tiles a second instead of 753. Such tiles take 21% to 27% less space. A miss takes as long as before.
+- **The price:** a client without gzip costs more than before, 4.8 ms instead of 2.7 for the tile of 180 KB.
+- **Not done:** a cache of gzipped tiles in memory. It would have left the space and PostgreSQL's work as they were, and needs memory in every replica.
+
+Reason: the same tile was compressed again for each visitor, which was most of `karta-app`'s work for a busy map.
+
 <a id="d-247"></a>
 **D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
 
