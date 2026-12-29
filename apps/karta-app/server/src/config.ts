@@ -94,8 +94,11 @@ export interface Config {
   personalMapNote: string | undefined;
   /** Signs session cookies (better-auth). */
   authSecret: string;
-  /** First admin, created at start only if no user exists (D-045). */
-  firstAdmin: { email: string; password: string } | undefined;
+  /**
+   * First admin, created at start only if no user exists (D-045). `temporary`:
+   * they must choose their own password at their first sign-in (D-259).
+   */
+  firstAdmin: { email: string; password: string; temporary: boolean } | undefined;
   /** Hatchet client settings (D-061); undefined for tiles alone, which starts no jobs. */
   hatchet: HatchetSettings | undefined;
   /** Largest file a browser may upload, in bytes (D-060). */
@@ -552,6 +555,8 @@ const EnvSchema = z
       }),
     KARTA_ADMIN_EMAIL: z.email().optional(),
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
+    // The first admin must choose their own password at their first sign-in (D-259).
+    KARTA_ADMIN_PASSWORD_TEMPORARY: bool.default(false),
     // Empty counts as unset: Compose passes `${HATCHET_CLIENT_TOKEN:-}`.
     HATCHET_CLIENT_TOKEN: z
       .string()
@@ -946,7 +951,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD
-        ? { email: e.KARTA_ADMIN_EMAIL.toLowerCase(), password: e.KARTA_ADMIN_PASSWORD }
+        ? {
+            email: e.KARTA_ADMIN_EMAIL.toLowerCase(),
+            password: e.KARTA_ADMIN_PASSWORD,
+            temporary: e.KARTA_ADMIN_PASSWORD_TEMPORARY,
+          }
         : undefined,
     hatchet:
       needsHatchet(e.KARTA_SERVER_ROLE) && e.HATCHET_CLIENT_TOKEN && e.HATCHET_CLIENT_HOST_PORT

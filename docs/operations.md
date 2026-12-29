@@ -347,7 +347,7 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 |---|---|---|
 | `KARTA_AUTH_SECRET` | | Everyone signs in again |
 | `KARTA_TILE_TOKEN_SECRET` | To change it without a gap, move the old value to `KARTA_TILE_TOKEN_PREVIOUS_SECRET` for one token lifetime (5 minutes), then remove that line | Without that, open maps with private layers may miss tiles until they fetch a new token |
-| `KARTA_ADMIN_PASSWORD` | It only counts while there are no users. Remove it together with `KARTA_ADMIN_EMAIL`. **If that person still has the example password, change it in the panel as well** | |
+| `KARTA_ADMIN_PASSWORD` | It only counts while there are no users. Remove it together with `KARTA_ADMIN_EMAIL`. **If that person still has the example password, change it in the panel as well.** With `KARTA_ADMIN_PASSWORD_TEMPORARY=true` at the first start, the admin had to choose their own at their first sign-in (D-259), and this value opens nothing since | |
 | `KARTA_POSTGRES_SUPERUSER_PASSWORD` | `\password postgres` | |
 | `KARTA_OWNER_DB_PASSWORD`, `KARTA_APP_DB_PASSWORD`, `KARTA_WORKER_DB_PASSWORD` | `\password karta_owner`, `karta_app`, `karta_worker`. With a database elsewhere, there, and in the three database addresses | A short interruption |
 | `HATCHET_DB_PASSWORD` | `\password hatchet` | A short interruption |

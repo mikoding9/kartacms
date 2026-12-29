@@ -19,6 +19,7 @@ Layers from rasters, recipes to share, and custom tools.
 - **Earlier files of replaced data are deleted, from a day after the upgrade.** For each layer whose data was replaced by hand more than once, the present file and the one before stay. Older ones that no other layer uses are deleted a day after the upgrade (`KARTA_BUILD_GRACE_PERIOD`, 24 hours by default). Download any you still need before then (Files › Uploads). Later, such a file goes a day after the replace that pushed it out.
 - **Deleting a layer in the panel now deletes its file too,** unless you untick the box. The API is unchanged: `DELETE /api/layers/{id}` keeps the file unless `deleteUpload` names it.
 - New setting, optional: `KARTA_UNUSED_UPLOAD_DAYS`. Take the new `deploy/compose/compose.app.yaml`, which passes it on.
+- The first start also runs migration 0072, which adds a column to the users. `deploy/compose/compose.app.yaml` passes one more optional setting on, `KARTA_ADMIN_PASSWORD_TEMPORARY`.
 
 ### Added
 
@@ -33,6 +34,8 @@ Layers from rasters, recipes to share, and custom tools.
 - **A setting for how long a file that no layer uses is kept** (D-258): `KARTA_UNUSED_UPLOAD_DAYS`, unset by default, so such files are kept as before. With a number, Karta deletes the file of a deleted layer, a file whose load failed and the like once nothing has used it for so many days, counted from when it was last used. A failed load can be retried until then. The file before the present one of a layer that is still there is never deleted by it. The panel says after how many days such files go.
 - **Files › Uploads shows what can go.** A column names the layers that use each file, or says that it is an earlier file of a layer whose data was replaced, or that nothing uses it; another says who uploaded it. The filter **No layer uses it** lists the files that nothing needs, and the page says how much they hold, how much of that counts for you, and after how many days such files are deleted where the setting is on. The question before a delete names the number of files and their size, and the ticked files that are in use and stay.
 - The API: `GET /api/uploads` takes `unused` and answers `totalSize` and `ownSize`; each upload says `mine`, `layers`, `layerCount` and `earlierOf`. `GET /api/me/storage` answers `unused` and `unusedDays`.
+- **The first admin's password can be temporary** (D-259). With `KARTA_ADMIN_PASSWORD_TEMPORARY=true`, the admin that Karta creates at its first start must choose their own password when they first sign in. Until then the panel shows only that page, and the API answers `403 password_change_required` to everything else, to their API keys too. Use it when you set Karta up for someone else. The default is false, and nothing changes for an installation that has users.
+- `GET /api/me` has `mustChangePassword`.
 
 ### Changed
 

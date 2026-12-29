@@ -5,6 +5,7 @@ import { onUnauthorized } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { ChooseOwnPasswordPage } from "./ChooseOwnPasswordPage.tsx";
 import { loginPath, useSession } from "./session.ts";
 
 const CurrentUserContext = createContext<CurrentUser | null>(null);
@@ -29,7 +30,8 @@ export function useCurrentUser(): CurrentUser {
 
 /**
  * Renders its children only for a signed-in user; otherwise sends the browser to
- * /login?next=<here>. While mounted, any /api call answering 401 ends the session.
+ * /login?next=<here>. Someone whose password is temporary gets the page to choose
+ * their own in place of the children, whatever the address (D-259). While mounted, any /api call answering 401 ends the session.
  */
 export function RequireSession({ children }: { children: ReactNode }) {
   const { user, error, isLoading, endSession, retry } = useSession();
@@ -40,6 +42,8 @@ export function RequireSession({ children }: { children: ReactNode }) {
   here.current = loginPath(location, search);
   useEffect(() => onUnauthorized(() => endSession(here.current)), [endSession]);
 
+  // In place of the page, at its address: they land there once the password is theirs (D-259).
+  if (user?.mustChangePassword) return <ChooseOwnPasswordPage user={user} />;
   if (user) return <CurrentUserProvider user={user}>{children}</CurrentUserProvider>;
   if (user === null) return <Redirect to={loginPath(location, search)} replace />;
   if (error && !isLoading) {

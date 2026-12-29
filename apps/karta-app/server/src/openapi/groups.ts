@@ -164,6 +164,7 @@ export const API_GROUP: DocGroup = {
     "- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.",
     "- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.",
     "- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.",
+    "- **A temporary password** (D-259): while `GET /api/me` says `mustChangePassword`, every other operation answers `403 password_change_required`, to the person's API keys too. They choose their own password in the panel, or with `POST /api/auth/change-password` and `{currentPassword, newPassword}`.",
     "- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Experimental** are new: try them, but they may change in any version. Those marked **Internal** serve the admin panel and may change without notice.",
   ].join("\n"),
   tags: [

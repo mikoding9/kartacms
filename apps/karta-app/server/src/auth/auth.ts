@@ -8,7 +8,7 @@ import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { reason } from "../reason.js";
-import { endAccess } from "../users/password.js";
+import { endAccess, SAME_PASSWORD } from "../users/password.js";
 import { authLogger } from "./log.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
@@ -100,7 +100,7 @@ export function createAuth({
   };
   const lockPerson = (userId: string) =>
     authDb.hooks
-      .select({ id: schema.users.id })
+      .select({ id: schema.users.id, mustChangePassword: schema.users.mustChangePassword })
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .for("update");
@@ -222,13 +222,27 @@ export function createAuth({
             // In the transaction that stores a changed password.
             const userId = context?.context.session?.user.id;
             if (context?.path === "/change-password" && userId) {
-              await lockPerson(userId);
+              const [person] = await lockPerson(userId);
               // A reset came first: this was the password before it.
               if (!(await stillTheirs(userId))) {
                 throw new APIError("BAD_REQUEST", {
                   code: "INVALID_PASSWORD",
                   message: "Invalid password",
                 });
+              }
+              // The password they were given was temporary (D-259): the current one
+              // was just checked, so the same again would keep it.
+              if (person?.mustChangePassword) {
+                if (context.body?.newPassword === context.body?.currentPassword) {
+                  throw new APIError("BAD_REQUEST", {
+                    code: SAME_PASSWORD.code.toUpperCase(),
+                    message: SAME_PASSWORD.message,
+                  });
+                }
+                await authDb.hooks
+                  .update(schema.users)
+                  .set({ mustChangePassword: false })
+                  .where(eq(schema.users.id, userId));
               }
               await endAccess(authDb.hooks, userId);
             }

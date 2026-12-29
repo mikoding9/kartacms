@@ -157,6 +157,7 @@ function commonErrors(route: RouteDoc): ErrorDoc[] {
         when: "A change sent from another origin.",
       });
     }
+    // `403 password_change_required` (D-259) is said once, in the document's description.
   }
   const key = keyOf(route);
   if (key) {

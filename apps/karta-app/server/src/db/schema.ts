@@ -1217,6 +1217,9 @@ export const users = karta.table(
     // One of the four fixed roles (D-165); no default, so every insert says which.
     role: userRole("role").notNull(),
     status: userStatus("status").notNull().default("active"),
+    // The password they were given is temporary (D-259): until they choose their
+    // own, /api lets them do nothing else.
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
     ...timestamps,
   },
   (t) => [
