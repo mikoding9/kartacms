@@ -5,11 +5,15 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { createDb, type Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
+import { WEBHOOK_EVENTS } from "../db/schema.js";
 import { setupDatabase } from "../db/setup.js";
+import { apiCaller } from "../mcp/call.js";
+import { TOOLS } from "../mcp/tools.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
@@ -436,6 +440,158 @@ describe.skipIf(!adminUrl)("rasters and custom tools in recipes (integration)", 
       await expect(again()).rejects.toThrow(/tool of step 1/);
       await sql("delete from karta.tools");
       expect(await again()).toEqual({ stop: "tool_gone" });
+    });
+  });
+
+  describe("what a tool says when it fails", () => {
+    const WORDS = "Region Hidden-4711 has no land.";
+    const FAILED = 'The tool "Parts" failed.';
+    const ERROR = `${FAILED} It says: ${WORDS}`;
+
+    /** A run that failed, of a made layer with its schedule. */
+    async function failed(recipe: ReturnType<typeof from>, type = "recipe_run", values = {}) {
+      const id = await made(recipe, values);
+      const [job] = await sql(
+        `insert into karta.jobs (type, status, layer_id, created_by, payload, error, finished_at)
+         values ($1, 'failed', $2, $3, $4, $5, now()) returning id`,
+        [type, id, mia.id, JSON.stringify({ recipe, layer_id: id, owner_id: mia.id }), ERROR],
+      );
+      await sql(
+        `insert into karta.layer_schedules
+           (layer_id, set_by, job_id, last_run_at, last_ended_at, last_status, last_error, failures)
+         values ($1, $2, $3, now(), now(), 'failed', $4, 1)`,
+        [id, mia.id, job.id, ERROR],
+      );
+      return { id, jobId: job.id as string };
+    }
+
+    /** The error on every way out, for this person. */
+    async function errors(user: CurrentUser, { id, jobId }: { id: string; jobId: string }) {
+      // biome-ignore lint/suspicious/noExplicitAny: the answers are read field by field
+      const read = async (path: string) => (await ask<any>(user, "GET", path)).json;
+      const { secret } = await api.apiKeys.createPersonalKey(
+        { name: "Agent", access: "read", expiresAt: new Date(Date.now() + 86_400_000) },
+        user.id,
+      );
+      const tool = TOOLS.find(({ name }) => name === "make_layer");
+      const mcp = (await tool?.run({ jobId, checkOnly: false }, {
+        call: apiCaller(api.app, `Bearer ${secret}`, {}),
+      } as never)) as { error: string };
+      const { jobs } = await read("/jobs?limit=200");
+      const { failures } = await read("/schedules/failures");
+      return {
+        job: (await read(`/jobs/${jobId}`)).job.error,
+        jobs: jobs.find((job: { id: string }) => job.id === jobId)?.error,
+        schedule: (await read(`/layers/${id}/schedule`)).schedule.lastError,
+        failures: failures.find((f: { layer: { id: string } }) => f.layer.id === id)?.error,
+        recipe: (await read(`/layers/${id}/recipe`)).lastRun.error,
+        mcp: mcp.error,
+      };
+    }
+    const everywhere = (error: string) => ({
+      job: error,
+      jobs: error,
+      schedule: error,
+      failures: error,
+      recipe: error,
+      mcp: error,
+    });
+
+    it("reaches those who can open every layer it read, and nobody else", async () => {
+      const [source, open, secret] = [await layer(), await layer(), await layer([])];
+      expect(await errors(mia, await failed(from(source, parts({ parks: open }))))).toEqual(
+        everywhere(ERROR),
+      );
+      const hiding = [
+        from(source, parts({ parks: secret })),
+        from(secret, parts({ parks: open })),
+        from(source, { tool: "clip", layer: secret }, parts()),
+      ];
+      for (const recipe of hiding) {
+        const run = await failed(recipe);
+        // Also whose rights it used, and who started it.
+        expect(await errors(mia, run)).toEqual(everywhere(FAILED));
+        expect(await errors(admin, run)).toEqual(everywhere(ERROR));
+      }
+    });
+
+    it("goes by the layers of that run, also when the recipe is another one or they are gone", async () => {
+      const [source, secret, gone] = [await layer(), await layer([]), await layer()];
+      const changed = await failed(from(source, parts({ parks: secret })));
+      await sql("update karta.recipes set recipe = $2 where layer_id = $1", [
+        changed.id,
+        JSON.stringify(from(source)),
+      ]);
+      expect(await errors(mia, changed)).toEqual(everywhere(FAILED));
+
+      const lost = await failed(from(source, parts({ parks: gone })));
+      expect(await errors(mia, lost)).toEqual(everywhere(ERROR));
+      await sql("delete from karta.layers where id = $1", [gone]);
+      expect(await errors(mia, lost)).toEqual(everywhere(FAILED));
+
+      const ruled = await layer();
+      const partly = await failed(from(source, parts({ parks: ruled })));
+      expect(await errors(mia, partly)).toEqual(everywhere(ERROR));
+      await sql(
+        `update karta.permissions set row_filter = '{"col":"name","op":"eq","value":"x"}'
+         where layer_id = $1 and action = 'read'`,
+        [ruled],
+      );
+      expect(await errors(mia, partly)).toEqual(everywhere(FAILED));
+
+      // Without its job the schedule can't tell what it read.
+      const jobless = await failed(from(source, parts()));
+      await sql("update karta.layer_schedules set job_id = null where layer_id = $1", [jobless.id]);
+      expect(await errors(mia, jobless)).toEqual({
+        ...everywhere(ERROR),
+        schedule: FAILED,
+        failures: FAILED,
+        recipe: FAILED,
+      });
+    });
+
+    it("can't be found by searching either", async () => {
+      const [source, secret] = [await layer(), await layer([])];
+      const { jobId } = await failed(from(source, parts({ parks: secret })));
+      const found = async (user: CurrentUser, q: string) => {
+        const { json } = await ask<{ jobs: { id: string }[] }>(
+          user,
+          "GET",
+          `/jobs?limit=200&q=${encodeURIComponent(q)}`,
+        );
+        return json.jobs.some((job) => job.id === jobId);
+      };
+      expect(await found(mia, "Hidden-4711")).toBe(false);
+      expect(await found(mia, "Parts")).toBe(true);
+      expect(await found(admin, "Hidden-4711")).toBe(true);
+    });
+
+    it("isn't in the changes that streams and webhooks are told of", async () => {
+      const listener = new pg.Client({ connectionString: testDb.urlFor("superuser") });
+      await listener.connect();
+      const heard: string[] = [];
+      listener.on("notification", ({ payload = "" }) => heard.push(payload));
+      await listener.query("listen karta_jobs");
+      await sql(
+        `insert into karta.webhooks (name, url, secret_ciphertext, events)
+         values ('Hook', 'https://hooks.example/', '', $1)`,
+        [WEBHOOK_EVENTS],
+      );
+      const { jobId } = await failed(from(await layer(), parts()));
+      await sql("update karta.jobs set status = 'running' where id = $1", [jobId]);
+      await sql("update karta.jobs set status = 'failed' where id = $1", [jobId]);
+      await vi.waitFor(() => expect(heard.join()).toContain(jobId));
+      await listener.end();
+      expect(heard.join()).not.toContain("It says");
+      const told = JSON.stringify(await sql("select payload from karta.webhook_deliveries"));
+      await sql("delete from karta.webhooks");
+      expect(told).toContain(jobId);
+      expect(told).not.toContain("It says");
+    });
+
+    it("leaves the errors of other work alone", async () => {
+      const other = await failed(from(await layer([]), parts()), "vector_tile_build");
+      expect(await errors(mia, other)).toEqual(everywhere(ERROR));
     });
   });
 });

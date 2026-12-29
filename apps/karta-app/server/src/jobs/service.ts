@@ -67,6 +67,7 @@ import {
   refuseMoreLoads,
 } from "./loads.js";
 import type { JobQueue, RunState } from "./queue.js";
+import { seesToolWordsSql, shownErrorSql, withoutToolWords } from "./tool-words.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
 export interface JobPayloads {
@@ -170,8 +171,11 @@ export interface JobPage {
   total: number;
 }
 
-/** A job as one person was given it. Without `seesCounts` they may not, or nobody asked. */
-export type SeenJob = JobRow & { seesCounts?: boolean };
+/**
+ * A job as one person was given it. Without `seesCounts` or `seesToolWords` they may not see
+ * those, or nobody asked.
+ */
+export type SeenJob = JobRow & { seesCounts?: boolean; seesToolWords?: boolean };
 
 /** The job as the API returns it: no payload, no Hatchet run id. */
 export interface JobJson {
@@ -210,6 +214,12 @@ function resultFor(user: JobUser | undefined, { result, seesCounts }: SeenJob): 
   return left;
 }
 
+/** The error as the person may see it: see tool-words.ts. */
+function errorFor(user: JobUser | undefined, job: SeenJob): string | null {
+  const all = job.type !== "recipe_run" || user === "system" || user?.isAdmin === true;
+  return withoutToolWords(job.error, all || job.seesToolWords === true);
+}
+
 /** From the result, which the worker writes with the layers themselves. */
 function layerIdsOf(result: unknown): string[] {
   const ids = (result as { layer_ids?: unknown } | null)?.layer_ids;
@@ -234,7 +244,7 @@ export function jobToJson(job: SeenJob, user?: JobUser): JobJson {
     layerIds: layerIdsOf(job.result),
     uploadId: job.uploadId,
     result: resultFor(user, job),
-    error: job.error,
+    error: errorFor(user, job),
     attempts: job.attempts,
     createdAt: job.createdAt,
     startedAt: job.startedAt,
@@ -348,7 +358,11 @@ export function createJobService(
   async function get(id: string, user: JobUser): Promise<SeenJob> {
     const [job] = UUID.test(id)
       ? await db
-          .select({ ...getTableColumns(schema.jobs), seesCounts: seesCountsSql(user) })
+          .select({
+            ...getTableColumns(schema.jobs),
+            seesCounts: seesCountsSql(user),
+            seesToolWords: seesToolWordsSql(user),
+          })
           .from(schema.jobs)
           .where(and(eq(schema.jobs.id, id), visibleJobs(user)))
       : [];
@@ -543,7 +557,7 @@ export function createJobService(
         const pattern = containsPattern(filter.q);
         const match = or(
           sql`${schema.jobs.type}::text ilike ${pattern}`,
-          sql`${schema.jobs.error} ilike ${pattern}`,
+          sql`${shownErrorSql(user)} ilike ${pattern}`,
           sql`${subjectSql(user)} ilike ${pattern}`,
         );
         if (match) where.push(match);
@@ -565,6 +579,7 @@ export function createJobService(
             ...getTableColumns(schema.jobs),
             subject: subjectSql(user),
             seesCounts: seesCountsSql(user),
+            seesToolWords: seesToolWordsSql(user),
           })
           .from(schema.jobs)
           .where(condition)

@@ -19,6 +19,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
+import { lastErrorOf } from "../jobs/tool-words.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
 import { mayReadLayerSql } from "../permissions/managed.js";
 import { refuseOpenJobs } from "../registry/open-jobs.js";
@@ -211,7 +212,7 @@ export function createRecipeService(
               status,
               startedAt: run.runRequestedAt ? null : run.lastRunAt,
               endedAt: running ? null : run.lastEndedAt,
-              error: running ? null : run.lastError,
+              error: running ? null : await lastErrorOf(tx, run, user),
               jobId: run.runRequestedAt ? null : run.jobId,
             }
           : null,

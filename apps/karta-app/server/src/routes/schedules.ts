@@ -67,7 +67,7 @@ export function scheduleRoutes(schedules: ScheduleService | undefined): Hono<Aut
   });
 
   routes.get("/layers/:id/schedule", async (c) =>
-    c.json({ schedule: await service().get(c.req.param("id")) }),
+    c.json({ schedule: await service().get(c.req.param("id"), c.var.user) }),
   );
 
   routes.put("/layers/:id/schedule", async (c) => {
