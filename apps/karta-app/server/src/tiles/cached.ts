@@ -236,6 +236,9 @@ export function createTileService(
     y: number,
   ): Promise<{ gzipped: Uint8Array; etag: string }> {
     const client = await db.$client.connect();
+    // Like the pool itself: a connection that had an error is not used again, as it may be lost.
+    let failed = true;
+    let notStored = false;
     try {
       const connection = drizzle(client);
       const result = await connection.execute<{
@@ -251,15 +254,17 @@ export function createTileService(
       if (row?.revision && kept) {
         const drawn = { revision: row.revision, drawn_at: row.drawn_at, gzipped, etag };
         await connection.execute(storeSql(layer.id, z, x, y, drawn)).catch((e) => {
+          notStored = true;
           warnOnce(
             "store",
             `Could not store a tile in the tile cache; serving it uncached: ${reason(e)}`,
           );
         });
       }
+      failed = notStored;
       return { gzipped, etag };
     } finally {
-      client.release();
+      client.release(failed);
     }
   }
 

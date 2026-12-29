@@ -390,6 +390,38 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       });
     });
 
+    it("outlives a connection that is lost while it stores a tile", async () => {
+      await registry.update(id("points"), { mode: "cached" }, null);
+      const layer = await cached("points");
+      await clearCache();
+      const blocker = new pg.Client({ connectionString: testDb.urlFor("superuser") });
+      await blocker.connect();
+      try {
+        await blocker.query("begin");
+        await blocker.query(
+          `insert into karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag)
+           values ($1, $2, $3, $4, $5, '', 'x')`,
+          [id("points"), await revision("points"), ...BERLIN],
+        );
+        const drawing = service.tile(layer, ...BERLIN);
+        // Without a listener on the connection, this would end the process.
+        await expect
+          .poll(async () => {
+            const { rows } = await testDb.query(
+              "superuser",
+              `select count(pg_terminate_backend(pid))::int as n from pg_stat_activity
+               where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return rows[0].n;
+          })
+          .toBe(1);
+        expect((await drawing)?.cache).toBe("miss");
+      } finally {
+        await blocker.end();
+      }
+      expect((await service.tile(layer, ...BERLIN))?.cache).toBe("miss");
+    });
+
     it("answers undefined for a layer deleted since the catalog loaded", async () => {
       const layer = {
         ...(await cached("points")),

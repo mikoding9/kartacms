@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { asker } from "../net/asker.js";
 import { FairQueue, type FairQueueObserver } from "../net/fair-queue.js";
-import { type Db, poolSettings } from "./client.js";
+import { type Db, poolSettings, surviveLostConnections } from "./client.js";
 import * as schema from "./schema.js";
 
 /** How many of the connections are for public queries: about seven of ten, and never all. */
@@ -78,5 +78,6 @@ export function createPublicDb(url: string, options: PublicDbOptions): Db {
   pool.on("error", (err) => {
     console.warn(`database: idle connection closed: ${err.message}`);
   });
+  surviveLostConnections(pool);
   return drizzle(pool, { schema, casing: "snake_case" });
 }
