@@ -38,7 +38,7 @@ import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
 
 // The recipe editor brings the rule builder: it loads when someone opens it.
 const AddRecipeLayer = lazy(() =>
-  import("../recipes/AddRecipeLayer.tsx").then((m) => ({ default: m.AddRecipeLayer })),
+  import("../recipes/pages.ts").then((m) => ({ default: m.AddRecipeLayer })),
 );
 
 const GRANT_SQL =

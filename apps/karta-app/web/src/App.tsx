@@ -21,7 +21,6 @@ import { DashboardPage } from "./dashboard/DashboardPage.tsx";
 import { zodWithoutEval } from "./docs/zodWithoutEval.ts";
 import { MyExportsPage } from "./exports/MyExportsPage.tsx";
 import { FilesIndex } from "./files/FilesTabs.tsx";
-import { AddLayerPage } from "./layers/AddLayerPage.tsx";
 import { LayersPage } from "./layers/LayersPage.tsx";
 import { AppShell } from "./layout/AppShell.tsx";
 import { PageError } from "./layout/PageError.tsx";
@@ -44,8 +43,12 @@ const MapEditorPage = lazy(() =>
 const PhotoImportPage = lazy(() =>
   import("./photoImport/PhotoImportPage.tsx").then((m) => ({ default: m.PhotoImportPage })),
 );
+// These bring the forms for every kind of source, and the recipe editor.
+const AddLayerPage = lazy(() =>
+  import("./layers/AddLayerPage.tsx").then((m) => ({ default: m.AddLayerPage })),
+);
 const EditRecipePage = lazy(() =>
-  import("./recipes/EditRecipePage.tsx").then((m) => ({ default: m.EditRecipePage })),
+  import("./recipes/pages.ts").then((m) => ({ default: m.EditRecipePage })),
 );
 
 /** The API reference brings Scalar; it loads only when someone opens it (D-108). */
