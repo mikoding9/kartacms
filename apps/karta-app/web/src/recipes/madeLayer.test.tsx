@@ -60,7 +60,7 @@ describe("Made from (D-253)", () => {
     open(MADE);
     const section = await madeFrom();
     expect(section).toHaveTextContent(
-      "Schools within 2 km of Flood zones, then with name from Districts around each.",
+      "Schools within 2 km of Flood zones, then with the name of the Districts feature around each.",
     );
     expect(within(section).getByText("Up to date")).toBeInTheDocument();
     expect(section).toHaveTextContent("Only those within 2 km of Flood zones (97 features)");

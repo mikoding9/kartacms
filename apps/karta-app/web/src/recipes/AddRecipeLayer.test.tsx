@@ -93,6 +93,17 @@ describe("a layer from other layers (D-253)", () => {
     await waitFor(() => expect(at()).toBe(`/layers/${MADE.id}`), { timeout: 8000 });
   }, 15000);
 
+  it("says that the team reads and exports the layer, and doesn't edit it", async () => {
+    const team = { id: "t1", name: "Planning", description: null, canMakePublic: false };
+    setup({ "GET /api/teams": { body: { teams: [team] } } });
+    await chooseOption(await box("Layer"), "Schools");
+    expect(
+      await screen.findByText(
+        /^The team reads and exports the new layer, and its publishers manage it\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("offers only layers that can be used", async () => {
     const extra = [
       makeLayer({ id: "r", title: "Photo", kind: "raster", canExport: true }),

@@ -180,7 +180,7 @@ function RecipeForm({
                   setTitleError(undefined);
                 }}
               />
-              <TeamField {...team.field} what="the new layer" />
+              <TeamField {...team.field} what="the new layer" made />
               <FollowField checked={follow} onChange={setFollow} />
               <p className="text-xs text-neutral-500">
                 It is private at first. You can style it, share it and put it on maps like any other
