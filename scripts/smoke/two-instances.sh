@@ -14,7 +14,7 @@ root="$PWD"
 
 name="karta-two-instances-$$"
 work="$(mktemp -d)"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+trap 'docker rm -f "$name" "$name-ps" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
 failures=0
 ok() { echo "ok    $*"; }
@@ -103,8 +103,33 @@ migrate() {
     pnpm --filter @karta/server db:migrate
 }
 
+# While db-setup.sh runs, no password is on a command line, which every user of a machine
+# can read: a container that sees all processes of the machine that runs Docker (docker's
+# own and psql's in its container) lists their command lines the whole time, and keeps
+# each list that has db-setup.sh's psql (the [P] keeps its own line out). Only here: the checks further down put passwords on command
+# lines themselves.
+docker run -d --name "$name-ps" --pid=host "$image" sh -c \
+  'while [ ! -e /tmp/stop ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\0\n" "  "; echo; done | grep -a "ON_ERROR_STO[P]" >/tmp/seen; touch /tmp/done; sleep 600' >/dev/null
 for i in one two; do check "$i: set up by an admin who is not a superuser" setup "$i" --instance "$i" --connection-limit 20; done
 check "one: setting up again changes nothing" setup one --instance one
+check "an instance that is not there is looked for" remove --remove-instance ghost --confirm ghost
+docker exec "$name-ps" touch /tmp/stop
+for _ in $(seq 1 20); do
+  docker exec "$name-ps" test -e /tmp/done && break
+  sleep 0.5
+done
+# The passwords reach grep on its input.
+if ! docker exec "$name-ps" grep -q -F -e 'psql -X -q -v ON_ERROR_STOP=1' /tmp/seen; then
+  fail "the command lines were watched: db-setup.sh's psql was never seen"
+elif {
+  echo "$provider"
+  for i in one two; do for role in OWNER APP WORKER; do password "$i" "$role"; done; done
+} | docker exec -i "$name-ps" grep -q -F -f - /tmp/seen; then
+  fail "no password on a command line while db-setup.sh runs: one was seen"
+else
+  ok "no password on a command line while db-setup.sh runs"
+fi
+docker rm -f "$name-ps" >/dev/null
 migrate one >"$work/one.log" 2>&1 &
 first=$!
 if migrate two >"$work/two.log" 2>&1; then ok "two: migrates"; else fail "two: migrates: $(tail -n 5 "$work/two.log")"; fi

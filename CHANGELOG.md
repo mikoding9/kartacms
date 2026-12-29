@@ -26,6 +26,15 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **`create-token.sh --tenant` and `--remove-tenant` wait when Hatchet asks to slow down** (D-256). Hatchet lets one address sign in 10 times at once, and then once every 30 seconds. Past that it answers "too many requests", and the script stopped as if the admin's password were wrong. It now waits as long as Hatchet says and tries again, for up to two minutes, and says so. The message about a wrong password appears only when Hatchet says that the email or password is wrong.
 
+### Security
+
+- **Database passwords are no longer on the command line of the scripts.** Every user of a machine can read the command lines of its processes with `ps`, those inside containers too. These could be read that way, each only while its command ran, and only by someone with a login on the machine that runs Docker:
+  - the admin password in `KARTA_DB_ADMIN_URL`, while `scripts/db-setup.sh` ran, in any of its forms (since 0.3.0);
+  - the passwords of `karta_owner`, `karta_app`, `karta_worker` and `hatchet`, for a moment at the first start of the bundled PostgreSQL (since 0.1.0);
+  - the password of Hatchet's database, while `deploy/hatchet/create-token.sh --remove-tenant` ran (0.13.0).
+
+  The scripts now hand them over in the environment or on the input of `psql`, which only the same user and root can read. `scripts/smoke/two-instances.sh` checks it in CI. Take the new `deploy/` folder with the release. **If other people have a login on that machine,** replace those passwords: [Replace a secret](docs/operations.md#replace-a-secret). On a machine that only you use, there is nothing to do. Two things `db-setup.sh` now refuses in `KARTA_DB_ADMIN_URL`: a space in the password that is not written as `%20`, and a password in a string of keywords (`host=… password=…`) rather than in a `postgresql://` address. The loader of the sample data in development no longer has the password on its command line either.
+
 ## [0.13.0] - 2026-12-30
 
 Layers from rasters, recipes to share, custom tools, and files that no layer uses no longer pile up.
