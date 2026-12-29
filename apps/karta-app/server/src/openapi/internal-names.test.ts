@@ -14,6 +14,7 @@ const api: OpenApiDocument = {
     "/layers/{id}/draft": { get: level("internal"), put: level("internal") },
     "/layers/{id}/items/count": { get: level("internal") },
     "/layers/{id}/items/{fid}": { get: level("stable") },
+    "/recipes": { post: level("experimental") },
     "/stats": { get: level("internal"), post: level("stable") },
   },
 };
@@ -55,6 +56,12 @@ describe("internal operations in guides (D-220)", () => {
   it("are told apart from a parameter in the same place", () => {
     expect(found("`GET /api/layers/{id}/items/count`")).toHaveLength(1);
     expect(found("`GET /api/layers/{id}/items/{fid}`")).toEqual([]);
+  });
+
+  it("are found when they are experimental, unless the page says so (D-254)", () => {
+    expect(found("Send `POST /api/recipes`.")).toEqual(["1 POST /api/recipes"]);
+    expect(found("This is experimental.\n\nSend `POST /api/recipes`.")).toEqual([]);
+    expect(found("Experimental. Send `DELETE /api/layers/{id}`.")).toHaveLength(1);
   });
 
   it("are looked for in guides, not in records of how Karta is built", () => {

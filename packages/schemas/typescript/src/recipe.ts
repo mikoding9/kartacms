@@ -65,6 +65,22 @@ export const RECIPE_LIMITS = {
 
 /** The made layer's own columns, which no field can be named after. */
 const OWN_COLUMNS: readonly string[] = ["fid", "geom"];
+// As for the fields of any uploaded layer (karta-app's registry/field-names.ts):
+// PostgreSQL's own columns, those the tile queries add, and { and }, which mark a
+// field in a label's text.
+const RESERVED: readonly string[] = [
+  ...OWN_COLUMNS,
+  "ctid",
+  "xmin",
+  "xmax",
+  "cmin",
+  "cmax",
+  "tableoid",
+  "$type",
+  "$id",
+];
+const RESERVED_PREFIX = "__karta_";
+const FORBIDDEN = /[\p{Cc}\p{Cs}{}]/u;
 
 /** null: mixed, or not known. */
 export type GeometryFamily = "point" | "line" | "polygon" | null;
@@ -226,13 +242,13 @@ export function checkRecipe(
   const add = (as: unknown, path: string, type: string, to: RuleAttribute[]) => {
     if (typeof as !== "string" || as.trim() === "") {
       fail(path, "Enter a name for the new field.");
-    } else if (as.includes("\0")) {
-      fail(path, "The name has a character that a field can't have.");
+    } else if (as !== as.trim() || FORBIDDEN.test(as)) {
+      fail(path, "The name has a character that a field can't have there.");
     } else if (utf8Length(as) > RECIPE_LIMITS.nameLength) {
       fail(path, `The name may have at most ${RECIPE_LIMITS.nameLength} characters.`);
-    } else if (OWN_COLUMNS.includes(as)) {
+    } else if (RESERVED.includes(as.toLowerCase()) || as.startsWith(RESERVED_PREFIX)) {
       fail(path, `“${as}” is a name that Karta uses itself. Choose another one.`);
-    } else if (to.some((field) => field.name === as)) {
+    } else if (to.some((field) => field.name.toLowerCase() === as.toLowerCase())) {
       fail(path, `There is already a field called “${as}”. Choose another name.`);
     } else {
       to.push({ name: as, type });

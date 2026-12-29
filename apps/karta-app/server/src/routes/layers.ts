@@ -332,6 +332,8 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   dataSize: TableSize | null;
   /** A team has a row rule on it: said only to who manages it. */
   hasRowRules: boolean;
+  /** It is made from other layers (D-253). */
+  hasRecipe: boolean;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -360,7 +362,7 @@ const NO_SOURCE = {
  * manage the layer (D-220).
  */
 export function layerPresenter(
-  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates" | "tableSizes" | "rowRuled">,
+  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates" | "tableSizes" | "rowRuled" | "made">,
   permissions: Pick<
     PermissionService,
     "access" | "managers" | "openUploads" | "downloadableOriginals"
@@ -376,6 +378,10 @@ export function layerPresenter(
       ? await registry.rasterBuilds(readable)
       : new Map<string, RasterBuildJson>();
     const states = await registry.editStates(readable);
+    // Only an upload layer without a file can be one.
+    const candidates = readable.filter((l) => l.sourceType === "upload" && l.uploadId === null);
+    const made =
+      candidates.length > 0 ? await registry.made(candidates.map((l) => l.id)) : new Set<string>();
     const managers = user.isAdmin
       ? await permissions.managers(readable.map((l) => l.id))
       : undefined;
@@ -427,6 +433,7 @@ export function layerPresenter(
         // Like the extent, it covers every row: not for a caller under a row rule (D-113).
         dataSize: mine?.read === "rows" ? null : (sizes.get(l.id) ?? null),
         hasRowRules: ruled.has(l.id),
+        hasRecipe: made.has(l.id),
       };
     });
   }
@@ -786,7 +793,7 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const { permission, madePrivate } = await permissions.put(
+    const { permission, madePrivate, madeLayers } = await permissions.put(
       c.req.param("id"),
       c.req.param("teamId"),
       body.data.rowFilter,
@@ -800,7 +807,7 @@ export function layerRoutes(
     // Read after the rule is stored: a map made public since had to be an admin's to open it.
     const publicMaps =
       permission.rowFilter === null ? [] : await permissions.publicMapsOpening(c.req.param("id"));
-    return c.json({ permission, publicMaps, madePrivate });
+    return c.json({ permission, publicMaps, madePrivate, madeLayers });
   });
 
   routes.delete("/layers/:id/permissions/:teamId", async (c) => {
@@ -1018,11 +1025,11 @@ export const LayerSchema = named(
         "The caller may edit the layer's features now: an admin, or an editor or publisher in a team with `write`, and `editBlock` is null (D-125).",
     }),
     editBlock: z
-      .enum(["not_upload", "no_feature_id", "replace_active", "locked", "paused"])
+      .enum(["not_upload", "no_feature_id", "replace_active", "locked", "paused", "has_recipe"])
       .nullable()
       .meta({
         description:
-          "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). Null when it can.",
+          "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). `has_recipe`: it is made from other layers (D-253). Null when it can.",
       }),
     editing: z
       .strictObject({
@@ -1071,6 +1078,10 @@ export const LayerSchema = named(
     hasRowRules: z.boolean().meta({
       description:
         "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else.",
+    }),
+    hasRecipe: z.boolean().meta({
+      description:
+        "The layer is made from other layers (D-253), so its features and fields can't be changed here. Part of an experimental feature.",
     }),
   }),
 );
@@ -1778,6 +1789,10 @@ export const layerDocs: RouteDoc[] = [
               description:
                 'The maps that `publicMaps: "makePrivate"` made private with the rule (D-225). Empty otherwise.',
             }),
+          madeLayers: z.array(LayerRefSchema).meta({
+            description:
+              "With a row rule: the layers made from this one (D-253). They still hold every row, with permissions of their own, and are no longer made again. Empty without a rule, and without such layers.",
+          }),
         }),
       },
     },
