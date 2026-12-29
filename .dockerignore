@@ -22,3 +22,4 @@ graphify-out
 apps/karta-app/server/glyphs
 .browser-tests
 .map-tools
+.two-tenants

@@ -2810,6 +2810,24 @@ Reason: a new part of the API is better after somebody has used it. With only `s
 - **Left for the operator:** the instance's files in object storage, its Hatchet tenant, its backups and its `.env`. The script says so when it ends.
 
 Reason: removing an instance by hand means typing `DROP DATABASE` and `DROP ROLE` beside other people's instances, where one wrong name loses a database. The script that knows how an instance is made can check that a name is one.
+<a id="d-256"></a>
+**D-256. Several instances can share one Hatchet Lite: a tenant and a token each. Extends [D-209](#d-209).**
+
+- **A tenant for each instance.** Hatchet keeps the runs, schedules and workers of a tenant apart from those of another. kartaCMS stays single-tenant and knows nothing of it: an instance gets a token, as before.
+- **`deploy/hatchet/create-token.sh --tenant NAME`** finds the tenant or makes it, and makes a token for it with the same command as before. The token is printed alone, or written into the instance's `.env` with `--env-file PATH`. The shared server's own `.env` is never written. The name follows the rule of `db-setup.sh --instance`, and can't be `default` or `internal`, which are Hatchet's own.
+- **No second script, and no change for a single install:** without the new options, the script makes a token of the default tenant and writes it to `.env`.
+- **The script signs in as Hatchet's admin** to make a tenant, over the REST API, inside Hatchet's container. `hatchet-admin` makes tokens but no tenants, and a token can't make one. The email and password come from the container, which has them from `.env`.
+- **Apart by token only.** A token reaches its own tenant and is refused everywhere else. The admin's sign-in sees every tenant. Hatchet Lite speaks no TLS, so an instance on another machine needs a private network. A tenant has no limits of its own unless Hatchet's `SERVER_ENFORCE_LIMITS` is set.
+- **Hatchet has no removal of a tenant at this version** (v0.126.7): no command, and no route in its API. `--remove-tenant NAME` does the two things that end one. It revokes every token of the tenant, over the API. Then it runs Hatchet's own statement, `DeleteTenant` in `pkg/repository/sqlcv1/tenants.sql`, in Hatchet's database: it sets `deletedAt` and changes the slug, so the name is free again. Hatchet then takes the tenant for deleted everywhere. Its rows stay until the retention drops them.
+- **It asks for the name** before it removes anything, or takes `--confirm NAME` without a terminal. There is no `--yes`. A second run finds nothing and ends without an error.
+- **The statement is checked at each new version of the Hatchet image:** against Hatchet's source, and with `scripts/smoke/two-tenants.sh`. That test runs two whole instances on one Hatchet Lite. It is too heavy for every run of CI.
+
+**Left out, and why:**
+- **Deleting a tenant's rows.** Hatchet has no statement for it, and its tables change between versions. The retention does it.
+- **Limits for each tenant.** They are Hatchet's settings, for the operator of the shared server.
+- **Hatchet Cloud and other Hatchet servers.** They make tenants and tokens in their own dashboard.
+
+Reason: one Hatchet Lite for each instance costs memory and a database each. Inside one tenant, instances would see and start each other's jobs.
 
 <a id="d-257"></a>
 **D-257. Sign-in cookies are bound to the exact host. Refines [D-045](#d-045).**
