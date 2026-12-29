@@ -173,6 +173,7 @@ export default defineConfig({
             "docs/guides/connect-an-agent",
             "docs/guides/make-maps-with-an-agent",
             "docs/guides/webhooks",
+            "docs/guides/write-a-custom-tool",
           ],
         },
         {
@@ -186,6 +187,7 @@ export default defineConfig({
             "docs/operate/single-sign-on",
             "docs/operate/backup-restore-and-upgrade",
             "docs/operate/monitoring",
+            "docs/operate/custom-tools",
             "docs/operate/known-limitations",
           ],
         },

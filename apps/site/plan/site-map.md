@@ -43,6 +43,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Load data from a script | Adapted from `docs/automation.md` |
 | Connect an AI agent | New (D-245); the clients' own documentation for their settings |
 | Webhooks | Adapted from `docs/webhooks.md` |
+| Write a custom tool | New (D-255), from `tools/README.md` and `packages/schemas/tools/README.md` |
 | Style a layer (editor, icons, fonts) | `docs/status.md` (M3) |
 | Build a map and choose a basemap | `docs/status.md` (M4) |
 | Share a map (public, private, with roles, embed) | `docs/status.md` (M5, M22b) |
@@ -66,6 +67,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Single sign-on with OpenID Connect | `05-deployment.md` (D-137) |
 | Backup, restore and upgrade | Adapted from `docs/operations.md` |
 | Monitoring | Adapted from `docs/operations.md` ("Monitor") |
+| Add a custom tool | New (D-255), from `05-deployment.md` and `tools/available-land/README.md`. The panel links to its address, `operate/custom-tools` |
 | Known limitations | Adapted from `docs/status.md` ("Known limitations and open items") |
 
 ### Reference

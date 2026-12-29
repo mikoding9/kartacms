@@ -25,7 +25,8 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - A file with several tables needs the table's name, typed by hand, when it replaces a layer's data.
 - One export holds one layer. Remote layers cannot be exported.
 - Rasters in NetCDF or HDF are refused. A new raster layer cannot be made from a web address.
-- A [layer made from other layers](/docs/guides/make-a-layer-from-other-layers/) has no preview before it is made. Its steps work on vector data only.
+- A [layer made from other layers](/docs/guides/make-a-layer-from-other-layers/) has no preview before it is made. It is always points, lines or areas, never a raster.
+- Areas made from a raster have edges like steps, along its cells.
 - Such a layer keeps all its rows when a source gets a row rule later. Karta names it before the rule is saved.
 - A renamed field in a source stops the recipe that uses it, until someone edits the recipe.
 - A layer made from a registered table sees changes by other programs only after that table's layer is refreshed.
@@ -77,6 +78,7 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - The scripts back up the included PostgreSQL only. They do not encrypt or rotate backups.
 - The included PostgreSQL, storage and Hatchet do not encrypt their connections. Keep them on one machine or a private network.
 - Karta limits sign-in attempts, password guesses, bad API keys and the searches of the map viewer. Each copy of `karta-app` counts for itself. For tiles and everything else, use what stands in front of Karta.
+- [Custom tools](/docs/operate/custom-tools/) are experimental. Karta cannot tell whether their numbers are right, and a tool can fill the disk.
 - Email that cannot be sent is not tried again.
 - An installation from before 0.9.0 has no `KARTA_SECRETS_KEY` unless you set it. Without it, a webhook, a remote layer with a secret and a schedule with a header are refused. Set it as [Settings](/docs/operate/settings/) says.
 - After a restore, a registered table that you had unlocked for editing can be locked again. Unlock it again.

@@ -5,6 +5,15 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## Not released yet
+
+Layers from rasters, recipes to share, and custom tools.
+
+- **Which land isn't too steep?** A recipe can now start from a raster of heights. It works out how steep the ground is, and draws areas or lines at the values you choose. [An example](/docs/guides/make-a-layer-from-other-layers/#a-second-example-land-that-isnt-too-steep) goes through it.
+- **Numbers from a raster.** Add the average height, or how steep it is, to each district or field.
+- **Use a recipe again.** Save it as a file, and open it with other layers, also in another Karta.
+- **Custom tools, experimental.** Whoever runs a Karta can add calculations of their own as steps. [Add a custom tool](/docs/operate/custom-tools/) starts with one for wind and solar, and [Write a custom tool](/docs/guides/write-a-custom-tool/) shows how to make one.
+
 ## 0.12.0
 
 29 December 2026. New layers from the ones you have.
