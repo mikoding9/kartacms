@@ -1,0 +1,48 @@
+# Custom tools (experimental)
+
+A custom tool is your own calculation as a step of a kartaCMS recipe: Karta sends it layers and parameters, it gives back one new layer. It runs in a container of its own, without internet and without Karta's passwords. **This is experimental: how tools work can change in any release.**
+
+- [`available-land/`](available-land/README.md): the first sample, for energy modelling.
+- [`karta_tool.py`](karta_tool.py): one file that makes a Python script a tool. Copy it beside yours. MIT licence, only Python's standard library, Python 3.11 or newer.
+- [The manifest and the protocol](../packages/schemas/tools/README.md), for tools in other languages.
+
+## Making one
+
+Start from `available-land/tool.py`. A tool is a manifest (its name, inputs, parameters and the fields it adds) and a function:
+
+```python
+import karta_tool
+
+def run(job):
+    regions = job.inputs["regions"]          # a file: GeoPackage, or GeoTIFF for a raster
+    limit = job.params["limit"]              # checked, with your default filled in
+    if limit > 100:
+        raise karta_tool.ToolError("The limit is too high.")   # what the person reads
+    job.progress(0.5, "Counting")
+    ...                                      # write job.result, a GeoPackage in WGS 84
+    job.used["limit"] = limit                # shown with the layer
+    job.note("Two regions are empty.")       # at most five
+
+if __name__ == "__main__":
+    karta_tool.serve(MANIFEST, run)
+```
+
+Try it without Karta, then test it as Karta will use it:
+
+```sh
+python tool.py run --input regions=a.gpkg --params p.json --out result.gpkg
+python tool.py check --input regions=a.gpkg --params p.json
+```
+
+Good to know:
+
+- Files for the time of the run go to `job.folder`. The folder is deleted afterwards, and `/tmp` is the only place a tool can write in its container.
+- Each run is a process of its own. When someone cancels, it is killed with every program it started.
+- Any other error than `ToolError` shows only its type to the person; the container's log has all of it.
+- Say in `used` which values you worked with, above all those you chose yourself. Karta can't tell whether your numbers are right.
+
+## Tests
+
+```sh
+uv run --with pytest --with jsonschema pytest tools/tests
+```
