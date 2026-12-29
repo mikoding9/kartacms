@@ -36,6 +36,7 @@ import {
   rowRuleNotByKey,
 } from "../permissions/manage.js";
 import { notPublic } from "../permissions/managed.js";
+import { withRecipe } from "../recipes/made.js";
 import {
   type ColumnAttribute,
   checkFit,
@@ -341,6 +342,8 @@ export interface LayerRegistry {
   tableSizes(layers: readonly Layer[]): Promise<Map<string, TableSize>>;
   /** Of these layers, those on which a team has a row rule. */
   rowRuled(layerIds: readonly string[]): Promise<Set<string>>;
+  /** Of these layers, those made from other layers (D-253). */
+  made(layerIds: readonly string[]): Promise<Set<string>>;
 }
 
 /** What can be done with a layer's features: all of an upload, less of a registered table (D-192). */
@@ -942,6 +945,8 @@ export function createLayerRegistry(
         );
       return new Set(rows.map((r) => r.layerId));
     },
+
+    made: (layerIds) => withRecipe(db, layerIds),
 
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),
 

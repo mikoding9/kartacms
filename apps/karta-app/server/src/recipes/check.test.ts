@@ -108,12 +108,17 @@ describe("checkRecipe", () => {
     ["a join of nothing", { tool: "join", layer: ZONES, relation: "within" }, ""],
     [
       "a name that is taken",
-      { tool: "join", layer: ZONES, relation: "within", take: [{ field: "risk", as: "name" }] },
+      { tool: "join", layer: ZONES, relation: "within", take: [{ field: "risk", as: "NAME" }] },
       "take[0].as",
     ],
     [
       "a name of Karta's own",
-      { tool: "join", layer: ZONES, relation: "within", stats: [{ op: "count", as: "geom" }] },
+      { tool: "join", layer: ZONES, relation: "within", stats: [{ op: "count", as: "Geom" }] },
+      "stats[0].as",
+    ],
+    [
+      "a name with a brace",
+      { tool: "join", layer: ZONES, relation: "within", stats: [{ op: "count", as: "a{b}" }] },
       "stats[0].as",
     ],
     [

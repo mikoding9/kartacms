@@ -89,6 +89,15 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/layers/:id/attributes/:name/stats", manage, "read"],
   ["POST", "/layers/:id/refresh", manage, "write"],
   ["POST", "/layers/:id/reprocess", manage, "write"],
+  // Layers made from other layers (D-253). What the person may read of the sources is the
+  // service's to say.
+  ["POST", "/recipes/check", publisher, "read"],
+  ["POST", "/recipes", publisher, "write"],
+  ["GET", "/layers/:id/recipe", manage, "read"],
+  ["PUT", "/layers/:id/recipe", manage, "write"],
+  ["DELETE", "/layers/:id/recipe", manage, "write"],
+  ["POST", "/layers/:id/recipe/run", manage, "write"],
+  ["GET", "/layers/:id/made-layers", user, "read"],
   // A key starts a reload and never says from where (D-176).
   ["GET", "/layers/:id/schedule", manage, "read"],
   ["PUT", "/layers/:id/schedule", manage],

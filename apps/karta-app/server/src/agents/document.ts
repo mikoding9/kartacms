@@ -39,7 +39,7 @@ const DESCRIPTION = [
   "- Errors are JSON: `{error, message}`. `message` says what to change. Any call can also answer 401 (the key is wrong or has ended), 413 (too large), 500 or 503 (try again later).",
   "- A field that isn't in the schema of what you send is refused, or ignored where the description says so.",
   "- All of these calls are stable: from version 1.0.0 on they keep working until the next major version.",
-  "- Everything else the server can do is in `/api/openapi.json`.",
+  "- Everything else the server can do is in `/api/openapi.json`. What is marked experimental there may change in any version.",
 ].join("\n");
 
 const cache = new Map<string, Json>();

@@ -31,7 +31,8 @@ const asObject = (value: unknown) =>
 
 /** Whether an operation is promised. Up to v0.8.1 the mark was `x-internal-use: true`. */
 export const isStable = (operation: Json) =>
-  operation["x-stability-level"] !== "internal" && operation["x-internal-use"] !== true;
+  !["internal", "experimental"].includes(String(operation["x-stability-level"])) &&
+  operation["x-internal-use"] !== true;
 
 /** Operations as "GET /api/layers/{id}", the way people write them. */
 export function operationsOf(doc: OpenApiDocument): { name: string; operation: Json }[] {
@@ -518,7 +519,10 @@ export function findBreaks(before: OpenApiDocument, after: OpenApiDocument): str
     .flatMap(({ name, operation }) => {
       const now = newOnes.get(byShape(name))?.operation;
       if (!now) return [`\`${name}\` is gone`];
-      if (!isStable(now)) return [`\`${name}\` is internal now`];
+      if (!isStable(now)) {
+        const level = now["x-stability-level"] === "experimental" ? "experimental" : "internal";
+        return [`\`${name}\` is ${level} now`];
+      }
       return compareOperations(`\`${name}\``, operation, now, schemas);
     });
   return unique(breaks).sort();
