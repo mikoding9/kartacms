@@ -1,5 +1,5 @@
 {
-  "id": "4e27eaac-cb75-4e5e-b853-95ec93aa2d88",
+  "id": "5180a774-44d3-4103-b5ff-ccd8597a092d",
   "prevId": "8727282c-208a-451d-ab72-2a9d2ebc56af",
   "version": "7",
   "dialect": "postgresql",
@@ -2420,6 +2420,88 @@
           "columnsFrom": ["created_by"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "karta.kept_layers": {
+      "name": "kept_layers",
+      "schema": "karta",
+      "columns": {
+        "layer_id": {
+          "name": "layer_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "kept_layers_owner_id_idx": {
+          "name": "kept_layers_owner_id_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "kept_layers_layer_id_layers_id_fk": {
+          "name": "kept_layers_layer_id_layers_id_fk",
+          "tableFrom": "kept_layers",
+          "tableTo": "layers",
+          "schemaTo": "karta",
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "kept_layers_owner_id_users_id_fk": {
+          "name": "kept_layers_owner_id_users_id_fk",
+          "tableFrom": "kept_layers",
+          "tableTo": "users",
+          "schemaTo": "karta",
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
