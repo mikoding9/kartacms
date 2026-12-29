@@ -1,5 +1,4 @@
 ---
-import { Image } from "astro:assets";
 import Balloon from "../art/Balloon.astro";
 import Castle from "../art/Castle.astro";
 import Flora from "../art/Flora.astro";
@@ -9,8 +8,8 @@ import Memory from "../art/Memory.astro";
 import Mode from "../art/Mode.astro";
 import Senecio from "../art/Senecio.astro";
 import Ticket from "../art/Ticket.astro";
-import styleEditor from "../assets/screens/screen-landing.webp";
 import ButtonLink from "../components/ButtonLink.astro";
+import LaunchVideo from "../components/LaunchVideo.astro";
 import Site from "../layouts/Site.astro";
 import { demo, links, VERSION } from "../links";
 
@@ -218,22 +217,24 @@ const about = {
         Karta is an open-source content management system for maps. Take a PostGIS table or a file,
         style it in the browser, and share it as a map or through standard APIs.
       </p>
-      <div class="actions">
-        {
-          demo.ready && (
-            <ButtonLink href="#demo" icon="rocket">
-              Try the demo
+      {
+        demo.ready ? (
+          <div class="actions">
+            <ButtonLink href={demo.map("how-old-is-this-house")} icon="rocket">
+              Explore a live map
             </ButtonLink>
-          )
-        }
-        <ButtonLink
-          href={links.getStarted}
-          icon="open-book"
-          variant={demo.ready ? "secondary" : "primary"}
-        >
-          Read the documentation
-        </ButtonLink>
-      </div>
+            <ButtonLink href={demo.url} icon="github" variant="secondary">
+              Try it with GitHub
+            </ButtonLink>
+          </div>
+        ) : (
+          <div class="actions">
+            <ButtonLink href={links.getStarted} icon="open-book">
+              Read the documentation
+            </ButtonLink>
+          </div>
+        )
+      }
       <p class="small">
         Version {VERSION}, under AGPL-3.0. Runs on your own server.
       </p>
@@ -264,17 +265,7 @@ const about = {
         ))
       }
     </ol>
-    <figure class="shot">
-      <div class="frame">
-        <Image
-          src={styleEditor}
-          alt="The style editor of Karta. On the left, two drawings of one layer, Cities and Glow. On the right, a map of Europe with the cities in two colours, each with a soft glow."
-          widths={[640, 1080, 1600, 2560]}
-          sizes="(min-width: 1240px) 1160px, 94vw"
-        />
-      </div>
-      <figcaption>The style editor, with sample data from Natural Earth.</figcaption>
-    </figure>
+    <LaunchVideo />
   </section>
 
   <section class="band run night" id="demo">
@@ -675,20 +666,6 @@ const about = {
     margin-top: 8px;
     color: var(--karta-color-text-secondary);
   }
-  .shot {
-    margin: clamp(56px, 8vw, 96px) 0 0;
-  }
-  .shot img {
-    min-height: 200px;
-    background: var(--karta-sand);
-    object-fit: cover;
-    object-position: 0 0;
-  }
-  .shot figcaption {
-    margin-top: 12px;
-    color: var(--karta-color-text-secondary);
-    font-size: 14px;
-  }
 
   /* The demo */
   .soon {
@@ -764,7 +741,6 @@ const about = {
   }
   .more a,
   .memory a,
-  .shot a,
   .links a {
     color: var(--karta-color-link);
     text-decoration-thickness: 1px;
@@ -772,7 +748,6 @@ const about = {
   }
   .more a:hover,
   .memory a:hover,
-  .shot a:hover,
   .links a:hover {
     color: var(--karta-color-link-hover);
   }
